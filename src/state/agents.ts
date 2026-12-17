@@ -94,7 +94,7 @@ export const useAgents = create<AgentsState>((set, get) => ({
     const diagnostics = useDiagnostics.getState();
     for (const fx of effects) {
       if (fx.activity === 'error') diagnostics.agentFailed(e.repoId, fx.path, e.event.agent, e.runId, fx.tool ?? 'A tool');
-      else if (fx.activity === 'resolved') diagnostics.agentResolved(e.repoId, fx.path, e.event.agent);
+      else if (fx.activity === 'resolved' && fx.tool && fx.failedRun !== undefined) diagnostics.agentResolved(e.repoId, fx.path, e.event.agent, fx.tool, fx.failedRun);
     }
     // Visual effects only for the repository on screen.
     if (spectra.repoId === e.repoId && spectra.model) {

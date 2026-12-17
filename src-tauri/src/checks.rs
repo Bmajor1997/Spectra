@@ -125,23 +125,28 @@ fn program(root: &Path, name: &str) -> Result<PathBuf, String> {
     locate(name).ok_or_else(|| format!("{name} was not found on PATH"))
 }
 
-fn read_capped(mut r: impl Read + Send + 'static) -> std::thread::JoinHandle<(Vec<u8>, bool)> {
+#[derive(Default)]
+struct Capture {
+    prefix: Vec<u8>,
+    end: std::collections::VecDeque<u8>,
+}
+
+fn read_capped(mut r: impl Read + Send + 'static) -> std::thread::JoinHandle<Capture> {
     std::thread::spawn(move || {
-        let mut out = Vec::new();
+        let mut capture = Capture::default();
         let mut buf = [0u8; 64 * 1024];
-        let mut truncated = false;
         while let Ok(n) = r.read(&mut buf) {
             if n == 0 {
                 break;
             }
-            if out.len() + n > MAX_OUTPUT {
-                truncated = true;
-                // keep draining so the child never blocks on a full pipe
-                continue;
-            }
-            out.extend_from_slice(&buf[..n]);
+            let keep = n.min(MAX_OUTPUT - capture.prefix.len());
+            capture.prefix.extend_from_slice(&buf[..keep]);
+            capture.end.extend(&buf[..n]);
+            // Keep enough bytes for MAX_EVIDENCE four-byte UTF-8 characters.
+            let excess = capture.end.len().saturating_sub(4 * MAX_EVIDENCE);
+            capture.end.drain(..excess);
         }
-        (out, truncated)
+        capture
     })
 }
 
@@ -210,9 +215,10 @@ impl Checks {
                 }
                 std::thread::sleep(Duration::from_millis(50));
             }
-            let (out, out_cut) = out.join().unwrap_or_default();
-            let (err, err_cut) = err.join().unwrap_or_default();
-            let (out, err) = (String::from_utf8_lossy(&out), String::from_utf8_lossy(&err));
+            let mut stdout = out.join().unwrap_or_default();
+            let mut stderr = err.join().unwrap_or_default();
+            let out = String::from_utf8_lossy(&stdout.prefix);
+            let err = String::from_utf8_lossy(&stderr.prefix);
             let map = |p: &str| crate::agents::rel_path(&root, p.trim());
             let mut diagnostics = parse_output(&out, &map);
             for d in parse_output(&err, &map) {
@@ -220,6 +226,10 @@ impl Checks {
                     diagnostics.push(d);
                 }
             }
+            let out_cut = stdout.prefix.len() > stdout.end.len();
+            let err_cut = stderr.prefix.len() > stderr.end.len();
+            let out = String::from_utf8_lossy(stdout.end.make_contiguous());
+            let err = String::from_utf8_lossy(stderr.end.make_contiguous());
             let combined = format!(
                 "{out}{}{err}",
                 if out.is_empty() || err.is_empty() {
@@ -320,6 +330,11 @@ mod tests {
 
     #[test]
     fn evidence_keeps_the_end() {
+        let mut bytes = vec![b'x'; MAX_OUTPUT + 1024];
+        bytes.extend_from_slice(b"final failure");
+        let mut capture = read_capped(std::io::Cursor::new(bytes)).join().unwrap();
+        assert_eq!(capture.prefix.len(), MAX_OUTPUT);
+        assert!(capture.end.make_contiguous().ends_with(b"final failure"));
         assert_eq!(tail("abcdef", 3), ("def".to_string(), true));
         assert_eq!(tail("ab", 3), ("ab".to_string(), false));
     }
