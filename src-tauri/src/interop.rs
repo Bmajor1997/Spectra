@@ -206,17 +206,14 @@ pub fn run(root: &Path, op: &str, value: &str, proof: &str) -> Result<String, St
             if value.contains('/') {
                 return Err("Use a single directory name".into());
             }
-            let dir = root.with_file_name(format!("spectra-{value}"));
+            // Git for Windows cannot reliably parse verbatim canonical paths.
+            // The process runs in root, so pass the same checked sibling relative to it.
+            let sibling = format!("spectra-{value}");
+            let dir = root.parent().ok_or("No parent directory")?.join(&sibling);
             if dir.symlink_metadata().is_ok() {
                 return Err("Destination exists".into());
             }
-            git(&[
-                "worktree",
-                "add",
-                "-b",
-                value,
-                dir.to_str().ok_or("Invalid directory")?,
-            ])
+            git(&["worktree", "add", "-b", value, &format!("../{sibling}")])
         }
         "fetch" | "pull" | "push" => {
             let b = current()?;
