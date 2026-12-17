@@ -15,7 +15,8 @@
     "test:ci": "vitest run",
     "deadcode": "knip",
     "e2e": "node e2e/smoke.mjs",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "app": "tauri dev -- --"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7",

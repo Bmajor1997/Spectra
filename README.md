@@ -28,5 +28,6 @@ See [`docs/FEATURE_STATUS.md`](docs/FEATURE_STATUS.md) for exactly what works an
 
 ```sh
 npm ci
-npm run tauri dev
+npm run tauri dev          # desktop app
+npm run app -- <repo>      # desktop app, opening a repository on launch
 ```
