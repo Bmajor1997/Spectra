@@ -73,6 +73,16 @@ describe('overlapping repository opens', () => {
     expect(useSpectra.getState().loading).toBe(false);
   });
 
+  it('a replayed open of the same request still applies its result', async () => {
+    const shared = deferredRepo();
+    const first = useSpectra.getState().openRepository(shared.promise);
+    const second = useSpectra.getState().openRepository(shared.promise);
+    shared.resolve(repo('initial', ['i.ts']));
+    await Promise.all([first, second]);
+    expect(useSpectra.getState().repoId).toBe('initial');
+    expect(useSpectra.getState().loading).toBe(false);
+  });
+
   it('the latest open reports its own error', async () => {
     await useSpectra.getState().openRepository(Promise.reject(new Error('denied')));
     expect(useSpectra.getState().error).toBe('denied');

@@ -11,8 +11,15 @@ class TauriBridge implements SpectraBridge {
   async listRepositories(): Promise<RepoChoice[]> {
     return [];
   }
+  private initial: Promise<OpenedRepository | null> | null = null;
+  /**
+   * The shell hands out the launch repository once (`initial_repository`
+   * consumes it), so the request is shared: a replayed mount effect (React
+   * StrictMode) gets the same result instead of a second, empty answer.
+   */
   openInitial() {
-    return this.invoke<OpenedRepository | null>('initial_repository');
+    this.initial ??= this.invoke<OpenedRepository | null>('initial_repository');
+    return this.initial;
   }
   pickRepository() {
     return this.invoke<OpenedRepository | null>('pick_repository');
