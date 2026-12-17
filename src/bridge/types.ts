@@ -57,6 +57,10 @@ export interface SourceFile {
   binary: boolean;
   truncated: boolean;
   text: string;
+  /** Content fingerprint; saves must name the version they were based on. */
+  version: string;
+  /** Complete UTF-8 text in a regular file outside .git. */
+  editable: boolean;
 }
 
 export interface OpenedRepository {
@@ -144,6 +148,11 @@ export interface SpectraBridge {
   openWorktree(repoId: string, path: string): Promise<OpenedRepository>;
   rescan(repoId: string): Promise<Scene>;
   readSource(repoId: string, path: string): Promise<SourceFile>;
+  /** Whether saving edits is possible in this build (desktop only). */
+  readonly canWrite: boolean;
+  /** Save an edit; rejected if the file changed since `expectedVersion`. */
+  writeSource(repoId: string, path: string, text: string, expectedVersion: string): Promise<SourceFile>;
+  sourceVersion(repoId: string, path: string): Promise<string>;
   /** Whether agent runs are possible in this build (desktop only). */
   readonly canRunAgents: boolean;
   agentAvailability(): Promise<AgentAvailability[]>;

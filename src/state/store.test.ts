@@ -26,7 +26,7 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-const file = (path: string, text: string): SourceFile => ({ path, size: text.length, binary: false, truncated: false, text });
+const file = (path: string, text: string): SourceFile => ({ path, size: text.length, binary: false, truncated: false, text, version: 'v', editable: true });
 
 describe('repository open', () => {
   it('does not queue a camera flight, so a restored camera pose is kept', () => {
@@ -206,5 +206,21 @@ describe('per-repository mode and expanded folders', () => {
     expect(useSpectra.getState().activity.problems()).toEqual([{ node: 1, kind: 'error' }]);
     useSpectra.getState().setRepository(repo('act2', ['x.ts']));
     expect(useSpectra.getState().activity.problems()).toEqual([]);
+  });
+});
+
+describe('side-by-side source panels', () => {
+  it('keeps up to two files beside the active one and resets with the repository', async () => {
+    useSpectra.getState().setRepository(repo('panels', ['a.ts', 'b.ts', 'c.ts', 'd.ts']));
+    for (const [i, p] of [[1, 'a.ts'], [2, 'b.ts'], [3, 'c.ts']] as const) {
+      await useSpectra.getState().openSource(i, async () => file(p, p));
+      useSpectra.getState().keepBeside();
+    }
+    expect(useSpectra.getState().beside.map((b) => b.path)).toEqual(['b.ts', 'c.ts']);
+    expect(useSpectra.getState().source).toBeNull();
+    useSpectra.getState().closeBeside('b.ts');
+    expect(useSpectra.getState().beside.map((b) => b.path)).toEqual(['c.ts']);
+    useSpectra.getState().setRepository(repo('panels2', ['x.ts']));
+    expect(useSpectra.getState().beside).toEqual([]);
   });
 });

@@ -290,6 +290,41 @@ async fn read_source_file(
     .map_err(|_| CommandError::Internal)?
 }
 
+/// Save an edit the user made in the source view. Refused if the file
+/// changed on disk since `expected_version` (the UI then offers a diff).
+#[tauri::command]
+async fn write_source_file(
+    state: State<'_, AppState>,
+    repo_id: RepoId,
+    path: String,
+    text: String,
+    expected_version: String,
+) -> Result<spectra_core::source::SourceFile, CommandError> {
+    let root = root_of(&state, &repo_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        spectra_core::source::write_source(&root, &path, &text, &expected_version)
+            .map_err(|e| CommandError::Source(e.to_string()))
+    })
+    .await
+    .map_err(|_| CommandError::Internal)?
+}
+
+/// Current content version of a file, for external-change detection.
+#[tauri::command]
+async fn source_file_version(
+    state: State<'_, AppState>,
+    repo_id: RepoId,
+    path: String,
+) -> Result<String, CommandError> {
+    let root = root_of(&state, &repo_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        spectra_core::source::source_version(&root, &path)
+            .map_err(|e| CommandError::Source(e.to_string()))
+    })
+    .await
+    .map_err(|_| CommandError::Internal)?
+}
+
 pub fn run() {
     let initial = std::env::args_os()
         .nth(1)
@@ -315,7 +350,9 @@ pub fn run() {
             agent_availability,
             start_agent_run,
             stop_agent_run,
-            new_agent_conversation
+            new_agent_conversation,
+            write_source_file,
+            source_file_version
         ])
         .manage(agents::Runs::default())
         .manage(window_geometry::WindowMemory::default())

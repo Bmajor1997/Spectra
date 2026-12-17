@@ -60,6 +60,8 @@ interface SpectraState {
   historyVersion: number;
   camera: CameraRequest | null;
   source: SourceView | null;
+  /** Files kept open beside the active source view (equal-width panels). */
+  beside: SourceView[];
   prefs: Preferences;
   /** Visualization mode; remembered per repository. */
   mode: VizMode;
@@ -85,6 +87,9 @@ interface SpectraState {
   forward(): void;
   overview(): void;
   setSource(s: SpectraState['source']): void;
+  /** Keep the active file open beside the next one (at most MAX_BESIDE). */
+  keepBeside(): void;
+  closeBeside(path: string): void;
   /**
    * Load a file into the source panel. A result is applied only if the same
    * request is still current (panel not closed, no newer file, same repo).
@@ -140,6 +145,9 @@ function saveView(model: SceneModel, s: Pick<SpectraState, 'focus' | 'selected' 
   }
 }
 
+/** Up to three files side by side: two kept plus the active one. */
+const MAX_BESIDE = 2;
+
 let seq = 0;
 let sourceRequests = 0;
 let openRequests = 0;
@@ -156,6 +164,7 @@ export const useSpectra = create<SpectraState>((set, get) => ({
   historyVersion: 0,
   camera: null,
   source: null,
+  beside: [],
   prefs: loadPrefs(),
   mode: 'focus',
   expanded: new Set(),
@@ -186,6 +195,7 @@ export const useSpectra = create<SpectraState>((set, get) => ({
       history: new NavHistory(model.nodes[focus].path),
       historyVersion: 0,
       source: null,
+      beside: [],
       error: null,
       camera: null,
     });
@@ -241,6 +251,13 @@ export const useSpectra = create<SpectraState>((set, get) => ({
     set((s) => ({ focus: 0, selected: null, camera: { kind: 'overview', seq: ++seq }, historyVersion: s.historyVersion + 1 }));
   },
   setSource: (source) => set({ source }),
+  keepBeside() {
+    const { source, beside } = get();
+    if (!source?.file) return;
+    const rest = beside.filter((b) => b.path !== source.path);
+    set({ beside: [...rest, source].slice(-MAX_BESIDE), source: null });
+  },
+  closeBeside: (path) => set((s) => ({ beside: s.beside.filter((b) => b.path !== path) })),
   async openSource(index, read) {
     const { model, repoId } = get();
     if (!model || !repoId || !model.nodes[index]) return;

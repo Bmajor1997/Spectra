@@ -52,6 +52,7 @@ export default function App() {
   const loading = useSpectra((s) => s.loading);
   const error = useSpectra((s) => s.error);
   const source = useSpectra((s) => s.source);
+  const beside = useSpectra((s) => s.beside);
   const st = useSpectra.getState;
   const [fps, setFps] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -168,7 +169,9 @@ export default function App() {
   }
 
   const { stats } = model.scene;
-  const columns = resolveColumns(workspaceWidth, panels, !!source);
+  // Each open file gets the preferred source width; the resolver shrinks them together if needed.
+  const sourcePanels = beside.length + (source ? 1 : 0);
+  const columns = resolveColumns(workspaceWidth, { ...panels, sourceWidth: panels.sourceWidth * Math.max(1, sourcePanels) }, sourcePanels > 0);
   const inspectorHidden = columns.inspector === 0;
   const toggleInspector = () => {
     if (columns.inspectorAutoHidden) setInspectorOverlay((v) => !v);
@@ -200,16 +203,16 @@ export default function App() {
             <AgentConsole />
           </ErrorBoundary>
         </div>
-        {source && columns.source > 0 && (
+        {sourcePanels > 0 && columns.source > 0 && (
           <>
             <Splitter
               label="Resize source panel"
               value={columns.source}
               min={LIMITS.sourceMin}
               max={Math.max(LIMITS.sourceMin, workspaceWidth - LIMITS.stageMin - columns.inspector)}
-              onChange={(w) => setPanels({ sourceWidth: w })}
+              onChange={(w) => setPanels({ sourceWidth: Math.round(w / sourcePanels) })}
             />
-            <ErrorBoundary region="source view" resetKey={source.path} onClose={() => st().setSource(null)}>
+            <ErrorBoundary region="source view" resetKey={source?.path} onClose={() => st().setSource(null)}>
               <Suspense fallback={<div className="source" />}>
                 <SourcePanel />
               </Suspense>

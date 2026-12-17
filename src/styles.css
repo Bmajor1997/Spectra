@@ -339,3 +339,19 @@ button { font: inherit; color: inherit; }
 .console__actions .field { padding: 0; font-size: 12px; color: var(--text-2); }
 .console__error { color: var(--error); font-size: 12px; }
 .agents-toggle.is-live { color: var(--champagne); }
+
+/* Source panels: equal-width columns; editing state and on-disk changes. */
+.source-grid { display: grid; gap: 1px; min-width: 0; min-height: 0; background: var(--line); }
+.source-grid > .source, .source-slot { min-width: 0; min-height: 0; }
+.source-slot { display: grid; }
+.source-grid .source { border-left: 0; }
+.mode-pill--edit { color: var(--obsidian); background: var(--champagne); border-color: var(--champagne); }
+.source.is-dirty .source__path { color: var(--champagne); }
+.source__banner {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; font-size: 12.5px;
+  background: #eab30814; border-bottom: 1px solid #eab30840; color: var(--text);
+}
+.source__banner span { flex: 1 1 200px; }
+.source__banner--confirm { background: #f8717114; border-bottom-color: #f8717140; }
+.source__note { padding: 4px 12px; font-size: 12px; color: var(--verified); border-bottom: 1px solid var(--line); }
+.source__note--error { color: var(--error); }

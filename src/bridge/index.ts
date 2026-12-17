@@ -13,6 +13,14 @@ import type {
 /** Agent runs exist only in the desktop shell. */
 abstract class NoAgents {
   readonly canRunAgents: boolean = false;
+  readonly canWrite: boolean = false;
+  async writeSource(): Promise<SourceFile> {
+    throw new Error('Saving needs the Spectra desktop app.');
+  }
+  async sourceVersion(repoId: string, path: string): Promise<string> {
+    return (await this.readSource(repoId, path)).version;
+  }
+  abstract readSource(repoId: string, path: string): Promise<SourceFile>;
   async agentAvailability(): Promise<AgentAvailability[]> {
     return [];
   }
@@ -70,6 +78,13 @@ class TauriBridge implements SpectraBridge {
   }
   readSource(repoId: string, path: string) {
     return this.invoke<SourceFile>('read_source_file', { repoId, path });
+  }
+  readonly canWrite = true;
+  writeSource(repoId: string, path: string, text: string, expectedVersion: string) {
+    return this.invoke<SourceFile>('write_source_file', { repoId, path, text, expectedVersion });
+  }
+  sourceVersion(repoId: string, path: string) {
+    return this.invoke<string>('source_file_version', { repoId, path });
   }
   readonly canRunAgents = true;
   agentAvailability() {
