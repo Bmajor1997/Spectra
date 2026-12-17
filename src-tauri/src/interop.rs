@@ -7,6 +7,9 @@ use std::{
 
 fn execute(root: &Path, program: &str, args: &[&str]) -> Result<String, String> {
     let mut cmd = Command::new(program);
+    cmd.env("GIT_PAGER", "cat")
+        .env("GIT_NO_REPLACE_OBJECTS", "1")
+        .env("GH_NO_UPDATE_NOTIFIER", "1");
     cmd.current_dir(root)
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -77,7 +80,8 @@ fn branch(name: &str) -> Result<(), String> {
 }
 pub fn run(root: &Path, op: &str, value: &str, proof: &str) -> Result<String, String> {
     let git = |args: &[&str]| execute(root, "git", args);
-    if !root.join(".git").exists()
+    if root.canonicalize().map_err(|e| e.to_string())? != root
+        || !root.join(".git").exists()
         || git(&["rev-parse", "--is-inside-work-tree"])?.trim() != "true"
         || !git(&["rev-parse", "--show-prefix"])?.trim().is_empty()
     {
@@ -172,6 +176,22 @@ pub fn run(root: &Path, op: &str, value: &str, proof: &str) -> Result<String, St
             }
             git(&["log", "-1", "--format=%H %an <%ae> %s"])
         }
+        "create" => {
+            path_ok(root, value)?;
+            if value.contains('/')
+                || value.trim() != value
+                || value.ends_with('.')
+                || value.starts_with('.')
+            {
+                return Err("Choose a plain root filename".into());
+            }
+            std::fs::OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .open(root.join(value))
+                .map_err(|e| e.to_string())?;
+            Ok("Empty file created. Rescan to open it.".into())
+        }
         "branch" => {
             branch(value)?;
             git(&["branch", value])
@@ -245,7 +265,8 @@ pub fn run(root: &Path, op: &str, value: &str, proof: &str) -> Result<String, St
             current()?,
             head()?
         )),
-        "prs" | "runs" | "pr" | "patch" | "checks" | "create-pr" | "reviewer" => {
+        "rules" | "comments" | "protection" | "prs" | "runs" | "pr" | "patch" | "checks"
+        | "create-pr" | "reviewer" => {
             let gh = |args: &[&str]| execute(root, "gh", args);
             let url = origin(root, false)?;
             let repo = url
@@ -262,6 +283,8 @@ pub fn run(root: &Path, op: &str, value: &str, proof: &str) -> Result<String, St
                     "{association}\n{}",
                     gh(&["pr", "list", "-R", repo])?
                 )),
+                "rules" => gh(&["api", &format!("repos/{repo}/rules/branches/main")]),
+                "protection" => gh(&["api", &format!("repos/{repo}/branches/main/protection")]),
                 "runs" => gh(&["run", "list", "-R", repo, "--limit", "20"]),
                 "create-pr" => {
                     let b = current()?;
@@ -291,8 +314,15 @@ pub fn run(root: &Path, op: &str, value: &str, proof: &str) -> Result<String, St
                     gh(&["pr", "edit", b.trim(), "-R", repo, "--add-reviewer", value])
                 }
                 _ => {
-                    value.parse::<u64>().map_err(|_| "Enter a PR number")?;
+                    if value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
+                        return Err("Enter a PR number".into());
+                    }
                     match op {
+                        "comments" => gh(&[
+                            "api",
+                            "--paginate",
+                            &format!("repos/{repo}/pulls/{value}/comments?per_page=100"),
+                        ]),
                         "patch" => gh(&["pr", "diff", value, "-R", repo]),
                         "checks" => gh(&[
                             "pr",
@@ -301,7 +331,7 @@ pub fn run(root: &Path, op: &str, value: &str, proof: &str) -> Result<String, St
                             "-R",
                             repo,
                             "--json",
-                            "statusCheckRollup,mergeable,reviewDecision",
+                            "statusCheckRollup,mergeable,reviewDecision,headRefOid,url",
                         ]),
                         _ => gh(&[
                             "pr",
@@ -388,6 +418,7 @@ mod tests {
                 .as_nanos()
         ));
         fs::create_dir(&dir).unwrap();
+        let dir = dir.canonicalize().unwrap();
         let root = dir.join("repo");
         fs::create_dir(&root).unwrap();
         let git = |args: &[&str]| execute(&root, "git", args).unwrap();
@@ -402,6 +433,9 @@ mod tests {
         assert!(call("branch", "-D").is_err());
         assert!(call("force", "main").is_err());
         assert!(call("push-target", "").is_err());
+        call("create", "-literal").unwrap();
+        assert!(call("create", "-literal").is_err());
+        assert!(call("create", "../outside").is_err());
         fs::write(root.join("-literal"), "first").unwrap();
         call("stage", "-literal").unwrap();
         let old = call("review", "").unwrap();

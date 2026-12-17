@@ -108,3 +108,10 @@ Spectra (`src/theme.ts`). They are kept distinct from the Radiant Amber Silk
 and from diagnostic severity colours (error red, warning yellow, resolved
 green). They are not presented as official brand colours; check the
 providers' brand guidelines before distribution.
+
+### Supplemental sessions and interoperability
+
+On the supplemental branch, resume state and transcripts are scoped to the
+worktree root, provider and local slot. Earlier descriptions of a shared
+per-repository transcript apply to the previous version. See [usage, provider
+matrix and verification](INTEROP.md).

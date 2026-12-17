@@ -1,19 +1,42 @@
-import type { AgentKind } from '../bridge';
+import { bridge, type AgentKind } from '../bridge';
 
 interface Provider {
   id: string;
   symbol: string;
   protocol: 'native' | 'acp';
   capabilities: readonly string[];
+  start(repo: string, slot: number, text: string, resume: boolean): Promise<number>;
 }
 
 export class Providers {
   private records = new Map<string, Provider>();
   register(provider: Provider) {
-    if (!/^[a-z][a-z0-9-]*$/.test(provider.id) || this.records.has(provider.id) ||
-        !/^[A-Z]{2,5}$/.test(provider.symbol) ||
-        [...this.records.values()].some(p => p.symbol === provider.symbol)) throw Error('Invalid or duplicate provider');
-    this.records.set(provider.id, Object.freeze({...provider, capabilities: Object.freeze([...provider.capabilities])}));
+    if (
+      !/^[a-z][a-z0-9-]*$/.test(provider.id) ||
+      this.records.has(provider.id) ||
+      !/^[A-Z]{2,5}$/.test(provider.symbol) ||
+      [...this.records.values()].some((p) => p.symbol === provider.symbol)
+    )
+      throw Error('Invalid or duplicate provider');
+    this.records.set(
+      provider.id,
+      Object.freeze({ ...provider, capabilities: Object.freeze([...provider.capabilities]) }),
+    );
+  }
+  private starting = new Set<string>();
+  async dispatch(id: string, repo: string, slot: number, text: string, resume: boolean) {
+    const adapter = this.require(id, 'prompt');
+    if (resume) this.require(id, 'continue');
+    if (!repo || !text.trim() || !Number.isSafeInteger(slot) || slot < 1 || slot > 999)
+      throw Error('Invalid recipient or prompt');
+    const key = JSON.stringify([repo, id, slot]);
+    if (this.starting.has(key)) throw Error('Session already starting');
+    this.starting.add(key);
+    try {
+      return await adapter.start(repo, slot, text, resume);
+    } finally {
+      this.starting.delete(key);
+    }
   }
   require(id: string, capability: string) {
     const item = this.records.get(id);
@@ -22,18 +45,48 @@ export class Providers {
   }
 }
 
-const providers = new Providers();
-for (const [id, symbol] of [['claude-code', 'CL'], ['codex', 'CX']] as const)
-  providers.register({id, symbol, protocol:'native', capabilities:['prompt','stop','continue']});
+export const providers = new Providers();
+for (const [id, symbol] of [
+  ['claude-code', 'CL'],
+  ['codex', 'CX'],
+] as const)
+  providers.register({
+    id,
+    symbol,
+    protocol: 'native',
+    start: (repo, slot, text, resume) => bridge.startAgentRun(repo, id, text, resume, slot),
+    capabilities: ['prompt', 'stop', 'continue'],
+  });
 
 export function participant(agent: AgentKind, slot: number) {
   if (!Number.isSafeInteger(slot) || slot < 1 || slot > 999) throw Error('Invalid session');
-  return providers.require(agent, 'prompt').symbol + '-' + String(slot).padStart(2,'0');
+  return providers.require(agent, 'prompt').symbol + '-' + String(slot).padStart(2, '0');
 }
-export const address = (repo:string, agent:AgentKind, slot:number) => repo + '/' + participant(agent,slot);
+export const address = (repo: string, agent: AgentKind, slot: number) => repo + '/' + participant(agent, slot);
 
-export function overlap(entries:Iterable<[string,{entries:readonly {kind:string;path?:string;text:string;at:number}[]}]>,repo:string,key:string,path:string,at:number){
-  return [...entries].filter(([other,c])=>other!==key && other.startsWith(repo+'/') &&
-    c.entries.some(e=>e.kind==='file' && e.path===path && /^(create|edit|write|delete|saved) /.test(e.text)
-    && Math.abs(at-e.at)<300000)).map(([other])=>other.slice(repo.length+1));
+export function overlap(
+  entries: Iterable<[string, { entries: readonly { kind: string; path?: string; text: string; at: number }[] }]>,
+  repo: string,
+  key: string,
+  path: string,
+  at: number,
+) {
+  return [...entries]
+    .filter(
+      ([other, c]) =>
+        other !== key &&
+        other.startsWith(repo + '/') &&
+        c.entries.some(
+          (e) =>
+            e.kind === 'file' &&
+            e.path === path &&
+            /^(create|edit|write|delete|saved) /.test(e.text) &&
+            Math.abs(at - e.at) < 300000,
+        ),
+    )
+    .map(([other]) => other.slice(repo.length + 1));
+}
+
+export function matchesParticipant(filter: string, identity: string, status: string, assignment = '') {
+  return [identity, status, assignment].join(' ').toLowerCase().includes(filter.trim().toLowerCase());
 }

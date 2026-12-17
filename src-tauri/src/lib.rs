@@ -109,6 +109,7 @@ fn root_of(state: &State<'_, AppState>, repo_id: &RepoId) -> Result<PathBuf, Com
 
 #[tauri::command]
 async fn interoperate(
+    app: AppHandle,
     state: State<'_, AppState>,
     repo_id: RepoId,
     op: String,
@@ -116,7 +117,16 @@ async fn interoperate(
     proof: String,
 ) -> Result<String, CommandError> {
     let root = root_of(&state, &repo_id)?;
-    tauri::async_runtime::spawn_blocking(move || interop::run(&root, &op, &value, &proof))
+    tauri::async_runtime::spawn_blocking(move || {
+        if matches!(op.as_str(),"commit"|"push"|"pull"|"fetch"|"create-pr"|"reviewer"|"switch"|"branch"|"worktree"|"stage"|"unstage"|"code"|"cursor"|"create"){
+            let context=proof.lines().take(3).collect::<Vec<_>>().join(" ");
+            let message=format!("Operation: {op}\nWorktree: {}\nArgument: {value:?}\nContext: {context:?}\n\nContinue only if you trust this worktree and its Git configuration.",root.display());
+            if !app.dialog().message(message).title("Spectra · Confirm local action").buttons(tauri_plugin_dialog::MessageDialogButtons::OkCancel).blocking_show(){
+                return Err("Cancelled".to_owned());
+            }
+        }
+        interop::run(&root, &op, &value, &proof)
+    })
         .await
         .map_err(|_| CommandError::Internal)?
         .map_err(CommandError::Source)

@@ -62,3 +62,20 @@ Nothing listed as ⬜ is presented as functional in the UI. "Ask Claude Code" /
 "Ask Codex" only open the agent console with a draft; Send is disabled when
 that agent's CLI is not found (the console shows "not found") or outside the
 desktop app. Checks and saving need the desktop app and say so.
+
+## Supplemental interoperability branch
+
+This work builds on PR #5 through f55c31b3af29bc58aaa6a66e99497602524536d0.
+It is pending desktop validation. See [interop evidence](INTEROP.md) before enabling
+additional providers or remote writes. No Teams features were added.
+
+| Acceptance criteria | Evidence and remaining gaps |
+|---|---|
+| 1–3 | Registry dispatch and ACP v1 controlled peer tested. Existing native CLI adapters reused. Extra provider process launch, live simultaneous providers and renderer-independent onboarding remain unverified. |
+| 4–6 | Scoped slots, isolated draft and transcript tests, duplicate launch rejection and independent pending dispatch tested. Concurrent real CLI processes and desktop interruption unverified. |
+| 7–8 | Short labels, classification, text filtering, status, assignment excerpt and unread session markers implemented. Filter logic tested. Visual, accessibility, diagnostics and folder synchronization incomplete. |
+| 9–11 | Disposable Git repository verified staging, unstaging, stale review rejection, authored commit, branch creation/switch, dirty refusal and sibling worktree creation. No desktop click-through, hunk controls or worktree removal. |
+| 12–13 | Live read-only probes for PRs, checks, comments, diff and workflow runs. Rules endpoint returned an empty array. Classic protection unavailable. Remote writes and check-to-source navigation unverified. |
+| 14–15 | Launch by validated file path implemented for two editors. No live launch test, extension, selection telemetry, unsaved edit detection in external editors or authenticated editor connection. |
+| 16–17 | Recent write overlap heuristic tested. Dirty switches blocked. Existing draft/version checks retained. No desktop race, semantic or cross-worktree attribution proof. |
+| 18–20 | Limitations documented. Existing core and frontend tests passed. Full desktop regression unverified. Teams excluded. |
