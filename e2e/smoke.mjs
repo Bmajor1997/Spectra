@@ -1,6 +1,6 @@
 // End-to-end smoke test against the browser dev bridge (real repositories,
 // real Rust indexer). Usage:
-//   SPECTRA_DEV_REPOS=... pnpm dev   (in another shell)
+//   SPECTRA_DEV_REPOS=... npm run dev   (in another shell)
 //   node e2e/smoke.mjs [baseUrl] [outDir]
 // Verifies: startup without console errors, WebGL scene renders, search +
 // fly-to, breadcrumb navigation, folder semantic zoom, source view, back
