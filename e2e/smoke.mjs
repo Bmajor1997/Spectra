@@ -1,0 +1,113 @@
+// End-to-end smoke test against the browser dev bridge (real repositories,
+// real Rust indexer). Usage:
+//   SPECTRA_DEV_REPOS=... pnpm dev   (in another shell)
+//   node e2e/smoke.mjs [baseUrl] [outDir]
+// Verifies: startup without console errors, WebGL scene renders, search +
+// fly-to, breadcrumb navigation, folder semantic zoom, source view, back
+// navigation, keyboard overview, and distinct geometry across repositories.
+import { createRequire } from 'node:module';
+// CommonJS resolution so a globally provided Playwright (NODE_PATH) also works.
+const { chromium } = createRequire(import.meta.url)('playwright');
+import fs from 'node:fs';
+import path from 'node:path';
+
+const base = process.argv[2] ?? 'http://127.0.0.1:1420';
+const out = process.argv[3] ?? 'test-results/e2e';
+fs.mkdirSync(out, { recursive: true });
+
+const results = [];
+const check = (name, ok, detail = '') => {
+  results.push({ name, ok, detail });
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  — ${detail}` : ''}`);
+};
+
+const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const page = await browser.newPage({ viewport: { width: 1600, height: 960 }, deviceScaleFactor: 1 });
+const errors = [];
+page.on('pageerror', (e) => errors.push(String(e)));
+page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+
+const repos = await (await fetch(`${base}/__spectra/repos`)).json();
+const signatures = {};
+
+for (const repo of repos) {
+  await page.goto(`${base}/?repo=${repo.id}`);
+  await page.waitForSelector('canvas', { timeout: 20000 });
+  await page.waitForSelector('.statusbar');
+  await page.waitForTimeout(2500); // let ignition animation settle
+  const status = await page.textContent('.statusbar');
+  check(`${repo.name}: renders scene`, /folders/.test(status ?? ''), status?.replace(/\s+/g, ' ').slice(0, 90));
+  // WebGL buffers are not preserved, so analyse a real screenshot instead.
+  const shot = (await page.locator('canvas').screenshot()).toString('base64');
+  const pixels = await page.evaluate(async (b64) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${b64}`;
+    await img.decode();
+    const g = document.createElement('canvas');
+    g.width = 400; g.height = 240;
+    const ctx = g.getContext('2d');
+    ctx.drawImage(img, 0, 0, 400, 240);
+    const d = ctx.getImageData(0, 0, 400, 240).data;
+    let lit = 0, amber = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i] + d[i + 1] + d[i + 2] > 120) lit++;
+      if (d[i] > d[i + 2] + 18 && d[i] > 40) amber++;
+    }
+    return { lit, amber };
+  }, shot);
+  check(`${repo.name}: stars and silk are drawn`, pixels.lit > 5 && pixels.amber > 0, JSON.stringify(pixels));
+  signatures[repo.name] = await (await fetch(`${base}/__spectra/scene?repo=${repo.id}`)).json().then((s) => ({
+    n: s.nodes.length,
+    r: s.stats.radius.toFixed(1),
+    first: s.nodes.slice(1, 4).map((n) => n.pos.map((v) => v.toFixed(1)).join(',')).join('|'),
+  }));
+  await page.screenshot({ path: path.join(out, `${repo.name}-overview.png`) });
+}
+
+const sigs = Object.values(signatures).map((s) => JSON.stringify(s));
+check('distinct geometry per repository', new Set(sigs).size === sigs.length, JSON.stringify(signatures));
+
+// Interaction flow on the Spectra repository itself.
+await page.goto(`${base}/?repo=dev0`);
+await page.waitForSelector('canvas');
+await page.waitForTimeout(1500);
+await page.keyboard.press('/');
+await page.keyboard.type('silk.ts');
+await page.waitForSelector('#search-results li');
+const firstHit = await page.textContent('#search-results li');
+check('search finds file by name', /silk\.ts/.test(firstHit ?? ''), firstHit ?? '');
+await page.keyboard.press('Enter');
+await page.waitForTimeout(2200);
+const crumbs = await page.$$eval('.crumb', (b) => b.map((x) => x.textContent));
+check('fly-to updates breadcrumbs', crumbs.join('/').includes('scene/silk.ts') || crumbs.join('/').includes('silk.ts'), crumbs.join(' / '));
+await page.waitForSelector('.monaco-editor', { timeout: 20000 });
+await page.waitForTimeout(800);
+const code = await page.textContent('.source__body');
+check('selecting a file star opens its source', /Radiant\sAmber\sSilk/.test(code ?? ''), (await page.textContent('.source__path')) ?? '');
+await page.screenshot({ path: path.join(out, 'source-view.png') });
+
+await page.keyboard.press('Escape');
+await page.click('.crumb >> nth=1');
+await page.waitForTimeout(2000);
+const tree = await page.$$eval('.tree__name', (n) => n.map((x) => x.textContent));
+check('folder focus reveals children in navigator', tree.length > 0, tree.slice(0, 6).join(', '));
+await page.screenshot({ path: path.join(out, 'folder-focus.png') });
+
+await page.keyboard.press('Alt+ArrowLeft');
+await page.waitForTimeout(1500);
+const afterBack = await page.$$eval('.crumb', (b) => b.map((x) => x.textContent));
+check('back navigation', afterBack.length >= 2, afterBack.join(' / '));
+await page.keyboard.press('Home');
+await page.waitForTimeout(1800);
+const home = await page.$$eval('.crumb', (b) => b.length);
+check('Home returns to overview', home === 1, String(home));
+
+const fps = await page.textContent('.statusbar');
+check('frame rate is measured', /\d+ fps/.test(fps ?? ''), (fps ?? '').match(/\d+ fps/)?.[0] ?? '');
+
+check('no console or page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
+await browser.close();
+fs.writeFileSync(path.join(out, 'results.json'), JSON.stringify(results, null, 2));
+const failed = results.filter((r) => !r.ok).length;
+console.log(`\n${results.length - failed}/${results.length} checks passed`);
+process.exit(failed ? 1 : 0);

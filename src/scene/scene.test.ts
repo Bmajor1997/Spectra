@@ -1,0 +1,157 @@
+import { describe, expect, it } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Scene, SceneNode } from '../bridge/types';
+import { NavHistory } from './history';
+import { SceneModel, idUnit, starRadius } from './model';
+import { fuzzyScore, search } from './search';
+import { buildSilk, segmentsFor } from './silk';
+
+/** Small synthetic tree used only as unit-test input. */
+function fixture(): Scene {
+  const paths = ['', 'src', 'src/app.tsx', 'src/ui', 'src/ui/star.tsx', 'src/ui/silk.tsx', 'docs', 'docs/guide.md', 'README.md'];
+  const nodes: SceneNode[] = paths.map((p, i) => ({
+    id: i.toString(16).padStart(16, '0'),
+    parent: null,
+    name: p.split('/').pop() || 'repo',
+    path: p,
+    kind: i === 0 ? 'root' : p.includes('.') ? 'file' : 'dir',
+    depth: p ? p.split('/').length : 0,
+    size: 1,
+    files: 0,
+    descendants: 0,
+    children: [],
+    pos: [i * 3, i % 2, 0 - i + 0],
+    changedBelow: 0,
+    isSymlink: false,
+  }));
+  nodes.forEach((n, i) => {
+    if (i === 0) return;
+    const parentPath = n.path.includes('/') ? n.path.slice(0, n.path.lastIndexOf('/')) : '';
+    n.parent = paths.indexOf(parentPath);
+    nodes[n.parent].children.push(i);
+  });
+  nodes[5].change = 'modified';
+  return {
+    schema: 1,
+    repo: { name: 'repo', root: '/r', isGit: true, branch: 'main', head: null, worktrees: [] },
+    nodes,
+    stats: { dirs: 3, files: 5, maxDepth: 3, changed: 1, truncated: false, radius: 30, indexMs: 0, layoutMs: 0 },
+  };
+}
+
+describe('SceneModel', () => {
+  it('computes trails and ancestors', () => {
+    const m = new SceneModel(fixture());
+    expect(m.trail(m.byPath.get('src/ui/star.tsx')!).map((i) => m.nodes[i].path)).toEqual(['', 'src', 'src/ui', 'src/ui/star.tsx']);
+  });
+
+  it('semantic zoom reveals children of the focused folder', () => {
+    const m = new SceneModel(fixture());
+    const ui = m.byPath.get('src/ui')!;
+    const star = m.byPath.get('src/ui/star.tsx')!;
+    const atOverview = m.visibility(0, 3);
+    expect(atOverview[star]).toBe(0);
+    const focused = m.visibility(ui, 3);
+    expect(focused[star]).toBe(1);
+  });
+
+  it('keeps uncommitted changes and their ancestors visible', () => {
+    const m = new SceneModel(fixture());
+    const v = m.visibility(0, 3);
+    expect(v[m.byPath.get('src/ui/silk.tsx')!]).toBe(1);
+    expect(v[m.byPath.get('src/ui')!]).toBe(1);
+  });
+
+  it('star radius is hierarchical and constant per node', () => {
+    const m = new SceneModel(fixture());
+    expect(starRadius(m.nodes[0])).toBeGreaterThan(starRadius(m.nodes[1]));
+    expect(starRadius(m.nodes[1])).toBeGreaterThan(starRadius(m.nodes[2]));
+  });
+
+  it('idUnit is deterministic and in range', () => {
+    expect(idUnit('abc', 1)).toBe(idUnit('abc', 1));
+    expect(idUnit('abc', 1)).not.toBe(idUnit('abc', 2));
+    for (let i = 0; i < 200; i++) {
+      const u = idUnit(i.toString(16), i);
+      expect(u).toBeGreaterThanOrEqual(0);
+      expect(u).toBeLessThan(1);
+    }
+  });
+});
+
+describe('search', () => {
+  it('ranks basename matches above deep path subsequences', () => {
+    const m = new SceneModel(fixture());
+    const hits = search(m.nodes, 'star');
+    expect(m.nodes[hits[0].index].path).toBe('src/ui/star.tsx');
+    expect(fuzzyScore('zz', 'src/app.tsx')).toBeNull();
+    expect(search(m.nodes, '   ')).toEqual([]);
+  });
+});
+
+describe('NavHistory', () => {
+  it('supports back/forward and truncates forward history on push', () => {
+    const h = new NavHistory('');
+    h.push('src');
+    h.push('src/ui');
+    expect(h.back()).toBe('src');
+    expect(h.canForward).toBe(true);
+    h.push('docs');
+    expect(h.canForward).toBe(false);
+    expect(h.back()).toBe('src');
+    expect(h.back()).toBe('');
+    expect(h.back()).toBeNull();
+    h.prune((p) => p !== 'src');
+    expect(h.current).toBe('');
+  });
+});
+
+describe('silk geometry', () => {
+  it('emits one ribbon per connection with consistent buffer sizes', () => {
+    const m = new SceneModel(fixture());
+    const s = buildSilk(m);
+    expect(s.edgeCount).toBe(m.size - 1);
+    const samples = m.nodes.filter((n) => n.parent !== null).reduce((a, n) => a + segmentsFor(n.kind) + 1, 0);
+    expect(s.position.length).toBe(samples * 2 * 3);
+    expect(s.params.length).toBe(samples * 2 * 4);
+    expect(Math.max(...s.index)).toBeLessThan(samples * 2);
+    expect(s.position.every(Number.isFinite)).toBe(true);
+  });
+
+  it('is deterministic and starts/ends exactly at the stars', () => {
+    const m = new SceneModel(fixture());
+    const a = buildSilk(m);
+    const b = buildSilk(m);
+    expect(Array.from(a.position)).toEqual(Array.from(b.position));
+    // First filament (child 1) starts at the root and ends at child 1.
+    expect(Array.from(a.position.slice(0, 3)).map((v) => v + 0)).toEqual(m.nodes[0].pos.map((v) => v + 0));
+    const last = (segmentsFor(m.nodes[1].kind) * 2 + 1) * 3;
+    expect(Array.from(a.position.slice(last, last + 3)).map((v) => +v.toFixed(4))).toEqual(m.nodes[1].pos);
+  });
+});
+
+// Contract test: the scene emitted by the real Rust core must satisfy the
+// invariants the renderer relies on. Skipped when the binary is not built.
+const bin = path.resolve('target/release/spectra-index');
+describe.skipIf(!fs.existsSync(bin))('Rust core contract', () => {
+  it('indexes this repository into a well-formed scene', () => {
+    const scene: Scene = JSON.parse(execFileSync(bin, ['scene', process.cwd()], { maxBuffer: 1 << 28 }).toString());
+    expect(scene.schema).toBe(1);
+    expect(scene.nodes[0].kind).toBe('root');
+    const m = new SceneModel(scene);
+    scene.nodes.forEach((n, i) => {
+      expect(n.id).toMatch(/^[0-9a-f]{16}$/);
+      if (i > 0) {
+        expect(n.parent).not.toBeNull();
+        expect(n.parent!).toBeLessThan(i);
+        expect(scene.nodes[n.parent!].children).toContain(i);
+      }
+      expect(n.pos.every(Number.isFinite)).toBe(true);
+    });
+    expect(m.byPath.get('src/scene/model.ts')).toBeDefined();
+    expect(m.byPath.has('node_modules')).toBe(false);
+    expect(buildSilk(m).edgeCount).toBe(scene.nodes.length - 1);
+  });
+});

@@ -1,0 +1,19 @@
+[package]
+name = "spectra-core"
+description = "Repository discovery, indexing, path security and deterministic spatial layout for Spectra"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+ignore.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[[bin]]
+name = "spectra-index"
+path = "src/bin/spectra-index.rs"

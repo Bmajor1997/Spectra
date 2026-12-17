@@ -1,0 +1,25 @@
+[package]
+name = "spectra"
+description = "Spectra desktop shell"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "spectra_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+spectra-core = { path = "../crates/spectra-core" }
+spectra-agents = { path = "../crates/spectra-agents" }
+
+[dev-dependencies]
+tempfile.workspace = true
