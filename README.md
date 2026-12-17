@@ -60,7 +60,7 @@ for their respective roles. Red is reserved for errors and crashes, not particip
 Keep Radiant Amber Silk and diagnostic severity indicators visually separate from participant
 identity; use explicit diagnostic symbols where severity and identity colors could overlap.
 
-#### Future Spectra Color Assignment Engine
+#### Future Spectra Participant Identity Engine
 
 - Use perceptual color distances (OKLab) to maximize separation between participant colors.
 - Exclude reserved agent and diagnostic colors when assigning additional human colors.
@@ -68,8 +68,12 @@ identity; use explicit diagnostic symbols where severity and identity colors cou
   motion trails and simultaneous comet activity.
 - Simulate common color-vision deficiencies and validate accessibility with non-color identifiers.
 - Preserve stable participant assignments across sessions, with the local-viewer white convention.
-- When distinct colors are exhausted, supplement identity with labels and markers rather than
-  relying on increasingly similar shades. Support teams of any practical size.
+- When distinct colors are exhausted, intentionally reuse human accent colors with stable, distinct
+  identifiers and trail patterns rather than assigning increasingly similar shades.
+- AI sessions of the same provider may share a provider color, with unique session identifiers
+  (for example CL-01 and CL-02). Additional provider colors require accessibility validation.
+- Maintain separate human, provider, session and participant identities; color is not the primary key.
+- Support teams of any practical size, subject to measured rendering and usability limits.
 
 #### Additional participant identifiers
 
@@ -83,6 +87,46 @@ Preserve the established orbital movement, comet appearance, pulsating Stars and
 Silk. The five-color palette is the approved starting design, but perceptual separation must
 still be validated in the actual 3D renderer; color alone is not sufficient for accessibility.
 All of these capabilities are future roadmap items, not implementation instructions.
+
+### Human and AI collaboration across editors
+
+- Support concurrent human developers and multiple independent AI coding sessions, including
+  multiple sessions of the same provider. A representative future test scenario is ten human
+  developers and five AI agents; this is not a capacity limit or verified benchmark.
+- Human developers may use Spectra's native editor or authorized external editor bridges such as
+  VS Code and Cursor; evaluate JetBrains and other editors later. Do not require a single IDE.
+- Share authorized presence, active file, saved changes, test/debug activity and assignment
+  context through explicit collaboration connections. Git history alone cannot establish live
+  remote editing activity. Distinguish saved changes from unsaved edits and inferred activity.
+- Local Git remains the source of truth for code changes; GitHub is the primary remote
+  collaboration integration. Shared workflows may include staging, diffs, commits, branches,
+  worktrees, pushes, pull requests, human/AI reviews and CI/CD status, subject to permissions.
+- Keep agents available across repository switches and independent assignments; preserve session
+  identity, provider approval boundaries and worktree isolation.
+- Detect overlapping file or line edits, incompatible interfaces and cross-worktree changes where
+  evidence permits. Distinguish potential overlaps from confirmed Git merge conflicts; never
+  silently overwrite unsaved edits or automatically merge another participant's work.
+- Proposed visual distinction: human comets use a solid luminous core and smooth dissipating
+  particle trail; AI comets use a subtle secondary orbital particle and slightly segmented
+  particle trail. Validate these treatments for clarity and accessibility before adoption.
+  Preserve the existing orbital motion and avoid adding large avatars or permanent trail lines.
+- Use a collapsible participant panel showing authorized names, human/AI type, provider,
+  session, assignment, repository/worktree and observable activity. Filter by humans, AI,
+  provider, individual participant, active status, repository, folder or associated diagnostics.
+  Apply adaptive density and label management to keep larger teams readable.
+
+### Individual versus Teams boundary
+
+Native source editing, local Git and GitHub operations, optional external editor integration,
+multiple local repositories/worktrees, independent multi-provider AI conversations and local
+participant identification belong to the individual Premium experience. Teams extends these
+capabilities with shared remote human presence, authorized collaborative activity, cross-developer
+conflict detection, organization-wide agent coordination, shared repository views and team
+administration. Do not gate individual multi-agent communication behind Teams.
+
+The future collaboration engine should build on the workspace manager, source control, editor
+bridges, agent manager, participant identity and diagnostics systems without duplicating them.
+These are roadmap design proposals only; no Teams implementation is authorized.
 
 ### Planned team capabilities
 
