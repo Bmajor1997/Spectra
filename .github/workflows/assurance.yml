@@ -71,7 +71,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo test --locked
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo install cargo-audit --locked --version 0.21.2
+          cargo install cargo-audit --locked --version 0.23.0
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo audit
           exit $LASTEXITCODE
