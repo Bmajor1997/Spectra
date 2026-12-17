@@ -38,28 +38,51 @@ a Teams subscription. This roadmap does not authorize implementation.
 - Equal-sized live code panels for concurrent file activity, subject to access and sharing permissions.
 - Support teams of any practical size; do not hard-code a three-developer limit.
 
-### Participant colors
+### Participant colors and scalable identity
 
-| Participant | Proposed comet color |
+Start with five visually distinct human colors, not multiple similar shades of the same hue.
+The initial palette is not a team-size limit.
+
+| Participant | Planned comet color |
 | --- | --- |
-| Primary human developer (local viewer) | White `#FFFFFF` |
-| Additional human developer 1 | Emerald `#34D399` |
-| Additional human developer 2 | Violet `#A78BFA` |
-| Additional human developer 3 | Rose `#F472B6` |
-| Additional human developer 4 | Lime `#A3E635` |
-| Additional human developer 5 | Fuchsia `#E879F9` |
-| Additional human developer 6 | Teal `#2DD4BF` |
-| Additional human developer 7 | Lavender `#C4B5FD` |
-| Claude Code | Orange `#F97316` |
-| Codex | Blue `#3B82F6` |
-| Automated testing agents | Cyan `#22D3EE` |
-| Security agents | Proposed silver `#A8B3C2` |
+| Primary human developer (local viewer) | Pure white `#FFFFFF` |
+| Developer 2 | Emerald green `#00C853` |
+| Developer 3 | Electric violet `#A855F7` |
+| Developer 4 | Hot pink `#FF4081` |
+| Developer 5 | Lemon yellow `#F4FF50` |
+| Claude Code | Vibrant orange `#FF8C00` |
+| Codex | Electric blue `#2979FF` |
+| Automated testing agents | Bright cyan `#00E5FF` |
+| Security agents | Silver `#A8B3C2` |
 
-White is always reserved for the primary human developer in their own view. Other human identities
-should have stable assignments, with a scalable palette and distinct labels or markers when colors
-alone are insufficient. Reserve Claude orange, Codex blue and other agent-role colors; do not assign
-them to additional humans. Keep the amber web and diagnostic severity indicators separate from
-participant identity. Use accessible contrast and non-color identifiers.
+White is reserved for the primary human developer in their own view. Agent colors are reserved
+for their respective roles. Red is reserved for errors and crashes, not participant identity.
+Keep Radiant Amber Silk and diagnostic severity indicators visually separate from participant
+identity; use explicit diagnostic symbols where severity and identity colors could overlap.
+
+#### Future Spectra Color Assignment Engine
+
+- Use perceptual color distances (OKLab) to maximize separation between participant colors.
+- Exclude reserved agent and diagnostic colors when assigning additional human colors.
+- Evaluate contrast and distinguishability against the actual dark scene, including bloom,
+  motion trails and simultaneous comet activity.
+- Simulate common color-vision deficiencies and validate accessibility with non-color identifiers.
+- Preserve stable participant assignments across sessions, with the local-viewer white convention.
+- When distinct colors are exhausted, supplement identity with labels and markers rather than
+  relying on increasingly similar shades. Support teams of any practical size.
+
+#### Additional participant identifiers
+
+- Floating initials or short names for individual developers.
+- Subtle distinct trail patterns as a secondary identifier.
+- Agent symbols to distinguish humans from AI agents.
+- Hover details for full participant identity and authorized activity.
+- Participant filters to reduce visual clutter in large teams.
+
+Preserve the established orbital movement, comet appearance, pulsating Stars and Radiant Amber
+Silk. The five-color palette is the approved starting design, but perceptual separation must
+still be validated in the actual 3D renderer; color alone is not sufficient for accessibility.
+All of these capabilities are future roadmap items, not implementation instructions.
 
 ### Planned team capabilities
 
