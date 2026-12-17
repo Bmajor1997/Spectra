@@ -64,7 +64,7 @@ export function mergeCheck(prev: Problem[], result: CheckEnded, at = Date.now())
     return { ...base, id: problemId(base), at };
   });
   // A stopped or timed-out run proves nothing: keep what was known.
-  if (result.exitCode === null) return { next: prev, cleared: [] };
+  if (result.timedOut || result.exitCode === null || (result.exitCode !== 0 && fresh.length === 0)) return { next: prev, cleared: [] };
   const after = new Set(fresh.map((p) => p.path));
   return { next: [...prev.filter((p) => !mine(p)), ...fresh], cleared: [...before].filter((p) => !after.has(p)) };
 }

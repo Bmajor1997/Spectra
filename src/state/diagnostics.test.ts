@@ -38,6 +38,12 @@ describe('check results', () => {
     ]);
   });
 
+  it('keeps known errors when verification fails before locating files', () => {
+    const list = mergeCheck([], ended('tsc', [diag('a.ts')])).next;
+    expect(mergeCheck(list, ended('tsc', [], 2))).toEqual({ next: list, cleared: [] });
+    expect(mergeCheck(list, ended('tsc', [], 0))).toEqual({ next: [], cleared: ['a.ts'] });
+  });
+
   it('a stopped run proves nothing and keeps what was known', () => {
     const list = mergeCheck([], ended('tsc', [diag('a.ts')])).next;
     const r = mergeCheck(list, ended('tsc', [], null));

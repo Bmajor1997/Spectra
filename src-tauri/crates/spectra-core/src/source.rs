@@ -73,11 +73,14 @@ pub fn read_source(root: &Path, rel: &str) -> Result<SourceFile, SourceError> {
     let size = meta.len();
     let mut buf = Vec::with_capacity(size.min(MAX_DISPLAY_BYTES) as usize);
     std::fs::File::open(&abs)?
-        .take(MAX_DISPLAY_BYTES)
+        .take(MAX_DISPLAY_BYTES + 1)
         .read_to_end(&mut buf)?;
+    // Fingerprint the same overflow byte as source_version, but never display it.
+    let version = fingerprint(&buf);
+    let truncated = size > MAX_DISPLAY_BYTES || buf.len() as u64 > MAX_DISPLAY_BYTES;
+    buf.truncate(MAX_DISPLAY_BYTES as usize);
     let sniff = &buf[..buf.len().min(8192)];
     let binary = sniff.contains(&0);
-    let truncated = size > MAX_DISPLAY_BYTES;
     let path = crate::security::normalize_rel(rel)?;
     let symlink = std::fs::symlink_metadata(root.join(&path))
         .map(|m| m.file_type().is_symlink())
@@ -85,7 +88,7 @@ pub fn read_source(root: &Path, rel: &str) -> Result<SourceFile, SourceError> {
     let utf8 = std::str::from_utf8(&buf).is_ok();
     Ok(SourceFile {
         editable: !binary && !truncated && utf8 && !symlink && !git_data(root, &path, &abs),
-        version: fingerprint(&buf),
+        version,
         path,
         size,
         binary,
@@ -196,6 +199,20 @@ fn create_temp(dir: &Path, name: &str) -> std::io::Result<(PathBuf, std::fs::Fil
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn truncated_preview_matches_polled_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let bytes = vec![b'x'; MAX_DISPLAY_BYTES as usize + 12];
+        std::fs::write(dir.path().join("large"), bytes).unwrap();
+        let preview = read_source(dir.path(), "large").unwrap();
+        assert!(preview.truncated && !preview.editable);
+        assert_eq!(preview.text.len(), MAX_DISPLAY_BYTES as usize);
+        assert_eq!(
+            preview.version,
+            source_version(dir.path(), "large").unwrap()
+        );
+    }
 
     #[test]
     fn reads_text_and_detects_binary() {
