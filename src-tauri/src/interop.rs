@@ -130,7 +130,7 @@ pub fn run(root: &Path, op: &str, value: &str, proof: &str) -> Result<String, St
             path_ok(root, value)?;
             match op {
                 "stage" => git(&["add", "--", value]),
-                "unstage" if head().is_err() => git(&["rm", "--cached", "--", value]),
+                "unstage" if head().is_err() => git(&["rm", "--cached", "--force", "--", value]),
                 "unstage" => git(&["restore", "--staged", "--", value]),
                 "diff" => git(&["diff", "--no-ext-diff", "--no-textconv", "--", value]),
                 "cached" => git(&[
@@ -439,8 +439,10 @@ mod tests {
         fs::write(root.join("-literal"), "first").unwrap();
         call("stage", "-literal").unwrap();
         let old = call("review", "").unwrap();
-        call("unstage", "-literal").unwrap();
         fs::write(root.join("-literal"), "second").unwrap();
+        call("unstage", "-literal").unwrap();
+        assert!(git(&["ls-files", "--stage"]).is_empty());
+        assert_eq!(fs::read_to_string(root.join("-literal")).unwrap(), "second");
         call("stage", "-literal").unwrap();
         assert!(run(&root, "commit", "stale", &old).is_err());
         let token = call("review", "").unwrap();
