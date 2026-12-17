@@ -115,7 +115,7 @@ button { font: inherit; color: inherit; }
 .icon-btn.is-on { color: var(--champagne); }
 /* Narrow windows (small displays, high DPI scaling): drop secondary text first. */
 @media (max-width: 1020px) {
-  .brand__name, .repo-meta .chip__label, .repo-meta .chip--worktrees { display: none; }
+  .repo-meta .chip__label, .repo-meta .chip--worktrees { display: none; }
   .repo-meta .chip { max-width: 150px; }
 }
 @media (max-width: 760px) {
@@ -206,7 +206,6 @@ button { font: inherit; color: inherit; }
   border-top: 1px solid var(--line); background: #0a0c0f;
 }
 .status-amber { color: var(--champagne); }
-.repo-select { background: var(--surface-2); color: var(--text); border: 1px solid var(--line-2); border-radius: 6px; font: inherit; height: 20px; }
 
 /* ---------- Settings ---------- */
 .settings {
@@ -242,3 +241,38 @@ button { font: inherit; color: inherit; }
 .region-error strong { color: var(--error); font-weight: 600; }
 .region-error__detail { color: var(--muted, #8a909c); font-size: 12px; word-break: break-word; }
 .region-error__actions { display: flex; gap: 8px; }
+
+/* ---------- Repository switcher ---------- */
+.switcher { position: relative; flex: 0 1 auto; min-width: 0; }
+.switcher__toggle {
+  display: flex; align-items: center; gap: 9px; height: 30px; max-width: 260px; padding: 0 10px 0 8px;
+  border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--text); cursor: pointer;
+}
+.switcher__toggle:hover, .switcher__toggle[aria-expanded='true'] { background: var(--surface-2); border-color: var(--line-2); }
+.switcher__current { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.switcher__caret { color: var(--text-3); font-size: 10px; }
+.switcher__panel {
+  /* Fixed, not absolute: the top bar clips overflow so it can shrink on narrow windows. */
+  position: fixed; z-index: 70; top: 50px; left: 10px; width: min(440px, calc(100vw - 20px)); max-height: min(560px, calc(100vh - 80px));
+  overflow: auto; display: flex; flex-direction: column; gap: 6px; padding: 10px;
+  background: #101216f7; border: 1px solid var(--line-2); border-radius: var(--radius); box-shadow: 0 18px 40px #000a;
+}
+.switcher__heading { margin: 8px 4px 2px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-3); font-weight: 500; }
+.switcher__list { list-style: none; margin: 0; padding: 0; }
+.switcher__item { display: flex; align-items: center; gap: 2px; border-radius: 7px; }
+.switcher__item:hover { background: #ffffff08; }
+.switcher__item.is-current .switcher__name { color: var(--champagne); }
+.switcher__open {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 6px 8px;
+  border: 0; background: none; color: var(--text); cursor: pointer; text-align: left;
+}
+.switcher__open:disabled { opacity: 0.45; cursor: not-allowed; }
+.switcher__name { font-size: 13px; }
+.switcher__path { font-size: 11px; color: var(--text-3); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.switcher__fav.is-on { color: var(--champagne); }
+.switcher__empty, .switcher__error { margin: 2px 8px; font-size: 12px; color: var(--text-3); }
+.switcher__error { color: var(--error); }
+.switcher__browse { align-self: flex-start; margin: 6px 4px 2px; }
+.welcome__heading { margin: 18px 0 4px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-3); font-weight: 500; }
+.welcome__repo { display: flex; flex-direction: column; align-items: flex-start; height: auto; padding: 6px 12px; min-width: 280px; }
+.welcome__path { font-size: 11px; color: var(--text-3); }

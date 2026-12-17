@@ -132,3 +132,40 @@ describe('source loading', () => {
     expect(useSpectra.getState().source?.file?.text).toBe('from repo b');
   });
 });
+
+describe('per-repository view state', () => {
+  beforeEach(() => {
+    const data = new Map<string, string>();
+    globalThis.localStorage = {
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: (k: string, v: string) => void data.set(k, String(v)),
+      removeItem: (k: string) => void data.delete(k),
+      clear: () => data.clear(),
+      key: (i: number) => [...data.keys()][i] ?? null,
+      get length() {
+        return data.size;
+      },
+    } as Storage;
+  });
+
+  it('restores the selected file when a repository is reopened', () => {
+    useSpectra.getState().setRepository(repo('view1', ['x.ts', 'y.ts']));
+    useSpectra.getState().focusNode(2);
+    useSpectra.getState().setRepository(repo('view2', ['z.ts']));
+    expect(useSpectra.getState().selected).toBeNull();
+    useSpectra.getState().setRepository(repo('view1', ['x.ts', 'y.ts']));
+    expect(useSpectra.getState().selected).toBe(2);
+    expect(useSpectra.getState().focus).toBe(0);
+    expect(useSpectra.getState().camera).toBeNull();
+  });
+
+  it('ignores a remembered path that no longer exists, and corrupt storage', () => {
+    useSpectra.getState().setRepository(repo('view3', ['gone.ts']));
+    useSpectra.getState().focusNode(1);
+    useSpectra.getState().setRepository(repo('view3', ['other.ts']));
+    expect(useSpectra.getState().selected).toBeNull();
+    localStorage.setItem('spectra.view.v1:/view3', '{not json');
+    useSpectra.getState().setRepository(repo('view3', ['other.ts']));
+    expect(useSpectra.getState().focus).toBe(0);
+  });
+});

@@ -1,8 +1,8 @@
-import { DEFAULT_PANELS, type PanelPrefs } from '../ui/layout';
-import { create } from 'zustand';
-import type { OpenedRepository, SourceFile } from '../bridge/types';
-import { NavHistory } from '../scene/history';
-import { SceneModel } from '../scene/model';
+import { DEFAULT_PANELS, type PanelPrefs } from "../ui/layout";
+import { create } from "zustand";
+import type { OpenedRepository, SourceFile } from "../bridge/types";
+import { NavHistory } from "../scene/history";
+import { SceneModel } from "../scene/model";
 
 export interface Preferences {
   reducedMotion: boolean;
@@ -15,10 +15,13 @@ export interface Preferences {
   panels: PanelPrefs;
 }
 
-const PREF_KEY = 'spectra.preferences.v1';
+const PREF_KEY = "spectra.preferences.v1";
 
 function systemReducedMotion(): boolean {
-  return typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  return (
+    typeof matchMedia !== "undefined" &&
+    matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
 }
 
 function loadPrefs(): Preferences {
@@ -35,13 +38,19 @@ function loadPrefs(): Preferences {
     const raw = localStorage.getItem(PREF_KEY);
     if (!raw) return defaults;
     const saved = JSON.parse(raw) as Partial<Preferences>;
-    return { ...defaults, ...saved, panels: { ...DEFAULT_PANELS, ...saved.panels } };
+    return {
+      ...defaults,
+      ...saved,
+      panels: { ...DEFAULT_PANELS, ...saved.panels },
+    };
   } catch {
     return defaults;
   }
 }
 
-type CameraRequest = { kind: 'focus'; index: number; seq: number } | { kind: 'overview'; seq: number };
+type CameraRequest =
+  | { kind: "focus"; index: number; seq: number }
+  | { kind: "overview"; seq: number };
 
 interface SpectraState {
   repoId: string | null;
@@ -72,12 +81,15 @@ interface SpectraState {
   back(): void;
   forward(): void;
   overview(): void;
-  setSource(s: SpectraState['source']): void;
+  setSource(s: SpectraState["source"]): void;
   /**
    * Load a file into the source panel. A result is applied only if the same
    * request is still current (panel not closed, no newer file, same repo).
    */
-  openSource(index: number, read: (repoId: string, path: string) => Promise<SourceFile>): Promise<void>;
+  openSource(
+    index: number,
+    read: (repoId: string, path: string) => Promise<SourceFile>,
+  ): Promise<void>;
   setPrefs(p: Partial<Preferences>): void;
 }
 
@@ -89,6 +101,35 @@ interface SourceView {
   file: SourceFile | null;
   error: string | null;
   loading: boolean;
+}
+
+/** Per-repository view state, keyed by the repository root (like the camera). */
+interface RepoView {
+  focus: string;
+  selected: string | null;
+}
+const viewKey = (root: string) => `spectra.view.v1:${root}`;
+
+function loadView(root: string): RepoView | null {
+  try {
+    const raw = localStorage.getItem(viewKey(root));
+    return raw ? (JSON.parse(raw) as RepoView) : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveView(model: SceneModel, focus: number, selected: number | null) {
+  try {
+    const v: RepoView = {
+      focus: model.nodes[focus]?.path ?? "",
+      selected:
+        selected === null ? null : (model.nodes[selected]?.path ?? null),
+    };
+    localStorage.setItem(viewKey(model.scene.repo.root), JSON.stringify(v));
+  } catch {
+    /* storage unavailable: view state is session-only */
+  }
 }
 
 let seq = 0;
@@ -111,13 +152,22 @@ export const useSpectra = create<SpectraState>((set, get) => ({
 
   setRepository(r) {
     const model = new SceneModel(r.scene);
+    // Restore where the user was in this repository, if those paths still exist.
+    const view = loadView(r.scene.repo.root);
+    const focusIndex = view ? model.byPath.get(view.focus) : undefined;
+    const focus =
+      focusIndex !== undefined && model.nodes[focusIndex].kind !== "file"
+        ? focusIndex
+        : 0;
+    const selectedIndex =
+      view?.selected != null ? model.byPath.get(view.selected) : undefined;
     set({
       repoId: r.repoId,
       model,
-      focus: 0,
-      selected: null,
+      focus,
+      selected: selectedIndex ?? null,
       hovered: null,
-      history: new NavHistory(''),
+      history: new NavHistory(model.nodes[focus].path),
       historyVersion: 0,
       source: null,
       error: null,
@@ -144,12 +194,12 @@ export const useSpectra = create<SpectraState>((set, get) => ({
     const { model, history } = get();
     if (!model) return;
     const n = model.nodes[index];
-    const folder = n.kind === 'file' ? (n.parent ?? 0) : index;
+    const folder = n.kind === "file" ? (n.parent ?? 0) : index;
     if (opts?.record !== false) history?.push(model.nodes[folder].path);
     set((s) => ({
       focus: folder,
       selected: index,
-      camera: { kind: 'focus', index, seq: ++seq },
+      camera: { kind: "focus", index, seq: ++seq },
       historyVersion: s.historyVersion + 1,
     }));
   },
@@ -171,8 +221,13 @@ export const useSpectra = create<SpectraState>((set, get) => ({
   },
   overview() {
     const { history } = get();
-    history?.push('');
-    set((s) => ({ focus: 0, selected: null, camera: { kind: 'overview', seq: ++seq }, historyVersion: s.historyVersion + 1 }));
+    history?.push("");
+    set((s) => ({
+      focus: 0,
+      selected: null,
+      camera: { kind: "overview", seq: ++seq },
+      historyVersion: s.historyVersion + 1,
+    }));
   },
   setSource: (source) => set({ source }),
   async openSource(index, read) {
@@ -187,9 +242,18 @@ export const useSpectra = create<SpectraState>((set, get) => ({
     };
     try {
       const file = await read(repoId, path);
-      if (current()) set({ source: { ...base, file, error: null, loading: false } });
+      if (current())
+        set({ source: { ...base, file, error: null, loading: false } });
     } catch (e) {
-      if (current()) set({ source: { ...base, file: null, error: String((e as Error)?.message ?? e), loading: false } });
+      if (current())
+        set({
+          source: {
+            ...base,
+            file: null,
+            error: String((e as Error)?.message ?? e),
+            loading: false,
+          },
+        });
     }
   },
   setPrefs(p) {
@@ -202,3 +266,14 @@ export const useSpectra = create<SpectraState>((set, get) => ({
     set({ prefs });
   },
 }));
+
+// Remember focus and selection per repository so switching back resumes where the user was.
+useSpectra.subscribe((s, prev) => {
+  if (
+    s.model &&
+    s.model === prev.model &&
+    (s.focus !== prev.focus || s.selected !== prev.selected)
+  ) {
+    saveView(s.model, s.focus, s.selected);
+  }
+});

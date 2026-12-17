@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
-import { bridge, type RepoChoice } from './bridge';
+import { bridge, type LibraryItem, type OpenedRepository } from './bridge';
 import { Viewport } from './render/Viewport';
 import { useSpectra } from './state/store';
 import { ErrorBoundary } from './ui/ErrorBoundary';
@@ -11,27 +11,32 @@ import { TopBar } from './ui/TopBar';
 
 const SourcePanel = lazy(() => import('./ui/SourcePanel'));
 
-function Welcome({ onOpen, error, choices, onChoose }: { onOpen: () => void; error: string | null; choices: RepoChoice[]; onChoose: (id: string) => void }) {
+function Welcome({ onOpen, error, library, onChoose }: { onOpen: () => void; error: string | null; library: LibraryItem[]; onChoose: (key: string) => void }) {
   return (
     <main className="welcome">
       <div className="welcome__mark" aria-hidden="true" />
       <h1>Spectra</h1>
       <p className="welcome__tag">Intelligence in motion.</p>
-      {bridge.kind === 'tauri' && (
+      {bridge.canPick && (
         <button className="btn btn--primary" onClick={onOpen}>
           Open repository…
         </button>
       )}
-      {choices.length > 0 && (
-        <ul className="welcome__list">
-          {choices.map((c) => (
-            <li key={c.id}>
-              <button className="btn" onClick={() => onChoose(c.id)}>
-                {c.name}
-              </button>
-            </li>
-          ))}
-        </ul>
+      {library.length > 0 && (
+        <>
+          <h2 className="welcome__heading">Recent repositories</h2>
+          <ul className="welcome__list">
+            {library.map((c) => (
+              <li key={c.key}>
+                <button className="btn welcome__repo" disabled={!c.available} onClick={() => onChoose(c.key)} title={c.path}>
+                  {c.favorite && <span aria-label="favorite">★ </span>}
+                  {c.name}
+                  <span className="mono welcome__path">{c.available ? c.path : 'folder not found'}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
       {error && <p className="error" role="alert">{error}</p>}
     </main>
@@ -47,7 +52,7 @@ export default function App() {
   const st = useSpectra.getState;
   const [fps, setFps] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [choices, setChoices] = useState<RepoChoice[]>([]);
+  const [library, setLibrary] = useState<LibraryItem[]>([]);
   const panels = useSpectra((s) => s.prefs.panels);
   const setPrefs = useSpectra((s) => s.setPrefs);
   const workspaceRef = useRef<HTMLDivElement>(null);
@@ -67,15 +72,15 @@ export default function App() {
     return () => ro.disconnect();
   }, [model]);
 
-  const run = useCallback(
-    (p: Promise<import('./bridge').OpenedRepository | null>) => st().openRepository(p),
-    [st],
-  );
+  const run = useCallback((p: Promise<OpenedRepository | null>) => st().openRepository(p), [st]);
 
   useEffect(() => {
-    bridge.listRepositories().then(setChoices).catch(() => {});
     run(bridge.openInitial());
   }, [run]);
+  // The welcome screen lists the library; refresh it whenever it is shown.
+  useEffect(() => {
+    if (!model) bridge.listLibrary().then(setLibrary).catch(() => {});
+  }, [model]);
 
   const openSource = useCallback(
     (index: number) => st().openSource(index, (repoId, path) => bridge.readSource(repoId, path)),
@@ -147,8 +152,8 @@ export default function App() {
       <Welcome
         onOpen={() => run(bridge.pickRepository())}
         error={error}
-        choices={choices}
-        onChoose={(id) => run(bridge.openById(id))}
+        library={library}
+        onChoose={(key) => run(bridge.openLibrary(key))}
       />
     );
   }
@@ -171,8 +176,7 @@ export default function App() {
   return (
     <div className={`app${st().prefs.highContrast ? ' app--hc' : ''}`}>
       <TopBar
-        onOpen={() => run(bridge.pickRepository())}
-        canPick={bridge.kind === 'tauri'}
+        onOpenRepository={run}
         inspectorOpen={!inspectorHidden || inspectorOverlay}
         onToggleInspector={toggleInspector}
       />
@@ -225,20 +229,6 @@ export default function App() {
         </span>
         <span className="muted" aria-live="off">{fps ? `${fps.toFixed(0)} fps` : ''}</span>
         <span className="spacer" />
-        {choices.length > 1 && (
-          <select
-            className="repo-select"
-            aria-label="Development repository"
-            value={repoId ?? ''}
-            onChange={(e) => run(bridge.openById(e.target.value))}
-          >
-            {choices.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        )}
         <span className="muted">{bridge.kind === 'dev' ? 'browser dev bridge' : 'desktop'}</span>
         <button className="btn btn--ghost" onClick={() => setSettingsOpen((o) => !o)} aria-expanded={settingsOpen}>
           View

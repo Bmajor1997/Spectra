@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { search } from '../scene/search';
+import type { OpenedRepository } from '../bridge';
 import { useSpectra } from '../state/store';
+import { RepoSwitcher } from './RepoSwitcher';
 
 function Highlight({ text, matches }: { text: string; matches: number[] }) {
   const set = new Set(matches);
@@ -119,13 +121,12 @@ function SearchBox() {
 }
 
 interface TopBarProps {
-  onOpen: () => void;
-  canPick: boolean;
+  onOpenRepository: (p: Promise<OpenedRepository | null>) => void;
   inspectorOpen: boolean;
   onToggleInspector: () => void;
 }
 
-export function TopBar({ onOpen, canPick, inspectorOpen, onToggleInspector }: TopBarProps) {
+export function TopBar({ onOpenRepository, inspectorOpen, onToggleInspector }: TopBarProps) {
   const model = useSpectra((s) => s.model)!;
   const history = useSpectra((s) => s.history);
   useSpectra((s) => s.historyVersion);
@@ -135,10 +136,7 @@ export function TopBar({ onOpen, canPick, inspectorOpen, onToggleInspector }: To
   const { repo } = model.scene;
   return (
     <header className="topbar">
-      <div className="brand" aria-label="Spectra">
-        <span className="brand__mark" aria-hidden="true" />
-        <span className="brand__name">Spectra</span>
-      </div>
+      <RepoSwitcher onOpen={onOpenRepository} />
       <div className="nav-buttons">
         <button className="icon-btn" onClick={back} disabled={!history?.canBack} aria-label="Back (Alt+Left)" title="Back (Alt+←)">
           ‹
@@ -164,11 +162,6 @@ export function TopBar({ onOpen, canPick, inspectorOpen, onToggleInspector }: To
           <span className="chip chip--worktrees" title={repo.worktrees.map((w) => `${w.branch ?? '?'} — ${w.path}`).join('\n')}>
             <span className="chip__label">worktrees</span> {repo.worktrees.length}
           </span>
-        )}
-        {canPick && (
-          <button className="btn" onClick={onOpen}>
-            Open…
-          </button>
         )}
         <button
           className={`icon-btn${inspectorOpen ? ' is-on' : ''}`}

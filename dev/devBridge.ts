@@ -50,7 +50,7 @@ export function spectraDevBridge(): Plugin {
         };
         try {
           if (url.pathname === '/repos') {
-            return send(200, JSON.stringify(repos.map((r, i) => ({ id: `dev${i}`, name: path.basename(r) }))));
+            return send(200, JSON.stringify(repos.map((r, i) => ({ id: `dev${i}`, name: path.basename(r), path: r }))));
           }
           const idx = Number((url.searchParams.get('repo') ?? '').replace(/^dev/, ''));
           const root = repos[idx];

@@ -1,15 +1,13 @@
-import type { OpenedRepository, RepoChoice, Scene, SourceFile, SpectraBridge } from './types';
+import type { LibraryItem, OpenedRepository, Scene, SourceFile, SpectraBridge } from './types';
 
 const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
 class TauriBridge implements SpectraBridge {
   readonly kind = 'tauri' as const;
+  readonly canPick = true;
   private async invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
     const { invoke } = await import('@tauri-apps/api/core');
     return invoke<T>(cmd, args);
-  }
-  async listRepositories(): Promise<RepoChoice[]> {
-    return [];
   }
   private initial: Promise<OpenedRepository | null> | null = null;
   /**
@@ -24,8 +22,20 @@ class TauriBridge implements SpectraBridge {
   pickRepository() {
     return this.invoke<OpenedRepository | null>('pick_repository');
   }
-  async openById(): Promise<OpenedRepository> {
-    throw new Error('Repositories are opened through the native picker in the desktop app');
+  listLibrary() {
+    return this.invoke<LibraryItem[]>('list_library');
+  }
+  openLibrary(key: string) {
+    return this.invoke<OpenedRepository>('open_library_repository', { key });
+  }
+  setFavorite(key: string, favorite: boolean) {
+    return this.invoke<void>('set_repository_favorite', { key, favorite });
+  }
+  forget(key: string) {
+    return this.invoke<void>('forget_repository', { key });
+  }
+  openWorktree(repoId: string, path: string) {
+    return this.invoke<OpenedRepository>('open_worktree', { repoId, path });
   }
   rescan(repoId: string) {
     return this.invoke<Scene>('rescan_repository', { repoId });
@@ -35,30 +45,77 @@ class TauriBridge implements SpectraBridge {
   }
 }
 
+interface DevLibraryState {
+  favorites: string[];
+  forgotten: string[];
+  opened: Record<string, number>;
+}
+
 /** Development-only bridge backed by the Vite middleware in dev/devBridge.ts. */
 class DevBridge implements SpectraBridge {
   readonly kind = 'dev' as const;
+  readonly canPick = false;
+  private static readonly KEY = 'spectra.devLibrary.v1';
   private async get<T>(path: string): Promise<T> {
     const r = await fetch(`/__spectra${path}`);
     const body = await r.json();
     if (!r.ok) throw new Error(body.error ?? r.statusText);
     return body as T;
   }
-  listRepositories() {
-    return this.get<RepoChoice[]>('/repos');
+  private state(): DevLibraryState {
+    try {
+      return { favorites: [], forgotten: [], opened: {}, ...JSON.parse(localStorage.getItem(DevBridge.KEY) ?? '{}') };
+    } catch {
+      return { favorites: [], forgotten: [], opened: {} };
+    }
+  }
+  private save(s: DevLibraryState) {
+    localStorage.setItem(DevBridge.KEY, JSON.stringify(s));
+  }
+  async listLibrary(): Promise<LibraryItem[]> {
+    const s = this.state();
+    const repos = await this.get<{ id: string; name: string; path: string }[]>('/repos');
+    return repos
+      .filter((r) => !s.forgotten.includes(r.id))
+      .map((r) => ({
+        key: r.id,
+        name: r.name,
+        path: r.path,
+        favorite: s.favorites.includes(r.id),
+        lastOpened: s.opened[r.id] ?? 0,
+        available: true,
+      }))
+      .sort((a, b) => Number(b.favorite) - Number(a.favorite) || b.lastOpened - a.lastOpened);
   }
   async openInitial() {
-    const repos = await this.listRepositories();
+    const repos = await this.get<{ id: string; name: string }[]>('/repos');
     const wanted = new URLSearchParams(location.search).get('repo');
     const choice = repos.find((r) => r.name === wanted || r.id === wanted) ?? repos[0];
-    return choice ? this.openById(choice.id) : null;
+    return choice ? this.openLibrary(choice.id) : null;
   }
   async pickRepository() {
     return null;
   }
-  async openById(id: string) {
-    const scene = await this.get<Scene>(`/scene?repo=${encodeURIComponent(id)}`);
-    return { repoId: id, scene };
+  async openLibrary(key: string) {
+    const scene = await this.get<Scene>(`/scene?repo=${encodeURIComponent(key)}`);
+    const s = this.state();
+    s.opened[key] = Math.floor(Date.now() / 1000);
+    s.forgotten = s.forgotten.filter((k) => k !== key);
+    this.save(s);
+    return { repoId: key, scene };
+  }
+  async setFavorite(key: string, favorite: boolean) {
+    const s = this.state();
+    s.favorites = s.favorites.filter((k) => k !== key).concat(favorite ? [key] : []);
+    this.save(s);
+  }
+  async forget(key: string) {
+    const s = this.state();
+    s.forgotten = [...new Set([...s.forgotten, key])];
+    this.save(s);
+  }
+  async openWorktree(): Promise<OpenedRepository> {
+    throw new Error('Opening other worktrees needs the desktop app; add the worktree to SPECTRA_DEV_REPOS to browse it here.');
   }
   rescan(repoId: string) {
     return this.get<Scene>(`/scene?repo=${encodeURIComponent(repoId)}`);
@@ -70,19 +127,29 @@ class DevBridge implements SpectraBridge {
 
 class UnavailableBridge implements SpectraBridge {
   readonly kind = 'tauri' as const;
+  readonly canPick = false;
   private fail(): never {
     throw new Error('Spectra must run inside the desktop shell');
-  }
-  async listRepositories() {
-    return [];
   }
   async openInitial() {
     return null;
   }
+  async listLibrary() {
+    return [];
+  }
   async pickRepository(): Promise<OpenedRepository | null> {
     return this.fail();
   }
-  async openById(): Promise<OpenedRepository> {
+  async openLibrary(): Promise<OpenedRepository> {
+    return this.fail();
+  }
+  async setFavorite(): Promise<void> {
+    return this.fail();
+  }
+  async forget(): Promise<void> {
+    return this.fail();
+  }
+  async openWorktree(): Promise<OpenedRepository> {
     return this.fail();
   }
   async rescan(): Promise<Scene> {

@@ -64,19 +64,34 @@ export interface OpenedRepository {
   scene: Scene;
 }
 
-export interface RepoChoice {
-  id: string;
+/** A repository Spectra has opened before (or, in dev, one it may open). */
+export interface LibraryItem {
+  /** Opaque key; opening goes through the key, never through `path`. */
+  key: string;
   name: string;
+  /** For display only. */
+  path: string;
+  favorite: boolean;
+  /** Unix seconds; 0 if never opened. */
+  lastOpened: number;
+  /** False when the folder has been moved or deleted. */
+  available: boolean;
 }
 
 /** Transport-independent access to the native core. */
 export interface SpectraBridge {
   readonly kind: 'tauri' | 'dev';
-  /** Repositories that can be opened without a picker (dev bridge only). */
-  listRepositories(): Promise<RepoChoice[]>;
+  /** Whether a native folder picker is available. */
+  readonly canPick: boolean;
   openInitial(): Promise<OpenedRepository | null>;
   pickRepository(): Promise<OpenedRepository | null>;
-  openById(id: string): Promise<OpenedRepository>;
+  listLibrary(): Promise<LibraryItem[]>;
+  openLibrary(key: string): Promise<OpenedRepository>;
+  setFavorite(key: string, favorite: boolean): Promise<void>;
+  /** Remove from Spectra's list; the folder itself is never touched. */
+  forget(key: string): Promise<void>;
+  /** Open another git worktree of an open repository. */
+  openWorktree(repoId: string, path: string): Promise<OpenedRepository>;
   rescan(repoId: string): Promise<Scene>;
   readSource(repoId: string, path: string): Promise<SourceFile>;
 }
