@@ -162,6 +162,10 @@ pub fn placement(
 
 // ---------------------------------------------------------------- Tauri glue
 
+fn client_extent(target: u32, outer: u32, inner: u32) -> u32 {
+    target.saturating_sub(outer.saturating_sub(inner)).max(1)
+}
+
 mod glue {
     use super::*;
     use std::path::PathBuf;
@@ -172,6 +176,16 @@ mod glue {
     /// close; plus, while the compact monitor is shown, the geometry to return to.
     #[derive(Default)]
     pub struct WindowMemory(Mutex<Option<SavedWindow>>, Mutex<Option<SavedWindow>>);
+
+    fn client_size<R: Runtime>(w: &WebviewWindow<R>, width: u32, height: u32) -> PhysicalSize<u32> {
+        match (w.outer_size(), w.inner_size()) {
+            (Ok(outer), Ok(inner)) => PhysicalSize::new(
+                client_extent(width, outer.width, inner.width),
+                client_extent(height, outer.height, inner.height),
+            ),
+            _ => PhysicalSize::new(width, height),
+        }
+    }
 
     fn current_display<R: Runtime>(w: &WebviewWindow<R>) -> Option<Display> {
         w.current_monitor()
@@ -205,8 +219,8 @@ mod glue {
                     ((COMPACT_MINIMUM.0 * d.scale).round() as u32).min(r.w),
                     ((COMPACT_MINIMUM.1 * d.scale).round() as u32).min(r.h),
                 );
-                let _ = w.set_min_size(Some(PhysicalSize::new(min.0, min.1)));
-                let _ = w.set_size(PhysicalSize::new(r.w, r.h));
+                let _ = w.set_min_size(Some(client_size(w, min.0, min.1)));
+                let _ = w.set_size(client_size(w, r.w, r.h));
                 let _ = w.set_position(PhysicalPosition::new(r.x, r.y));
             }
             let _ = w.set_always_on_top(always_on_top);
@@ -214,7 +228,7 @@ mod glue {
             drop(normal);
             let _ = w.set_always_on_top(false);
             let (min_w, min_h) = minimum_size(&d);
-            let _ = w.set_min_size(Some(PhysicalSize::new(min_w, min_h)));
+            let _ = w.set_min_size(Some(client_size(w, min_w, min_h)));
             let displays: Vec<Display> = w
                 .available_monitors()
                 .unwrap_or_default()
@@ -222,7 +236,7 @@ mod glue {
                 .map(display)
                 .collect();
             let (rect, maximized) = placement(Some(&saved), &displays, &d);
-            let _ = w.set_size(PhysicalSize::new(rect.w, rect.h));
+            let _ = w.set_size(client_size(w, rect.w, rect.h));
             let _ = w.set_position(PhysicalPosition::new(rect.x, rect.y));
             if maximized {
                 let _ = w.maximize();
@@ -272,8 +286,8 @@ mod glue {
                 .and_then(|b| serde_json::from_slice::<SavedWindow>(&b).ok());
             let (rect, maximized) = placement(saved.as_ref(), &displays, &current);
             let (min_w, min_h) = minimum_size(&current);
-            let _ = w.set_min_size(Some(PhysicalSize::new(min_w, min_h)));
-            let _ = w.set_size(PhysicalSize::new(rect.w, rect.h));
+            let _ = w.set_min_size(Some(client_size(w, min_w, min_h)));
+            let _ = w.set_size(client_size(w, rect.w, rect.h));
             let _ = w.set_position(PhysicalPosition::new(rect.x, rect.y));
             w.state::<WindowMemory>()
                 .0
@@ -363,6 +377,14 @@ mod tests {
             && r.y >= d.work.y
             && r.right() <= d.work.right()
             && r.bottom() <= d.work.bottom()
+    }
+
+    #[test]
+    fn restoring_a_decorated_window_does_not_grow_it() {
+        assert_eq!(client_extent(900, 740, 700), 860);
+        assert_eq!(client_extent(900, 900, 860), 860);
+        assert_eq!(client_extent(900, 740, 740), 900);
+        assert_eq!(client_extent(10, 740, 700), 1);
     }
 
     #[test]
