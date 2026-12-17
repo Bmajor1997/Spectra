@@ -55,4 +55,14 @@ describe('unified conversation', () => {
     expect(c.runs.get(2)?.status).toBe('stopped');
     expect(c.running()).toEqual([]);
   });
+
+  it('keeps an end that arrives before the run is registered', () => {
+    const c = new Conversation();
+    c.end({ runId: 3, repoId: 'r', agent: 'codex', ok: false, detail: 'not signed in' });
+    expect(c.entries).toEqual([]);
+    c.prompt(3, 'r', 'codex', 'Go');
+    expect(c.runs.get(3)?.status).toBe('failed');
+    expect(c.running()).toEqual([]);
+    expect(c.entries.map((e) => e.kind)).toEqual(['prompt', 'error']);
+  });
 });

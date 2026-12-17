@@ -43,6 +43,7 @@ const actorOf = (agent: AgentKind): Actor => (agent === 'claude-code' ? 'claude'
 export const AGENT_NAME: Record<AgentKind, string> = { 'claude-code': 'Claude Code', codex: 'Codex' };
 
 const MAX_ENTRIES = 600;
+const MAX_EARLY = 32;
 
 export class Conversation {
   entries: Entry[] = [];
@@ -52,6 +53,11 @@ export class Conversation {
   private toolFiles = new Map<string, string>();
   /** run → its most recent tool_use id. */
   private pendingTool = new Map<number, string>();
+  /**
+   * Ends that arrived before `prompt` registered their run (an agent that
+   * fails at once can exit before the start call returns).
+   */
+  private early = new Map<number, { e: RunEnded; stopped: boolean }>();
 
   private push(e: Omit<Entry, 'id'>) {
     this.entries.push({ ...e, id: ++this.seq });
@@ -61,6 +67,11 @@ export class Conversation {
   prompt(runId: number, repoId: string, agent: AgentKind, text: string, at = Date.now()) {
     this.runs.set(runId, { runId, repoId, agent, status: 'running', startedAt: at });
     this.push({ at, speaker: 'human', runId, kind: 'prompt', text });
+    const ended = this.early.get(runId);
+    if (ended) {
+      this.early.delete(runId);
+      this.end(ended.e, ended.stopped);
+    }
   }
 
   /** A local event that is not an agent's (e.g. the user saved a file). */
@@ -136,7 +147,12 @@ export class Conversation {
 
   end(e: RunEnded, stopped = false) {
     const run = this.runs.get(e.runId);
-    if (run) run.status = stopped ? 'stopped' : e.ok ? 'done' : 'failed';
+    if (!run) {
+      this.early.set(e.runId, { e, stopped });
+      if (this.early.size > MAX_EARLY) this.early.delete(this.early.keys().next().value as number);
+      return;
+    }
+    run.status = stopped ? 'stopped' : e.ok ? 'done' : 'failed';
     if (!e.ok && e.detail) this.push({ at: Date.now(), speaker: e.agent, runId: e.runId, kind: 'error', text: e.detail, ok: false });
   }
 
