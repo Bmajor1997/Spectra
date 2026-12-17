@@ -21,6 +21,15 @@ class PolicyTests(unittest.TestCase):
             self.assertIn(requirement, workflow)
         self.assertNotIn("actions/checkout@", workflow)
 
+    def test_reconciliation_queue(self):
+        workflow = (ROOT / ".github/workflows/review-readiness.yml").read_text()
+        self.assertNotIn("matrix:", workflow)
+        self.assertNotIn("PR_NUMBER:", workflow)
+        self.assertIn('const pulls = await github.paginate(github.rest.pulls.list, { owner, repo, state: "open", per_page: 100 });', workflow)
+        self.assertIn("for (const pr of pulls)", workflow)
+        self.assertIn("cancel-in-progress: false", workflow)
+        self.assertIn("if (verification_error) throw verification_error", workflow)
+
     def test_shared_head_gate(self):
         workflow = (ROOT / ".github/workflows/review-readiness.yml").read_text()
         self.assertIn("group: review-readiness-repository", workflow)
