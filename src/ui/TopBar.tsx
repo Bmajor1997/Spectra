@@ -11,7 +11,7 @@ function Highlight({ text, matches }: { text: string; matches: number[] }) {
   );
 }
 
-export function Breadcrumbs() {
+function Breadcrumbs() {
   const model = useSpectra((s) => s.model)!;
   const focus = useSpectra((s) => s.focus);
   const selected = useSpectra((s) => s.selected);
@@ -37,7 +37,7 @@ export function Breadcrumbs() {
   );
 }
 
-export function SearchBox() {
+function SearchBox() {
   const model = useSpectra((s) => s.model)!;
   const focusNode = useSpectra((s) => s.focusNode);
   const [q, setQ] = useState('');

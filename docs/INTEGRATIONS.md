@@ -16,7 +16,7 @@ not yet tested against a live agent.
   PostToolUseFailure, Notification, UserPromptSubmit, SessionStart,
   SessionEnd, Stop, StopFailure, SubagentStart/Stop, PermissionRequest,
   PermissionDenied, WorktreeCreate/Remove, FileChanged and others.
-* **Parser:** `crates/spectra-agents/src/claude.rs` — **Verified (unit tests
+* **Parser:** `src-tauri/crates/spectra-agents/src/claude.rs` — **Verified (unit tests
   against schema-shaped payloads); Unverified against a live session.**
 * **Mapping:** `PreToolUse` for Read/Write/Edit/MultiEdit/NotebookEdit/Glob/Grep
   → `FileTouched` (comet destination); Bash → `CommandStarted`; `Stop` →
@@ -43,7 +43,7 @@ not yet tested against a live agent.
   `command_execution`, `file_change` (`changes[].path`, `kind:
   add|delete|update`, `status`), `mcp_tool_call`, `agent_message`,
   `reasoning`, `web_search`, `todo_list`, `error`.
-* **Parser:** `crates/spectra-agents/src/codex.rs` — **Verified (unit tests);
+* **Parser:** `src-tauri/crates/spectra-agents/src/codex.rs` — **Verified (unit tests);
   Unverified against a live Codex process.**
 * **Reasoning items are dropped.** Spectra does not visualise model reasoning.
 * `file_change` only produces `FileTouched` when `status == completed`; a

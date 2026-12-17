@@ -27,6 +27,6 @@ See [`docs/FEATURE_STATUS.md`](docs/FEATURE_STATUS.md) for exactly what works an
 ## Quick start
 
 ```sh
-pnpm install
-pnpm tauri dev
+npm ci
+npm run tauri dev
 ```

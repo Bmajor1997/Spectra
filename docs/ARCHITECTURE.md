@@ -17,7 +17,7 @@ Three.js / React Three Fiber and custom GLSL.
 ┌───────────────────────────────────┼──────────── Tauri shell (src-tauri) ─────────────────────────┐
 │ Registry of user-authorised roots (opaque repoId) · native folder picker · strict CSP · caps     │
 └───────────────────────────────────┼─────────────────────────────────────────────────────────────┘
-┌──────────────────── spectra-core (crates/spectra-core) ───────┐ ┌── spectra-agents ─────────────┐
+┌──────────────────── spectra-core (src-tauri/crates) ───────┐ ┌── spectra-agents ─────────────┐
 │ id       stable 64-bit node identity from relative path        │ │ event    normalised AgentEvent │
 │ rules    default + user include/exclude, .gitignore            │ │          + Provenance          │
 │ index    bounded, symlink-safe repository walk                 │ │ claude   hook payload parser   │

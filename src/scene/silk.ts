@@ -27,7 +27,7 @@ export function segmentsFor(kind: string): number {
   return kind === 'file' ? 10 : 18;
 }
 
-export function filamentWidth(parentDepth: number, childKind: string): number {
+function filamentWidth(parentDepth: number, childKind: string): number {
   if (childKind === 'file') return 0.028;
   return Math.max(0.04, 0.095 * Math.pow(0.78, parentDepth));
 }
@@ -42,7 +42,7 @@ function cubicD(p0: number, p1: number, p2: number, p3: number, t: number) {
 }
 
 /** Control points for the filament ending at `child`. */
-export function controlPoints(model: SceneModel, child: number): number[][] {
+function controlPoints(model: SceneModel, child: number): number[][] {
   const n = model.nodes[child];
   const a = model.nodes[n.parent!].pos;
   const b = n.pos;

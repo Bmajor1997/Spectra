@@ -15,7 +15,7 @@ const registry = new Map<number, HTMLElement>();
 /** Current label indices in priority order (written by LabelOverlay). */
 let priority: number[] = [];
 
-export function useLabelIndices(model: SceneModel | null): number[] {
+function useLabelIndices(model: SceneModel | null): number[] {
   const focus = useSpectra((s) => s.focus);
   const hovered = useSpectra((s) => s.hovered);
   const selected = useSpectra((s) => s.selected);

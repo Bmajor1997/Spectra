@@ -35,7 +35,7 @@ function loadPrefs(): Preferences {
   }
 }
 
-export type CameraRequest = { kind: 'focus'; index: number; seq: number } | { kind: 'overview'; seq: number };
+type CameraRequest = { kind: 'focus'; index: number; seq: number } | { kind: 'overview'; seq: number };
 
 interface SpectraState {
   repoId: string | null;

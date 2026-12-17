@@ -134,7 +134,7 @@ describe('silk geometry', () => {
 
 // Contract test: the scene emitted by the real Rust core must satisfy the
 // invariants the renderer relies on. Skipped when the binary is not built.
-const bin = path.resolve('target/release/spectra-index');
+const bin = path.resolve('src-tauri/target/release/spectra-index');
 describe.skipIf(!fs.existsSync(bin))('Rust core contract', () => {
   it('indexes this repository into a well-formed scene', () => {
     const scene: Scene = JSON.parse(execFileSync(bin, ['scene', process.cwd()], { maxBuffer: 1 << 28 }).toString());

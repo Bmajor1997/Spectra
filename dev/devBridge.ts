@@ -15,10 +15,10 @@ import fs from 'node:fs';
 function binary(root: string): string {
   const exe = process.platform === 'win32' ? 'spectra-index.exe' : 'spectra-index';
   for (const profile of ['release', 'debug']) {
-    const p = path.join(root, 'target', profile, exe);
+    const p = path.join(root, 'src-tauri', 'target', profile, exe);
     if (fs.existsSync(p)) return p;
   }
-  throw new Error('spectra-index not built: run `cargo build --release -p spectra-core --bin spectra-index`');
+  throw new Error('spectra-index not built: run `cargo build --release --manifest-path src-tauri/Cargo.toml -p spectra-core --bin spectra-index`');
 }
 
 function run(bin: string, args: string[]): Promise<string> {

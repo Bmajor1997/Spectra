@@ -1,6 +1,6 @@
 /** Mirrors `spectra_core::scene` (schema 1). */
-export type NodeKind = 'root' | 'dir' | 'file';
-export type ChangeKind = 'modified' | 'added' | 'deleted' | 'renamed' | 'untracked' | 'conflicted';
+type NodeKind = 'root' | 'dir' | 'file';
+type ChangeKind = 'modified' | 'added' | 'deleted' | 'renamed' | 'untracked' | 'conflicted';
 
 export interface SceneNode {
   id: string;
@@ -19,7 +19,7 @@ export interface SceneNode {
   isSymlink: boolean;
 }
 
-export interface Worktree {
+interface Worktree {
   path: string;
   branch: string | null;
   head: string | null;

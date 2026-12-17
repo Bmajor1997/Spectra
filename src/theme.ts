@@ -16,15 +16,3 @@ export const palette = {
   warning: '#EAB308',
   verified: '#22C55E',
 } as const;
-
-export type AgentKind = 'claude-code' | 'codex';
-
-export const agentColor: Record<AgentKind, string> = {
-  'claude-code': palette.claude,
-  codex: palette.codex,
-};
-
-export const agentLabel: Record<AgentKind, string> = {
-  'claude-code': 'Claude Code',
-  codex: 'Codex',
-};

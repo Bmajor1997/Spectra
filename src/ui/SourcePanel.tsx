@@ -52,7 +52,7 @@ const LANG: Record<string, string> = {
   lua: 'lua', r: 'r', graphql: 'graphql', dockerfile: 'dockerfile', vue: 'html',
 };
 
-export function languageFor(path: string): string {
+function languageFor(path: string): string {
   const base = path.split('/').pop()!.toLowerCase();
   if (base === 'dockerfile') return 'dockerfile';
   const ext = base.includes('.') ? base.split('.').pop()! : '';

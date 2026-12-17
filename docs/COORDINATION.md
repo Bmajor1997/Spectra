@@ -1,29 +1,35 @@
 # Coordination with the CI/CD and assurance workstream
 
 Codex owns Spectra's CI/CD, security and engineering-assurance workflows
-(`.github/workflows/**`, branch protection, required checks, scanners).
-This branch intentionally adds **no** workflow files, so nothing here can
-overwrite or weaken that work.
+(`.github/workflows/**`, `assurance/`, rulesets). This codebase is shaped to
+satisfy those gates as written rather than changing them:
 
-## Gates this codebase is ready to run
+* The Cargo workspace root is `src-tauri/`, with `default-members` covering
+  the shell, `spectra-core` and `spectra-agents`, so the native job's plain
+  `cargo clippy/test --locked` in `src-tauri` checks every crate, and
+  `cargo audit` finds `src-tauri/Cargo.lock`.
+* `src-tauri/icons/icon.ico` exists because `tauri-build` needs it on the
+  Windows runner.
+* The root `package.json` provides `lint`, `typecheck`, `test:ci`,
+  `deadcode` (knip) and `build`, with an npm lockfile for `npm ci`.
 
-| Gate | Command | Current result |
-|---|---|---|
-| Rust format | `cargo fmt --all -- --check` | pass |
-| Rust lint | `cargo clippy --workspace --all-targets -- -D warnings` | pass |
-| Rust tests | `cargo test --workspace` | 33 pass |
-| TS typecheck | `pnpm typecheck` | pass |
-| TS unit tests | `pnpm test` | 10 pass |
-| Frontend build | `pnpm build` | pass |
-| E2E smoke | `pnpm e2e` (needs dev server + `spectra-index` built) | 17/17 |
+## One workflow change, for review
 
-Linux CI needs the webkit2gtk packages listed in `DEVELOPMENT.md` to compile
-`src-tauri`; Windows runners need none beyond MSVC.
+`cargo-audit 0.21.2` (as pinned) cannot parse the current RustSec advisory
+database: it fails on CVSS 4.0 entries (e.g. RUSTSEC-2026-0207) before
+scanning anything, so the gate fails for every Rust change. The pin is
+bumped to `0.23.0`, which loads all advisories and reports no
+vulnerabilities for this lockfile. Nothing else in the workflows changed.
 
-## Requests to the assurance workstream
+## Dependency note
 
-* Please include `spectra-core` and `spectra-agents` in dependency and
-  licence scanning; they have no unsafe code.
-* The e2e smoke test needs Chromium with WebGL (SwiftShader is sufficient).
-* If a gate fails on this branch, the expected response is a fix here, not a
-  weakened gate.
+`monaco-editor@0.58.0` pins `dompurify@3.4.17` (GHSA-qm7q-q8h9-jg8q,
+GHSA-hrxw-jjj6-2g2j, high). `package.json` overrides it to the patched
+`^3.5.1`; `npm audit` reports 0 vulnerabilities. Remove the override once
+Monaco ships the fix.
+
+## Known gaps in what CI proves
+
+* The Vitest contract test that runs the real Rust indexer is skipped in CI
+  (the frontend job does not build `spectra-index`).
+* The Playwright e2e smoke test is not part of CI.
