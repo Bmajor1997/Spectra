@@ -32,8 +32,33 @@ pub const MAX_PROMPT: usize = 32_000;
 pub struct Runs {
     next: AtomicU64,
     children: Mutex<HashMap<u64, Arc<Mutex<Child>>>>,
-    /// Conversation to continue, per repository and agent.
-    resume: Arc<Mutex<HashMap<(RepoId, AgentKind, u16), String>>>,
+    /// Conversation to continue, per repository, agent and session.
+    resume: Arc<Mutex<HashMap<(RepoId, AgentKind, u16), Resume>>>,
+}
+
+/// The session to continue, and which conversation it belongs to. "New
+/// conversation" starts a new generation; a run started in an earlier one
+/// (still running when the user reset) can no longer restore its session.
+#[derive(Default, Clone, Debug, PartialEq)]
+struct Resume {
+    generation: u64,
+    session: Option<String>,
+}
+
+impl Resume {
+    fn reset(&mut self) {
+        self.generation += 1;
+        self.session = None;
+    }
+
+    /// Record a run's session, only if the run belongs to this generation.
+    fn record(&mut self, generation: u64, session: String) -> bool {
+        if generation != self.generation {
+            return false;
+        }
+        self.session = Some(session);
+        true
+    }
 }
 
 #[derive(Serialize, Clone)]
@@ -202,7 +227,7 @@ impl Parser {
 impl Runs {
     pub fn forget_conversation(&self, repo: &RepoId, agent: AgentKind, slot: u16) {
         if let Ok(mut m) = self.resume.lock() {
-            m.remove(&(repo.clone(), agent, slot));
+            m.entry((repo.clone(), agent, slot)).or_default().reset();
         }
     }
 
@@ -236,15 +261,14 @@ impl Runs {
                 program(agent)
             )
         })?;
-        let resume = continue_conversation
-            .then(|| {
-                self.resume
-                    .lock()
-                    .ok()?
-                    .get(&(repo_id.clone(), agent, slot))
-                    .cloned()
-            })
-            .flatten();
+        let current = self
+            .resume
+            .lock()
+            .ok()
+            .and_then(|m| m.get(&(repo_id.clone(), agent, slot)).cloned())
+            .unwrap_or_default();
+        let generation = current.generation;
+        let resume = current.session.filter(|_| continue_conversation);
         // Its own process group / tree, so Stop ends the agent's tool subprocesses too.
         let mut child = crate::proc::command(&exe)
             .args(args(agent, &root, resume.as_deref()))
@@ -314,7 +338,9 @@ impl Runs {
                     );
                 }
                 if let (Some(c), Ok(mut m)) = (parser.conversation(), resume_map.lock()) {
-                    m.insert((repo_id.clone(), agent, slot), c);
+                    m.entry((repo_id.clone(), agent, slot))
+                        .or_default()
+                        .record(generation, c);
                 }
             }
             let status = child.lock().ok().and_then(|mut c| c.wait().ok());
@@ -395,6 +421,21 @@ mod tests {
                 assert!(!a.contains(banned), "{a}");
             }
         }
+    }
+
+    #[test]
+    fn a_reset_conversation_is_not_restored_by_a_run_still_going() {
+        let mut r = Resume::default();
+        let before = r.generation;
+        assert!(r.record(before, "s1".into()));
+        r.reset();
+        assert_eq!(r.session, None);
+        // The run started before the reset reports its session again.
+        assert!(!r.record(before, "s1".into()));
+        assert_eq!(r.session, None);
+        // A run started after the reset is recorded.
+        assert!(r.record(r.generation, "s2".into()));
+        assert_eq!(r.session.as_deref(), Some("s2"));
     }
 
     #[test]
