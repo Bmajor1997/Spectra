@@ -96,7 +96,22 @@ jobs:
         working-directory: src-tauri
         run: cargo test --locked --workspace
       - name: Desktop packaging
-        run: npm run tauri -- build --debug
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$RUNNER_OS" in
+            Windows) targets=msi,nsis ;;
+            macOS) targets=app ;;
+            Linux) targets=deb ;;
+            *) exit 1 ;;
+          esac
+          npm run tauri -- build --debug --bundles "$targets"
+          cd src-tauri/target/debug/bundle
+          case "$RUNNER_OS" in
+            Windows) test -s msi/*.msi && test -s nsis/*.exe ;;
+            macOS) test -x macos/*.app/Contents/MacOS/spectra ;;
+            Linux) test -s deb/*.deb ;;
+          esac
   security:
     runs-on: ubuntu-latest
     timeout-minutes: 15
