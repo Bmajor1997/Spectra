@@ -123,6 +123,8 @@ export function Problems() {
   const forgetCommand = useDiagnostics((s) => s.forgetCommand);
   const [command, setCommand] = useState('');
   const [error, setError] = useState<string | null>(null);
+  /** Run whose captured output is shown (also when nothing was located). */
+  const [shown, setShown] = useState<number | null>(null);
   if (!open) return null;
 
   const start = (cmd: string) => {
@@ -200,10 +202,25 @@ export function Problems() {
                         ? 'stopped'
                         : `exit ${r.result.exitCode} · ${r.result.diagnostics.length} located · ${(r.result.durationMs / 1000).toFixed(1)} s`}
                   </span>
+                  <button
+                    className="btn btn--ghost"
+                    onClick={() => setShown(shown === r.runId ? null : r.runId)}
+                    aria-expanded={shown === r.runId}
+                    disabled={!r.result.output}
+                    title={r.result.output ? 'Show what the check printed' : 'The check printed nothing'}
+                  >
+                    Output
+                  </button>
                   <button className="btn btn--ghost" onClick={() => start(r.command)}>
                     Re-run
                   </button>
                 </>
+              )}
+              {r.result && shown === r.runId && (
+                <pre className="problem__output run__output" aria-label={`Output of ${r.command}`}>
+                  {r.result.outputTruncated ? '… (end only)\n' : ''}
+                  {r.result.output}
+                </pre>
               )}
             </li>
           ))}

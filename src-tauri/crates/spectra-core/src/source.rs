@@ -44,7 +44,24 @@ fn fingerprint(bytes: &[u8]) -> String {
 }
 
 fn in_git_dir(rel: &str) -> bool {
-    rel.split('/').any(|c| c == ".git")
+    rel.split('/').any(|c| c.eq_ignore_ascii_case(".git"))
+}
+
+/// Whether `rel` is, or resolves into, Git's own data. The supplied path is
+/// checked, and so is where it really leads: a directory symlink such as
+/// `alias -> .git` must not make `alias/config` writable.
+fn git_data(root: &Path, rel: &str, abs: &Path) -> bool {
+    if in_git_dir(rel) {
+        return true;
+    }
+    let real = root
+        .canonicalize()
+        .ok()
+        .and_then(|r| crate::security::to_rel(&r, abs));
+    match real {
+        Some(r) => in_git_dir(&r),
+        None => true,
+    }
 }
 
 pub fn read_source(root: &Path, rel: &str) -> Result<SourceFile, SourceError> {
@@ -67,7 +84,7 @@ pub fn read_source(root: &Path, rel: &str) -> Result<SourceFile, SourceError> {
         .unwrap_or(true);
     let utf8 = std::str::from_utf8(&buf).is_ok();
     Ok(SourceFile {
-        editable: !binary && !truncated && utf8 && !symlink && !in_git_dir(&path),
+        editable: !binary && !truncated && utf8 && !symlink && !git_data(root, &path, &abs),
         version: fingerprint(&buf),
         path,
         size,
@@ -110,6 +127,9 @@ pub fn write_source(
         return Err(SourceError::NotEditable("larger than 2 MB"));
     }
     let abs = resolve_within(root, &path)?;
+    if git_data(root, &path, &abs) {
+        return Err(SourceError::NotEditable("inside .git"));
+    }
     let link = std::fs::symlink_metadata(root.join(&path))?;
     if link.file_type().is_symlink() {
         return Err(SourceError::NotEditable("symbolic link"));
@@ -243,6 +263,20 @@ mod tests {
             "never creates files"
         );
         assert!(!root.join("new.txt").exists());
+        // A directory symlink into .git does not make Git's data writable.
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(root.join(".git"), root.join("alias")).unwrap();
+            assert!(!read_source(&root, "alias/config").unwrap().editable);
+            assert!(matches!(
+                write_source(&root, "alias/config", "y", &v("alias/config")),
+                Err(SourceError::NotEditable(_))
+            ));
+            assert_eq!(
+                std::fs::read_to_string(root.join(".git/config")).unwrap(),
+                "x"
+            );
+        }
         #[cfg(unix)]
         {
             std::fs::write(root.join("real.txt"), "r").unwrap();
