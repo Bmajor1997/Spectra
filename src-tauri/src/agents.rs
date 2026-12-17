@@ -226,6 +226,25 @@ impl Parser {
     }
 }
 
+fn stderr_tail(mut stream: impl Read) -> String {
+    let mut end = std::collections::VecDeque::new();
+    let mut chunk = [0u8; 4096];
+    while let Ok(n) = stream.read(&mut chunk) {
+        if n == 0 {
+            break;
+        }
+        end.extend(&chunk[..n]);
+        let excess = end.len().saturating_sub(800 * 4);
+        end.drain(..excess);
+    }
+    let text = String::from_utf8_lossy(end.make_contiguous());
+    text.chars()
+        .skip(text.chars().count().saturating_sub(800))
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
 impl Runs {
     pub fn forget_conversation(&self, repo: &RepoId, agent: AgentKind, slot: u16) {
         if let Ok(mut m) = self.resume.lock() {
@@ -282,7 +301,8 @@ impl Runs {
             .map_err(|e| format!("could not start {}: {e}", program(agent)))?;
         let mut stdin = child.stdin.take().ok_or("no stdin")?;
         let stdout = child.stdout.take().ok_or("no stdout")?;
-        let mut stderr = child.stderr.take().ok_or("no stderr")?;
+        let stderr = child.stderr.take().ok_or("no stderr")?;
+        let err_tail = std::thread::spawn(move || stderr_tail(stderr));
         stdin
             .write_all(prompt.as_bytes())
             .and_then(|_| stdin.flush())
@@ -295,22 +315,6 @@ impl Runs {
             .lock()
             .map_err(|_| "internal error")?
             .insert(run_id, child.clone());
-
-        // Keep only the tail of stderr, for a failure message.
-        let err_tail = std::thread::spawn(move || {
-            let mut buf = Vec::new();
-            let _ = stderr.read_to_end(&mut buf);
-            let s = String::from_utf8_lossy(&buf);
-            let tail: String = s
-                .chars()
-                .rev()
-                .take(800)
-                .collect::<Vec<_>>()
-                .into_iter()
-                .rev()
-                .collect();
-            tail.trim().to_string()
-        });
 
         let resume_map = self.resume.clone();
         std::thread::spawn(move || {
@@ -392,6 +396,14 @@ fn app_runs(app: &AppHandle) -> Option<tauri::State<'_, Runs>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_stderr_retains_only_the_last_characters() {
+        let text = format!("{}final", "🟢".repeat(100_000));
+        let end = stderr_tail(text.as_bytes());
+        assert_eq!(end.chars().count(), 800);
+        assert!(end.ends_with("final"));
+    }
 
     #[test]
     fn arguments_never_carry_the_prompt_or_overrides() {
