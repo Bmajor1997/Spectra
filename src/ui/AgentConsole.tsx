@@ -66,7 +66,10 @@ export function AgentConsole() {
     setError(null);
     try {
       await send(agent, draft, cont);
-      setDraft('');
+      const latest = useAgents.getState();
+      if (latest.draft === draft && latest.agent === agent && latest.draftSeq === prefill && useSpectra.getState().repoId === repoId) {
+        setDraft('');
+      }
     } catch (e) {
       setError(String((e as Error).message ?? e));
     } finally {
