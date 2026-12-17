@@ -1,4 +1,5 @@
 import { DEFAULT_PANELS, type PanelPrefs } from '../ui/layout';
+import { isOperating, type Operating } from '../ui/operating';
 import { create } from 'zustand';
 import type { OpenedRepository, SourceFile } from '../bridge/types';
 import { NavHistory } from '../scene/history';
@@ -17,6 +18,10 @@ export interface Preferences {
   panels: PanelPrefs;
   /** How many stars the overview shows before folders must be opened. */
   density: Density;
+  /** Overall application layout (see ui/operating.ts). */
+  operating: Operating;
+  /** Keep the compact monitor above other windows (user-controlled; compact only). */
+  alwaysOnTop: boolean;
 }
 
 const PREF_KEY = 'spectra.preferences.v1';
@@ -35,12 +40,19 @@ function loadPrefs(): Preferences {
     pauseAnimation: false,
     panels: DEFAULT_PANELS,
     density: 'balanced',
+    operating: 'workspace',
+    alwaysOnTop: false,
   };
   try {
     const raw = localStorage.getItem(PREF_KEY);
     if (!raw) return defaults;
     const saved = JSON.parse(raw) as Partial<Preferences>;
-    return { ...defaults, ...saved, panels: { ...DEFAULT_PANELS, ...saved.panels } };
+    return {
+      ...defaults,
+      ...saved,
+      panels: { ...DEFAULT_PANELS, ...saved.panels },
+      operating: isOperating(saved.operating) ? saved.operating : defaults.operating,
+    };
   } catch {
     return defaults;
   }

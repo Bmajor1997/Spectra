@@ -145,6 +145,13 @@ fn run_check(
         .map_err(CommandError::Check)
 }
 
+/// Switch the main window to or from the compact activity monitor. Native,
+/// so the webview needs no window-sizing or always-on-top permissions.
+#[tauri::command]
+fn set_compact_window(window: tauri::WebviewWindow, compact: bool, always_on_top: bool) {
+    window_geometry::set_compact(&window, compact, always_on_top);
+}
+
 #[tauri::command]
 fn stop_check(checks: State<'_, checks::Checks>, run_id: u64) -> bool {
     checks.stop(run_id)
@@ -380,7 +387,8 @@ pub fn run() {
             write_source_file,
             source_file_version,
             run_check,
-            stop_check
+            stop_check,
+            set_compact_window
         ])
         .manage(agents::Runs::default())
         .manage(checks::Checks::default())

@@ -122,6 +122,29 @@ pub fn restore_rect(saved: &SavedWindow, displays: &[Display]) -> Option<Rect> {
     Some(Rect { x, y, w, h })
 }
 
+/// Compact activity monitor size and its minimum, in logical pixels.
+pub const COMPACT: (f64, f64) = (420.0, 560.0);
+pub const COMPACT_MINIMUM: (f64, f64) = (300.0, 320.0);
+/// Gap between a compact window and the edge of the work area (logical).
+const COMPACT_MARGIN: f64 = 16.0;
+
+/// The compact window: a small monitor in the top-right corner of the work
+/// area, never larger than the work area.
+pub fn compact_rect(display: &Display) -> Rect {
+    let work = display.work;
+    let margin = (COMPACT_MARGIN * display.scale).round() as u32;
+    let w =
+        ((COMPACT.0 * display.scale).round() as u32).min(work.w.saturating_sub(2 * margin).max(1));
+    let h =
+        ((COMPACT.1 * display.scale).round() as u32).min(work.h.saturating_sub(2 * margin).max(1));
+    Rect {
+        x: (work.right() - (w + margin.min(work.w - w)) as i64) as i32,
+        y: work.y + margin.min(work.h - h) as i32,
+        w,
+        h,
+    }
+}
+
 /// Placement for this run: a valid remembered window, else a fitted first-run
 /// window on `current` (the monitor the window would open on).
 pub fn placement(
@@ -145,9 +168,67 @@ mod glue {
     use std::sync::Mutex;
     use tauri::{Manager, PhysicalPosition, PhysicalSize, Runtime, WebviewWindow, WindowEvent};
 
-    /// Last known non-maximized geometry, updated on move/resize, written on close.
+    /// Last known non-maximized geometry, updated on move/resize, written on
+    /// close; plus, while the compact monitor is shown, the geometry to return to.
     #[derive(Default)]
-    pub struct WindowMemory(Mutex<Option<SavedWindow>>);
+    pub struct WindowMemory(Mutex<Option<SavedWindow>>, Mutex<Option<SavedWindow>>);
+
+    fn current_display<R: Runtime>(w: &WebviewWindow<R>) -> Option<Display> {
+        w.current_monitor()
+            .ok()
+            .flatten()
+            .or_else(|| w.primary_monitor().ok().flatten())
+            .map(|m| display(&m))
+    }
+
+    /// Enter or leave the compact activity monitor. While compact, the normal
+    /// geometry is kept (and is what is saved on close); leaving restores it.
+    /// Always-on-top applies only in compact mode and only when the user
+    /// turned it on.
+    pub fn set_compact<R: Runtime>(w: &WebviewWindow<R>, compact: bool, always_on_top: bool) {
+        let mem = w.state::<WindowMemory>();
+        let Some(d) = current_display(w) else { return };
+        let mut normal = match mem.1.lock() {
+            Ok(n) => n,
+            Err(_) => return,
+        };
+        if compact {
+            if normal.is_none() {
+                *normal = mem.0.lock().ok().and_then(|m| *m).or(Some(SavedWindow {
+                    rect: initial_rect(&d),
+                    maximized: false,
+                }));
+                drop(normal);
+                let _ = w.unmaximize();
+                let r = compact_rect(&d);
+                let min = (
+                    ((COMPACT_MINIMUM.0 * d.scale).round() as u32).min(r.w),
+                    ((COMPACT_MINIMUM.1 * d.scale).round() as u32).min(r.h),
+                );
+                let _ = w.set_min_size(Some(PhysicalSize::new(min.0, min.1)));
+                let _ = w.set_size(PhysicalSize::new(r.w, r.h));
+                let _ = w.set_position(PhysicalPosition::new(r.x, r.y));
+            }
+            let _ = w.set_always_on_top(always_on_top);
+        } else if let Some(saved) = normal.take() {
+            drop(normal);
+            let _ = w.set_always_on_top(false);
+            let (min_w, min_h) = minimum_size(&d);
+            let _ = w.set_min_size(Some(PhysicalSize::new(min_w, min_h)));
+            let displays: Vec<Display> = w
+                .available_monitors()
+                .unwrap_or_default()
+                .iter()
+                .map(display)
+                .collect();
+            let (rect, maximized) = placement(Some(&saved), &displays, &d);
+            let _ = w.set_size(PhysicalSize::new(rect.w, rect.h));
+            let _ = w.set_position(PhysicalPosition::new(rect.x, rect.y));
+            if maximized {
+                let _ = w.maximize();
+            }
+        }
+    }
 
     fn store_path<R: Runtime>(w: &WebviewWindow<R>) -> Option<PathBuf> {
         w.app_handle()
@@ -220,6 +301,10 @@ mod glue {
                     return;
                 }
                 let mem = win.state::<WindowMemory>();
+                // The compact monitor's geometry is not the window to restore.
+                if mem.1.lock().map(|n| n.is_some()).unwrap_or(false) {
+                    return;
+                }
                 let Ok(mut m) = mem.0.lock() else { return };
                 if maximized {
                     if let Some(s) = m.as_mut() {
@@ -253,7 +338,7 @@ mod glue {
     }
 }
 
-pub use glue::{apply, on_event, WindowMemory};
+pub use glue::{apply, on_event, set_compact, WindowMemory};
 
 #[cfg(test)]
 mod tests {
@@ -278,6 +363,29 @@ mod tests {
             && r.y >= d.work.y
             && r.right() <= d.work.right()
             && r.bottom() <= d.work.bottom()
+    }
+
+    #[test]
+    fn compact_window_fits_in_the_top_right_corner() {
+        for (w, h) in [(1280, 720), (1920, 1080), (3840, 2160)] {
+            for scale in [1.0, 1.5, 2.0] {
+                let d = monitor(w, h, scale);
+                let r = compact_rect(&d);
+                assert!(inside(&r, &d), "{w}x{h}@{scale}: {r:?}");
+                assert_eq!(r.right(), d.work.right() - (16.0 * scale).round() as i64);
+            }
+        }
+        // A tiny work area: still inside.
+        let tiny = Display {
+            work: Rect {
+                x: 0,
+                y: 0,
+                w: 300,
+                h: 200,
+            },
+            scale: 1.0,
+        };
+        assert!(inside(&compact_rect(&tiny), &tiny));
     }
 
     /// The target matrix from the stabilization brief: resolutions × Windows scaling.

@@ -11,6 +11,9 @@ import { AgentConsole } from './ui/AgentConsole';
 import { Problems } from './ui/Problems';
 import { connectDiagnostics, useDiagnostics } from './state/diagnostics';
 import { ModeSwitch } from './ui/ModeSwitch';
+import { OperatingSwitch } from './ui/OperatingSwitch';
+import { surfaces } from './ui/operating';
+import { Ticker } from './ui/Ticker';
 import { Settings } from './ui/Settings';
 import { TopBar } from './ui/TopBar';
 
@@ -79,6 +82,22 @@ export default function App() {
     return `${list.filter((p) => p.severity === 'error').length}/${list.filter((p) => p.severity === 'warning').length}`;
   });
   const checking = useDiagnostics((s) => (repoId ? (s.runs.get(repoId) ?? []).some((r) => r.result === null) : false));
+  // Operating mode: which surfaces show. Hidden ones stay mounted.
+  const operating = useSpectra((s) => s.prefs.operating);
+  const alwaysOnTop = useSpectra((s) => s.prefs.alwaysOnTop);
+  const surf = surfaces(operating);
+  useEffect(() => {
+    void bridge.setCompactWindow(operating === 'compact', alwaysOnTop).catch(() => {});
+  }, [operating, alwaysOnTop]);
+  const previousOp = useRef(operating);
+  useEffect(() => {
+    // Entering Focus brings agents and diagnostics forward (once; the user can close them).
+    if (operating === 'focus' && previousOp.current !== 'focus') {
+      setConsole(true);
+      setProblems(true);
+    }
+    previousOp.current = operating;
+  }, [operating, setConsole, setProblems]);
   const setPanels = useCallback(
     (p: Partial<typeof panels>) => setPrefs({ panels: { ...st().prefs.panels, ...p } }),
     [setPrefs, st],
@@ -183,7 +202,12 @@ export default function App() {
   const { stats } = model.scene;
   // Each open file gets the preferred source width; the resolver shrinks them together if needed.
   const sourcePanels = beside.length + (source ? 1 : 0);
-  const columns = resolveColumns(workspaceWidth, { ...panels, sourceWidth: panels.sourceWidth * Math.max(1, sourcePanels) }, sourcePanels > 0);
+  const columns = resolveColumns(
+    workspaceWidth,
+    { ...panels, inspectorCollapsed: panels.inspectorCollapsed || !surf.inspector, sourceWidth: panels.sourceWidth * Math.max(1, sourcePanels) },
+    sourcePanels > 0 && surf.source,
+  );
+  const showSource = sourcePanels > 0 && columns.source > 0;
   const inspectorHidden = columns.inspector === 0;
   const toggleInspector = () => {
     if (columns.inspectorAutoHidden) setInspectorOverlay((v) => !v);
@@ -198,14 +222,15 @@ export default function App() {
     </ErrorBoundary>
   );
   return (
-    <div className={`app${st().prefs.highContrast ? ' app--hc' : ''}`}>
+    <div className={`app app--op-${operating}${st().prefs.highContrast ? ' app--hc' : ''}`}>
       <TopBar
+        tools={surf.topbarTools}
         onOpenRepository={run}
         inspectorOpen={!inspectorHidden || inspectorOverlay}
         onToggleInspector={toggleInspector}
       />
       <div ref={workspaceRef} className="workspace" style={{ gridTemplateColumns: gridTemplate(columns) }}>
-        <div className="stage">
+        <div className={`stage${surf.overlays ? '' : ' stage--bare'}${consoleOpen && problemsOpen ? ' stage--both' : ''}`}>
           <ErrorBoundary region="3D view" resetKey={repoId}>
             <Viewport key={repoId} model={model} onFps={setFps} />
           </ErrorBoundary>
@@ -217,21 +242,27 @@ export default function App() {
           <ErrorBoundary region="problems" onClose={() => setProblems(false)}>
             <Problems />
           </ErrorBoundary>
+          {surf.ticker && <Ticker />}
         </div>
-        {sourcePanels > 0 && columns.source > 0 && (
+        {sourcePanels > 0 && (
           <>
-            <Splitter
-              label="Resize source panel"
-              value={columns.source}
-              min={LIMITS.sourceMin}
-              max={Math.max(LIMITS.sourceMin, workspaceWidth - LIMITS.stageMin - columns.inspector)}
-              onChange={(w) => setPanels({ sourceWidth: Math.round(w / sourcePanels) })}
-            />
-            <ErrorBoundary region="source view" resetKey={source?.path} onClose={() => st().setSource(null)}>
-              <Suspense fallback={<div className="source" />}>
-                <SourcePanel />
-              </Suspense>
-            </ErrorBoundary>
+            {showSource && (
+              <Splitter
+                label="Resize source panel"
+                value={columns.source}
+                min={LIMITS.sourceMin}
+                max={Math.max(LIMITS.sourceMin, workspaceWidth - LIMITS.stageMin - columns.inspector)}
+                onChange={(w) => setPanels({ sourceWidth: Math.round(w / sourcePanels) })}
+              />
+            )}
+            {/* Kept mounted while hidden (other operating modes), so unsaved edits survive. */}
+            <div className="source-col" style={showSource ? undefined : { display: 'none' }}>
+              <ErrorBoundary region="source view" resetKey={source?.path} onClose={() => st().setSource(null)}>
+                <Suspense fallback={<div className="source" />}>
+                  <SourcePanel />
+                </Suspense>
+              </ErrorBoundary>
+            </div>
           </>
         )}
         {columns.inspector > 0 && (
@@ -246,18 +277,22 @@ export default function App() {
             {inspector}
           </>
         )}
-        {inspectorHidden && inspectorOverlay && <div className="inspector-overlay">{inspector}</div>}
+        {inspectorHidden && inspectorOverlay && surf.topbarTools && <div className="inspector-overlay">{inspector}</div>}
       </div>
       <footer className="statusbar" aria-label="Status">
-        <span>
-          {stats.dirs} folders · {stats.files} files · depth {stats.maxDepth}
-          {stats.truncated && ' · truncated'}
-        </span>
-        {stats.changed > 0 && <span className="status-amber">{stats.changed} uncommitted</span>}
-        <span className="muted">
-          index {stats.indexMs.toFixed(0)} ms · layout {stats.layoutMs.toFixed(0)} ms
-        </span>
-        <span className="muted" aria-live="off">{fps ? `${fps.toFixed(0)} fps` : ''}</span>
+        {surf.statusDetails && (
+          <>
+            <span>
+              {stats.dirs} folders · {stats.files} files · depth {stats.maxDepth}
+              {stats.truncated && ' · truncated'}
+            </span>
+            {stats.changed > 0 && <span className="status-amber">{stats.changed} uncommitted</span>}
+            <span className="muted">
+              index {stats.indexMs.toFixed(0)} ms · layout {stats.layoutMs.toFixed(0)} ms
+            </span>
+            <span className="muted" aria-live="off">{fps ? `${fps.toFixed(0)} fps` : ''}</span>
+          </>
+        )}
         <span className="spacer" />
         <button
           className={`btn btn--ghost problems-toggle${checking ? ' is-live' : ''}`}
@@ -272,8 +307,9 @@ export default function App() {
         <button className={`btn btn--ghost agents-toggle${runningAgents ? ' is-live' : ''}`} onClick={() => setConsole(!consoleOpen)} aria-expanded={consoleOpen}>
           Agents{runningAgents ? ` · ${runningAgents} working` : ''}
         </button>
-        <ModeSwitch />
-        <span className="muted">{bridge.kind === 'dev' ? 'browser dev bridge' : 'desktop'}</span>
+        {surf.statusDetails && <ModeSwitch />}
+        <OperatingSwitch />
+        {surf.statusDetails && <span className="muted">{bridge.kind === 'dev' ? 'browser dev bridge' : 'desktop'}</span>}
         <button className="btn btn--ghost" onClick={() => setSettingsOpen((o) => !o)} aria-expanded={settingsOpen}>
           View
         </button>

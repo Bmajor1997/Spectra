@@ -394,3 +394,21 @@ button { font: inherit; color: inherit; }
 /* Highlighted source location after navigating from a problem. */
 .source-reveal-line { background: #ef44441f; }
 .source-reveal-glyph { background: var(--error); width: 3px !important; margin-left: 3px; }
+
+/* Operating modes (ui/operating.ts): hidden surfaces stay mounted. */
+.source-col { display: grid; min-width: 0; min-height: 0; }
+.stage--bare .console, .stage--bare .problems { display: none; }
+.app--op-ambient .statusbar, .app--op-compact .statusbar { gap: 10px; }
+.app--op-compact .topbar .nav-buttons { display: none; }
+.op-select { height: 26px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--surface); color: var(--text); font: inherit; font-size: 12px; }
+.ticker {
+  position: absolute; z-index: 20; left: 8px; right: 8px; bottom: 8px; padding: 8px 10px; display: grid; gap: 4px;
+  background: #0e1014e0; border: 1px solid var(--line-2); border-radius: var(--radius);
+}
+.ticker__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+.ticker .entry { grid-template-columns: 72px 1fr; font-size: 12px; }
+.ticker .entry__text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Agent console and problems open together: one above the other. */
+.stage--both .problems { top: 12px; bottom: auto; max-height: calc(50% - 18px); }
+.stage--both .console { max-height: calc(50% - 18px); }
+.segmented__caption { align-self: center; padding: 0 6px 0 4px; font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3); }

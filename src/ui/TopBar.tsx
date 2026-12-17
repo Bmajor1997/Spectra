@@ -121,12 +121,14 @@ function SearchBox() {
 }
 
 interface TopBarProps {
+  /** Search, branch chips and the inspector toggle (hidden in Ambient and Compact). */
+  tools: boolean;
   onOpenRepository: (p: Promise<OpenedRepository | null>) => void;
   inspectorOpen: boolean;
   onToggleInspector: () => void;
 }
 
-export function TopBar({ onOpenRepository, inspectorOpen, onToggleInspector }: TopBarProps) {
+export function TopBar({ tools, onOpenRepository, inspectorOpen, onToggleInspector }: TopBarProps) {
   const model = useSpectra((s) => s.model)!;
   const history = useSpectra((s) => s.history);
   useSpectra((s) => s.historyVersion);
@@ -149,30 +151,32 @@ export function TopBar({ onOpenRepository, inspectorOpen, onToggleInspector }: T
         </button>
       </div>
       <Breadcrumbs />
-      <SearchBox />
-      <div className="repo-meta">
-        {repo.isGit ? (
-          <span className="chip" title={repo.head ?? ''}>
-            <span className="chip__label">branch</span> {repo.branch ?? 'detached'}
-          </span>
-        ) : (
-          <span className="chip chip--muted">not a git repository</span>
-        )}
-        {repo.worktrees.length > 1 && (
-          <span className="chip chip--worktrees" title={repo.worktrees.map((w) => `${w.branch ?? '?'} — ${w.path}`).join('\n')}>
-            <span className="chip__label">worktrees</span> {repo.worktrees.length}
-          </span>
-        )}
-        <button
-          className={`icon-btn${inspectorOpen ? ' is-on' : ''}`}
-          onClick={onToggleInspector}
-          aria-pressed={inspectorOpen}
-          aria-label={inspectorOpen ? 'Hide inspector panel' : 'Show inspector panel'}
-          title={inspectorOpen ? 'Hide inspector' : 'Show inspector'}
-        >
-          ▥
-        </button>
-      </div>
+      {tools && <SearchBox />}
+      {tools && (
+        <div className="repo-meta">
+          {repo.isGit ? (
+            <span className="chip" title={repo.head ?? ''}>
+              <span className="chip__label">branch</span> {repo.branch ?? 'detached'}
+            </span>
+          ) : (
+            <span className="chip chip--muted">not a git repository</span>
+          )}
+          {repo.worktrees.length > 1 && (
+            <span className="chip chip--worktrees" title={repo.worktrees.map((w) => `${w.branch ?? '?'} — ${w.path}`).join('\n')}>
+              <span className="chip__label">worktrees</span> {repo.worktrees.length}
+            </span>
+          )}
+          <button
+            className={`icon-btn${inspectorOpen ? ' is-on' : ''}`}
+            onClick={onToggleInspector}
+            aria-pressed={inspectorOpen}
+            aria-label={inspectorOpen ? 'Hide inspector panel' : 'Show inspector panel'}
+            title={inspectorOpen ? 'Hide inspector' : 'Show inspector'}
+          >
+            ▥
+          </button>
+        </div>
+      )}
     </header>
   );
 }

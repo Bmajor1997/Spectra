@@ -13,6 +13,9 @@ export function ModeSwitch() {
   const setMode = useSpectra((s) => s.setMode);
   return (
     <div className="segmented" role="radiogroup" aria-label="Visualization mode">
+      <span className="segmented__caption" aria-hidden="true">
+        Stars
+      </span>
       {MODES.map((m) => (
         <button
           key={m.id}

@@ -45,6 +45,7 @@ abstract class NoAgents {
   onCheckEnded() {
     return () => {};
   }
+  async setCompactWindow() {}
 }
 
 const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -125,6 +126,9 @@ class TauriBridge implements SpectraBridge {
   }
   onCheckEnded(onEnded: (e: CheckEnded) => void) {
     return listenAll([['check-ended', onEnded]]);
+  }
+  setCompactWindow(compact: boolean, alwaysOnTop: boolean) {
+    return this.invoke<void>('set_compact_window', { compact, alwaysOnTop });
   }
 }
 

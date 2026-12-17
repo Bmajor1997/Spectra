@@ -192,4 +192,6 @@ export interface SpectraBridge {
   runCheck(repoId: string, command: string): Promise<number>;
   stopCheck(runId: number): Promise<boolean>;
   onCheckEnded(onEnded: (e: CheckEnded) => void): () => void;
+  /** Resize the window to or from the compact monitor (desktop only; a no-op elsewhere). */
+  setCompactWindow(compact: boolean, alwaysOnTop: boolean): Promise<void>;
 }
