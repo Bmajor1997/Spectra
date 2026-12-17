@@ -55,7 +55,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-      issues: read
+      issues: write
       checks: read
       statuses: write
     if: needs.select-prs.outputs.numbers != '[0]'
@@ -64,10 +64,10 @@ jobs:
       max-parallel: 4
       matrix:
         pr: ${{ fromJSON(needs.select-prs.outputs.numbers) }}
-    # Schedule and event jobs for the same PR share a lock. Replaced pending
-    # jobs can only belong to that same PR, whose newest job rereads its state.
+    # Serialize status writers across PRs because commit statuses are shared.
+    # Scheduled reconciliation retries any replaced pending jobs.
     concurrency:
-      group: review-readiness-${{ matrix.pr }}
+      group: review-readiness-repository
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -103,14 +103,14 @@ jobs:
               const claudeId = Number(process.env.CLAUDE_REVIEW_BOT_ID || 0);
               const unavailable = comments.some(item => item.user?.id === BOT_ID && item.user?.type === "Bot" && item.body?.includes("<!-- codex-review-unavailable:" + head + " -->"));
               const claudeReviews = reviews.filter(item => claudeId > 0 && item.user?.id === claudeId && item.user?.type === "Bot" && item.commit_id === head).sort((a,b) => Date.parse(b.submitted_at)-Date.parse(a.submitted_at));
-              const claude_receipt = unavailable && !current && claudeReviews[0]?.state === "APPROVED";
+              const claude_receipt = unavailable && !current && claudeId !== BOT_ID && claudeReviews[0]?.state === "APPROVED";
               const unresolved = threads.filter(thread => !thread.isResolved);
               // A no-findings review can have a summary/👍 without a formal review receipt.
               const blocking_review = reviews.filter(item => item.user?.id === BOT_ID && item.user?.type === "Bot" && item.commit_id === head)
                 .sort((a, b) => Date.parse(b.submitted_at) - Date.parse(a.submitted_at))[0]?.state === "CHANGES_REQUESTED";
               const codex_completed = current && state.has_unresolved_findings !== true && !blocking_review &&
                 (receipt || clean_receipt || state.has_any_findings === false);
-              const completed = codex_completed || claude_receipt;
+              const completed = codex_completed || (claude_receipt && !blocking_review);
               const reasons = [];
               if (!completed) reasons.push("Codex must explicitly approve the current PR head with no unresolved findings. Request @codex review. Claude fallback requires authenticated unavailability and approval of the exact head.");
               if (unresolved.length) reasons.push(`${unresolved.length} review conversation(s) still need resolution.`);
@@ -202,6 +202,14 @@ jobs:
                   result.reasons.push("A legacy Review readiness check still blocks this commit. Update the PR branch after the new workflow is on main, then request Codex review of the new head.");
                 }
                 const failed = checks.filter(item => item.name !== REVIEW_CONTEXT && ["failure", "timed_out", "cancelled", "action_required"].includes(item.conclusion));
+                // Commit statuses are shared by all PRs with this head. Fail closed
+                // on ambiguity rather than allowing one PR to approve another.
+                const openPulls = await github.paginate(github.rest.pulls.list, { owner, repo, state: "open", per_page: 100 });
+                const sameHead = openPulls.filter(item => item.head.sha === head);
+                if (sameHead.length !== 1 || sameHead[0].number !== pr.number) {
+                  result.ready = false;
+                  result.reasons.push("Shared or changed PR head: use a distinct commit for each open PR.");
+                }
                 const summary = [
                   `Repository: ${owner}/${repo}; PR #${pr.number}`,
                   `Current commit: ${head}`,
