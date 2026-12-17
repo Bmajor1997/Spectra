@@ -1,0 +1,238 @@
+name: Final commit review
+on:
+  # Wake up after CI without requiring an exception to GitHub's public-repository
+  # pull_request_target policy. This trusted workflow reads live PR evidence only;
+  # it never checks out triggering code or consumes its artifacts.
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: [Assurance]
+    types: [completed]
+  # Review summaries arrive via issue_comment. Do not run a status writer from a PR merge ref.
+  # Comments only cause a fresh API read; their bodies are never executed.
+  issue_comment: # zizmor: ignore[dangerous-triggers]
+    types: [created, edited, deleted]
+  schedule:
+    - cron: '17,47 * * * *'
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: PR number (leave empty to refresh all open PRs)
+        required: false
+        type: string
+permissions:
+  contents: read
+jobs:
+  select-prs:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name != 'issue_comment' || github.event.issue.pull_request)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      numbers: ${{ steps.prs.outputs.result }}
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        id: prs
+        with:
+          script: |
+            const payload = context.payload;
+            const requested = payload.pull_request?.number || (payload.issue?.pull_request && payload.issue.number) || payload.inputs?.pr_number;
+            if (requested) {
+              const number = Number(requested);
+              if (!Number.isSafeInteger(number) || number <= 0) throw new Error("Invalid PR number");
+              return [number];
+            }
+            const pulls = await github.paginate(github.rest.pulls.list, { ...context.repo, state: "open", per_page: 100 });
+            if (context.eventName === "workflow_run") {
+              const head = payload.workflow_run?.head_sha;
+              if (!/^[0-9a-f]{40}$/.test(head || "")) throw new Error("Missing or invalid triggering revision");
+              const matching = pulls.filter(pr => pr.head.sha === head);
+              return matching.length ? matching.map(pr => pr.number) : [0];
+            }
+            // A sentinel avoids an empty matrix when no pull requests are open.
+            return pulls.length ? pulls.map(pr => pr.number) : [0];
+  review:
+    needs: select-prs
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: read
+      checks: read
+      statuses: write
+    if: needs.select-prs.outputs.numbers != '[0]'
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        pr: ${{ fromJSON(needs.select-prs.outputs.numbers) }}
+    # Schedule and event jobs for the same PR share a lock. Replaced pending
+    # jobs can only belong to that same PR, whose newest job rereads its state.
+    concurrency:
+      group: review-readiness-${{ matrix.pr }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # No checkout: untrusted PR code never receives the status-writing token.
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PR_NUMBER: ${{ matrix.pr }}
+          CLAUDE_REVIEW_BOT_ID: ${{ vars.CLAUDE_REVIEW_BOT_ID }}
+        with:
+          script: |
+            const BOT_ID = 199175422;
+
+            function evaluate_review({ head, comments, reviews, threads }) {
+              const summaries = comments.filter(item => item.user?.id === BOT_ID && item.user?.type === "Bot" && item.body?.startsWith("<!-- codex-pull-request-review-summary -->"))
+                .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
+              let state;
+              for (const item of summaries) {
+                const match = item.body?.match(/<!-- codex-review-state:v1 ([\s\S]*?) -->/);
+                if (match) { state = JSON.parse(match[1]).code_review; break; }
+              }
+              const current = state?.commit_sha === head && state?.status === "completed";
+              const receipt = reviews.some(item => item.user?.id === BOT_ID && item.user?.type === "Bot" && item.commit_id === head && item.state === "APPROVED");
+              // A review that finds nothing new is posted as a receipt comment naming the commit it reviewed, not as a formal
+              // review, so a pull request that had findings earlier needs it to count too.
+              const clean_receipt = comments.some(item => {
+                if (item.user?.id !== BOT_ID || item.user?.type !== "Bot" || !item.body?.startsWith("<!-- codex-review-receipt:v1 -->")) return false;
+                const reviewed = item.body.match(/\*\*Reviewed commit:\*\* `([0-9a-f]{7,40})`/)?.[1];
+                return /Didn't find any major issues/.test(item.body) && Boolean(reviewed) && head.startsWith(reviewed);
+              });
+              // Owner-authored text does not prove an independent Claude review or Codex
+              // unavailability. Keep the fallback closed until both can be authenticated.
+              const claudeId = Number(process.env.CLAUDE_REVIEW_BOT_ID || 0);
+              const unavailable = comments.some(item => item.user?.id === BOT_ID && item.user?.type === "Bot" && item.body?.includes("<!-- codex-review-unavailable:" + head + " -->"));
+              const claudeReviews = reviews.filter(item => claudeId > 0 && item.user?.id === claudeId && item.user?.type === "Bot" && item.commit_id === head).sort((a,b) => Date.parse(b.submitted_at)-Date.parse(a.submitted_at));
+              const claude_receipt = unavailable && !current && claudeReviews[0]?.state === "APPROVED";
+              const unresolved = threads.filter(thread => !thread.isResolved);
+              // A no-findings review can have a summary/👍 without a formal review receipt.
+              const blocking_review = reviews.filter(item => item.user?.id === BOT_ID && item.user?.type === "Bot" && item.commit_id === head)
+                .sort((a, b) => Date.parse(b.submitted_at) - Date.parse(a.submitted_at))[0]?.state === "CHANGES_REQUESTED";
+              const codex_completed = current && state.has_unresolved_findings !== true && !blocking_review &&
+                (receipt || clean_receipt || state.has_any_findings === false);
+              const completed = codex_completed || claude_receipt;
+              const reasons = [];
+              if (!completed) reasons.push("Codex must explicitly approve the current PR head with no unresolved findings. Request @codex review. Claude fallback requires authenticated unavailability and approval of the exact head.");
+              if (unresolved.length) reasons.push(`${unresolved.length} review conversation(s) still need resolution.`);
+              const reviewer = codex_completed ? "Codex" : claude_receipt ? "Claude Code" : null;
+              return { completed, ready: completed && unresolved.length === 0, reasons, reviewed: codex_completed ? state.commit_sha : claude_receipt ? head : state?.commit_sha || null, reviewer, unresolved: unresolved.length };
+            }
+
+
+            // This code runs inline in the trusted workflow. It never checks out or executes PR code.
+            const REVIEW_CONTEXT = "Review readiness";
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const number = Number(process.env.PR_NUMBER);
+            const pulls = [(await github.rest.pulls.get({ owner, repo, pull_number: number })).data];
+            let verification_error;
+            for (const pr of pulls) {
+              const head = pr.head.sha;
+              // Commit statuses are not attached to a workflow check suite, so GitHub can
+              // consistently match the required context even when this workflow runs again.
+              const publish_status = async (state, description) => github.rest.repos.createCommitStatus({
+                owner, repo, sha: head, context: REVIEW_CONTEXT, state, description,
+                target_url: `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`,
+              });
+              try {
+                // Scheduled refreshes should not exhaust GitHub's 1,000-status limit
+                // for a single commit and context. Reuse only a recent status we wrote.
+                let previous;
+                const status_pages = github.paginate.iterator(github.rest.repos.listCommitStatusesForRef, {
+                  owner, repo, ref: head, per_page: 100,
+                });
+                for await (const { data } of status_pages) {
+                  previous = data.find(item => item.context === REVIEW_CONTEXT);
+                  if (previous) break;
+                }
+                const from_actions = previous?.creator?.login === "github-actions[bot]";
+                if (pr.state !== "open" || pr.draft) {
+                  const description = "PR is closed or draft; review approval is inactive";
+                  if (!from_actions || previous.state !== "failure" || previous.description !== description) {
+                    await publish_status("failure", description);
+                  }
+                  continue;
+                }
+                const age = Date.now() - Date.parse(previous?.updated_at ?? "");
+                const recent = from_actions && age >= 0 && age < 24 * 60 * 60 * 1000;
+                // Event-driven revalidation closes the previous success before reading fresh evidence.
+                // The scheduled reconciliation avoids writing two statuses every half hour on a quiet PR.
+                const pending = !from_actions || (context.eventName !== "schedule" && previous.state === "success");
+                if (pending) await publish_status("pending", "Verifying the review and conversations");
+                const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: pr.number, per_page: 100 });
+                const reviews = await github.paginate(github.rest.pulls.listReviews, { owner, repo, pull_number: pr.number, per_page: 100 });
+                const threads = [];
+                let cursor = null;
+                do {
+                  const page = await github.graphql(`query($owner:String!,$repo:String!,$number:Int!,$cursor:String) {
+                    repository(owner:$owner,name:$repo) { pullRequest(number:$number) {
+                      reviewThreads(first:100,after:$cursor) { nodes { isResolved } pageInfo { hasNextPage endCursor } }
+                    } }
+                  }`, { owner, repo, number: pr.number, cursor });
+                  const connection = page.repository.pullRequest.reviewThreads;
+                  threads.push(...connection.nodes);
+                  if (connection.pageInfo.hasNextPage && (!connection.pageInfo.endCursor || connection.pageInfo.endCursor === cursor)) {
+                    throw new Error("Review thread pagination did not advance; the review cannot be verified");
+                  }
+                  cursor = connection.pageInfo.hasNextPage ? connection.pageInfo.endCursor : null;
+                } while (cursor);
+                const result = evaluate_review({ head, comments, reviews, threads });
+                const latest = (await github.rest.pulls.get({ owner, repo, pull_number: pr.number })).data;
+                if (latest.head.sha !== head || latest.state !== "open" || latest.draft) {
+                  result.ready = false;
+                  result.reasons.push("The PR changed while review was being verified. Refresh the check for the current open PR.");
+                }
+                const findings = [];
+                for (const review of reviews.filter(item => item.user?.id === BOT_ID)) {
+                  const notes = await github.paginate(github.rest.pulls.listCommentsForReview, { owner, repo, pull_number: pr.number, review_id: review.id, per_page: 100 });
+                  findings.push(...notes.map(note => ({ severity: note.body.match(/P[0-3]/)?.[0] || "Unrated", path: note.path, url: note.html_url })));
+                }
+                const checks = (await github.rest.checks.listForRef({ owner, repo, ref: head, per_page: 100 })).data.check_runs;
+                // GitHub requires both a same-name check run and commit status to pass.
+                // Do not create or rewrite legacy check runs. Require a fresh head for
+                // a commit with a blocking legacy check after the workflow is deployed.
+                const legacy_checks = await github.paginate(github.rest.checks.listForRef, {
+                  owner, repo, ref: head, check_name: REVIEW_CONTEXT, filter: "latest", per_page: 100,
+                });
+                const legacy_blocked = legacy_checks.some(item => item.name === REVIEW_CONTEXT &&
+                  item.app?.slug === "github-actions" &&
+                  (item.status !== "completed" || !["success", "neutral", "skipped"].includes(item.conclusion)));
+                if (legacy_blocked) {
+                  result.ready = false;
+                  result.reasons.push("A legacy Review readiness check still blocks this commit. Update the PR branch after the new workflow is on main, then request Codex review of the new head.");
+                }
+                const failed = checks.filter(item => item.name !== REVIEW_CONTEXT && ["failure", "timed_out", "cancelled", "action_required"].includes(item.conclusion));
+                const summary = [
+                  `Repository: ${owner}/${repo}; PR #${pr.number}`,
+                  `Current commit: ${head}`,
+                  `Reviewed commit: ${result.reviewed || "Not completed"}${result.reviewer ? ` (${result.reviewer})` : ""}`,
+                  `Unresolved conversations: ${result.unresolved}`,
+                  `Recorded review findings: ${findings.length} (historical findings may be resolved)`,
+                  ...findings.map(item => `- ${item.severity}: [${item.path}](${item.url})`),
+                  `Failed head-commit checks: ${failed.map(item => item.name).join(", ") || "None reported"}. Required assurance separately enforces all test/build jobs.`,
+                  ...result.reasons,
+                  "Action: fix findings or document why they are accepted, resolve the conversation, and review the final commit. Rerun this workflow after resolving threads.",
+                ].join("\n\n");
+                const description = legacy_blocked ? "Legacy review check blocks this head; update the PR branch"
+                  : result.ready ? "Final commit reviewed; conversations resolved" : "Review needs attention";
+                const state = result.ready ? "success" : "failure";
+                if (pending || !recent || previous.state !== state || previous.description !== description) {
+                  await publish_status(state, description);
+                }
+                const marker = "<!-- assurance-review-report:v1 -->";
+                const report = comments.find(item => item.user?.type === "Bot" && item.user?.login === "github-actions[bot]" && item.body?.startsWith(marker));
+                const body = `${marker}\n## Review and check summary\n\n${summary}`;
+                if (report && report.body !== body) await github.rest.issues.updateComment({ owner, repo, comment_id: report.id, body });
+                else if (!report && result.completed) await github.rest.issues.createComment({ owner, repo, issue_number: pr.number, body });
+                await core.summary.addHeading(`${owner}/${repo} PR #${pr.number}`).addRaw(summary).write();
+              } catch (error) {
+                core.error(error);
+                try {
+                  await publish_status("failure", "Review could not be verified");
+                } catch (publish_error) {
+                  core.error(`Could not publish failed review status: ${publish_error.message}`);
+                }
+                verification_error ??= error;
+              }
+            }
+            if (verification_error) throw verification_error;
