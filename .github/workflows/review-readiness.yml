@@ -21,61 +21,24 @@ on:
 permissions:
   contents: read
 jobs:
-  select-prs:
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name != 'issue_comment' || github.event.issue.pull_request)
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      pull-requests: read
-    outputs:
-      numbers: ${{ steps.prs.outputs.result }}
-    steps:
-      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        id: prs
-        with:
-          script: |
-            const payload = context.payload;
-            const requested = payload.pull_request?.number || (payload.issue?.pull_request && payload.issue.number) || payload.inputs?.pr_number;
-            if (requested) {
-              const number = Number(requested);
-              if (!Number.isSafeInteger(number) || number <= 0) throw new Error("Invalid PR number");
-              return [number];
-            }
-            const pulls = await github.paginate(github.rest.pulls.list, { ...context.repo, state: "open", per_page: 100 });
-            if (context.eventName === "workflow_run") {
-              const head = payload.workflow_run?.head_sha;
-              if (!/^[0-9a-f]{40}$/.test(head || "")) throw new Error("Missing or invalid triggering revision");
-              const matching = pulls.filter(pr => pr.head.sha === head);
-              return matching.length ? matching.map(pr => pr.number) : [0];
-            }
-            // A sentinel avoids an empty matrix when no pull requests are open.
-            return pulls.length ? pulls.map(pr => pr.number) : [0];
   review:
-    needs: select-prs
     permissions:
       contents: read
       pull-requests: write
       issues: write
       checks: read
       statuses: write
-    if: needs.select-prs.outputs.numbers != '[0]'
-    strategy:
-      fail-fast: false
-      max-parallel: 4
-      matrix:
-        pr: ${{ fromJSON(needs.select-prs.outputs.numbers) }}
-    # Serialize status writers across PRs because commit statuses are shared.
-    # Scheduled reconciliation retries any replaced pending jobs.
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name != 'issue_comment' || github.event.issue.pull_request)
+    # Every run reconciles all open PRs; replacing a pending run cannot drop a selected PR.
     concurrency:
       group: review-readiness-repository
       cancel-in-progress: false
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 60
     steps:
       # No checkout: untrusted PR code never receives the status-writing token.
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
-          PR_NUMBER: ${{ matrix.pr }}
           CLAUDE_REVIEW_BOT_ID: ${{ vars.CLAUDE_REVIEW_BOT_ID }}
         with:
           script: |
@@ -123,8 +86,7 @@ jobs:
             const REVIEW_CONTEXT = "Review readiness";
             const owner = context.repo.owner;
             const repo = context.repo.repo;
-            const number = Number(process.env.PR_NUMBER);
-            const pulls = [(await github.rest.pulls.get({ owner, repo, pull_number: number })).data];
+            const pulls = await github.paginate(github.rest.pulls.list, { owner, repo, state: "open", per_page: 100 });
             let verification_error;
             for (const pr of pulls) {
               const head = pr.head.sha;
