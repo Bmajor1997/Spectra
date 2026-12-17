@@ -98,6 +98,13 @@ describe('source loading', () => {
     expect(useSpectra.getState().source?.file?.text).toBe('ok');
   });
 
+  it('reopening the open file keeps its panel (and any unsaved edits)', async () => {
+    await useSpectra.getState().openSource(1, async (_r, p) => file(p, 'first'));
+    const before = useSpectra.getState().source;
+    await useSpectra.getState().openSource(1, async (_r, p) => file(p, 'second'));
+    expect(useSpectra.getState().source).toBe(before);
+  });
+
   it('a late error does not reopen a panel the user closed', async () => {
     const d = deferred();
     const pending = useSpectra.getState().openSource(1, () => d.promise);

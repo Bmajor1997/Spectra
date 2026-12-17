@@ -1,0 +1,312 @@
+//! Verification checks: a command the user typed (a type checker, linter,
+//! build or test runner), run in the repository root when the user presses
+//! Run, with its output parsed into located diagnostics.
+//!
+//! * Commands never come from repository content: the user types them, and
+//!   Spectra stores them per repository in its own settings.
+//! * One program runs, without a shell: arguments are split like a shell
+//!   would split words, but pipes, redirection, `;`, `&&` and substitutions
+//!   are refused, so nothing in the command is interpreted twice.
+//! * A run is stopped by the user's Stop or after `TIMEOUT`.
+
+use crate::agents::locate;
+use crate::registry::RepoId;
+use serde::Serialize;
+use spectra_core::diagnostics::{parse_output, Diagnostic};
+use std::collections::HashMap;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter};
+
+pub const MAX_COMMAND: usize = 1000;
+const TIMEOUT: Duration = Duration::from_secs(15 * 60);
+/// Output kept per stream for parsing.
+const MAX_OUTPUT: usize = 8 * 1024 * 1024;
+/// Output returned to the interface as evidence (characters, from the end).
+const MAX_EVIDENCE: usize = 20_000;
+
+#[derive(Default)]
+pub struct Checks {
+    next: AtomicU64,
+    children: Mutex<HashMap<u64, Arc<Mutex<Child>>>>,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct CheckEnded {
+    run_id: u64,
+    repo_id: RepoId,
+    command: String,
+    /// `None` when the process was killed (stopped or timed out).
+    exit_code: Option<i32>,
+    timed_out: bool,
+    duration_ms: u64,
+    diagnostics: Vec<Diagnostic>,
+    /// The end of the combined output (stdout, then stderr).
+    output: String,
+    output_truncated: bool,
+}
+
+/// Split a command line into words. Quotes group words; shell operators are
+/// refused because there is no shell to interpret them.
+pub fn split_command(cmd: &str) -> Result<Vec<String>, String> {
+    let cmd = cmd.trim();
+    if cmd.is_empty() {
+        return Err("type a command to run".into());
+    }
+    if cmd.chars().count() > MAX_COMMAND {
+        return Err(format!(
+            "the command is longer than {MAX_COMMAND} characters"
+        ));
+    }
+    let mut words = Vec::new();
+    let mut cur = String::new();
+    let mut in_word = false;
+    let mut quote: Option<char> = None;
+    let mut chars = cmd.chars().peekable();
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), c) => cur.push(c),
+            (None, '"' | '\'') => {
+                quote = Some(c);
+                in_word = true;
+            }
+            (None, c) if c.is_whitespace() => {
+                if in_word {
+                    words.push(std::mem::take(&mut cur));
+                    in_word = false;
+                }
+            }
+            (None, '|' | '&' | ';' | '<' | '>' | '`') => {
+                return Err("Spectra runs one program without a shell: pipes, redirection, `;` and `&&` are not available. Put several steps in a script and run that.".into())
+            }
+            (None, '$') if chars.peek() == Some(&'(') => {
+                return Err("command substitution is not available: Spectra runs one program without a shell".into())
+            }
+            (None, c) => {
+                cur.push(c);
+                in_word = true;
+            }
+        }
+    }
+    if quote.is_some() {
+        return Err("a quote is not closed".into());
+    }
+    if in_word {
+        words.push(cur);
+    }
+    Ok(words)
+}
+
+/// The program to run: a path relative to the repository (`./scripts/x`), or
+/// a name found on PATH (`npm` → `npm.cmd` on Windows).
+fn program(root: &Path, name: &str) -> Result<PathBuf, String> {
+    if name.contains('/') || name.contains('\\') {
+        let p = Path::new(name);
+        let p = if p.is_absolute() {
+            p.to_path_buf()
+        } else {
+            root.join(p)
+        };
+        return p
+            .is_file()
+            .then_some(p)
+            .ok_or_else(|| format!("{name} was not found"));
+    }
+    locate(name).ok_or_else(|| format!("{name} was not found on PATH"))
+}
+
+fn read_capped(mut r: impl Read + Send + 'static) -> std::thread::JoinHandle<(Vec<u8>, bool)> {
+    std::thread::spawn(move || {
+        let mut out = Vec::new();
+        let mut buf = [0u8; 64 * 1024];
+        let mut truncated = false;
+        while let Ok(n) = r.read(&mut buf) {
+            if n == 0 {
+                break;
+            }
+            if out.len() + n > MAX_OUTPUT {
+                truncated = true;
+                // keep draining so the child never blocks on a full pipe
+                continue;
+            }
+            out.extend_from_slice(&buf[..n]);
+        }
+        (out, truncated)
+    })
+}
+
+fn tail(s: &str, max: usize) -> (String, bool) {
+    let n = s.chars().count();
+    if n <= max {
+        return (s.to_string(), false);
+    }
+    (s.chars().skip(n - max).collect(), true)
+}
+
+impl Checks {
+    pub fn start(
+        &self,
+        app: AppHandle,
+        repo_id: RepoId,
+        root: PathBuf,
+        command: String,
+    ) -> Result<u64, String> {
+        let words = split_command(&command)?;
+        let exe = program(&root, &words[0])?;
+        let mut c = Command::new(&exe);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            c.creation_flags(CREATE_NO_WINDOW);
+        }
+        let mut child = c
+            .args(&words[1..])
+            .current_dir(&root)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("could not start {}: {e}", words[0]))?;
+        let out = read_capped(child.stdout.take().ok_or("no stdout")?);
+        let err = read_capped(child.stderr.take().ok_or("no stderr")?);
+
+        let run_id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
+        let child = Arc::new(Mutex::new(child));
+        self.children
+            .lock()
+            .map_err(|_| "internal error")?
+            .insert(run_id, child.clone());
+
+        let started = Instant::now();
+        std::thread::spawn(move || {
+            let mut timed_out = false;
+            let status = loop {
+                let polled = child.lock().ok().and_then(|mut c| c.try_wait().transpose());
+                match polled {
+                    Some(r) => break r.ok(),
+                    None if started.elapsed() > TIMEOUT => {
+                        timed_out = true;
+                        if let Ok(mut c) = child.lock() {
+                            let _ = c.kill();
+                        }
+                    }
+                    None => std::thread::sleep(Duration::from_millis(100)),
+                }
+            };
+            let (out, out_cut) = out.join().unwrap_or_default();
+            let (err, err_cut) = err.join().unwrap_or_default();
+            let (out, err) = (String::from_utf8_lossy(&out), String::from_utf8_lossy(&err));
+            let map = |p: &str| crate::agents::rel_path(&root, p.trim());
+            let mut diagnostics = parse_output(&out, &map);
+            for d in parse_output(&err, &map) {
+                if !diagnostics.contains(&d) {
+                    diagnostics.push(d);
+                }
+            }
+            let combined = format!(
+                "{out}{}{err}",
+                if out.is_empty() || err.is_empty() {
+                    ""
+                } else {
+                    "\n"
+                }
+            );
+            let (output, cut) = tail(
+                &spectra_core::diagnostics::strip_ansi(&combined),
+                MAX_EVIDENCE,
+            );
+            let _ = app.emit(
+                "check-ended",
+                CheckEnded {
+                    run_id,
+                    repo_id,
+                    command,
+                    exit_code: status.and_then(|s| s.code()),
+                    timed_out,
+                    duration_ms: started.elapsed().as_millis() as u64,
+                    diagnostics,
+                    output,
+                    output_truncated: cut || out_cut || err_cut,
+                },
+            );
+            use tauri::Manager;
+            if let Some(checks) = app.try_state::<Checks>() {
+                if let Ok(mut m) = checks.children.lock() {
+                    m.remove(&run_id);
+                }
+            }
+        });
+        Ok(run_id)
+    }
+
+    pub fn stop(&self, run_id: u64) -> bool {
+        let child = self
+            .children
+            .lock()
+            .ok()
+            .and_then(|m| m.get(&run_id).cloned());
+        child.is_some_and(|c| c.lock().map(|mut c| c.kill().is_ok()).unwrap_or(false))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn splits_words_and_quotes() {
+        assert_eq!(
+            split_command("npx tsc --noEmit").unwrap(),
+            ["npx", "tsc", "--noEmit"]
+        );
+        assert_eq!(
+            split_command(r#"npx eslint -f unix "src dir" '' x"#).unwrap(),
+            ["npx", "eslint", "-f", "unix", "src dir", "", "x"]
+        );
+        // operators inside quotes are plain characters
+        assert_eq!(split_command(r#"echo "a | b""#).unwrap(), ["echo", "a | b"]);
+    }
+
+    #[test]
+    fn refuses_shell_syntax() {
+        for bad in [
+            "",
+            "   ",
+            "npm test && rm -rf /",
+            "a | b",
+            "a; b",
+            "a > out",
+            "echo `id`",
+            "echo $(id)",
+            "echo \"open",
+        ] {
+            assert!(split_command(bad).is_err(), "{bad}");
+        }
+        assert!(split_command(&"x".repeat(MAX_COMMAND + 1)).is_err());
+    }
+
+    #[test]
+    fn programs_resolve_inside_the_repository_or_on_path() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(program(dir.path(), "./missing.sh").is_err());
+        std::fs::write(dir.path().join("check.sh"), "").unwrap();
+        assert_eq!(
+            program(dir.path(), "./check.sh").unwrap(),
+            dir.path().join("./check.sh")
+        );
+        assert!(program(dir.path(), "surely-not-a-real-program-xyz").is_err());
+    }
+
+    #[test]
+    fn evidence_keeps_the_end() {
+        assert_eq!(tail("abcdef", 3), ("def".to_string(), true));
+        assert_eq!(tail("ab", 3), ("ab".to_string(), false));
+    }
+}

@@ -13,8 +13,11 @@
 //! * Indexing and file IO run off the main thread.
 //! * Agent runs start only from a prompt the user submits; the agents' own
 //!   permission settings apply unchanged (see `agents.rs`).
+//! * Verification checks run one program the user typed, without a shell,
+//!   only when the user presses Run (see `checks.rs`).
 
 mod agents;
+mod checks;
 mod library;
 mod registry;
 mod window_geometry;
@@ -42,6 +45,8 @@ pub enum CommandError {
     Source(String),
     #[error("{0}")]
     Agent(String),
+    #[error("{0}")]
+    Check(String),
     #[error("internal error")]
     Internal,
 }
@@ -122,6 +127,27 @@ fn start_agent_run(
     let root = root_of(&state, &repo_id)?;
     runs.start(app, repo_id, root, agent, prompt, continue_conversation)
         .map_err(CommandError::Agent)
+}
+
+/// Run a verification command the user typed, in the repository root.
+/// The result arrives as a `check-ended` event.
+#[tauri::command]
+fn run_check(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    checks: State<'_, checks::Checks>,
+    repo_id: RepoId,
+    command: String,
+) -> Result<u64, CommandError> {
+    let root = root_of(&state, &repo_id)?;
+    checks
+        .start(app, repo_id, root, command)
+        .map_err(CommandError::Check)
+}
+
+#[tauri::command]
+fn stop_check(checks: State<'_, checks::Checks>, run_id: u64) -> bool {
+    checks.stop(run_id)
 }
 
 #[tauri::command]
@@ -352,9 +378,12 @@ pub fn run() {
             stop_agent_run,
             new_agent_conversation,
             write_source_file,
-            source_file_version
+            source_file_version,
+            run_check,
+            stop_check
         ])
         .manage(agents::Runs::default())
+        .manage(checks::Checks::default())
         .manage(window_geometry::WindowMemory::default())
         .on_window_event(window_geometry::on_event)
         .setup(|app| {

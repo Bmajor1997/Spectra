@@ -1,0 +1,103 @@
+import { describe, expect, it } from 'vitest';
+import type { CheckEnded, Diagnostic, Scene } from '../bridge/types';
+import { SceneModel } from '../scene/model';
+import { mergeCheck, problemsBelow, sortProblems, type Problem } from './diagnostics';
+
+const diag = (path: string, severity: Diagnostic['severity'] = 'error', line = 1): Diagnostic => ({
+  path,
+  line,
+  column: 1,
+  severity,
+  message: `${severity} in ${path}`,
+  code: null,
+});
+
+const ended = (command: string, diagnostics: Diagnostic[], exitCode: number | null = diagnostics.length ? 1 : 0): CheckEnded => ({
+  runId: 1,
+  repoId: 'r',
+  command,
+  exitCode,
+  timedOut: false,
+  durationMs: 10,
+  diagnostics,
+  output: '',
+  outputTruncated: false,
+});
+
+describe('check results', () => {
+  it('replace only the same command’s problems and report verified resolutions', () => {
+    let list: Problem[] = [];
+    list = mergeCheck(list, ended('tsc', [diag('a.ts'), diag('b.ts')])).next;
+    list = mergeCheck(list, ended('eslint', [diag('a.ts', 'warning')])).next;
+    expect(list).toHaveLength(3);
+    const { next, cleared } = mergeCheck(list, ended('tsc', [diag('b.ts', 'error', 4)]));
+    expect(cleared).toEqual(['a.ts']);
+    expect(next.map((p) => `${p.source.kind === 'check' && p.source.command}:${p.path}:${p.line}`).sort()).toEqual([
+      'eslint:a.ts:1',
+      'tsc:b.ts:4',
+    ]);
+  });
+
+  it('a stopped run proves nothing and keeps what was known', () => {
+    const list = mergeCheck([], ended('tsc', [diag('a.ts')])).next;
+    const r = mergeCheck(list, ended('tsc', [], null));
+    expect(r.next).toBe(list);
+    expect(r.cleared).toEqual([]);
+  });
+
+  it('sorts errors first, then by location', () => {
+    const list = mergeCheck([], ended('x', [diag('b.ts', 'warning'), diag('b.ts', 'error', 9), diag('a.ts', 'error', 3)])).next;
+    expect(sortProblems(list).map((p) => `${p.severity}:${p.path}:${p.line}`)).toEqual(['error:a.ts:3', 'error:b.ts:9', 'warning:b.ts:1']);
+  });
+});
+
+describe('problems below folders', () => {
+  // root ─ src ─ deep ─ a.ts
+  //            └ b.ts
+  const node = (i: number, parent: number | null, path: string, kind: string, children: number[]) => ({
+    id: i.toString(16).padStart(16, '0'),
+    parent,
+    name: path.split('/').pop() || 'r',
+    path,
+    kind,
+    depth: path ? path.split('/').length : 0,
+    size: 1,
+    files: 0,
+    descendants: 0,
+    children,
+    pos: [i, 0, 0],
+    changedBelow: 0,
+    isSymlink: false,
+  });
+  const model = new SceneModel({
+    schema: 1,
+    repo: { name: 'r', root: '/r', isGit: false, branch: null, head: null, worktrees: [] },
+    nodes: [
+      node(0, null, '', 'root', [1]),
+      node(1, 0, 'src', 'dir', [2, 4]),
+      node(2, 1, 'src/deep', 'dir', [3]),
+      node(3, 2, 'src/deep/a.ts', 'file', []),
+      node(4, 1, 'src/b.ts', 'file', []),
+    ],
+    unindexedChanges: [],
+    stats: { dirs: 2, files: 2, maxDepth: 3, changed: 0, truncated: false, radius: 5, indexMs: 0, layoutMs: 0 },
+  } as unknown as Scene);
+
+  it('marks every ancestor with the worst severity below it', () => {
+    const list = mergeCheck(
+      [],
+      ended('x', [diag('src/b.ts', 'warning'), diag('src/deep/a.ts', 'error'), diag('src/deep/a.ts', 'note')]),
+    ).next;
+    const below = problemsBelow(model, list);
+    expect([...below.entries()].sort()).toEqual([
+      [0, 'error'],
+      [1, 'error'],
+      [2, 'error'],
+    ]);
+    const warnOnly = problemsBelow(model, mergeCheck([], ended('x', [diag('src/b.ts', 'warning')])).next);
+    expect([...warnOnly.entries()].sort()).toEqual([
+      [0, 'warning'],
+      [1, 'warning'],
+    ]);
+  });
+});

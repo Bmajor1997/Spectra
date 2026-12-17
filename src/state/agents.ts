@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { bridge, type AgentAvailability, type AgentKind, type RunEnded, type RunEvent } from '../bridge';
 import { AGENT_NAME, Conversation } from '../agents/conversation';
 import type { Actor } from '../scene/activity';
+import { useDiagnostics } from './diagnostics';
 import { useSpectra } from './store';
 
 /** A comet in flight toward a star. Consumed by render/Comets.tsx. */
@@ -89,9 +90,16 @@ export const useAgents = create<AgentsState>((set, get) => ({
   ingest(e) {
     const effects = get().conversation(e.repoId).apply(e);
     const spectra = useSpectra.getState();
+    // Tool failures the agent reported are diagnostics (with the session as evidence).
+    const diagnostics = useDiagnostics.getState();
+    for (const fx of effects) {
+      if (fx.activity === 'error') diagnostics.agentFailed(e.repoId, fx.path, e.event.agent, e.runId, fx.tool ?? 'A tool');
+      else if (fx.activity === 'resolved') diagnostics.agentResolved(e.repoId, fx.path, e.event.agent);
+    }
     // Visual effects only for the repository on screen.
     if (spectra.repoId === e.repoId && spectra.model) {
       for (const fx of effects) {
+        if (fx.activity === 'error' || fx.activity === 'resolved') continue;
         spectra.recordActivity(fx.path, fx.activity, fx.actor);
         const target = spectra.model.byPath.get(fx.path);
         if (fx.comet && target !== undefined && !spectra.prefs.reducedMotion) {

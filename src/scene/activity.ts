@@ -33,6 +33,8 @@ const decay = (age: number, halfLife: number) => (age <= 0 ? 1 : Math.pow(0.5, a
 export class ActivityField {
   private touches = new Map<number, Touch>();
   private status = new Map<number, Status>();
+  /** Folders with problems somewhere below them (worst severity). */
+  private below = new Map<number, 'warning' | 'error'>();
   /** Bumped on every change, so callers can skip work when nothing happened. */
   version = 0;
 
@@ -48,6 +50,18 @@ export class ActivityField {
   clear() {
     this.touches.clear();
     this.status.clear();
+    this.below.clear();
+    this.version++;
+  }
+
+  /** Stop showing a star's problem state (dismissed: not a resolution). */
+  forget(node: number) {
+    if (this.status.delete(node)) this.version++;
+  }
+
+  /** Mark folders that contain problems, so they can be found from above. */
+  setBelow(below: Map<number, 'warning' | 'error'>) {
+    this.below = below;
     this.version++;
   }
 
@@ -59,12 +73,13 @@ export class ActivityField {
     if (s?.kind === 'error') h = Math.max(h, 0.6);
     else if (s?.kind === 'warning') h = Math.max(h, 0.4);
     else if (s?.kind === 'resolved') h = Math.max(h, 0.7 * decay(now - s.at, HALF_LIFE.resolved));
+    else if (!s && this.below.has(node)) h = Math.max(h, 0.3);
     return h < IDLE ? 0 : h;
   }
 
   state(node: number, now: number): number {
     const s = this.status.get(node);
-    if (!s) return STATE.none;
+    if (!s) return STATE[this.below.get(node) ?? 'none'];
     if (s.kind === 'resolved') return decay(now - s.at, HALF_LIFE.resolved) < IDLE ? STATE.none : STATE.resolved;
     return STATE[s.kind];
   }
@@ -86,6 +101,7 @@ export class ActivityField {
       if (this.state(i, now) !== STATE.none) out.add(i);
       else this.status.delete(i);
     }
+    for (const i of this.below.keys()) out.add(i);
     return [...out];
   }
 

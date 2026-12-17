@@ -8,6 +8,8 @@ import { Splitter } from './ui/Splitter';
 import { Inspector } from './ui/Inspector';
 import { connectAgentEvents, useAgents } from './state/agents';
 import { AgentConsole } from './ui/AgentConsole';
+import { Problems } from './ui/Problems';
+import { connectDiagnostics, useDiagnostics } from './state/diagnostics';
 import { ModeSwitch } from './ui/ModeSwitch';
 import { Settings } from './ui/Settings';
 import { TopBar } from './ui/TopBar';
@@ -68,6 +70,15 @@ export default function App() {
 
   // Agent run events (desktop only) drive the transcript, activity and comets.
   useEffect(() => connectAgentEvents(), []);
+  // Check results and git conflicts drive the problems list and star states.
+  useEffect(() => connectDiagnostics(), []);
+  const problemsOpen = useDiagnostics((s) => s.panelOpen);
+  const setProblems = useDiagnostics((s) => s.setPanel);
+  const problemCounts = useDiagnostics((s) => {
+    const list = s.forRepo(repoId);
+    return `${list.filter((p) => p.severity === 'error').length}/${list.filter((p) => p.severity === 'warning').length}`;
+  });
+  const checking = useDiagnostics((s) => (repoId ? (s.runs.get(repoId) ?? []).some((r) => r.result === null) : false));
   const setPanels = useCallback(
     (p: Partial<typeof panels>) => setPrefs({ panels: { ...st().prefs.panels, ...p } }),
     [setPrefs, st],
@@ -114,6 +125,7 @@ export default function App() {
       const typing = (e.target as HTMLElement)?.closest('input, textarea, select, .monaco-editor');
       if (e.altKey && e.key === 'ArrowLeft') return e.preventDefault(), s.back();
       if (e.altKey && e.key === 'ArrowRight') return e.preventDefault(), s.forward();
+      if (e.key === 'F8') return e.preventDefault(), useDiagnostics.getState().step(e.shiftKey ? -1 : 1);
       if (typing) return;
       const m = s.model;
       const cur = s.selected ?? s.focus;
@@ -202,6 +214,9 @@ export default function App() {
           <ErrorBoundary region="agent console" onClose={() => setConsole(false)}>
             <AgentConsole />
           </ErrorBoundary>
+          <ErrorBoundary region="problems" onClose={() => setProblems(false)}>
+            <Problems />
+          </ErrorBoundary>
         </div>
         {sourcePanels > 0 && columns.source > 0 && (
           <>
@@ -244,6 +259,16 @@ export default function App() {
         </span>
         <span className="muted" aria-live="off">{fps ? `${fps.toFixed(0)} fps` : ''}</span>
         <span className="spacer" />
+        <button
+          className={`btn btn--ghost problems-toggle${checking ? ' is-live' : ''}`}
+          onClick={() => setProblems(!problemsOpen)}
+          aria-expanded={problemsOpen}
+          title="Problems and checks (F8 next problem)"
+        >
+          <span className="problems-toggle__e">● {problemCounts.split('/')[0]}</span>
+          <span className="problems-toggle__w">▲ {problemCounts.split('/')[1]}</span>
+          {checking ? ' · checking' : ''}
+        </button>
         <button className={`btn btn--ghost agents-toggle${runningAgents ? ' is-live' : ''}`} onClick={() => setConsole(!consoleOpen)} aria-expanded={consoleOpen}>
           Agents{runningAgents ? ` · ${runningAgents} working` : ''}
         </button>

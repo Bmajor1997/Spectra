@@ -262,6 +262,9 @@ export const useSpectra = create<SpectraState>((set, get) => ({
     const { model, repoId } = get();
     if (!model || !repoId || !model.nodes[index]) return;
     const path = model.nodes[index].path;
+    // Already open: keep the panel (and any unsaved edits); it watches the disk itself.
+    const open = get().source;
+    if (open && open.repoId === repoId && open.path === path && (open.file || open.loading)) return;
     const base = { repoId, requestId: ++sourceRequests, path };
     set({ source: { ...base, file: null, error: null, loading: true } });
     const current = () => {

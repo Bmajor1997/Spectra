@@ -126,6 +126,30 @@ export interface RunEnded {
   detail: string | null;
 }
 
+/** Mirrors `spectra_core::diagnostics::Diagnostic`. */
+export interface Diagnostic {
+  path: string;
+  line: number | null;
+  column: number | null;
+  severity: 'error' | 'warning' | 'note';
+  message: string;
+  code: string | null;
+}
+
+/** Mirrors `checks::CheckEnded` (the `check-ended` event). */
+export interface CheckEnded {
+  runId: number;
+  repoId: string;
+  command: string;
+  /** null when the process was stopped or timed out. */
+  exitCode: number | null;
+  timedOut: boolean;
+  durationMs: number;
+  diagnostics: Diagnostic[];
+  output: string;
+  outputTruncated: boolean;
+}
+
 export interface AgentAvailability {
   agent: AgentKind;
   found: boolean;
@@ -162,4 +186,10 @@ export interface SpectraBridge {
   newAgentConversation(repoId: string, agent: AgentKind): Promise<void>;
   /** Subscribe to run events; returns an unsubscribe function. */
   onAgentEvents(onEvent: (e: RunEvent) => void, onEnded: (e: RunEnded) => void): () => void;
+  /** Whether verification checks can run (desktop only). */
+  readonly canRunChecks: boolean;
+  /** Run a command the user typed in the repository root; resolves to the run id. */
+  runCheck(repoId: string, command: string): Promise<number>;
+  stopCheck(runId: number): Promise<boolean>;
+  onCheckEnded(onEnded: (e: CheckEnded) => void): () => void;
 }

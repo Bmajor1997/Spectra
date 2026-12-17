@@ -31,7 +31,7 @@ describe('unified conversation', () => {
     c.apply(ev({ type: 'toolStarted', tool: 'Edit', toolUseId: 't1' }));
     c.apply(ev({ type: 'fileTouched', path: 'src/a.ts', op: 'edit' }, 'src/a.ts'));
     expect(c.apply(ev({ type: 'toolCompleted', tool: 'Edit', toolUseId: 't1', ok: false }))).toEqual([
-      { path: 'src/a.ts', activity: 'error', actor: 'claude', comet: false },
+      { path: 'src/a.ts', activity: 'error', actor: 'claude', comet: false, tool: 'Edit' },
     ]);
     c.apply(ev({ type: 'toolStarted', tool: 'Edit', toolUseId: 't2' }));
     c.apply(ev({ type: 'fileTouched', path: 'src/a.ts', op: 'edit' }, 'src/a.ts'));

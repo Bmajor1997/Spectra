@@ -355,3 +355,42 @@ button { font: inherit; color: inherit; }
 .source__banner--confirm { background: #f8717114; border-bottom-color: #f8717140; }
 .source__note { padding: 4px 12px; font-size: 12px; color: var(--verified); border-bottom: 1px solid var(--line); }
 .source__note--error { color: var(--error); }
+
+/* Problems: floats over the lower-right of the stage (the agent console takes the left). */
+.problems {
+  position: absolute; z-index: 30; right: 12px; bottom: 12px; width: min(520px, calc(100% - 24px)); max-height: min(560px, calc(100% - 24px));
+  display: flex; flex-direction: column; gap: 8px; padding: 10px 12px;
+  background: #0e1014f2; border: 1px solid var(--line-2); border-radius: var(--radius); box-shadow: 0 18px 40px #0009;
+}
+.problems__keys { font-size: 11px; }
+.problems__check { display: flex; gap: 6px; }
+.problems__check .input { flex: 1; min-width: 0; font-size: 12px; }
+.problems__hint { margin: 0; font-size: 11px; color: var(--text-3); line-height: 1.4; }
+.problems__runs { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.run { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.run__cmd { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 11.5px; color: var(--text); }
+.run__ok { color: var(--verified); }
+.run__bad { color: var(--error); }
+.problems__list { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; min-height: 60px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; align-content: start; }
+.problem__head {
+  width: 100%; display: grid; grid-template-columns: 10px 1fr auto; gap: 8px; align-items: baseline; padding: 4px 6px; border: 0; border-radius: 6px;
+  background: none; color: var(--text); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer;
+}
+.problem__head:hover, .problem.is-open .problem__head { background: var(--surface); }
+.problem__sev { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); align-self: center; }
+.problem--error .problem__sev { background: var(--error); }
+.problem--warning .problem__sev { background: var(--warning); border-radius: 1px; transform: rotate(45deg); }
+.problem__msg { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.problem.is-open .problem__msg { white-space: normal; overflow-wrap: anywhere; }
+.problem__loc { font-size: 11px; color: var(--text-3); max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; }
+.problem__body { padding: 4px 6px 8px 24px; display: grid; gap: 6px; font-size: 12px; }
+.problem__evidence { color: var(--text-2); }
+.problem__output { max-height: 180px; overflow: auto; margin: 4px 0 0; padding: 6px 8px; background: var(--surface); border-radius: 6px; font-size: 11px; white-space: pre-wrap; }
+.problem__actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.problems-toggle { display: inline-flex; gap: 8px; }
+.problems-toggle__e { color: var(--error); }
+.problems-toggle__w { color: var(--warning); }
+.problems-toggle.is-live { color: var(--champagne); }
+/* Highlighted source location after navigating from a problem. */
+.source-reveal-line { background: #ef44441f; }
+.source-reveal-glyph { background: var(--error); width: 3px !important; margin-left: 3px; }

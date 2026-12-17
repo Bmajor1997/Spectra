@@ -35,6 +35,8 @@ export interface Effect {
   actor: Actor;
   /** Fly a comet to the star (file activity only). */
   comet: boolean;
+  /** The tool whose result this reports (errors and resolutions). */
+  tool?: string;
 }
 
 const actorOf = (agent: AgentKind): Actor => (agent === 'claude-code' ? 'claude' : 'codex');
@@ -98,8 +100,8 @@ export class Conversation {
         if (k.toolUseId) this.toolFiles.delete(k.toolUseId);
         if (!k.ok) {
           this.push({ at, speaker, runId, kind: 'error', text: `${k.tool} failed`, path, ok: false });
-          if (path) fx.push({ path, activity: 'error', actor, comet: false });
-        } else if (path) fx.push({ path, activity: 'resolved', actor, comet: false });
+          if (path) fx.push({ path, activity: 'error', actor, comet: false, tool: k.tool });
+        } else if (path) fx.push({ path, activity: 'resolved', actor, comet: false, tool: k.tool });
         break;
       }
       case 'commandStarted':

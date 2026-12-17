@@ -8,6 +8,7 @@ import TsWorker from 'monaco-editor/language/typescript/ts.worker?worker';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { bridge, type SourceFile } from '../bridge';
 import { useAgents } from '../state/agents';
+import { useDiagnostics } from '../state/diagnostics';
 import { useSpectra } from '../state/store';
 import { palette } from '../theme';
 
@@ -179,7 +180,34 @@ function SourceEditor({ path, initial, onClose, onKeep }: { path: string; initia
   // always saves the current draft, never the text from the first render.
   const saveRef = useRef(save);
   saveRef.current = save;
+  // Show a location chosen in the problems list (path, line and column).
+  const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
+  const revealed = useRef(0);
+  const highlight = useRef<monaco.editor.IEditorDecorationsCollection | null>(null);
+  const reveal = useDiagnostics((s) => s.reveal);
+  const applyReveal = useCallback(() => {
+    const ed = editorRef.current;
+    const r = useDiagnostics.getState().reveal;
+    if (!ed || !r || r.path !== path || r.seq === revealed.current) return;
+    revealed.current = r.seq;
+    ed.revealLineInCenter(r.line);
+    ed.setPosition({ lineNumber: r.line, column: r.column });
+    highlight.current?.clear();
+    highlight.current = ed.createDecorationsCollection([
+      {
+        range: new monaco.Range(r.line, 1, r.line, 1),
+        options: { isWholeLine: true, className: 'source-reveal-line', linesDecorationsClassName: 'source-reveal-glyph' },
+      },
+    ]);
+  }, [path]);
+  useEffect(applyReveal, [reveal, applyReveal]);
+
   const onMount: OnMount = (editor, m) => {
+    editorRef.current = editor;
+    editor.onDidDispose(() => {
+      if (editorRef.current === editor) editorRef.current = null;
+    });
+    applyReveal();
     editor.addCommand(m.KeyMod.CtrlCmd | m.KeyCode.KeyS, () => {
       const cur = state.current;
       if (cur.dirty && !cur.saving) void saveRef.current(cur.base.version);

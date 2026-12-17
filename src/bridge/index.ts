@@ -1,6 +1,7 @@
 import type {
   AgentAvailability,
   AgentKind,
+  CheckEnded,
   LibraryItem,
   OpenedRepository,
   RunEnded,
@@ -32,6 +33,16 @@ abstract class NoAgents {
   }
   async newAgentConversation() {}
   onAgentEvents() {
+    return () => {};
+  }
+  readonly canRunChecks: boolean = false;
+  async runCheck(): Promise<number> {
+    throw new Error('Checks need the Spectra desktop app.');
+  }
+  async stopCheck() {
+    return false;
+  }
+  onCheckEnded() {
     return () => {};
   }
 }
@@ -100,21 +111,39 @@ class TauriBridge implements SpectraBridge {
     return this.invoke<void>('new_agent_conversation', { repoId, agent });
   }
   onAgentEvents(onEvent: (e: RunEvent) => void, onEnded: (e: RunEnded) => void) {
-    let stopped = false;
-    const offs: (() => void)[] = [];
-    void import('@tauri-apps/api/event').then(async ({ listen }) => {
-      const a = await listen<RunEvent>('agent-event', (e) => onEvent(e.payload));
-      const b = await listen<RunEnded>('agent-run-ended', (e) => onEnded(e.payload));
-      if (stopped) {
-        a();
-        b();
-      } else offs.push(a, b);
-    });
-    return () => {
-      stopped = true;
-      offs.forEach((f) => f());
-    };
+    return listenAll([
+      ['agent-event', onEvent],
+      ['agent-run-ended', onEnded],
+    ]);
   }
+  readonly canRunChecks = true;
+  runCheck(repoId: string, command: string) {
+    return this.invoke<number>('run_check', { repoId, command });
+  }
+  stopCheck(runId: number) {
+    return this.invoke<boolean>('stop_check', { runId });
+  }
+  onCheckEnded(onEnded: (e: CheckEnded) => void) {
+    return listenAll([['check-ended', onEnded]]);
+  }
+}
+
+/** Subscribe to shell events; the returned function unsubscribes, even before `listen` resolves. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function listenAll(handlers: [string, (payload: any) => void][]): () => void {
+  let stopped = false;
+  const offs: (() => void)[] = [];
+  void import('@tauri-apps/api/event').then(async ({ listen }) => {
+    for (const [name, fn] of handlers) {
+      const off = await listen(name, (e) => fn(e.payload));
+      if (stopped) off();
+      else offs.push(off);
+    }
+  });
+  return () => {
+    stopped = true;
+    offs.forEach((f) => f());
+  };
 }
 
 interface DevLibraryState {
