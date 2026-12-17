@@ -183,6 +183,11 @@ fn gnu(line: &str) -> Option<Diagnostic> {
             }
         }
     }
+    // A clock prefix such as 12:30:01 is ambiguous with a numeric filename.
+    // Require explicit severity for bare numbers, even with a permissive mapper.
+    if path.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
     (!rest.is_empty()).then(|| Diagnostic {
         path,
         line: Some(l),
@@ -481,6 +486,13 @@ mod tests {
             (d.path.as_str(), d.message.as_str()),
             ("tests/test_x.py", "test_add: assert 1 == 2")
         );
+    }
+
+    #[test]
+    fn clock_prefix_is_not_a_file_location() {
+        let map = |s: &str| Some(s.to_owned());
+        assert!(parse_output("12:30:01 [vite] page reload\n9:23:41.300 ready", &map).is_empty());
+        assert_eq!(parse_output("12:30: error: explicit", &map).len(), 1);
     }
 
     #[test]
