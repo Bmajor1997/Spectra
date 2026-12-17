@@ -1,0 +1,88 @@
+name: Assurance
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: assurance-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Repository safety
+        run: |
+          git diff --check HEAD^ HEAD
+          python3 -m unittest discover -s assurance -p 'test_*.py'
+      - name: Workflow lint
+        run: |
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
+          "$(go env GOPATH)/bin/actionlint"
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Frontend checks
+        run: |
+          if [ ! -f package.json ]; then
+            echo 'Frontend not present; application checks not yet applicable.'
+            exit 0
+          fi
+          npm ci --ignore-scripts
+          npm audit --audit-level=high
+          npm run lint
+          npm run typecheck
+          npm run test:ci
+          npm run deadcode
+          npm run build
+  native:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Rust checks
+        shell: pwsh
+        run: |
+          if (!(Test-Path src-tauri/Cargo.toml)) {
+            Write-Host 'Native application not present; checks not yet applicable.'
+            exit 0
+          }
+          Set-Location src-tauri
+          cargo fmt --all -- --check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo clippy --locked --all-targets -- -D warnings
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --locked
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo install cargo-audit --locked --version 0.21.2
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo audit
+          exit $LASTEXITCODE
+  required:
+    name: Required assurance
+    if: always()
+    needs: [baseline, frontend, native]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every job to succeed
+        env:
+          BASELINE: ${{ needs.baseline.result }}
+          FRONTEND: ${{ needs.frontend.result }}
+          NATIVE: ${{ needs.native.result }}
+        run: |
+          test "$BASELINE" = success
+          test "$FRONTEND" = success
+          test "$NATIVE" = success
