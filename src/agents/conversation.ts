@@ -37,6 +37,7 @@ export interface Effect {
   comet: boolean;
   /** The tool whose result this reports (errors and resolutions). */
   tool?: string;
+  failedRun?: number;
 }
 
 const actorOf = (agent: AgentKind): Actor => (agent === 'claude-code' ? 'claude' : 'codex');
@@ -52,6 +53,7 @@ export class Conversation {
   /** tool_use id → file it targets, so a failed edit marks that file. */
   private toolFiles = new Map<string, string>();
   /** run → its most recent tool_use id. */
+  private failedTools = new Map<string, number>();
   private pendingTool = new Map<number, string>();
   /**
    * Ends that arrived before `prompt` registered their run (an agent that
@@ -109,10 +111,15 @@ export class Conversation {
       case 'toolCompleted': {
         const path = k.toolUseId ? this.toolFiles.get(k.toolUseId) : undefined;
         if (k.toolUseId) this.toolFiles.delete(k.toolUseId);
+        const operation = JSON.stringify([speaker, event.sessionId, path, k.tool]);
         if (!k.ok) {
+          if (path) this.failedTools.set(operation, runId);
           this.push({ at, speaker, runId, kind: 'error', text: `${k.tool} failed`, path, ok: false });
           if (path) fx.push({ path, activity: 'error', actor, comet: false, tool: k.tool });
-        } else if (path) fx.push({ path, activity: 'resolved', actor, comet: false, tool: k.tool });
+        } else if (path && this.failedTools.has(operation)) {
+          fx.push({ path, activity: 'resolved', actor, comet: false, tool: k.tool, failedRun: this.failedTools.get(operation) });
+          this.failedTools.delete(operation);
+        }
         break;
       }
       case 'commandStarted':

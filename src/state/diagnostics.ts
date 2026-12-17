@@ -115,7 +115,7 @@ interface DiagnosticsState {
   forgetCommand(command: string): void;
   checkEnded(e: CheckEnded): void;
   agentFailed(repoId: string, path: string, agent: AgentKind, runId: number, tool: string): void;
-  agentResolved(repoId: string, path: string, agent: AgentKind): void;
+  agentResolved(repoId: string, path: string, agent: AgentKind, tool: string, runId: number): void;
   /** Re-read git conflicts and re-apply problems to the stars (repository opened or rescanned). */
   syncRepository(): void;
   dismiss(id: string): void;
@@ -245,9 +245,9 @@ export const useDiagnostics = create<DiagnosticsState>((set, get) => {
       ]);
       applyToStars(repoId, [path]);
     },
-    agentResolved(repoId, path, agent) {
+    agentResolved(repoId, path, agent, tool, runId) {
       const prev = get().forRepo(repoId);
-      const next = prev.filter((p) => !(p.path === path && p.source.kind === 'agent' && p.source.agent === agent));
+      const next = prev.filter((p) => !(p.path === path && p.source.kind === 'agent' && p.source.agent === agent && p.source.tool === tool && p.source.runId === runId));
       if (next.length === prev.length) return;
       update(repoId, next);
       applyToStars(repoId, [], [path]);
