@@ -1,6 +1,6 @@
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
-import { spectraDevBridge } from './dev/devBridge';
+import { spectraDevBridge } from './dev/devBridge.ts';
 
 // Tauri expects a fixed port and does not need Vite's own HTTPS.
 export default defineConfig({

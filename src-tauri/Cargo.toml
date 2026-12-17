@@ -24,6 +24,8 @@ codegen-units = 1
 [package]
 name = "spectra"
 description = "Spectra desktop shell"
+# `cargo run` (which `tauri dev` uses) starts the desktop app, not spectra-index.
+default-run = "spectra"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
