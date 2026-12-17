@@ -28,12 +28,14 @@ use tauri::{AppHandle, Emitter};
 /// Longest prompt Spectra will forward (characters).
 pub const MAX_PROMPT: usize = 32_000;
 
+type ResumeMap = HashMap<(RepoId, AgentKind, u16), Resume>;
+
 #[derive(Default)]
 pub struct Runs {
     next: AtomicU64,
     children: Mutex<HashMap<u64, Arc<Mutex<Child>>>>,
     /// Conversation to continue, per repository, agent and session.
-    resume: Arc<Mutex<HashMap<(RepoId, AgentKind, u16), Resume>>>,
+    resume: Arc<Mutex<ResumeMap>>,
 }
 
 /// The session to continue, and which conversation it belongs to. "New
