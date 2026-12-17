@@ -1,3 +1,5 @@
+import { draftKey,getDraft } from './drafts';
+import { address,overlap } from '../agents/participants';
 import { create } from 'zustand';
 import { bridge, type AgentAvailability, type AgentKind, type RunEnded, type RunEvent } from '../bridge';
 import { AGENT_NAME, Conversation } from '../agents/conversation';
@@ -23,7 +25,11 @@ interface AgentsState {
   stopping: Set<number>;
   consoleOpen: boolean;
   agent: AgentKind;
-  draft: string;
+  slot: number;
+  drafts: Map<string,string>;
+  unread: Set<string>;
+  selectSession(agent: AgentKind, slot:number):void;
+  key():string;
   /** Bumped when the draft is prefilled, so the composer can refocus. */
   draftSeq: number;
   setConsole(open: boolean): void;
@@ -49,14 +55,27 @@ export const useAgents = create<AgentsState>((set, get) => ({
   stopping: new Set(),
   consoleOpen: false,
   agent: 'claude-code',
-  draft: '',
+  slot: 1,
+  drafts: new Map(),
+  unread: new Set(),
+  key: () => address(useSpectra.getState().repoId ?? '',get().agent,get().slot),
+  selectSession(agent,slot) {
+    const unread = new Set(get().unread);
+    unread.delete(address(useSpectra.getState().repoId ?? '',agent,slot));
+    set({agent,slot,unread});
+  },
   draftSeq: 0,
-  setConsole: (consoleOpen) => set({ consoleOpen }),
-  setAgent: (agent) => set({ agent }),
-  setDraft: (draft) => set({ draft }),
+  setConsole: (consoleOpen) => {
+    if(consoleOpen) get().selectSession(get().agent,get().slot);
+    set({consoleOpen});
+  },
+  setAgent: (agent) => get().selectSession(agent,1),
+  setDraft: (draft) => set({ drafts:new Map(get().drafts).set(get().key(),draft) }),
   ask(agent, path) {
     const ref = path ? `\`${path}\`` : 'this repository';
-    set((s) => ({ consoleOpen: true, agent, draft: `Regarding ${ref}: `, draftSeq: s.draftSeq + 1 }));
+    get().setAgent(agent);
+    get().setDraft((get().drafts.get(get().key()) ?? '') + `Regarding ${ref}: `);
+    set((s) => ({ consoleOpen: true, draftSeq: s.draftSeq + 1 }));
   },
   conversation(repoId) {
     let c = get().conversations.get(repoId);
@@ -72,8 +91,14 @@ export const useAgents = create<AgentsState>((set, get) => ({
   async send(agent, prompt, continueConversation) {
     const repoId = useSpectra.getState().repoId;
     if (!repoId) throw new Error('Open a repository first.');
-    const runId = await bridge.startAgentRun(repoId, agent, prompt, continueConversation);
-    get().conversation(repoId).prompt(runId, repoId, agent, prompt.trim());
+    const slot = get().slot;
+    const key = address(repoId,agent,slot);
+    if (get().conversation(key).running().length) throw Error('This session is busy');
+    const runId = await bridge.startAgentRun(repoId, agent, prompt, continueConversation,slot);
+    const drafts = new Map(get().drafts);
+    if (drafts.get(key) === prompt) drafts.delete(key);
+    set({drafts});
+    get().conversation(key).prompt(runId, repoId, agent, prompt.trim());
     set((s) => ({ version: s.version + 1 }));
   },
   async stop(runId) {
@@ -83,12 +108,23 @@ export const useAgents = create<AgentsState>((set, get) => ({
   async newConversation(agent) {
     const repoId = useSpectra.getState().repoId;
     if (!repoId) return;
-    await bridge.newAgentConversation(repoId, agent);
-    get().conversation(repoId).note(agent, 'system', `New ${AGENT_NAME[agent]} conversation.`);
+    const slot = get().slot;
+    const key = address(repoId,agent,slot);
+    await bridge.newAgentConversation(repoId, agent,slot);
+    get().conversation(key).note(agent, 'system', `New ${AGENT_NAME[agent]} conversation.`);
     set((s) => ({ version: s.version + 1 }));
   },
   ingest(e) {
-    const effects = get().conversation(e.repoId).apply(e);
+    if (!e.slot) return;
+    const key = address(e.repoId,e.event.agent,e.slot);
+    if (!get().consoleOpen || get().key() !== key) set({unread:new Set(get().unread).add(key)});
+    const conversation = get().conversation(key);
+    const effects = conversation.apply(e);
+    if(e.relPath && e.event.kind.type==='fileTouched' && ['write','create','edit','delete'].includes(e.event.kind.op)){
+      const others=overlap(get().conversations,e.repoId,key,e.relPath,e.event.receivedAt);
+      if(getDraft(draftKey(e.repoId,e.relPath))) others.push('unsaved human draft');
+      if(others.length) conversation.note(e.event.agent,'system',`Possible overlap with ${others.join(', ')} on ${e.relPath}. Compare changes in Git before saving.`,e.relPath);
+    }
     const spectra = useSpectra.getState();
     // Tool failures the agent reported are diagnostics (with the session as evidence).
     const diagnostics = useDiagnostics.getState();
@@ -112,7 +148,8 @@ export const useAgents = create<AgentsState>((set, get) => ({
   },
   ended(e) {
     const stopped = get().stopping.has(e.runId);
-    get().conversation(e.repoId).end(e, stopped);
+    if (!e.slot) return;
+    get().conversation(address(e.repoId,e.agent,e.slot)).end(e, stopped);
     set((s) => ({ version: s.version + 1 }));
   },
   humanEdited(path) {
@@ -121,7 +158,10 @@ export const useAgents = create<AgentsState>((set, get) => ({
     spectra.recordActivity(path, 'touch', 'human');
     const target = spectra.model.byPath.get(path);
     if (target !== undefined && !spectra.prefs.reducedMotion) comets.push({ actor: 'human', target, at: performance.now() / 1000 });
-    get().conversation(spectra.repoId).note('human', 'file', `saved ${path}`, path);
+    const human = spectra.repoId+'/human';
+    const others=overlap(get().conversations,spectra.repoId,human,path,Date.now());
+    get().conversation(human).note('human','file',`saved ${path}`,path);
+    get().conversation(get().key()).note('human', 'file', `Saved ${path}${others.length?' · Possible overlap with '+others.join(', '):''}`, path);
     set((s) => ({ version: s.version + 1 }));
   },
 }));

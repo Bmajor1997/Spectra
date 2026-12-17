@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Spectra \u2014 a spatial development environment for AI-assisted software engineering",
+  "description": "Spectra — a spatial development environment for AI-assisted software engineering",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
@@ -20,6 +20,7 @@
     "app": "tauri dev -- --"
   },
   "dependencies": {
+    "@agentclientprotocol/sdk": "2.15.0",
     "@monaco-editor/react": "^4.7",
     "@react-three/drei": "^10",
     "@react-three/fiber": "^9",

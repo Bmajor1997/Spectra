@@ -111,6 +111,7 @@ interface AgentEvent {
 }
 
 export interface RunEvent {
+  slot?: number;
   runId: number;
   repoId: string;
   event: AgentEvent;
@@ -119,6 +120,7 @@ export interface RunEvent {
 }
 
 export interface RunEnded {
+  slot?: number;
   runId: number;
   repoId: string;
   agent: AgentKind;
@@ -181,9 +183,9 @@ export interface SpectraBridge {
   readonly canRunAgents: boolean;
   agentAvailability(): Promise<AgentAvailability[]>;
   /** Start an agent run with the user's prompt; resolves to the run id. */
-  startAgentRun(repoId: string, agent: AgentKind, prompt: string, continueConversation: boolean): Promise<number>;
+  startAgentRun(repoId: string, agent: AgentKind, prompt: string, continueConversation: boolean, slot: number): Promise<number>;
   stopAgentRun(runId: number): Promise<boolean>;
-  newAgentConversation(repoId: string, agent: AgentKind): Promise<void>;
+  newAgentConversation(repoId: string, agent: AgentKind, slot: number): Promise<void>;
   /** Subscribe to run events; returns an unsubscribe function. */
   onAgentEvents(onEvent: (e: RunEvent) => void, onEnded: (e: RunEnded) => void): () => void;
   /** Whether verification checks can run (desktop only). */

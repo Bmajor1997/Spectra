@@ -1,3 +1,4 @@
+import { address, participant } from '../agents/participants';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { bridge, type AgentKind } from '../bridge';
 import { AGENT_NAME, type Entry } from '../agents/conversation';
@@ -17,7 +18,13 @@ export function AgentConsole() {
   const setOpen = useAgents((s) => s.setConsole);
   const agent = useAgents((s) => s.agent);
   const setAgent = useAgents((s) => s.setAgent);
-  const draft = useAgents((s) => s.draft);
+  const slot = useAgents(s=>s.slot);
+  const selectSession = useAgents(s=>s.selectSession);
+  const drafts = useAgents(s=>s.drafts);
+  const unread = useAgents(s=>s.unread);
+  const [filter,setFilter] = useState('');
+  const [pinned,pin] = useState<string|null>(null);
+  const [expanded,expand] = useState(false);
   const setDraft = useAgents((s) => s.setDraft);
   const send = useAgents((s) => s.send);
   const stop = useAgents((s) => s.stop);
@@ -48,7 +55,22 @@ export function AgentConsole() {
     el.setSelectionRange(el.value.length, el.value.length);
   }, [open, prefill]);
 
-  const conversation = repoId ? useAgents.getState().conversation(repoId) : null;
+  const key = address(repoId ?? '',agent,slot);
+  const draft = drafts.get(key) ?? '';
+  const store = useAgents.getState();
+  const conversation = repoId ? store.conversation(key) : null;
+  const people = AGENTS.flatMap(a => {
+    const ids = [...store.conversations.keys()].filter(k=>k.startsWith(address(repoId ?? '',a,1).slice(0,-2)));
+    const last = Math.max(1,...ids.map(k=>Number(k.split('-').pop())));
+    return Array.from({length:last},(_,i)=>{
+      const id = participant(a,i+1);
+      const k = address(repoId ?? '',a,i+1);
+      const c = store.conversations.get(k);
+      const status = c?.running().length ? 'active' : [...(c?.runs.values() ?? [])].at(-1)?.status ?? 'idle';
+      return {id, k, agent:a, slot:i+1, status, assignment:c?.entries.find(e=>e.kind==='prompt')?.text.slice(0,70)};
+    });
+  });
+  const beside=pinned && pinned!==key && pinned.startsWith(repoId+'/') ? store.conversations.get(pinned):null;
   const entries = conversation?.entries ?? [];
   const running = conversation?.running() ?? [];
   const status = useMemo(() => new Map(availability?.map((a) => [a.agent, a]) ?? []), [availability]);
@@ -61,12 +83,12 @@ export function AgentConsole() {
   if (!open) return null;
 
   const submit = async () => {
-    if (!draft.trim() || busy) return;
+    if (!draft.trim() || busy || running.length) return;
     setBusy(true);
     setError(null);
     try {
       await send(agent, draft, cont);
-      setDraft('');
+
     } catch (e) {
       setError(String((e as Error).message ?? e));
     } finally {
@@ -82,7 +104,7 @@ export function AgentConsole() {
   };
 
   return (
-    <section className="console" aria-label="Agent console">
+    <section className="console" style={expanded ? {width:"calc(100% - 24px)",maxHeight:"calc(100% - 24px)"} : undefined} aria-label="Agent console">
       <header className="console__head">
         <h2 className="panel__title panel__title--small">Agents</h2>
         <div className="segmented" role="radiogroup" aria-label="Address">
@@ -99,7 +121,7 @@ export function AgentConsole() {
           ))}
         </div>
         <span className="spacer" />
-        <button className="btn btn--ghost" onClick={() => void newConversation(agent)} disabled={!bridge.canRunAgents || !repoId}>
+        <button className="btn btn--ghost" onClick={() => void newConversation(agent)} disabled={!bridge.canRunAgents || !repoId || !!running.length || busy}>
           New conversation
         </button>
         <button className="icon-btn" onClick={() => setOpen(false)} aria-label="Close agent console">
@@ -107,6 +129,22 @@ export function AgentConsole() {
         </button>
       </header>
 
+      <div className="console__head">
+        <strong>To {participant(agent,slot)}</strong>
+        <button className="btn" disabled={!repoId || people.filter(p=>p.agent===agent).length>=999}
+          onClick={()=>selectSession(agent,people.filter(p=>p.agent===agent).length+1)}>+ Session</button>
+        <button className="btn" aria-pressed={key===pinned} onClick={()=>pin(pinned===key?null:key)}>{key===pinned?'Unpin':'Pin transcript'}</button>
+        <button className="btn" onClick={()=>expand(!expanded)}>{expanded?'Compact':'Expand'}</button>
+      </div>
+      <details className="console__integrations" style={{overflow:'auto',maxHeight:180}}>
+        <summary>Local participants · {model?.scene.repo.name} · {model?.scene.repo.branch} · {unread.size} unread across workspaces</summary>
+        <input aria-label="Filter participants" placeholder="AI, human, provider, ID, active…" value={filter} onChange={e=>setFilter(e.target.value)}/>
+        <div>{model?.scene.repo.root}</div>
+        {'human local developer'.includes(filter.toLowerCase()) && <div>Human · Local developer</div>}
+        {people.filter(p=>`AI ${p.id} ${AGENT_NAME[p.agent]} ${p.status} ${p.assignment ?? ''}`.toLowerCase().includes(filter.toLowerCase())).map(p=>
+          <button key={p.k} className="btn" aria-pressed={key===p.k} onClick={()=>selectSession(p.agent,p.slot)}>
+          {p.id} · AI · {AGENT_NAME[p.agent]} · {p.status} {unread.has(p.k)?' · unread':''} {p.assignment}</button>)}
+      </details>
       <details className="console__integrations">
         <summary>
           Integrations ·{' '}
@@ -132,6 +170,9 @@ export function AgentConsole() {
         )}
       </details>
 
+      <div style={{display:'flex',gap:8,minHeight:80,overflow:'hidden',flex:'1 1 auto'}}>
+      {beside && pinned && <aside style={{width:'45%',overflow:'auto'}}><button className="btn" onClick={()=>pin(null)}>Unpin {pinned.split('/').pop()}</button>
+        {beside.entries.map(e=><p key={e.id} className="entry__text">{SPEAKER[e.speaker]} · {e.text}</p>)}</aside>}
       <ol className="console__log" ref={list} aria-live="polite">
         {entries.length === 0 && (
           <li className="console__empty">
@@ -152,7 +193,7 @@ export function AgentConsole() {
             )}
           </li>
         ))}
-      </ol>
+      </ol></div>
 
       {running.map((r) => (
         <div key={r.runId} className="console__running">
@@ -176,8 +217,8 @@ export function AgentConsole() {
           value={draft}
           rows={3}
           maxLength={32000}
-          placeholder={`Message ${AGENT_NAME[agent]}…  (Ctrl+Enter to send)`}
-          aria-label={`Message ${AGENT_NAME[agent]}`}
+          placeholder={`Message ${participant(agent,slot)} · ${AGENT_NAME[agent]}…  (Ctrl+Enter to send)`}
+          aria-label={`Message ${participant(agent,slot)} · ${AGENT_NAME[agent]}`}
           disabled={!bridge.canRunAgents || !repoId}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
@@ -200,7 +241,7 @@ export function AgentConsole() {
           <button
             className="btn btn--primary"
             type="submit"
-            disabled={!bridge.canRunAgents || !repoId || !draft.trim() || busy || (availability !== null && !current?.found)}
+            disabled={!bridge.canRunAgents || !repoId || !draft.trim() || busy || !!running.length || (availability !== null && !current?.found)}
           >
             Send to {AGENT_NAME[agent]}
           </button>

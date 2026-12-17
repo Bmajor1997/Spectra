@@ -33,7 +33,7 @@ pub struct Runs {
     next: AtomicU64,
     children: Mutex<HashMap<u64, Arc<Mutex<Child>>>>,
     /// Conversation to continue, per repository and agent.
-    resume: Arc<Mutex<HashMap<(RepoId, AgentKind), String>>>,
+    resume: Arc<Mutex<HashMap<(RepoId, AgentKind, u16), String>>>,
 }
 
 #[derive(Serialize, Clone)]
@@ -49,6 +49,7 @@ pub struct Availability {
 struct RunEvent {
     run_id: u64,
     repo_id: RepoId,
+    slot: u16,
     event: AgentEvent,
     /// Repository-relative path for file events inside the repository.
     rel_path: Option<String>,
@@ -59,6 +60,7 @@ struct RunEvent {
 struct RunEnded {
     run_id: u64,
     repo_id: RepoId,
+    slot: u16,
     agent: AgentKind,
     ok: bool,
     detail: Option<String>,
@@ -198,21 +200,29 @@ impl Parser {
 }
 
 impl Runs {
-    pub fn forget_conversation(&self, repo: &RepoId, agent: AgentKind) {
+    pub fn forget_conversation(&self, repo: &RepoId, agent: AgentKind, slot: u16) {
         if let Ok(mut m) = self.resume.lock() {
-            m.remove(&(repo.clone(), agent));
+            m.remove(&(repo.clone(), agent, slot));
         }
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "native run includes an independent session address"
+    )]
     pub fn start(
         &self,
         app: AppHandle,
         repo_id: RepoId,
+        slot: u16,
         root: PathBuf,
         agent: AgentKind,
         prompt: String,
         continue_conversation: bool,
     ) -> Result<u64, String> {
+        if !(1..=999).contains(&slot) {
+            return Err("invalid session".into());
+        }
         let prompt = prompt.trim();
         if prompt.is_empty() {
             return Err("the prompt is empty".into());
@@ -231,7 +241,7 @@ impl Runs {
                 self.resume
                     .lock()
                     .ok()?
-                    .get(&(repo_id.clone(), agent))
+                    .get(&(repo_id.clone(), agent, slot))
                     .cloned()
             })
             .flatten();
@@ -296,6 +306,7 @@ impl Runs {
                         "agent-event",
                         RunEvent {
                             run_id,
+                            slot,
                             repo_id: repo_id.clone(),
                             event,
                             rel_path,
@@ -303,7 +314,7 @@ impl Runs {
                     );
                 }
                 if let (Some(c), Ok(mut m)) = (parser.conversation(), resume_map.lock()) {
-                    m.insert((repo_id.clone(), agent), c);
+                    m.insert((repo_id.clone(), agent, slot), c);
                 }
             }
             let status = child.lock().ok().and_then(|mut c| c.wait().ok());
@@ -314,6 +325,7 @@ impl Runs {
                 "agent-run-ended",
                 RunEnded {
                     run_id,
+                    slot,
                     repo_id,
                     agent,
                     ok,

@@ -1,0 +1,448 @@
+//! Only called with a root resolved by the session registry. Git uses local
+//! configuration (including hooks), so require a trusted repository.
+use std::{
+    path::{Component, Path},
+    process::Command,
+};
+
+fn execute(root: &Path, program: &str, args: &[&str]) -> Result<String, String> {
+    let mut cmd = Command::new(program);
+    cmd.current_dir(root)
+        .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_LITERAL_PATHSPECS", "1")
+        .env("GH_PROMPT_DISABLED", "1")
+        .env("GH_PAGER", "cat")
+        .env("GH_HOST", "github.com")
+        .env_remove("GH_REPO")
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
+    }
+    let out = cmd.output().map_err(|e| format!("{program}: {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "{program} failed ({}). Check authentication, branch state, hooks and permissions.",
+            out.status
+        ));
+    }
+    if out.stdout.len() > 2_000_000 {
+        return Err("Output too large. Narrow the selection.".into());
+    }
+    String::from_utf8(out.stdout).map_err(|_| "Non-UTF-8 output cannot be displayed safely.".into())
+}
+fn path_ok(root: &Path, path: &str) -> Result<(), String> {
+    if path.is_empty() || path.contains(['\\', ':']) || path.chars().any(char::is_control) {
+        return Err("Invalid file path".into());
+    }
+    let mut p = root.to_owned();
+    for part in Path::new(path).components() {
+        if !matches!(part, Component::Normal(_)) || part.as_os_str().eq_ignore_ascii_case(".git") {
+            return Err("Outside worktree".into());
+        }
+        p.push(part);
+        if let Ok(meta) = p.symlink_metadata() {
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::MetadataExt;
+                if meta.file_attributes() & 0x400 != 0 {
+                    return Err("Reparse point".into());
+                }
+            }
+            if meta.is_symlink() {
+                return Err("Link refused".into());
+            }
+        }
+    }
+    if p.is_dir() {
+        return Err("Select one file".into());
+    }
+    Ok(())
+}
+fn branch(name: &str) -> Result<(), String> {
+    if name.is_empty()
+        || name.starts_with(['-', '/'])
+        || name.contains("..")
+        || !name
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"._-/".contains(&c))
+    {
+        return Err("Invalid branch name".into());
+    }
+    Ok(())
+}
+pub fn run(root: &Path, op: &str, value: &str, proof: &str) -> Result<String, String> {
+    let git = |args: &[&str]| execute(root, "git", args);
+    if !root.join(".git").exists()
+        || git(&["rev-parse", "--is-inside-work-tree"])?.trim() != "true"
+        || !git(&["rev-parse", "--show-prefix"])?.trim().is_empty()
+    {
+        return Err("Open the worktree root".into());
+    }
+    if value.len() > 8192 || value.contains('\0') {
+        return Err("Invalid argument".into());
+    }
+    let clean = || {
+        if git(&["status", "--porcelain"])?.is_empty() {
+            Ok(())
+        } else {
+            Err("Worktree has pending changes".to_string())
+        }
+    };
+    let head = || git(&["rev-parse", "--verify", "HEAD"]);
+    let current = || git(&["symbolic-ref", "--short", "HEAD"]);
+    let staged = || {
+        git(&[
+            "diff",
+            "--cached",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--binary",
+        ])
+    };
+    match op {
+        "status" => git(&[
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--no-renames",
+            "--untracked-files=all",
+        ]),
+        "branches" => git(&["branch", "-avv", "--no-color"]),
+        "trees" => git(&["worktree", "list", "--porcelain"]),
+        "history" => git(&["log", "-30", "--format=%h %an %s"]),
+        "summary" => git(&["status", "-sb"]),
+        "review" => Ok(format!(
+            "{}{}{}",
+            current()?,
+            git(&["write-tree"])?,
+            staged()?
+        )),
+        "stage" | "unstage" | "diff" | "cached" | "code" | "cursor" => {
+            path_ok(root, value)?;
+            match op {
+                "stage" => git(&["add", "--", value]),
+                "unstage" if head().is_err() => git(&["rm", "--cached", "--", value]),
+                "unstage" => git(&["restore", "--staged", "--", value]),
+                "diff" => git(&["diff", "--no-ext-diff", "--no-textconv", "--", value]),
+                "cached" => git(&[
+                    "diff",
+                    "--cached",
+                    "--no-ext-diff",
+                    "--no-textconv",
+                    "--",
+                    value,
+                ]),
+                _ => {
+                    let file = root.join(value).canonicalize().map_err(|e| e.to_string())?;
+                    if !file.starts_with(root) || !file.is_file() {
+                        return Err("Outside repository".into());
+                    }
+                    let exe = editor(op)?;
+                    Command::new(exe)
+                        .arg("--reuse-window")
+                        .arg(file)
+                        .spawn()
+                        .map(|mut child| {
+                            std::thread::spawn(move || {
+                                let _ = child.wait();
+                            });
+                            "Launch requested. Editor activity is not tracked.".into()
+                        })
+                        .map_err(|e| e.to_string())
+                }
+            }
+        }
+        "commit" => {
+            if value.trim().is_empty()
+                || proof.is_empty()
+                || proof != run(root, "review", "", "")?
+                || staged()?.is_empty()
+            {
+                return Err("Review the current staged changes first".into());
+            }
+            let tree = git(&["write-tree"])?;
+            git(&["commit", "-m", value])?;
+            if git(&["rev-parse", "HEAD^{tree}"])? != tree {
+                return Err("Commit created with a different tree. Inspect history.".into());
+            }
+            git(&["log", "-1", "--format=%H %an <%ae> %s"])
+        }
+        "branch" => {
+            branch(value)?;
+            git(&["branch", value])
+        }
+        "switch" => {
+            branch(value)?;
+            clean()?;
+            git(&["switch", "--no-guess", value])
+        }
+        "worktree" => {
+            branch(value)?;
+            if value.contains('/') {
+                return Err("Use a single directory name".into());
+            }
+            let dir = root.with_file_name(format!("spectra-{value}"));
+            if dir.symlink_metadata().is_ok() {
+                return Err("Destination exists".into());
+            }
+            git(&[
+                "worktree",
+                "add",
+                "-b",
+                value,
+                dir.to_str().ok_or("Invalid directory")?,
+            ])
+        }
+        "fetch" | "pull" | "push" => {
+            let b = current()?;
+            let b = b.trim();
+            branch(b)?;
+            let destination = origin(root, op == "push")?;
+            if proof
+                != run(
+                    root,
+                    if op == "push" {
+                        "push-target"
+                    } else {
+                        "fetch-target"
+                    },
+                    "",
+                    "",
+                )?
+            {
+                return Err("Destination or revision changed".into());
+            }
+            match op {
+                "fetch" => git(&["fetch", "--no-prune", "origin"]),
+                "pull" => {
+                    clean()?;
+                    git(&["pull", "--ff-only", "--no-rebase", "origin", b])
+                }
+                _ => {
+                    if matches!(b, "main" | "master") {
+                        return Err("Review the current feature branch HEAD first".into());
+                    }
+                    git(&[
+                        "push",
+                        "--no-follow-tags",
+                        &destination,
+                        &format!(
+                            "{}:refs/heads/{b}",
+                            proof.lines().last().ok_or("Missing HEAD")?
+                        ),
+                    ])
+                }
+            }
+        }
+        "push-target" | "fetch-target" => Ok(format!(
+            "{}\n{}{}",
+            origin(root, op == "push-target")?,
+            current()?,
+            head()?
+        )),
+        "prs" | "runs" | "pr" | "patch" | "checks" | "create-pr" | "reviewer" => {
+            let gh = |args: &[&str]| execute(root, "gh", args);
+            let url = origin(root, false)?;
+            let repo = url
+                .strip_prefix("https://github.com/")
+                .or_else(|| url.strip_prefix("git@github.com:"))
+                .ok_or("Unknown GitHub host")?
+                .trim_end_matches(".git");
+            let association = format!("{repo} · {}", current()?.trim());
+            if association != proof && matches!(op, "reviewer" | "create-pr") {
+                return Err("Refresh GitHub association first".into());
+            }
+            match op {
+                "prs" => Ok(format!(
+                    "{association}\n{}",
+                    gh(&["pr", "list", "-R", repo])?
+                )),
+                "runs" => gh(&["run", "list", "-R", repo, "--limit", "20"]),
+                "create-pr" => {
+                    let b = current()?;
+                    branch(b.trim())?;
+                    if matches!(b.trim(), "main" | "master") || value.trim().is_empty() {
+                        return Err("Use a feature branch and title".into());
+                    }
+                    gh(&[
+                        "pr",
+                        "create",
+                        "-R",
+                        repo,
+                        "--head",
+                        b.trim(),
+                        "--base",
+                        "main",
+                        "--title",
+                        value,
+                        "--body",
+                        "",
+                    ])
+                }
+                "reviewer" => {
+                    branch(value)?;
+                    let b = current()?;
+                    branch(b.trim())?;
+                    gh(&["pr", "edit", b.trim(), "-R", repo, "--add-reviewer", value])
+                }
+                _ => {
+                    value.parse::<u64>().map_err(|_| "Enter a PR number")?;
+                    match op {
+                        "patch" => gh(&["pr", "diff", value, "-R", repo]),
+                        "checks" => gh(&[
+                            "pr",
+                            "view",
+                            value,
+                            "-R",
+                            repo,
+                            "--json",
+                            "statusCheckRollup,mergeable,reviewDecision",
+                        ]),
+                        _ => gh(&[
+                            "pr",
+                            "view",
+                            value,
+                            "-R",
+                            repo,
+                            "--json",
+                            "title,state,author,body,reviews,comments,headRefName,baseRefName",
+                        ]),
+                    }
+                }
+            }
+        }
+        _ => Err("Unsupported operation".into()),
+    }
+}
+fn editor(name: &str) -> Result<std::path::PathBuf, String> {
+    #[cfg(windows)]
+    {
+        let (folder, exe) = if name == "code" {
+            ("Microsoft VS Code", "Code.exe")
+        } else {
+            ("Cursor", "Cursor.exe")
+        };
+        for base in [
+            std::env::var_os("LOCALAPPDATA").map(|p| Path::new(&p).join("Programs")),
+            std::env::var_os("ProgramFiles").map(Into::into),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let path = base.join(folder).join(exe);
+            if path.is_file() {
+                return Ok(path);
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    for dir in ["/usr/bin", "/usr/local/bin", "/snap/bin"] {
+        let path = Path::new(dir).join(name);
+        if path.is_file() {
+            return Ok(path);
+        }
+    }
+    Err("Editor executable unavailable in supported locations".into())
+}
+
+fn origin(root: &Path, push: bool) -> Result<String, String> {
+    let args = if push {
+        vec!["remote", "get-url", "--push", "--all", "origin"]
+    } else {
+        vec!["remote", "get-url", "--all", "origin"]
+    };
+    let url = execute(root, "git", &args)?;
+    let url = url.trim();
+    let name = url
+        .strip_prefix("https://github.com/")
+        .or_else(|| url.strip_prefix("git@github.com:"))
+        .ok_or("Require a plain GitHub origin")?;
+    branch(name)?;
+    if name.split('/').count() != 2
+        || name
+            .split('/')
+            .any(|part| part.is_empty() || part.starts_with('.'))
+    {
+        return Err("Unexpected origin".into());
+    }
+    Ok(url.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    #[test]
+    fn isolated_workflow() {
+        let dir = std::env::temp_dir().join(format!(
+            "spectra-interop-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir(&dir).unwrap();
+        let root = dir.join("repo");
+        fs::create_dir(&root).unwrap();
+        let git = |args: &[&str]| execute(&root, "git", args).unwrap();
+        git(&["init", "-b", "main"]);
+        git(&["config", "user.name", "Fixture"]);
+        git(&["config", "user.email", "fixture@example.invalid"]);
+        git(&["config", "commit.gpgsign", "false"]);
+        let call = |op: &str, arg: &str| run(&root, op, arg, "");
+        for invalid in ["../out", ".git/config", "/etc/passwd", ".", "*"] {
+            assert!(call("stage", invalid).is_err())
+        }
+        assert!(call("branch", "-D").is_err());
+        assert!(call("force", "main").is_err());
+        assert!(call("push-target", "").is_err());
+        fs::write(root.join("-literal"), "first").unwrap();
+        call("stage", "-literal").unwrap();
+        let old = call("review", "").unwrap();
+        call("unstage", "-literal").unwrap();
+        fs::write(root.join("-literal"), "second").unwrap();
+        call("stage", "-literal").unwrap();
+        assert!(run(&root, "commit", "stale", &old).is_err());
+        let token = call("review", "").unwrap();
+        let result = run(&root, "commit", "literal $(not-a-command)", &token).unwrap();
+        assert!(result.contains("Fixture <fixture@example.invalid> literal $(not-a-command)"));
+        call("branch", "feature").unwrap();
+        call("switch", "feature").unwrap();
+        fs::write(root.join("-literal"), "dirty").unwrap();
+        assert!(call("switch", "main").is_err());
+        assert!(call("diff", "-literal").unwrap().contains("+dirty"));
+        call("worktree", "isolated").unwrap();
+        assert_eq!(
+            fs::read_to_string(dir.join("spectra-isolated/-literal")).unwrap(),
+            "second"
+        );
+        assert_eq!(fs::read_to_string(root.join("-literal")).unwrap(), "dirty");
+        git(&[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/example/fixture.git",
+        ]);
+        let target = call("push-target", "").unwrap();
+        assert!(target.contains("feature"));
+        git(&[
+            "remote",
+            "set-url",
+            "origin",
+            "https://github.com/example/changed.git",
+        ]);
+        assert!(run(&root, "push", "", &target).is_err());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&dir, root.join("escape")).unwrap();
+            assert!(call("stage", "escape/x").is_err());
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+}

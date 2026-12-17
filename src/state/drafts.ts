@@ -29,3 +29,6 @@ export function keepDraft(key: string, base: SourceFile, text: string) {
 export function clearDraft(key: string) {
   drafts.delete(key);
 }
+
+export const hasDrafts = (repoId: string) =>
+  [...drafts.keys()].some(key => key.startsWith(repoId + '\u0000'));
