@@ -4,6 +4,36 @@ Status legend: **Verified** = checked against the published interface and
 covered by tests; **Planned** = designed, not implemented; **Unverified** =
 not yet tested against a live agent.
 
+## Managed runs (both agents)
+
+Spectra starts an agent only when the user presses **Send** in the agent
+console, using the agent's own documented command-line interface, in the
+repository root, with the prompt on stdin. It passes **no** permission,
+approval, sandbox or model overrides, so each agent applies the user's own
+configuration and approvals unchanged. Spectra sees only what the
+documented output stream reports; reasoning/thinking content is dropped.
+"Continue conversation" resumes the agent's last session for that
+repository (`--resume <session>` / `resume <thread>`); "New conversation"
+starts fresh. Stop kills the process Spectra started.
+
+Run events drive the unified conversation (one per repository, both agents
+and the user in one timeline), star activity, comets (Claude Code orange
+`#FF8C00`, Codex blue `#2979FF`, the user's own saves white) and
+diagnostics (a tool failure the agent reports on a file becomes a problem
+on that star, with the session as evidence).
+
+| | Claude Code | Codex |
+|---|---|---|
+| Command | `claude -p --output-format stream-json --verbose` | `codex exec --experimental-json --cd <root>` |
+| Continue | `--resume <session_id>` | `resume <thread_id>` |
+| Parser | `spectra-agents/src/claude_stream.rs` | `spectra-agents/src/codex.rs` |
+| Verified against | `SDKMessage` types of `@anthropic-ai/claude-agent-sdk@0.3.352`; a live `claude` 2.1.352 stream (replay test, gated on `SPECTRA_LIVE_CLAUDE_STREAM`); a live run inside the desktop app | `@openai/codex-sdk@0.178.0` declarations |
+| Live status | **Verified live** (Linux) | **Unverified live**: the Codex CLI was not available in the build environment |
+
+On Windows, npm-installed `.cmd` shims are found on PATH and run without a
+console window. Authentication stays with each CLI (`claude` / `codex`
+sign-in); Spectra never reads or stores agent credentials.
+
 ## Claude Code
 
 * **Interface:** Claude Code hooks (command hooks receive one JSON object on
@@ -16,21 +46,22 @@ not yet tested against a live agent.
   PostToolUseFailure, Notification, UserPromptSubmit, SessionStart,
   SessionEnd, Stop, StopFailure, SubagentStart/Stop, PermissionRequest,
   PermissionDenied, WorktreeCreate/Remove, FileChanged and others.
-* **Parser:** `src-tauri/crates/spectra-agents/src/claude.rs` — **Verified (unit tests
+* **Hook payload parser** (for the planned relay): `src-tauri/crates/spectra-agents/src/claude.rs` — **Verified (unit tests
   against schema-shaped payloads); Unverified against a live session.**
 * **Mapping:** `PreToolUse` for Read/Write/Edit/MultiEdit/NotebookEdit/Glob/Grep
   → `FileTouched` (comet destination); Bash → `CommandStarted`; `Stop` →
   `TurnCompleted` (turn, not task); `PermissionRequest` → `PermissionRequested`;
   `Notification` with `notification_type` `idle_prompt`/`permission_prompt`
   → waiting/permission states.
-* **Transport (Phase 4, planned):** a tiny `spectra-hook` relay executable
+* **Observing sessions Spectra did not start (planned, not implemented):** a tiny `spectra-hook` relay executable
   forwards stdin to Spectra over a per-user local socket / named pipe with a
   per-install token. **Hooks are never installed silently**: Spectra will show
   the exact `settings.json` diff and require explicit approval, and offer
   project-local (`.claude/settings.local.json`) scope.
-* **Bidirectional sessions (Phase 7, planned):** Spectra-managed sessions via
-  the Claude Agent SDK so the Agent Console can send prompts, answer
-  permission requests (`canUseTool`) and interrupt.
+* **Permission requests:** managed runs use the user's Claude Code
+  settings; a tool those settings do not permit is reported in the console
+  ("not permitted by your Claude Code settings"). Answering permission
+  prompts from Spectra (`canUseTool` via the Agent SDK) is not implemented.
 * **Not done, by design:** no transcript scraping for reasoning, no credential
   interception, no undocumented endpoints.
 
@@ -69,7 +100,11 @@ scopes, token in the OS credential store (Windows Credential Manager via the
 merge or history rewrite without explicit per-action confirmation; branch
 protection is respected, never bypassed.
 
-## Brand colours
+## Identity colours
 
-Claude orange `#D97757` and Codex blue `#478BFF` are prototype references.
-Verify official brand colours and usage guidelines before distribution.
+Claude Code vibrant orange `#FF8C00`, Codex electric blue `#2979FF` and
+human pure white `#FFFFFF` are the agent identity colours specified for
+Spectra (`src/theme.ts`). They are kept distinct from the Radiant Amber Silk
+and from diagnostic severity colours (error red, warning yellow, resolved
+green). They are not presented as official brand colours; check the
+providers' brand guidelines before distribution.

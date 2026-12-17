@@ -1,8 +1,9 @@
 # Security model
 
 Spectra treats repository files, agent output, GitHub content and external
-messages as **untrusted data**. It is local-first and sends nothing off the
-machine in the current milestone (no telemetry, no network calls).
+messages as **untrusted data**. It is local-first: Spectra itself makes no network calls and has no
+telemetry. When the user runs an agent from Spectra, that agent's own CLI
+talks to its provider exactly as it would from a terminal.
 
 ## Trust boundaries implemented
 
@@ -13,18 +14,24 @@ machine in the current milestone (no telemetry, no network calls).
 | Indexing | Never follows symlinks (indexed as flagged leaves); bounded by `max_nodes`; unreadable entries skipped. | `spectra-core::index` | `does_not_follow_symlinked_directories`, `bounded_by_max_nodes` |
 | Git subprocess | Argument vector, no shell. Disables repo-configured programs read-only commands could run: `core.fsmonitor=false`, `diff.external=`, `core.pager=cat`; `GIT_TERMINAL_PROMPT=0`; strips `GIT_DIR`/`GIT_WORK_TREE`. | `spectra-core::git` | parse tests + real repo test |
 | Source display | 2 MB cap, binary detection, lossy UTF-8. Rendered in Monaco (text model, never HTML). `unicodeHighlight` flags ambiguous/invisible characters (Trojan-Source style). | `source.rs`, `SourcePanel.tsx` | `reads_text_and_detects_binary` |
-| Content Security Policy | `script-src 'self'`, `connect-src ipc: http://ipc.localhost`, `object-src 'none'`, `frame-src 'none'`, `base-uri 'none'`, `form-action 'none'`. Monaco and workers are bundled locally (no CDN). `freezePrototype: true`. | `tauri.conf.json` | config |
-| Capabilities | Main window gets only event and fullscreen permissions. No fs, shell, http or dialog plugin permissions are exposed to the webview. | `capabilities/main.json` | config |
+| Source writes | Only in explicit edit mode, only on Save. Refused for files inside `.git`, symbolic links, binary/non-UTF-8/truncated files, files over 2 MB and files that do not exist (no file creation). Each save names the version it edits (FNV-1a hash + length); a file changed on disk since is refused, and the user compares, reloads or deliberately overwrites. Written atomically (temporary file + rename), keeping permissions. Discard/close/reload/overwrite are confirmed inline. | `spectra-core::source::write_source`, `SourcePanel.tsx` | `saves_only_from_the_current_version`, `refuses_unsafe_writes`; desktop e2e |
+| Repository library | Only natively authorised roots (picker / CLI) and git worktrees of them are added. Entries are reopened by opaque key; the stored path is re-canonicalised and re-checked. A worktree is opened only if `git worktree list` of the open repository names it. | `library.rs`, `lib.rs` (`open_library_repository`, `open_worktree`) | `library::tests` |
+| Agent runs | Start only when the user presses Send. Prompt goes to the CLI's stdin, never the command line. Spectra passes **no** permission, approval, sandbox or model overrides: the agent applies the user's own configuration and approvals. Resume ids from agent output must start alphanumeric and use `[A-Za-z0-9_-]` (no option injection). Only file paths inside the repository are mapped to stars. Thinking/reasoning blocks are dropped by the parsers. | `agents.rs`, `spectra-agents` | `arguments_never_carry_the_prompt_or_overrides`, `unsafe_resume_ids_are_dropped`, `reported_paths_map_into_the_repository_only`, parser tests |
+| Verification checks | The user types the command; it is never taken from repository content. Runs one program with no shell: words are split like a shell would, but pipes, redirection, `;`, `&&`, backticks and `$(…)` are refused. Starts only on Run, in the repository root, stdin closed, 15-minute timeout, output capped (8 MB parsed, 20 000 characters shown). Diagnostics outside the repository are dropped. | `checks.rs`, `spectra-core::diagnostics` | `refuses_shell_syntax`, `splits_words_and_quotes`, matcher tests |
+| Compact window | Resizing and always-on-top are done by a native command; the webview received no window-size or always-on-top permission. Always-on-top is off unless the user turns it on, and applies only in Compact mode. | `window_geometry.rs` (`set_compact`) | geometry tests; desktop e2e |
+| Agent / tool output | Rendered as React text (escaped), never HTML. Diagnostic messages put into an agent draft are visible to the user and sent only if the user presses Send. | `AgentConsole.tsx`, `Problems.tsx` | review |
+| Content Security Policy | `script-src 'self'`, `connect-src ipc: http://ipc.localhost`, `object-src 'none'`, `frame-src 'none'`, `base-uri 'none'`, `form-action 'none'`. Monaco and workers are bundled locally (no CDN). | `tauri.conf.json` | config |
+| Prototype hardening | Tauri's `freezePrototype` is replaced by an SES-style hardening of `Object.prototype` that runs before any other script: properties cannot be added, removed or replaced (prototype pollution still fails), while ordinary objects may still shadow inherited names. The plain freeze broke Monaco ("override mistake") and blanked the app. | `src/hardening.ts`, `src/harden.ts` | `hardening.test.ts` |
+| Capabilities | Main window gets only event and fullscreen permissions — unchanged by this milestone. No fs, shell, http, dialog or window-sizing plugin permissions are exposed to the webview; new abilities are dedicated, boundary-checked Rust commands. | `capabilities/main.json` | config |
 | Labels / UI | Repository names are rendered as React text nodes (escaped), never `innerHTML`. | `src/` | review |
 | Dev bridge | Only in `vite dev`; binds 127.0.0.1; serves only repositories listed in `SPECTRA_DEV_REPOS`; reuses the Rust boundary checks. | `dev/devBridge.ts` | manual probe: traversal → rejected, unknown repo → 404 |
 
 ## Not yet implemented (tracked)
 
-* Agent hook relay authentication (per-install token, local socket ACLs) — Phase 4.
+* Agent hook relay (observing Claude Code sessions Spectra did not start) and its authentication (per-install token, local socket ACLs). Hooks will never be installed without showing the exact change and asking.
 * Secret redaction before any agent hand-off, and explicit consent prompts for transmitting context — Phase 7.
 * OS credential store for GitHub tokens — Phase 6.
 * Safe rendering of agent Markdown / terminal output (sanitised Markdown, ANSI parsing without OSC hyperlinks/clipboard escapes) — Phase 7.
-* Atomic writes + stale-write detection for editing — Phase 6.
 * SQLite storage with retention/deletion controls for recordings — Phase 9.
 
 ## Rules for contributors

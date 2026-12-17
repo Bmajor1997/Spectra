@@ -7,15 +7,16 @@ Three.js / React Three Fiber and custom GLSL.
 ```
 ┌───────────────────────────── Webview (untrusted-content renderer) ─────────────────────────────┐
 │ React UI (src/ui)        Spatial renderer (src/render)        Scene logic (src/scene, pure TS) │
-│  TopBar · Inspector       Stars (instanced spheres + halos)     SceneModel · semantic zoom      │
-│  SourcePanel (Monaco)     Radiant Amber Silk (ribbon shader)    search · history · silk geometry │
-│  Settings · Status        CameraRig · LabelProjector             zustand store (src/state)        │
+│  TopBar · RepoSwitcher    Stars (instanced spheres + halos)     SceneModel · semantic zoom      │
+│  Inspector · SourcePanel  Radiant Amber Silk (ribbon shader)    detail · activity · labels       │
+│  AgentConsole · Problems  Comets (points shader)                 search · history · silk geometry │
+│  Operating modes · Status CameraRig · LabelProjector             stores: spectra · agents · diag  │
 │                                   ▲ bridge (src/bridge): Tauri IPC, or dev-only HTTP bridge     │
 └───────────────────────────────────┼─────────────────────────────────────────────────────────────┘
-                                    │ commands: pick_repository · initial_repository ·
-                                    │           rescan_repository · read_source_file
+                                    │ commands: repositories & library · worktrees · source read/write ·
+                                    │           agent runs · checks · compact window   events: agent-*, check-ended
 ┌───────────────────────────────────┼──────────── Tauri shell (src-tauri) ─────────────────────────┐
-│ Registry of user-authorised roots (opaque repoId) · native folder picker · strict CSP · caps     │
+│ Registry of user-authorised roots (opaque repoId) · library · agents.rs · checks.rs · geometry  │
 └───────────────────────────────────┼─────────────────────────────────────────────────────────────┘
 ┌──────────────────── spectra-core (src-tauri/crates) ───────┐ ┌── spectra-agents ─────────────┐
 │ id       stable 64-bit node identity from relative path        │ │ event    normalised AgentEvent │
@@ -24,7 +25,8 @@ Three.js / React Three Fiber and custom GLSL.
 │ layout   deterministic hierarchical 3D layout + relaxation     │ │ codex    exec JSONL parser     │
 │ git      branch/HEAD/worktrees/status (hardened subprocess)    │ │ session  Completion-Signal     │
 │ security path normalisation + boundary enforcement             │ │          state machine         │
-│ source   bounded, binary-aware source reads                    │ └────────────────────────────────┘
+│ source   bounded reads; version-checked atomic writes          │ │ claude_stream  stream-json     │
+│ diagnostics  problem matchers for tool output                  │ └────────────────────────────────┘
 │ scene    serialisable Scene (schema 1)  · bin: spectra-index   │
 └────────────────────────────────────────────────────────────────┘
 ```
@@ -37,19 +39,19 @@ Three.js / React Three Fiber and custom GLSL.
 | 2 | Spatial rendering engine | `src/render` | Implemented: stars, halos, silk, camera, labels |
 | 3 | Repository discovery & indexing | `spectra-core::index`, `rules` | Implemented |
 | 4 | Procedural layout engine | `spectra-core::layout` | Implemented (full + incremental API) |
-| 5 | Filesystem event engine | — | Phase 3 |
+| 5 | Filesystem event engine | — | Not started (source panels poll the open file) |
 | 6 | Git & worktrees | `spectra-core::git` | Read-only state implemented; operations Phase 6 |
-| 7 | Claude Code adapter | `spectra-agents::claude` | Parser + tests; transport (hook relay) Phase 4 |
-| 8 | Codex adapter | `spectra-agents::codex` | Parser + tests; process transport Phase 4 |
-| 9 | Agent communication | — | Phase 7 |
+| 7 | Claude Code adapter | `spectra-agents::claude_stream`, `agents.rs` | Managed runs (verified live); hook relay for outside sessions not started |
+| 8 | Codex adapter | `spectra-agents::codex`, `agents.rs` | Managed runs (unit-tested; not run live) |
+| 9 | Agent communication | `src/agents/conversation.ts`, `src/state/agents.ts`, `AgentConsole.tsx` | Unified per-repository conversation, continue/new/stop |
 | 10 | Agent notifications | — | Phase 7 |
-| 11 | Source editor | `src/ui/SourcePanel.tsx` | Read-only Review state; editing Phase 6 |
-| 12 | Diagnostics & debugging | — | Phase 8 |
+| 11 | Source editor | `src/ui/SourcePanel.tsx`, `spectra-core::source` | Review / edit / diff, conflict-safe saves, side-by-side panels |
+| 12 | Diagnostics & debugging | `checks.rs`, `spectra-core::diagnostics`, `src/state/diagnostics.ts`, `Problems.tsx` | Checks, problem matchers, spatial navigation; no debugger |
 | 13 | Recording & replay | — | Phase 9 |
-| 14 | Local persistence | localStorage (prefs, camera) | SQLite Phase 9 |
+| 14 | Local persistence | localStorage (prefs, camera, per-repo view, check commands); `repositories.json`, `window.json` | SQLite not started |
 | 15 | Security & authorisation | registry, `security`, CSP, capabilities | Implemented for current surface |
-| 16 | Workspace & panels | `src/App.tsx`, `src/ui` | Basic fixed layout; resizable/detachable Phase 5 |
-| 17 | Performance monitoring | status bar FPS, index/layout timings | Basic |
+| 16 | Workspace & panels | `src/App.tsx`, `src/ui/layout.ts`, `operating.ts` | Resizable panels; Ambient / Workspace / Focus / Compact |
+| 17 | Performance monitoring | status bar FPS, index/layout timings, `npm run bench` | Basic + scale benchmark |
 
 ## Key decisions
 
@@ -100,6 +102,16 @@ Rust binary (`spectra-index`) for allow-listed repositories so the UI can be
 developed and end-to-end tested in a normal browser against real data. It is
 excluded from production builds (`apply: 'serve'`), and production without
 Tauri renders an "unavailable" bridge.
+
+**Operating modes hide, never unmount.** A mode only decides which
+surfaces show; source editors, the agent console and the problems panel stay
+mounted, so a switch cannot drop an unsaved edit or end a session.
+
+**Diagnostics rest on evidence.** Problems come from checks the user ran,
+tool failures an agent reported in its own stream, or git conflicts —
+never from who touched a file last. A problem's star shows its severity;
+folders show the worst problem below them; a re-run that no longer reports
+it marks a verified resolution.
 
 ## Agent integration model
 
