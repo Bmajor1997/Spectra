@@ -20,7 +20,7 @@ use spectra_agents::{AgentEvent, AgentKind, EventKind};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter};
@@ -95,18 +95,6 @@ pub fn locate(name: &str) -> Option<PathBuf> {
     None
 }
 
-fn command(exe: &Path) -> Command {
-    #[cfg_attr(not(windows), allow(unused_mut))]
-    let mut c = Command::new(exe);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        c.creation_flags(CREATE_NO_WINDOW);
-    }
-    c
-}
-
 /// Session / thread ids come from the agent's own output; only a conservative
 /// character set is ever passed back as an argument.
 pub fn safe_id(id: &str) -> bool {
@@ -146,7 +134,7 @@ pub fn availability() -> Vec<Availability> {
         .into_iter()
         .map(|agent| {
             let version = locate(program(agent)).and_then(|exe| {
-                let out = command(&exe)
+                let out = crate::proc::command(&exe)
                     .arg("--version")
                     .stdin(Stdio::null())
                     .output()
@@ -247,7 +235,8 @@ impl Runs {
                     .cloned()
             })
             .flatten();
-        let mut child = command(&exe)
+        // Its own process group / tree, so Stop ends the agent's tool subprocesses too.
+        let mut child = crate::proc::command(&exe)
             .args(args(agent, &root, resume.as_deref()))
             .current_dir(&root)
             .stdin(Stdio::piped())
@@ -347,7 +336,11 @@ impl Runs {
             .lock()
             .ok()
             .and_then(|m| m.get(&run_id).cloned());
-        child.is_some_and(|c| c.lock().map(|mut c| c.kill().is_ok()).unwrap_or(false))
+        child.is_some_and(|c| {
+            c.lock()
+                .map(|mut c| crate::proc::kill_tree(&mut c))
+                .unwrap_or(false)
+        })
     }
 }
 

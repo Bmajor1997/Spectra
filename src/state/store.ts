@@ -277,6 +277,8 @@ export const useSpectra = create<SpectraState>((set, get) => ({
     // Already open: keep the panel (and any unsaved edits); it watches the disk itself.
     const open = get().source;
     if (open && open.repoId === repoId && open.path === path && (open.file || open.loading)) return;
+    // Kept open beside: one editor per file, so its unsaved edits have one home.
+    if (get().beside.some((b) => b.repoId === repoId && b.path === path)) return;
     const base = { repoId, requestId: ++sourceRequests, path };
     set({ source: { ...base, file: null, error: null, loading: true } });
     const current = () => {

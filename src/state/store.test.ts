@@ -105,6 +105,14 @@ describe('source loading', () => {
     expect(useSpectra.getState().source).toBe(before);
   });
 
+  it('a file kept open beside is not opened a second time', async () => {
+    await useSpectra.getState().openSource(1, async (_r, p) => file(p, 'kept'));
+    useSpectra.getState().keepBeside();
+    await useSpectra.getState().openSource(1, async (_r, p) => file(p, 'again'));
+    expect(useSpectra.getState().source).toBeNull();
+    expect(useSpectra.getState().beside.map((b) => b.path)).toEqual(['x.ts']);
+  });
+
   it('a late error does not reopen a panel the user closed', async () => {
     const d = deferred();
     const pending = useSpectra.getState().openSource(1, () => d.promise);

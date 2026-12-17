@@ -19,6 +19,7 @@
 mod agents;
 mod checks;
 mod library;
+mod proc;
 mod registry;
 mod window_geometry;
 

@@ -3,7 +3,7 @@
 use crate::security::{resolve_within, PathError};
 use serde::Serialize;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub const MAX_DISPLAY_BYTES: u64 = 2 * 1024 * 1024;
 
@@ -131,17 +131,46 @@ pub fn write_source(
         .file_name()
         .ok_or(SourceError::NotAFile)?
         .to_string_lossy();
-    let tmp = dir.join(format!(".{name}.spectra-save-{}", std::process::id()));
+    // The temporary file is created exclusively: an existing entry at a
+    // candidate name (a file, or a symlink planted to redirect the write)
+    // is never opened, followed or truncated; the next name is tried.
+    let (tmp, mut file) = create_temp(dir, &name)?;
     let result = (|| {
-        std::fs::write(&tmp, text.as_bytes())?;
+        use std::io::Write;
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+        drop(file);
         std::fs::set_permissions(&tmp, link.permissions())?;
         std::fs::rename(&tmp, &abs)
     })();
     if result.is_err() {
+        // Only ever the file this save created.
         let _ = std::fs::remove_file(&tmp);
     }
     result?;
     read_source(root, &path)
+}
+
+/// Create a new, empty temporary file next to the target, refusing any
+/// path that already exists (including symlinks, which are not followed).
+fn create_temp(dir: &Path, name: &str) -> std::io::Result<(PathBuf, std::fs::File)> {
+    let pid = std::process::id();
+    for attempt in 0..64u32 {
+        let tmp = dir.join(format!(".{name}.spectra-save-{pid}-{attempt}"));
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)
+        {
+            Ok(f) => return Ok((tmp, f)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        "no free temporary file name",
+    ))
 }
 
 #[cfg(test)]
@@ -225,5 +254,44 @@ mod tests {
             ));
             assert_eq!(std::fs::read_to_string(root.join("real.txt")).unwrap(), "r");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn planted_temp_symlinks_are_never_followed() {
+        let outer = tempfile::tempdir().unwrap();
+        let root = outer.path().join("repo");
+        std::fs::create_dir(&root).unwrap();
+        let outside = outer.path().join("outside.txt");
+        std::fs::write(&outside, "keep").unwrap();
+        std::fs::write(root.join("a.txt"), "old").unwrap();
+        // Plant symlinks at the first temporary names a save would try.
+        let pid = std::process::id();
+        for attempt in 0..3 {
+            std::os::unix::fs::symlink(
+                &outside,
+                root.join(format!(".a.txt.spectra-save-{pid}-{attempt}")),
+            )
+            .unwrap();
+        }
+        let v = read_source(&root, "a.txt").unwrap().version;
+        let saved = write_source(&root, "a.txt", "new", &v).unwrap();
+        assert_eq!(saved.text, "new");
+        assert_eq!(
+            std::fs::read_to_string(&outside).unwrap(),
+            "keep",
+            "outside file untouched"
+        );
+        // The planted entries are left alone (not followed, not deleted).
+        for attempt in 0..3 {
+            assert!(std::fs::symlink_metadata(
+                root.join(format!(".a.txt.spectra-save-{pid}-{attempt}"))
+            )
+            .is_ok());
+        }
+        assert!(
+            !std::fs::symlink_metadata(root.join(format!(".a.txt.spectra-save-{pid}-3"))).is_ok(),
+            "own temp file renamed away"
+        );
     }
 }

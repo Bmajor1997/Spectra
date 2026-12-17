@@ -7,7 +7,8 @@
 //! * One program runs, without a shell: arguments are split like a shell
 //!   would split words, but pipes, redirection, `;`, `&&` and substitutions
 //!   are refused, so nothing in the command is interpreted twice.
-//! * A run is stopped by the user's Stop or after `TIMEOUT`.
+//! * A run is stopped by the user's Stop or after `TIMEOUT`, with every
+//!   process it started (see `proc.rs`).
 
 use crate::agents::locate;
 use crate::registry::RepoId;
@@ -16,7 +17,7 @@ use spectra_core::diagnostics::{parse_output, Diagnostic};
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -24,6 +25,9 @@ use tauri::{AppHandle, Emitter};
 
 pub const MAX_COMMAND: usize = 1000;
 const TIMEOUT: Duration = Duration::from_secs(15 * 60);
+/// How long output pipes may stay open after the check exits (a leftover
+/// background process) before its process group is ended.
+const LINGER: Duration = Duration::from_secs(10);
 /// Output kept per stream for parsing.
 const MAX_OUTPUT: usize = 8 * 1024 * 1024;
 /// Output returned to the interface as evidence (characters, from the end).
@@ -159,14 +163,8 @@ impl Checks {
     ) -> Result<u64, String> {
         let words = split_command(&command)?;
         let exe = program(&root, &words[0])?;
-        let mut c = Command::new(&exe);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            c.creation_flags(CREATE_NO_WINDOW);
-        }
-        let mut child = c
+        // Its own process group / tree, so Stop and the timeout end everything it started.
+        let mut child = crate::proc::command(&exe)
             .args(&words[1..])
             .current_dir(&root)
             .stdin(Stdio::null())
@@ -191,15 +189,27 @@ impl Checks {
                 let polled = child.lock().ok().and_then(|mut c| c.try_wait().transpose());
                 match polled {
                     Some(r) => break r.ok(),
-                    None if started.elapsed() > TIMEOUT => {
+                    None if started.elapsed() > TIMEOUT && !timed_out => {
                         timed_out = true;
                         if let Ok(mut c) = child.lock() {
-                            let _ = c.kill();
+                            crate::proc::kill_tree(&mut c);
                         }
                     }
                     None => std::thread::sleep(Duration::from_millis(100)),
                 }
             };
+            // A descendant left running can hold the output pipes open after
+            // the check itself exits: give it a grace period, then end it.
+            let exited = Instant::now();
+            while !(out.is_finished() && err.is_finished()) {
+                if exited.elapsed() > LINGER {
+                    if let Ok(mut c) = child.lock() {
+                        crate::proc::kill_tree(&mut c);
+                    }
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
             let (out, out_cut) = out.join().unwrap_or_default();
             let (err, err_cut) = err.join().unwrap_or_default();
             let (out, err) = (String::from_utf8_lossy(&out), String::from_utf8_lossy(&err));
@@ -252,7 +262,11 @@ impl Checks {
             .lock()
             .ok()
             .and_then(|m| m.get(&run_id).cloned());
-        child.is_some_and(|c| c.lock().map(|mut c| c.kill().is_ok()).unwrap_or(false))
+        child.is_some_and(|c| {
+            c.lock()
+                .map(|mut c| crate::proc::kill_tree(&mut c))
+                .unwrap_or(false)
+        })
     }
 }
 

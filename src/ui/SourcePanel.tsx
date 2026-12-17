@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { bridge, type SourceFile } from '../bridge';
 import { useAgents } from '../state/agents';
 import { useDiagnostics } from '../state/diagnostics';
+import { clearDraft, draftKey, getDraft, keepDraft } from '../state/drafts';
 import { useSpectra } from '../state/store';
 import { palette } from '../theme';
 
@@ -90,15 +91,23 @@ type Mode = 'review' | 'edit' | 'diff';
 function SourceEditor({ path, initial, onClose, onKeep }: { path: string; initial: SourceFile; onClose: () => void; onKeep?: () => void }) {
   const repoId = useSpectra((s) => s.repoId);
   const humanEdited = useAgents((s) => s.humanEdited);
-  const [base, setBase] = useState(initial); // what is on disk, as last loaded/saved
-  const [draft, setDraft] = useState(initial.text);
-  const [mode, setMode] = useState<Mode>('review');
+  // Unsaved edits survive remounts (moved beside, reopened, other layouts).
+  const key = draftKey(repoId ?? '', path);
+  const [restored] = useState(() => getDraft(key));
+  const [base, setBase] = useState(restored?.base ?? initial); // what is on disk, as last loaded/saved
+  const [draft, setDraft] = useState(restored?.text ?? initial.text);
+  const [mode, setMode] = useState<Mode>(restored ? 'edit' : 'review');
   const [disk, setDisk] = useState<SourceFile | null>(null); // a newer version found on disk while editing
   const [compareDisk, setCompareDisk] = useState(false);
-  const [note, setNote] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(restored ? 'Restored your unsaved changes.' : null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const dirty = draft !== base.text;
+  useEffect(() => keepDraft(key, base, draft), [key, base, draft]);
+  const closeNow = () => {
+    clearDraft(key);
+    onClose();
+  };
   const state = useRef({ dirty, base, saving });
   state.current = { dirty, base, saving };
 
@@ -260,7 +269,7 @@ function SourceEditor({ path, initial, onClose, onKeep }: { path: string; initia
         )}
         <button
           className="icon-btn"
-          onClick={() => confirmThen(`Close ${path} and discard unsaved changes?`, 'Close and discard', onClose)}
+          onClick={() => confirmThen(`Close ${path} and discard unsaved changes?`, 'Close and discard', closeNow)}
           aria-label={`Close ${path}`}
         >
           ×
