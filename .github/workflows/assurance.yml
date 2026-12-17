@@ -107,8 +107,9 @@ jobs:
           fetch-depth: 0
       - name: Workflow security analysis
         run: |
-          python3 -m pip install 'zizmor==1.11.0'
-          python3 -m zizmor --offline .github/workflows
+          python3 -m venv "$RUNNER_TEMP/zizmor-venv"
+          "$RUNNER_TEMP/zizmor-venv/bin/python" -m pip install 'zizmor==1.11.0'
+          "$RUNNER_TEMP/zizmor-venv/bin/zizmor" --offline .github/workflows
       - name: Secret scanning
         run: |
           go install github.com/zricethezav/gitleaks/v8@v8.24.3
