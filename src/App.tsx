@@ -140,6 +140,7 @@ export default function App() {
         <div className="stage">
           <Viewport key={repoId} model={model} onFps={setFps} />
           {loading && <div className="stage__loading">Indexing…</div>}
+          {error && <p className="error stage__error" role="alert">{error}</p>}
         </div>
         {source && (
           <Suspense fallback={<div className="source" />}>

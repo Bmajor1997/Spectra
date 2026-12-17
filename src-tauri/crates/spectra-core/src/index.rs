@@ -89,6 +89,22 @@ fn build_matcher(root: &Path, globs: &[String]) -> Result<Gitignore, IndexError>
         .map_err(|e| IndexError::InvalidRule(e.to_string()))
 }
 
+fn include_ancestors(root: &Path, globs: &[String]) -> Result<Gitignore, IndexError> {
+    let mut prefixes = Vec::new();
+    for glob in globs {
+        let pattern = glob.trim_end().trim_matches('/');
+        if pattern.starts_with('!') || pattern.starts_with('#') {
+            continue;
+        }
+        // A slash in a gitignore pattern anchors it to the repository root.
+        // Keep the anchor when reducing a path glob to its first component.
+        for (end, _) in pattern.match_indices('/') {
+            prefixes.push(format!("/{}/", &pattern[..end]));
+        }
+    }
+    build_matcher(root, &prefixes)
+}
+
 impl RepoIndex {
     pub fn build(root: &Path, opts: &IndexOptions) -> Result<Self, IndexError> {
         if !root.is_dir() {
@@ -107,6 +123,7 @@ impl RepoIndex {
         let default_file_matcher = build_matcher(&root, &default_files)?;
         let exclude = build_matcher(&root, &opts.rules.exclude)?;
         let include = build_matcher(&root, &opts.rules.include)?;
+        let ancestors = include_ancestors(&root, &opts.rules.include)?;
 
         let mut walker = WalkBuilder::new(&root);
         walker
@@ -139,12 +156,19 @@ impl RepoIndex {
                 {
                     return false;
                 }
-                let name = e.file_name().to_string_lossy();
-                if is_dir {
-                    !is_default_excluded_dir(&name)
-                } else {
-                    !default_file_matcher.matched(path, false).is_ignore()
+                let beneath_default_exclusion = path
+                    .strip_prefix(&root_f)
+                    .expect("walker entries are under the repository root")
+                    .ancestors()
+                    .skip(usize::from(!is_dir))
+                    .filter_map(Path::file_name)
+                    .any(|name| is_default_excluded_dir(&name.to_string_lossy()));
+                if beneath_default_exclusion {
+                    // Traverse only the directory routes needed to reach explicit
+                    // includes, without admitting unrelated files beside them.
+                    return is_dir && ancestors.matched(path, true).is_ignore();
                 }
+                is_dir || !default_file_matcher.matched(path, false).is_ignore()
             });
         }
 
@@ -336,6 +360,31 @@ mod tests {
         let idx = RepoIndex::build(d.path(), &opts).unwrap();
         assert!(idx.find("fixtures").is_none());
         assert!(idx.find("vendor/keep/x.go").is_some());
+    }
+
+    #[test]
+    fn explicit_include_traverses_default_excluded_ancestors() {
+        let d = tree(&[
+            "vendor/keep/x.go",
+            "vendor/skip/y.go",
+            "vendor/skip.go",
+            "target/cache/keep/a.rs",
+            "target/cache/skip/b.rs",
+        ]);
+        let opts = IndexOptions {
+            rules: IndexRules {
+                include: vec!["vendor/keep/**".into(), "target/*/keep/**".into()],
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let idx = RepoIndex::build(d.path(), &opts).unwrap();
+        for path in ["vendor", "vendor/keep/x.go", "target/cache/keep/a.rs"] {
+            assert!(idx.find(path).is_some(), "{path} should be included");
+        }
+        for path in ["vendor/skip", "vendor/skip.go", "target/cache/skip"] {
+            assert!(idx.find(path).is_none(), "{path} should remain excluded");
+        }
     }
 
     #[test]
