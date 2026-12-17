@@ -17,9 +17,14 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Repository safety
         run: |
-          git diff --check HEAD^ HEAD
+          if git rev-parse --verify HEAD^ >/dev/null 2>&1; then
+            git diff --check HEAD^ HEAD
+          else
+            git diff --check "$(git hash-object -t tree /dev/null)" HEAD
+          fi
           python3 -m unittest discover -s assurance -p 'test_*.py'
       - name: Workflow lint
         run: |
