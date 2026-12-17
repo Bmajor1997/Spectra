@@ -1,0 +1,55 @@
+import type { SceneModel } from './model';
+
+/**
+ * Which stars get a label, in priority order. The projector places labels in
+ * this order and lower-priority labels yield on collision, so the order is
+ * the policy:
+ *
+ *  1. what the user is pointing at or has selected
+ *  2. stars with problems, then stars with live activity
+ *  3. the focused folder and its trail
+ *  4. the focused folder's children, largest first
+ *  5. contents of folders the user opened
+ *
+ * The cap keeps the overlay calm; interaction and problems are never capped.
+ */
+export function labelPriority(
+  model: SceneModel,
+  opts: {
+    focus: number;
+    selected: number | null;
+    hovered: number | null;
+    showLabels: boolean;
+    problems?: readonly number[];
+    active?: readonly number[];
+    expanded?: ReadonlySet<number>;
+    cap?: number;
+  },
+): number[] {
+  const out: number[] = [];
+  const seen = new Set<number>();
+  const add = (i: number | null | undefined) => {
+    if (i === null || i === undefined || seen.has(i) || !model.nodes[i]) return;
+    seen.add(i);
+    out.push(i);
+  };
+  add(opts.hovered);
+  add(opts.selected);
+  opts.problems?.forEach(add);
+  if (!opts.showLabels) return out;
+  const cap = out.length + (opts.cap ?? (opts.focus === 0 ? 14 : 28));
+  const room = () => out.length < cap;
+  for (const i of opts.active ?? []) if (room()) add(i);
+  const f = model.nodes[opts.focus];
+  add(0);
+  for (const i of model.trail(opts.focus).slice(1)) if (room()) add(i);
+  const bySize = (a: number, b: number) =>
+    model.nodes[b].files - model.nodes[a].files || model.nodes[a].name.localeCompare(model.nodes[b].name);
+  // At the overview, folders carry the structure; inside a folder, files matter too.
+  const kids = f.children.filter((c) => opts.focus !== 0 || model.nodes[c].kind !== 'file').sort(bySize);
+  for (const c of kids) if (room()) add(c);
+  for (const p of opts.expanded ?? []) {
+    for (const c of [...(model.nodes[p]?.children ?? [])].sort(bySize)) if (room()) add(c);
+  }
+  return out;
+}

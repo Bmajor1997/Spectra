@@ -276,3 +276,25 @@ button { font: inherit; color: inherit; }
 .welcome__heading { margin: 18px 0 4px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-3); font-weight: 500; }
 .welcome__repo { display: flex; flex-direction: column; align-items: flex-start; height: auto; padding: 6px 12px; min-width: 280px; }
 .welcome__path { font-size: 11px; color: var(--text-3); }
+
+/* Visualization mode and density: compact segmented controls. */
+.segmented { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--line); }
+.segmented__btn {
+  height: 22px; padding: 0 9px; border: 0; border-radius: 6px; background: transparent; color: var(--text-2);
+  font: inherit; font-size: 12px; cursor: pointer; display: inline-flex; align-items: center; white-space: nowrap;
+}
+.segmented__btn:hover { color: var(--text); }
+.segmented__btn.is-on { background: #ba854b22; color: var(--champagne); }
+.segmented__btn:focus-within { outline: 1px solid var(--silk); }
+.field--group { border: 0; margin: 0; padding: 6px 0; }
+.field--group legend { padding: 0; margin-bottom: 4px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.tree__row { display: flex; align-items: center; }
+.tree__row > .tree__item { flex: 1; min-width: 0; }
+.tree__expand {
+  flex: none; width: 24px; height: 24px; border: 0; border-radius: 6px; background: transparent; color: var(--text-3);
+  cursor: pointer; font-size: 11px;
+}
+.tree__expand:hover { color: var(--text); background: #ffffff08; }
+.tree__expand.is-on { color: var(--champagne); }
+@media (max-width: 760px) { .statusbar .segmented__btn { padding: 0 6px; } }

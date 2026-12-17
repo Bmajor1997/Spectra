@@ -169,3 +169,42 @@ describe('per-repository view state', () => {
     expect(useSpectra.getState().focus).toBe(0);
   });
 });
+
+describe('per-repository mode and expanded folders', () => {
+  it('are remembered with the repository and ignored when invalid', () => {
+    const data = new Map<string, string>();
+    globalThis.localStorage = {
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: (k: string, v: string) => void data.set(k, String(v)),
+      removeItem: (k: string) => void data.delete(k),
+      clear: () => data.clear(),
+      key: () => null,
+      length: 0,
+    } as Storage;
+    useSpectra.getState().setRepository(repo('modes', ['x.ts']));
+    expect(useSpectra.getState().mode).toBe('focus');
+    useSpectra.getState().setMode('universe');
+    useSpectra.getState().toggleExpanded(1); // a file: ignored
+    useSpectra.getState().toggleExpanded(0);
+    expect([...useSpectra.getState().expanded]).toEqual([0]);
+    useSpectra.getState().setRepository(repo('other', ['y.ts']));
+    expect(useSpectra.getState().mode).toBe('focus');
+    useSpectra.getState().setRepository(repo('modes', ['x.ts']));
+    expect(useSpectra.getState().mode).toBe('universe');
+    expect([...useSpectra.getState().expanded]).toEqual([0]);
+    data.set('spectra.view.v1:/modes', JSON.stringify({ focus: '', selected: null, mode: 'warp', expanded: ['nope'] }));
+    useSpectra.getState().setRepository(repo('modes', ['x.ts']));
+    expect(useSpectra.getState().mode).toBe('focus');
+    expect(useSpectra.getState().expanded.size).toBe(0);
+  });
+
+  it('activity for unknown paths is ignored and is cleared on repository change', () => {
+    useSpectra.getState().setRepository(repo('act', ['x.ts']));
+    useSpectra.getState().recordActivity('missing.ts', 'error');
+    expect(useSpectra.getState().activity.problems()).toEqual([]);
+    useSpectra.getState().recordActivity('x.ts', 'error');
+    expect(useSpectra.getState().activity.problems()).toEqual([{ node: 1, kind: 'error' }]);
+    useSpectra.getState().setRepository(repo('act2', ['x.ts']));
+    expect(useSpectra.getState().activity.problems()).toEqual([]);
+  });
+});

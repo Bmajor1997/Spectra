@@ -1,4 +1,11 @@
+import type { Density } from '../scene/detail';
 import { useSpectra } from '../state/store';
+
+const DENSITIES: { id: Density; label: string }[] = [
+  { id: 'sparse', label: 'Sparse' },
+  { id: 'balanced', label: 'Balanced' },
+  { id: 'dense', label: 'Dense' },
+];
 
 export function Settings({ onClose }: { onClose: () => void }) {
   const prefs = useSpectra((s) => s.prefs);
@@ -27,6 +34,23 @@ export function Settings({ onClose }: { onClose: () => void }) {
         <input type="checkbox" checked={prefs.highContrast} onChange={(e) => set({ highContrast: e.target.checked })} />
         High contrast
       </label>
+      <fieldset className="field field--range field--group">
+        <legend>Star density</legend>
+        <div className="segmented">
+          {DENSITIES.map((d) => (
+            <label key={d.id} className={`segmented__btn${prefs.density === d.id ? ' is-on' : ''}`}>
+              <input
+                type="radio"
+                name="density"
+                className="visually-hidden"
+                checked={prefs.density === d.id}
+                onChange={() => set({ density: d.id })}
+              />
+              {d.label}
+            </label>
+          ))}
+        </div>
+      </fieldset>
       <label className="field field--range">
         Glow intensity
         <input type="range" min={0.3} max={1.6} step={0.05} value={prefs.glow} onChange={(e) => set({ glow: +e.target.value })} />

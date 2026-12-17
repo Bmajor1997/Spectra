@@ -6,6 +6,7 @@ import { ErrorBoundary } from './ui/ErrorBoundary';
 import { gridTemplate, LIMITS, resolveColumns } from './ui/layout';
 import { Splitter } from './ui/Splitter';
 import { Inspector } from './ui/Inspector';
+import { ModeSwitch } from './ui/ModeSwitch';
 import { Settings } from './ui/Settings';
 import { TopBar } from './ui/TopBar';
 
@@ -229,6 +230,7 @@ export default function App() {
         </span>
         <span className="muted" aria-live="off">{fps ? `${fps.toFixed(0)} fps` : ''}</span>
         <span className="spacer" />
+        <ModeSwitch />
         <span className="muted">{bridge.kind === 'dev' ? 'browser dev bridge' : 'desktop'}</span>
         <button className="btn btn--ghost" onClick={() => setSettingsOpen((o) => !o)} aria-expanded={settingsOpen}>
           View

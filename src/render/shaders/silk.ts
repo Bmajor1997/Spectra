@@ -6,7 +6,7 @@
  * Phase depends on (seed, patch) and never on (t − time), so nothing travels
  * along the filament — no flowing energy, no dashed highlights.
  *
- * Per-node reveal (R) and heat (G) are sampled from a data texture so that
+ * Per-node reveal (R), heat (G) and contextual emphasis (B) are sampled from a data texture so that
  * semantic-zoom transitions and local reactive illumination near active
  * stars stay on the GPU.
  */
@@ -23,6 +23,7 @@ export const silkVertex = /* glsl */ `
   varying float vReveal;
   varying float vHeat;
   varying float vDepth;
+  varying float vEmphasis;
 
   vec4 nodeData(float i) {
     float x = mod(i, uTexWidth);
@@ -36,6 +37,8 @@ export const silkVertex = /* glsl */ `
     vec4 child = nodeData(aEnds.y);
     vReveal = min(parent.r, child.r);
     vHeat = mix(parent.g, child.g, aParams.y);
+    // A filament is as prominent as the star it leads to.
+    vEmphasis = child.b;
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
     vec3 tanV = normalize((modelViewMatrix * vec4(aTangent, 0.0)).xyz);
     vec3 viewDir = normalize(-mv.xyz);
@@ -68,6 +71,7 @@ export const silkFragment = /* glsl */ `
   varying float vReveal;
   varying float vHeat;
   varying float vDepth;
+  varying float vEmphasis;
 
   float hash(float n) { return fract(sin(n * 127.1 + 311.7) * 43758.5453); }
 
@@ -94,6 +98,8 @@ export const silkFragment = /* glsl */ `
     float grain = 0.9 + 0.1 * sin(vT * 41.0 + vSeed * 17.0) * sin(vT * 13.0 + vSeed * 5.0);
 
     float lum = uAmbient * (1.0 + uPulse * 0.55 * (breathing - 0.5)) * grain;
+    // Adaptive prominence: context recedes, never disappears.
+    lum *= mix(0.22, 1.0, vEmphasis);
     lum += vHeat * 0.75;
     // Depth-dependent brightness and softness.
     float far = smoothstep(uFar * 0.12, uFar, vDepth);

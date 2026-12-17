@@ -1,6 +1,7 @@
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
-import { useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { emphasis, visibleSet, zoomExpansion } from '../scene/detail';
 import { SceneModel, idUnit, starRadius } from '../scene/model';
 import { buildSilk } from '../scene/silk';
 import { useSpectra } from '../state/store';
@@ -13,13 +14,16 @@ const TEX_WIDTH = 1024;
 /**
  * Per-node animated state shared by stars and silk:
  *  reveal — 0..1 visibility (semantic zoom ignition / dissolution)
- *  heat   — 0..1 agent-activity illumination (driven by real agent events)
+ *  heat   — 0..1 activity illumination (driven only by real events)
+ *  emph   — 0..1 contextual prominence (focus trail, Focus mode), eased
+ *  status — problem state per star (see scene/activity STATE)
  */
 function useNodeState(model: SceneModel) {
   return useMemo(() => {
     const n = model.size;
     const rows = Math.max(1, Math.ceil(n / TEX_WIDTH));
     const data = new Float32Array(TEX_WIDTH * rows * 4);
+    for (let i = 0; i < n; i++) data[i * 4 + 2] = 1; // full emphasis until context says otherwise
     const tex = new THREE.DataTexture(data, TEX_WIDTH, rows, THREE.RGBAFormat, THREE.FloatType);
     tex.minFilter = THREE.NearestFilter;
     tex.magFilter = THREE.NearestFilter;
@@ -28,6 +32,11 @@ function useNodeState(model: SceneModel) {
       reveal: new Float32Array(n),
       target: new Float32Array(n),
       heat: new Float32Array(n),
+      emph: new Float32Array(n).fill(1),
+      emphTarget: new Float32Array(n).fill(1),
+      status: new Float32Array(n),
+      /** Stars whose heat/status are currently non-zero. */
+      lit: new Set<number>(),
       data,
       tex,
     };
@@ -75,6 +84,14 @@ export function SpatialScene({ model }: { model: SceneModel }) {
       const heat = new THREE.InstancedBufferAttribute(state.heat, 1);
       heat.setUsage(THREE.DynamicDrawUsage);
       geo.setAttribute('aHeat', heat);
+      for (const [name, arr] of [
+        ['aEmphasis', state.emph],
+        ['aState', state.status],
+      ] as const) {
+        const a = new THREE.InstancedBufferAttribute(arr, 1);
+        a.setUsage(THREE.DynamicDrawUsage);
+        geo.setAttribute(name, a);
+      }
       return geo;
     };
     const starGeo = mk(sphereGeometry(n));
@@ -90,6 +107,9 @@ export function SpatialScene({ model }: { model: SceneModel }) {
       uGlow: { value: 1 },
       uStarScale: { value: 1 },
       uAmber: { value: new THREE.Color(palette.brightAmber) },
+      uWarning: { value: new THREE.Color(palette.warning) },
+      uError: { value: new THREE.Color(palette.error) },
+      uVerified: { value: new THREE.Color(palette.verified) },
       uFar: { value: far },
     }),
     [far],
@@ -161,13 +181,29 @@ export function SpatialScene({ model }: { model: SceneModel }) {
     return { geo, mat };
   }, [model, state, uniforms]);
 
-  // ---------- Visibility targets from semantic zoom ----------
-  useEffect(() => {
-    const vis = model.visibility(focus);
-    for (let i = 0; i < model.size; i++) state.target[i] = vis[i];
-    // Pick targets only for visible stars.
+  // ---------- Visibility: semantic zoom, mode, density, expansion, activity ----------
+  const mode = useSpectra((s) => s.mode);
+  const expanded = useSpectra((s) => s.expanded);
+  const selected = useSpectra((s) => s.selected);
+  const activity = useSpectra((s) => s.activity);
+  const activityVersion = useSpectra((s) => s.activityVersion);
+  const zoomOpen = useRef<Set<number>>(new Set());
+  const activeKey = useRef('');
+  const active = useRef<number[]>([]);
+
+  const applyVisibility = useCallback(() => {
+    const vis = visibleSet(model, {
+      focus,
+      mode,
+      density: prefs.density,
+      zoomOpen: zoomOpen.current,
+      expanded,
+      active: active.current,
+    });
     const m = new THREE.Matrix4();
     for (let i = 0; i < model.size; i++) {
+      state.target[i] = vis[i];
+      // Pick targets only for visible stars.
       const [x, y, z] = model.nodes[i].pos;
       const r = vis[i] ? Math.max(attrs.radius[i] * 5, 0.45) : 0;
       m.makeScale(r, r, r).setPosition(x, y, z);
@@ -175,7 +211,60 @@ export function SpatialScene({ model }: { model: SceneModel }) {
     }
     pickMesh.current.instanceMatrix.needsUpdate = true;
     pickMesh.current.computeBoundingSphere();
-  }, [model, focus, state, attrs]);
+  }, [model, focus, mode, prefs.density, expanded, state, attrs]);
+
+  useEffect(() => {
+    zoomOpen.current = new Set();
+  }, [model]);
+  useEffect(applyVisibility, [applyVisibility]);
+
+  useEffect(() => {
+    const e = emphasis(model, { focus, selected, mode });
+    state.emphTarget.set(e);
+  }, [model, focus, selected, mode, state]);
+
+  // A new event may light a star that is not shown yet.
+  useEffect(() => {
+    refreshActivity();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activityVersion]);
+
+  /** Re-sample activity; returns whether any star's heat or state changed. */
+  const refreshActivity = () => {
+    const now = performance.now() / 1000;
+    const ids = activity.active(now);
+    const key = ids.join(',');
+    let dirty = false;
+    for (const i of state.lit) {
+      if (!ids.includes(i)) {
+        state.heat[i] = 0;
+        state.status[i] = 0;
+        state.data[i * 4 + 1] = 0;
+        state.lit.delete(i);
+        dirty = true;
+      }
+    }
+    for (const i of ids) {
+      if (i >= model.size) continue;
+      state.heat[i] = activity.heat(i, now);
+      state.status[i] = activity.state(i, now);
+      state.data[i * 4 + 1] = state.heat[i];
+      state.lit.add(i);
+      dirty = true;
+    }
+    if (key !== activeKey.current) {
+      activeKey.current = key;
+      active.current = ids;
+      applyVisibility();
+    }
+    if (dirty) {
+      for (const g of [starGeo, haloGeo]) {
+        (g.getAttribute('aHeat') as THREE.BufferAttribute).needsUpdate = true;
+        (g.getAttribute('aState') as THREE.BufferAttribute).needsUpdate = true;
+      }
+      state.tex.needsUpdate = true;
+    }
+  };
 
   useEffect(() => {
     const cam = camera as THREE.PerspectiveCamera;
@@ -186,6 +275,7 @@ export function SpatialScene({ model }: { model: SceneModel }) {
 
   // ---------- Frame loop ----------
   const clock = useRef(0);
+  const tick = useRef(0);
   useFrame((_, dt) => {
     const animate = !prefs.pauseAnimation && !prefs.reducedMotion;
     if (animate) clock.current += Math.min(dt, 0.1);
@@ -194,23 +284,49 @@ export function SpatialScene({ model }: { model: SceneModel }) {
     uniforms.uGlow.value = prefs.glow * (prefs.highContrast ? 1.25 : 1);
     uniforms.uStarScale.value = prefs.starScale;
 
+    // Semantic zoom by camera distance, a few times a second; hysteresis in zoomExpansion.
+    tick.current += dt;
+    if (tick.current > 0.2) {
+      tick.current = 0;
+      if (mode !== 'universe' && mode !== 'detail') {
+        const p = camera.position;
+        const next = zoomExpansion(model, [p.x, p.y, p.z], zoomOpen.current, state.target);
+        const prev = zoomOpen.current;
+        if (next.size !== prev.size || [...next].some((i) => !prev.has(i))) {
+          zoomOpen.current = next;
+          applyVisibility();
+        }
+      }
+      if (state.lit.size > 0) refreshActivity();
+    }
+
     const rate = prefs.reducedMotion ? 1 : 1 - Math.exp(-dt * 3.2);
-    let changed = false;
-    const { reveal, target, heat, data } = state;
+    let revealed = false;
+    let emphasized = false;
+    const { reveal, target, emph, emphTarget, data } = state;
     for (let i = 0; i < reveal.length; i++) {
       const d = target[i] - reveal[i];
       if (d !== 0) {
         reveal[i] = Math.abs(d) < 0.004 ? target[i] : reveal[i] + d * rate;
         data[i * 4] = reveal[i];
-        data[i * 4 + 1] = heat[i];
-        changed = true;
+        revealed = true;
+      }
+      const e = emphTarget[i] - emph[i];
+      if (e !== 0) {
+        emph[i] = Math.abs(e) < 0.004 ? emphTarget[i] : emph[i] + e * rate;
+        data[i * 4 + 2] = emph[i];
+        emphasized = true;
       }
     }
-    if (changed) {
-      (starGeo.getAttribute('aReveal') as THREE.BufferAttribute).needsUpdate = true;
-      (haloGeo.getAttribute('aReveal') as THREE.BufferAttribute).needsUpdate = true;
-      state.tex.needsUpdate = true;
+    for (const [flag, name] of [
+      [revealed, 'aReveal'],
+      [emphasized, 'aEmphasis'],
+    ] as const) {
+      if (!flag) continue;
+      (starGeo.getAttribute(name) as THREE.BufferAttribute).needsUpdate = true;
+      (haloGeo.getAttribute(name) as THREE.BufferAttribute).needsUpdate = true;
     }
+    if (revealed || emphasized) state.tex.needsUpdate = true;
   });
 
   // ---------- Interaction ----------

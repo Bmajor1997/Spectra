@@ -2,6 +2,8 @@ import { DEFAULT_PANELS, type PanelPrefs } from '../ui/layout';
 import { create } from 'zustand';
 import type { OpenedRepository, SourceFile } from '../bridge/types';
 import { NavHistory } from '../scene/history';
+import { ActivityField } from '../scene/activity';
+import type { Density, VizMode } from '../scene/detail';
 import { SceneModel } from '../scene/model';
 
 export interface Preferences {
@@ -13,6 +15,8 @@ export interface Preferences {
   pauseAnimation: boolean;
   /** Workspace panel widths and inspector visibility (see ui/layout.ts). */
   panels: PanelPrefs;
+  /** How many stars the overview shows before folders must be opened. */
+  density: Density;
 }
 
 const PREF_KEY = 'spectra.preferences.v1';
@@ -30,6 +34,7 @@ function loadPrefs(): Preferences {
     showLabels: true,
     pauseAnimation: false,
     panels: DEFAULT_PANELS,
+    density: 'balanced',
   };
   try {
     const raw = localStorage.getItem(PREF_KEY);
@@ -56,6 +61,13 @@ interface SpectraState {
   camera: CameraRequest | null;
   source: SourceView | null;
   prefs: Preferences;
+  /** Visualization mode; remembered per repository. */
+  mode: VizMode;
+  /** Folders the user opened explicitly (navigator), beyond semantic zoom. */
+  expanded: ReadonlySet<number>;
+  /** Real activity on stars (agent events, diagnostics), with decay. Mutable; see `activityVersion`. */
+  activity: ActivityField;
+  activityVersion: number;
 
   setRepository(r: OpenedRepository): void;
   setLoading(l: boolean): void;
@@ -79,6 +91,10 @@ interface SpectraState {
    */
   openSource(index: number, read: (repoId: string, path: string) => Promise<SourceFile>): Promise<void>;
   setPrefs(p: Partial<Preferences>): void;
+  setMode(mode: VizMode): void;
+  toggleExpanded(index: number): void;
+  /** Record a real event against a star (by path). Unknown paths are ignored. */
+  recordActivity(path: string, kind: Parameters<ActivityField['record']>[1], actor?: Parameters<ActivityField['record']>[3]): void;
 }
 
 /** A source panel's content plus the identity of the request that produced it. */
@@ -95,7 +111,10 @@ interface SourceView {
 interface RepoView {
   focus: string;
   selected: string | null;
+  mode?: VizMode;
+  expanded?: string[];
 }
+const MODES: VizMode[] = ['universe', 'focus', 'detail'];
 const viewKey = (root: string) => `spectra.view.v1:${root}`;
 
 function loadView(root: string): RepoView | null {
@@ -107,11 +126,13 @@ function loadView(root: string): RepoView | null {
   }
 }
 
-function saveView(model: SceneModel, focus: number, selected: number | null) {
+function saveView(model: SceneModel, s: Pick<SpectraState, 'focus' | 'selected' | 'mode' | 'expanded'>) {
   try {
     const v: RepoView = {
-      focus: model.nodes[focus]?.path ?? '',
-      selected: selected === null ? null : (model.nodes[selected]?.path ?? null),
+      focus: model.nodes[s.focus]?.path ?? '',
+      selected: s.selected === null ? null : (model.nodes[s.selected]?.path ?? null),
+      mode: s.mode,
+      expanded: [...s.expanded].map((i) => model.nodes[i]?.path).filter((p): p is string => p !== undefined),
     };
     localStorage.setItem(viewKey(model.scene.repo.root), JSON.stringify(v));
   } catch {
@@ -136,6 +157,10 @@ export const useSpectra = create<SpectraState>((set, get) => ({
   camera: null,
   source: null,
   prefs: loadPrefs(),
+  mode: 'focus',
+  expanded: new Set(),
+  activity: new ActivityField(),
+  activityVersion: 0,
 
   setRepository(r) {
     const model = new SceneModel(r.scene);
@@ -144,7 +169,15 @@ export const useSpectra = create<SpectraState>((set, get) => ({
     const focusIndex = view ? model.byPath.get(view.focus) : undefined;
     const focus = focusIndex !== undefined && model.nodes[focusIndex].kind !== 'file' ? focusIndex : 0;
     const selectedIndex = view?.selected != null ? model.byPath.get(view.selected) : undefined;
+    const expanded = new Set<number>();
+    for (const p of view?.expanded ?? []) {
+      const i = model.byPath.get(p);
+      if (i !== undefined && model.nodes[i].kind !== 'file') expanded.add(i);
+    }
+    get().activity.clear();
     set({
+      mode: view?.mode && MODES.includes(view.mode) ? view.mode : 'focus',
+      expanded,
       repoId: r.repoId,
       model,
       focus,
@@ -234,11 +267,30 @@ export const useSpectra = create<SpectraState>((set, get) => ({
     }
     set({ prefs });
   },
+  setMode: (mode) => set({ mode }),
+  toggleExpanded(index) {
+    const { model, expanded } = get();
+    if (!model?.nodes[index] || model.nodes[index].kind === 'file') return;
+    const next = new Set(expanded);
+    if (!next.delete(index)) next.add(index);
+    set({ expanded: next });
+  },
+  recordActivity(path, kind, actor) {
+    const { model, activity } = get();
+    const i = model?.byPath.get(path);
+    if (i === undefined) return;
+    activity.record(i, kind, performance.now() / 1000, actor);
+    set((s) => ({ activityVersion: s.activityVersion + 1 }));
+  },
 }));
 
 // Remember focus and selection per repository so switching back resumes where the user was.
 useSpectra.subscribe((s, prev) => {
-  if (s.model && s.model === prev.model && (s.focus !== prev.focus || s.selected !== prev.selected)) {
-    saveView(s.model, s.focus, s.selected);
+  if (
+    s.model &&
+    s.model === prev.model &&
+    (s.focus !== prev.focus || s.selected !== prev.selected || s.mode !== prev.mode || s.expanded !== prev.expanded)
+  ) {
+    saveView(s.model, s);
   }
 });

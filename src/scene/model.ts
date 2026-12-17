@@ -95,6 +95,16 @@ export class SceneModel {
     return r;
   }
 
+  private _radii: Float32Array | null = null;
+  /** `localRadius` for every node, computed once (used by per-frame zoom checks). */
+  localRadiusCached(i: number): number {
+    if (!this._radii) {
+      this._radii = new Float32Array(this.size);
+      for (let k = 0; k < this.size; k++) this._radii[k] = this.localRadius(k);
+    }
+    return this._radii[i];
+  }
+
   /**
    * Overview depth: the deepest level such that showing every node down to it
    * stays within the budget (at least the root's children).
