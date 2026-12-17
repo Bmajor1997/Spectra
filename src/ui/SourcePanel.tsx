@@ -142,9 +142,11 @@ function SourceEditor({ path, initial, onClose, onKeep }: { path: string; initia
       setSaving(true);
       setError(null);
       try {
-        const saved = await bridge.writeSource(repoId, path, draft, expected);
+        const submitted = draft;
+        const saved = await bridge.writeSource(repoId, path, submitted, expected);
         setBase(saved);
-        setDraft(saved.text);
+        // Keystrokes typed while the save was in flight stay as unsaved edits.
+        setDraft((cur) => (cur === submitted ? saved.text : cur));
         setDisk(null);
         setCompareDisk(false);
         setNote('Saved.');

@@ -128,6 +128,19 @@ interface DiagnosticsState {
 let revealSeq = 0;
 const NONE: Problem[] = [];
 
+/**
+ * Run bookkeeping outside React state. Run IDs come from one counter in the
+ * native process, so a higher ID is always the newer run.
+ *  - `latest`: the newest run started per repository and command. A result
+ *    from an older run of the same command is superseded and ignored.
+ *  - `early`: results that arrived before `runCheck` learned their run ID
+ *    (a fast check can end before the start call returns).
+ */
+const latest = new Map<string, number>();
+const early = new Map<number, CheckEnded>();
+const MAX_EARLY = 32;
+const runKey = (repoId: string, command: string) => `${repoId}\n${command}`;
+
 export const useDiagnostics = create<DiagnosticsState>((set, get) => {
   /** Update star states for `paths` from the remaining problems. */
   function applyToStars(repoId: string, paths: Iterable<string>, resolved: Iterable<string> = []) {
@@ -172,7 +185,13 @@ export const useDiagnostics = create<DiagnosticsState>((set, get) => {
       const runs = new Map(get().runs);
       const mine = (runs.get(repoId) ?? []).filter((r) => r.command !== cmd);
       runs.set(repoId, [{ runId, command: cmd, startedAt: Date.now(), result: null }, ...mine]);
+      latest.set(runKey(repoId, cmd), Math.max(runId, latest.get(runKey(repoId, cmd)) ?? 0));
       set({ runs, commands });
+      const ended = early.get(runId);
+      if (ended) {
+        early.delete(runId);
+        get().checkEnded(ended);
+      }
     },
     async stopCheck(runId) {
       await bridge.stopCheck(runId);
@@ -184,6 +203,15 @@ export const useDiagnostics = create<DiagnosticsState>((set, get) => {
       set({ commands });
     },
     checkEnded(e) {
+      const newest = latest.get(runKey(e.repoId, e.command));
+      // Superseded by a newer run of the same command: its result is stale.
+      if (newest !== undefined && e.runId < newest) return;
+      if (!(get().runs.get(e.repoId) ?? []).some((r) => r.runId === e.runId)) {
+        // Not registered yet: keep it until runCheck records this run ID.
+        early.set(e.runId, e);
+        if (early.size > MAX_EARLY) early.delete(early.keys().next().value as number);
+        return;
+      }
       const runs = new Map(get().runs);
       runs.set(
         e.repoId,
