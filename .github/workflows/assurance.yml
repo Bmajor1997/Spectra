@@ -97,10 +97,26 @@ jobs:
         run: cargo test --locked --workspace
       - name: Desktop packaging
         run: npm run tauri -- build --debug
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Workflow security analysis
+        run: |
+          python3 -m pip install 'zizmor==1.11.0'
+          python3 -m zizmor --offline .github/workflows
+      - name: Secret scanning
+        run: |
+          go install github.com/zricethezav/gitleaks/v8@v8.24.3
+          "$(go env GOPATH)/bin/gitleaks" git --redact --no-banner .
   required:
     name: Required assurance
     if: always()
-    needs: [baseline, frontend, native, desktop]
+    needs: [baseline, frontend, native, desktop, security]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -110,8 +126,10 @@ jobs:
           FRONTEND: ${{ needs.frontend.result }}
           NATIVE: ${{ needs.native.result }}
           DESKTOP: ${{ needs.desktop.result }}
+          SECURITY: ${{ needs.security.result }}
         run: |
           test "$BASELINE" = success
           test "$FRONTEND" = success
           test "$NATIVE" = success
           test "$DESKTOP" = success
+          test "$SECURITY" = success
