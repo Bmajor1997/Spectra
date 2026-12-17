@@ -4,6 +4,7 @@ use crate::git::{ChangeKind, GitState};
 use crate::index::{IndexOptions, NodeKind, RepoIndex};
 use crate::layout::{bounds, LayoutEngine};
 use serde::Serialize;
+use std::collections::HashMap;
 use std::path::Path;
 
 #[derive(Debug, Serialize)]
@@ -58,7 +59,20 @@ pub struct Scene {
     pub schema: u32,
     pub repo: RepoInfo,
     pub nodes: Vec<SceneNode>,
+    /// Uncommitted changes with no star: tracked deletions, and changes to
+    /// files excluded from the index. Counted in `stats.changed` and in the
+    /// nearest existing ancestor's `changed_below`.
+    pub unindexed_changes: Vec<UnindexedChange>,
     pub stats: SceneStats,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnindexedChange {
+    pub path: String,
+    pub change: ChangeKind,
+    /// Index of the nearest existing ancestor node.
+    pub anchor: u32,
 }
 
 pub const SCENE_SCHEMA: u32 = 1;
@@ -105,7 +119,43 @@ pub fn build_scene(
         let p = nodes[i].parent.unwrap() as usize;
         nodes[p].changed_below += add;
     }
-    let changed = nodes.iter().filter(|n| n.change.is_some()).count();
+
+    // Changes that have no file star (e.g. deleted files no longer on disk)
+    // must not disappear from the summaries.
+    let by_path: HashMap<&str, u32> = index
+        .nodes
+        .iter()
+        .enumerate()
+        .map(|(i, n)| (n.path.as_str(), i as u32))
+        .collect();
+    let mut unindexed_changes = Vec::new();
+    for (path, kind) in &git.changes {
+        if let Some(&i) = by_path.get(path.as_str()) {
+            if nodes[i as usize].kind == NodeKind::File {
+                continue;
+            }
+        }
+        let mut anchor = 0u32;
+        let mut prefix = path.as_str();
+        while let Some(cut) = prefix.rfind('/') {
+            prefix = &prefix[..cut];
+            if let Some(&i) = by_path.get(prefix) {
+                anchor = i;
+                break;
+            }
+        }
+        let mut a = Some(anchor);
+        while let Some(i) = a {
+            nodes[i as usize].changed_below += 1;
+            a = nodes[i as usize].parent;
+        }
+        unindexed_changes.push(UnindexedChange {
+            path: path.clone(),
+            change: *kind,
+            anchor,
+        });
+    }
+    let changed = nodes.iter().filter(|n| n.change.is_some()).count() + unindexed_changes.len();
     let (_, _, radius) = bounds(&pos);
 
     Ok(Scene {
@@ -129,5 +179,61 @@ pub fn build_scene(
             layout_ms: (t2 - t1).as_secs_f64() * 1e3,
         },
         nodes,
+        unindexed_changes,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::Command;
+
+    fn git(dir: &Path, args: &[&str]) -> bool {
+        Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+    }
+
+    #[test]
+    fn deleted_files_are_counted_as_uncommitted_changes() {
+        let d = tempfile::tempdir().unwrap();
+        if !git(d.path(), &["init", "-q"]) {
+            eprintln!("git unavailable; skipping");
+            return;
+        }
+        std::fs::create_dir_all(d.path().join("src/deep")).unwrap();
+        std::fs::write(d.path().join("src/keep.rs"), "a").unwrap();
+        std::fs::write(d.path().join("src/gone.rs"), "b").unwrap();
+        std::fs::write(d.path().join("src/deep/gone.rs"), "c").unwrap();
+        assert!(git(d.path(), &["add", "-A"]));
+        assert!(git(d.path(), &["commit", "-q", "-m", "init"]));
+        std::fs::remove_file(d.path().join("src/gone.rs")).unwrap();
+        std::fs::remove_dir_all(d.path().join("src/deep")).unwrap();
+
+        let scene =
+            build_scene(d.path(), &IndexOptions::default(), &LayoutEngine::default()).unwrap();
+        assert_eq!(
+            scene.stats.changed, 2,
+            "deletion-only repository must not look clean"
+        );
+        assert_eq!(scene.nodes[0].changed_below, 2);
+        let src = scene.nodes.iter().position(|n| n.path == "src").unwrap();
+        assert_eq!(scene.nodes[src].changed_below, 2);
+        assert!(scene
+            .unindexed_changes
+            .iter()
+            .all(|c| c.change == ChangeKind::Deleted && c.anchor as usize == src));
+    }
 }

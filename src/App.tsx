@@ -63,18 +63,10 @@ export default function App() {
     run(bridge.openInitial());
   }, [run]);
 
-  const openSource = useCallback(async (index: number) => {
-    const { model: m, repoId: id, setSource } = st();
-    if (!m || !id) return;
-    const path = m.nodes[index].path;
-    setSource({ path, file: null, error: null, loading: true });
-    try {
-      const file = await bridge.readSource(id, path);
-      if (st().source?.path === path) setSource({ path, file, error: null, loading: false });
-    } catch (e) {
-      setSource({ path, file: null, error: String((e as Error).message ?? e), loading: false });
-    }
-  }, [st]);
+  const openSource = useCallback(
+    (index: number) => st().openSource(index, (repoId, path) => bridge.readSource(repoId, path)),
+    [st],
+  );
 
   // Clicking a file star opens its source; clicking a folder star explores it.
   const selected = useSpectra((s) => s.selected);

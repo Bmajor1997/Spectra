@@ -48,7 +48,7 @@ interface SpectraState {
   history: NavHistory | null;
   historyVersion: number;
   camera: CameraRequest | null;
-  source: { path: string; file: SourceFile | null; error: string | null; loading: boolean } | null;
+  source: SourceView | null;
   prefs: Preferences;
 
   setRepository(r: OpenedRepository): void;
@@ -62,10 +62,26 @@ interface SpectraState {
   forward(): void;
   overview(): void;
   setSource(s: SpectraState['source']): void;
+  /**
+   * Load a file into the source panel. A result is applied only if the same
+   * request is still current (panel not closed, no newer file, same repo).
+   */
+  openSource(index: number, read: (repoId: string, path: string) => Promise<SourceFile>): Promise<void>;
   setPrefs(p: Partial<Preferences>): void;
 }
 
+/** A source panel's content plus the identity of the request that produced it. */
+interface SourceView {
+  repoId: string;
+  requestId: number;
+  path: string;
+  file: SourceFile | null;
+  error: string | null;
+  loading: boolean;
+}
+
 let seq = 0;
+let sourceRequests = 0;
 
 export const useSpectra = create<SpectraState>((set, get) => ({
   repoId: null,
@@ -93,7 +109,7 @@ export const useSpectra = create<SpectraState>((set, get) => ({
       historyVersion: 0,
       source: null,
       error: null,
-      camera: { kind: 'overview', seq: ++seq },
+      camera: null,
     });
   },
   setLoading: (loading) => set({ loading }),
@@ -134,6 +150,23 @@ export const useSpectra = create<SpectraState>((set, get) => ({
     set((s) => ({ focus: 0, selected: null, camera: { kind: 'overview', seq: ++seq }, historyVersion: s.historyVersion + 1 }));
   },
   setSource: (source) => set({ source }),
+  async openSource(index, read) {
+    const { model, repoId } = get();
+    if (!model || !repoId || !model.nodes[index]) return;
+    const path = model.nodes[index].path;
+    const base = { repoId, requestId: ++sourceRequests, path };
+    set({ source: { ...base, file: null, error: null, loading: true } });
+    const current = () => {
+      const s = get();
+      return s.repoId === repoId && s.source?.requestId === base.requestId;
+    };
+    try {
+      const file = await read(repoId, path);
+      if (current()) set({ source: { ...base, file, error: null, loading: false } });
+    } catch (e) {
+      if (current()) set({ source: { ...base, file: null, error: String((e as Error)?.message ?? e), loading: false } });
+    }
+  },
   setPrefs(p) {
     const prefs = { ...get().prefs, ...p };
     try {

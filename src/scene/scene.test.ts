@@ -37,6 +37,7 @@ function fixture(): Scene {
     schema: 1,
     repo: { name: 'repo', root: '/r', isGit: true, branch: 'main', head: null, worktrees: [] },
     nodes,
+    unindexedChanges: [],
     stats: { dirs: 3, files: 5, maxDepth: 3, changed: 1, truncated: false, radius: 30, indexMs: 0, layoutMs: 0 },
   };
 }

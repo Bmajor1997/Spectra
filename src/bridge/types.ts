@@ -37,6 +37,8 @@ export interface Scene {
     worktrees: Worktree[];
   };
   nodes: SceneNode[];
+  /** Uncommitted changes without a star (deleted or excluded files). */
+  unindexedChanges: { path: string; change: ChangeKind; anchor: number }[];
   stats: {
     dirs: number;
     files: number;
