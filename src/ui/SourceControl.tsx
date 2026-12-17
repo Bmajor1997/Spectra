@@ -42,16 +42,13 @@ export function SourceControl({ repoId }: { repoId: string }) {
     wait(true);
     try {
       if (writes.has(op) && !authorized) {
-        const token =
-          op === 'push'
-            ? await call('push-target')
-            : ['pull', 'fetch'].includes(op)
-              ? await call('fetch-target')
-              : op === 'commit'
-                ? review
-                : ['reviewer', 'create-pr'].includes(op)
-                  ? remote
-                  : '';
+        const token = ['push', 'pull', 'fetch'].includes(op)
+          ? await call(`${op}-target`)
+          : op === 'commit'
+            ? review
+            : ['reviewer', 'create-pr'].includes(op)
+              ? remote
+              : '';
         confirm({ op, arg, proof: token });
         return;
       }

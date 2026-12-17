@@ -215,7 +215,14 @@ pub fn run(root: &Path, op: &str, value: &str, proof: &str) -> Result<String, St
             }
             git(&["worktree", "add", "-b", value, &format!("../{sibling}")])
         }
-        "fetch" | "pull" | "push" => {
+        "fetch-target" => origin(root, false),
+        "fetch" => {
+            if proof != origin(root, false)? {
+                return Err("Fetch origin changed".into());
+            }
+            git(&["fetch", "--no-prune", "origin"])
+        }
+        "pull" | "push" => {
             let b = current()?;
             let b = b.trim();
             branch(b)?;
@@ -226,7 +233,7 @@ pub fn run(root: &Path, op: &str, value: &str, proof: &str) -> Result<String, St
                     if op == "push" {
                         "push-target"
                     } else {
-                        "fetch-target"
+                        "pull-target"
                     },
                     "",
                     "",
@@ -235,7 +242,6 @@ pub fn run(root: &Path, op: &str, value: &str, proof: &str) -> Result<String, St
                 return Err("Destination or revision changed".into());
             }
             match op {
-                "fetch" => git(&["fetch", "--no-prune", "origin"]),
                 "pull" => {
                     clean()?;
                     git(&["pull", "--ff-only", "--no-rebase", "origin", b])
@@ -256,7 +262,7 @@ pub fn run(root: &Path, op: &str, value: &str, proof: &str) -> Result<String, St
                 }
             }
         }
-        "push-target" | "fetch-target" => Ok(format!(
+        "push-target" | "pull-target" => Ok(format!(
             "{}\n{}{}",
             origin(root, op == "push-target")?,
             current()?,
@@ -271,7 +277,10 @@ pub fn run(root: &Path, op: &str, value: &str, proof: &str) -> Result<String, St
                 .or_else(|| url.strip_prefix("git@github.com:"))
                 .ok_or("Unknown GitHub host")?
                 .trim_end_matches(".git");
-            let association = format!("{repo} · {}", current()?.trim());
+            let association = format!(
+                "{repo} · {}",
+                current().as_deref().unwrap_or("(detached)").trim()
+            );
             if association != proof && matches!(op, "reviewer" | "create-pr") {
                 return Err("Refresh GitHub association first".into());
             }
@@ -430,6 +439,11 @@ mod tests {
         assert!(call("branch", "-D").is_err());
         assert!(call("force", "main").is_err());
         assert!(call("push-target", "").is_err());
+        let remote = "https://github.com/example/fixture.git";
+        git(&["remote", "add", "origin", remote]);
+        assert_eq!(call("fetch-target", "").unwrap(), remote);
+        assert!(call("pull-target", "").is_err());
+        assert!(run(&root, "fetch", "", "wrong").is_err());
         call("create", "-literal").unwrap();
         assert!(call("create", "-literal").is_err());
         assert!(call("create", "../outside").is_err());
@@ -445,6 +459,9 @@ mod tests {
         let token = call("review", "").unwrap();
         let result = run(&root, "commit", "literal $(not-a-command)", &token).unwrap();
         assert!(result.contains("Fixture <fixture@example.invalid> literal $(not-a-command)"));
+        git(&["switch", "--detach"]);
+        assert_eq!(call("fetch-target", "").unwrap(), remote);
+        assert!(call("push-target", "").is_err());
         call("branch", "feature").unwrap();
         call("switch", "feature").unwrap();
         fs::write(root.join("-literal"), "dirty").unwrap();
@@ -456,12 +473,6 @@ mod tests {
             "second"
         );
         assert_eq!(fs::read_to_string(root.join("-literal")).unwrap(), "dirty");
-        git(&[
-            "remote",
-            "add",
-            "origin",
-            "https://github.com/example/fixture.git",
-        ]);
         let target = call("push-target", "").unwrap();
         assert!(target.contains("feature"));
         git(&[
