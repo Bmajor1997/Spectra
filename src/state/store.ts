@@ -1,3 +1,4 @@
+import { DEFAULT_PANELS, type PanelPrefs } from '../ui/layout';
 import { create } from 'zustand';
 import type { OpenedRepository, SourceFile } from '../bridge/types';
 import { NavHistory } from '../scene/history';
@@ -10,6 +11,8 @@ export interface Preferences {
   highContrast: boolean;
   showLabels: boolean;
   pauseAnimation: boolean;
+  /** Workspace panel widths and inspector visibility (see ui/layout.ts). */
+  panels: PanelPrefs;
 }
 
 const PREF_KEY = 'spectra.preferences.v1';
@@ -26,10 +29,13 @@ function loadPrefs(): Preferences {
     highContrast: false,
     showLabels: true,
     pauseAnimation: false,
+    panels: DEFAULT_PANELS,
   };
   try {
     const raw = localStorage.getItem(PREF_KEY);
-    return raw ? { ...defaults, ...JSON.parse(raw) } : defaults;
+    if (!raw) return defaults;
+    const saved = JSON.parse(raw) as Partial<Preferences>;
+    return { ...defaults, ...saved, panels: { ...DEFAULT_PANELS, ...saved.panels } };
   } catch {
     return defaults;
   }

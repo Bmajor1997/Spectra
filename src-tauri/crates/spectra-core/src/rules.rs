@@ -58,6 +58,9 @@ pub const DEFAULT_EXCLUDED_FILES: &[&str] = &[
     "yarn.lock",
     ".DS_Store",
     "Thumbs.db",
+    // In a linked worktree or submodule `.git` is a file pointing at the real
+    // git directory; it is version-control metadata, not repository content.
+    "/.git",
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

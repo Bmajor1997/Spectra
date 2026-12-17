@@ -10,6 +10,7 @@
 //! * Indexing and file IO run off the main thread.
 
 mod registry;
+mod window_geometry;
 
 use registry::{Registry, RepoId};
 use serde::Serialize;
@@ -161,9 +162,14 @@ pub fn run() {
             rescan_repository,
             read_source_file
         ])
+        .manage(window_geometry::WindowMemory::default())
+        .on_window_event(window_geometry::on_event)
         .setup(|app| {
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.set_title("Spectra");
+                // The window starts hidden; fit it to the monitor's work area
+                // (or restore a still-visible saved placement), then show it.
+                window_geometry::apply(&w);
             }
             Ok(())
         })

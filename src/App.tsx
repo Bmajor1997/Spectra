@@ -1,8 +1,10 @@
-import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { bridge, type RepoChoice } from './bridge';
 import { Viewport } from './render/Viewport';
 import { useSpectra } from './state/store';
 import { ErrorBoundary } from './ui/ErrorBoundary';
+import { gridTemplate, LIMITS, resolveColumns } from './ui/layout';
+import { Splitter } from './ui/Splitter';
 import { Inspector } from './ui/Inspector';
 import { Settings } from './ui/Settings';
 import { TopBar } from './ui/TopBar';
@@ -46,6 +48,24 @@ export default function App() {
   const [fps, setFps] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [choices, setChoices] = useState<RepoChoice[]>([]);
+  const panels = useSpectra((s) => s.prefs.panels);
+  const setPrefs = useSpectra((s) => s.setPrefs);
+  const workspaceRef = useRef<HTMLDivElement>(null);
+  const [workspaceWidth, setWorkspaceWidth] = useState(() => window.innerWidth);
+  const [inspectorOverlay, setInspectorOverlay] = useState(false);
+  const setPanels = useCallback(
+    (p: Partial<typeof panels>) => setPrefs({ panels: { ...st().prefs.panels, ...p } }),
+    [setPrefs, st],
+  );
+
+  // Track the workspace width so columns can be resolved to fit the window.
+  useEffect(() => {
+    const el = workspaceRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setWorkspaceWidth(e.contentRect.width));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [model]);
 
   const run = useCallback(
     (p: Promise<import('./bridge').OpenedRepository | null>) => st().openRepository(p),
@@ -134,10 +154,29 @@ export default function App() {
   }
 
   const { stats } = model.scene;
+  const columns = resolveColumns(workspaceWidth, panels, !!source);
+  const inspectorHidden = columns.inspector === 0;
+  const toggleInspector = () => {
+    if (columns.inspectorAutoHidden) setInspectorOverlay((v) => !v);
+    else {
+      setInspectorOverlay(false);
+      setPanels({ inspectorCollapsed: !panels.inspectorCollapsed });
+    }
+  };
+  const inspector = (
+    <ErrorBoundary region="inspector" resetKey={repoId}>
+      <Inspector onOpenSource={openSource} />
+    </ErrorBoundary>
+  );
   return (
     <div className={`app${st().prefs.highContrast ? ' app--hc' : ''}`}>
-      <TopBar onOpen={() => run(bridge.pickRepository())} canPick={bridge.kind === 'tauri'} />
-      <div className={`workspace${source ? ' workspace--source' : ''}`}>
+      <TopBar
+        onOpen={() => run(bridge.pickRepository())}
+        canPick={bridge.kind === 'tauri'}
+        inspectorOpen={!inspectorHidden || inspectorOverlay}
+        onToggleInspector={toggleInspector}
+      />
+      <div ref={workspaceRef} className="workspace" style={{ gridTemplateColumns: gridTemplate(columns) }}>
         <div className="stage">
           <ErrorBoundary region="3D view" resetKey={repoId}>
             <Viewport key={repoId} model={model} onFps={setFps} />
@@ -145,16 +184,35 @@ export default function App() {
           {loading && <div className="stage__loading">Indexing…</div>}
           {error && <p className="error stage__error" role="alert">{error}</p>}
         </div>
-        {source && (
-          <ErrorBoundary region="source view" resetKey={source.path} onClose={() => st().setSource(null)}>
-            <Suspense fallback={<div className="source" />}>
-              <SourcePanel />
-            </Suspense>
-          </ErrorBoundary>
+        {source && columns.source > 0 && (
+          <>
+            <Splitter
+              label="Resize source panel"
+              value={columns.source}
+              min={LIMITS.sourceMin}
+              max={Math.max(LIMITS.sourceMin, workspaceWidth - LIMITS.stageMin - columns.inspector)}
+              onChange={(w) => setPanels({ sourceWidth: w })}
+            />
+            <ErrorBoundary region="source view" resetKey={source.path} onClose={() => st().setSource(null)}>
+              <Suspense fallback={<div className="source" />}>
+                <SourcePanel />
+              </Suspense>
+            </ErrorBoundary>
+          </>
         )}
-        <ErrorBoundary region="inspector" resetKey={repoId}>
-          <Inspector onOpenSource={openSource} />
-        </ErrorBoundary>
+        {columns.inspector > 0 && (
+          <>
+            <Splitter
+              label="Resize inspector"
+              value={columns.inspector}
+              min={LIMITS.inspectorMin}
+              max={LIMITS.inspectorMax}
+              onChange={(w) => setPanels({ inspectorWidth: w })}
+            />
+            {inspector}
+          </>
+        )}
+        {inspectorHidden && inspectorOverlay && <div className="inspector-overlay">{inspector}</div>}
       </div>
       <footer className="statusbar" aria-label="Status">
         <span>

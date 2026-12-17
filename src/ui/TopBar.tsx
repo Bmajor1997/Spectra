@@ -118,7 +118,14 @@ function SearchBox() {
   );
 }
 
-export function TopBar({ onOpen, canPick }: { onOpen: () => void; canPick: boolean }) {
+interface TopBarProps {
+  onOpen: () => void;
+  canPick: boolean;
+  inspectorOpen: boolean;
+  onToggleInspector: () => void;
+}
+
+export function TopBar({ onOpen, canPick, inspectorOpen, onToggleInspector }: TopBarProps) {
   const model = useSpectra((s) => s.model)!;
   const history = useSpectra((s) => s.history);
   useSpectra((s) => s.historyVersion);
@@ -154,7 +161,7 @@ export function TopBar({ onOpen, canPick }: { onOpen: () => void; canPick: boole
           <span className="chip chip--muted">not a git repository</span>
         )}
         {repo.worktrees.length > 1 && (
-          <span className="chip" title={repo.worktrees.map((w) => `${w.branch ?? '?'} — ${w.path}`).join('\n')}>
+          <span className="chip chip--worktrees" title={repo.worktrees.map((w) => `${w.branch ?? '?'} — ${w.path}`).join('\n')}>
             <span className="chip__label">worktrees</span> {repo.worktrees.length}
           </span>
         )}
@@ -163,6 +170,15 @@ export function TopBar({ onOpen, canPick }: { onOpen: () => void; canPick: boole
             Open…
           </button>
         )}
+        <button
+          className={`icon-btn${inspectorOpen ? ' is-on' : ''}`}
+          onClick={onToggleInspector}
+          aria-pressed={inspectorOpen}
+          aria-label={inspectorOpen ? 'Hide inspector panel' : 'Show inspector panel'}
+          title={inspectorOpen ? 'Hide inspector' : 'Show inspector'}
+        >
+          ▥
+        </button>
       </div>
     </header>
   );
