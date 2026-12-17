@@ -1,0 +1,169 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { search } from '../scene/search';
+import { useSpectra } from '../state/store';
+
+function Highlight({ text, matches }: { text: string; matches: number[] }) {
+  const set = new Set(matches);
+  return (
+    <>
+      {Array.from(text).map((ch, i) => (set.has(i) ? <mark key={i}>{ch}</mark> : <span key={i}>{ch}</span>))}
+    </>
+  );
+}
+
+function Breadcrumbs() {
+  const model = useSpectra((s) => s.model)!;
+  const focus = useSpectra((s) => s.focus);
+  const selected = useSpectra((s) => s.selected);
+  const focusNode = useSpectra((s) => s.focusNode);
+  const leaf = selected !== null && model.nodes[selected].kind === 'file' ? selected : focus;
+  const trail = model.trail(leaf);
+  return (
+    <nav className="crumbs" aria-label="Breadcrumb">
+      <ol>
+        {trail.map((i, k) => (
+          <li key={i}>
+            <button
+              className="crumb"
+              aria-current={k === trail.length - 1 ? 'location' : undefined}
+              onClick={() => focusNode(i)}
+            >
+              {model.nodes[i].kind === 'root' ? model.nodes[i].name : model.nodes[i].name}
+            </button>
+          </li>
+        ))}
+      </ol>
+    </nav>
+  );
+}
+
+function SearchBox() {
+  const model = useSpectra((s) => s.model)!;
+  const focusNode = useSpectra((s) => s.focusNode);
+  const [q, setQ] = useState('');
+  const [active, setActive] = useState(0);
+  const input = useRef<HTMLInputElement>(null);
+  const hits = useMemo(() => search(model.nodes, q, 12), [model, q]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const typing = (e.target as HTMLElement)?.closest('input, textarea, .monaco-editor');
+      if ((e.key === '/' && !typing) || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p')) {
+        e.preventDefault();
+        input.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const go = (i: number) => {
+    focusNode(i);
+    setQ('');
+    input.current?.blur();
+  };
+
+  return (
+    <div className="search" role="combobox" aria-expanded={hits.length > 0} aria-haspopup="listbox" aria-owns="search-results">
+      <input
+        ref={input}
+        className="search__input"
+        placeholder="Search files and folders  /"
+        aria-label="Search repository by file name or path"
+        aria-controls="search-results"
+        aria-activedescendant={hits[active] ? `hit-${hits[active].index}` : undefined}
+        value={q}
+        onChange={(e) => {
+          setQ(e.target.value);
+          setActive(0);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            setActive((a) => Math.min(a + 1, hits.length - 1));
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            setActive((a) => Math.max(a - 1, 0));
+          } else if (e.key === 'Enter' && hits[active]) {
+            go(hits[active].index);
+          } else if (e.key === 'Escape') {
+            setQ('');
+            input.current?.blur();
+          }
+        }}
+      />
+      {hits.length > 0 && (
+        <ul id="search-results" className="search__results" role="listbox">
+          {hits.map((h, k) => (
+            <li
+              key={h.index}
+              id={`hit-${h.index}`}
+              role="option"
+              aria-selected={k === active}
+              className={k === active ? 'is-active' : ''}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                go(h.index);
+              }}
+            >
+              <span className={`dot dot--${model.nodes[h.index].kind}`} aria-hidden="true" />
+              <span className="search__path">
+                <Highlight text={model.nodes[h.index].path} matches={h.matches} />
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+export function TopBar({ onOpen, canPick }: { onOpen: () => void; canPick: boolean }) {
+  const model = useSpectra((s) => s.model)!;
+  const history = useSpectra((s) => s.history);
+  useSpectra((s) => s.historyVersion);
+  const back = useSpectra((s) => s.back);
+  const forward = useSpectra((s) => s.forward);
+  const overview = useSpectra((s) => s.overview);
+  const { repo } = model.scene;
+  return (
+    <header className="topbar">
+      <div className="brand" aria-label="Spectra">
+        <span className="brand__mark" aria-hidden="true" />
+        <span className="brand__name">Spectra</span>
+      </div>
+      <div className="nav-buttons">
+        <button className="icon-btn" onClick={back} disabled={!history?.canBack} aria-label="Back (Alt+Left)" title="Back (Alt+←)">
+          ‹
+        </button>
+        <button className="icon-btn" onClick={forward} disabled={!history?.canForward} aria-label="Forward (Alt+Right)" title="Forward (Alt+→)">
+          ›
+        </button>
+        <button className="icon-btn" onClick={overview} aria-label="Repository overview (Home)" title="Overview (Home)">
+          ◎
+        </button>
+      </div>
+      <Breadcrumbs />
+      <SearchBox />
+      <div className="repo-meta">
+        {repo.isGit ? (
+          <span className="chip" title={repo.head ?? ''}>
+            <span className="chip__label">branch</span> {repo.branch ?? 'detached'}
+          </span>
+        ) : (
+          <span className="chip chip--muted">not a git repository</span>
+        )}
+        {repo.worktrees.length > 1 && (
+          <span className="chip" title={repo.worktrees.map((w) => `${w.branch ?? '?'} — ${w.path}`).join('\n')}>
+            <span className="chip__label">worktrees</span> {repo.worktrees.length}
+          </span>
+        )}
+        {canPick && (
+          <button className="btn" onClick={onOpen}>
+            Open…
+          </button>
+        )}
+      </div>
+    </header>
+  );
+}

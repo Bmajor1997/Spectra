@@ -1,0 +1,72 @@
+import { Canvas, useFrame } from '@react-three/fiber';
+import { useMemo, useRef } from 'react';
+import * as THREE from 'three';
+import type { SceneModel } from '../scene/model';
+import { idUnit } from '../scene/model';
+import { useSpectra } from '../state/store';
+import { palette } from '../theme';
+import { CameraRig } from './CameraRig';
+import { LabelOverlay, LabelProjector } from './Labels';
+import { SpatialScene } from './SpatialScene';
+
+/** Very faint, distant dust: gives the obsidian volume a sense of depth. */
+function Dust({ radius }: { radius: number }) {
+  const geo = useMemo(() => {
+    const n = 900;
+    const p = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      const s = String(i);
+      const u = idUnit(s, 1) * 2 - 1;
+      const phi = idUnit(s, 2) * Math.PI * 2;
+      const r = radius * (2.2 + 3 * idUnit(s, 3));
+      const q = Math.sqrt(1 - u * u);
+      p.set([r * q * Math.cos(phi), r * u, r * q * Math.sin(phi)], i * 3);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+    return g;
+  }, [radius]);
+  return (
+    <points geometry={geo} frustumCulled={false}>
+      <pointsMaterial color="#9aa3b5" size={1.1} sizeAttenuation={false} transparent opacity={0.22} depthWrite={false} />
+    </points>
+  );
+}
+
+/** Measures real frame rate; published to the status bar. */
+function FrameMeter({ onSample }: { onSample: (fps: number) => void }) {
+  const acc = useRef({ t: 0, frames: 0 });
+  useFrame((_, dt) => {
+    acc.current.t += dt;
+    acc.current.frames++;
+    if (acc.current.t >= 1) {
+      onSample(acc.current.frames / acc.current.t);
+      acc.current = { t: 0, frames: 0 };
+    }
+  });
+  return null;
+}
+
+export function Viewport({ model, onFps }: { model: SceneModel; onFps: (fps: number) => void }) {
+  const hover = useSpectra((s) => s.hover);
+  return (
+    <>
+    <Canvas
+      className="viewport"
+      dpr={[1, 2]}
+      gl={{ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: false }}
+      camera={{ fov: 52, near: 0.05, far: 4000, position: [0, 0, 60] }}
+      onPointerMissed={() => hover(null)}
+      aria-label={`Spatial view of ${model.scene.repo.name}`}
+    >
+      <color attach="background" args={[palette.obsidian]} />
+      <Dust radius={Math.max(20, model.scene.stats.radius)} />
+      <SpatialScene model={model} />
+      <LabelProjector model={model} />
+      <CameraRig model={model} />
+      <FrameMeter onSample={onFps} />
+    </Canvas>
+    <LabelOverlay model={model} />
+    </>
+  );
+}

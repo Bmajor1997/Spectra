@@ -1,0 +1,48 @@
+[workspace]
+resolver = "2"
+members = [".", "crates/spectra-core", "crates/spectra-agents"]
+# Plain `cargo test` / `cargo clippy` in src-tauri (as CI runs them) cover every crate.
+default-members = [".", "crates/spectra-core", "crates/spectra-agents"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "UNLICENSED"
+rust-version = "1.80"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+ignore = "0.4"
+tempfile = "3"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+[package]
+name = "spectra"
+description = "Spectra desktop shell"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "spectra_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+spectra-core = { path = "crates/spectra-core" }
+spectra-agents = { path = "crates/spectra-agents" }
+
+[dev-dependencies]
+tempfile.workspace = true

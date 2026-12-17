@@ -1,0 +1,137 @@
+import { useSpectra } from '../state/store';
+
+function formatBytes(n: number) {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+const changeLabel: Record<string, string> = {
+  modified: 'Modified',
+  added: 'Added (staged)',
+  deleted: 'Deleted',
+  renamed: 'Renamed',
+  untracked: 'Untracked',
+  conflicted: 'Conflicted',
+};
+
+/**
+ * Selection details, contextual actions and an accessible navigator that
+ * mirrors the spatial focus as a keyboard/screen-reader friendly tree.
+ */
+export function Inspector({ onOpenSource }: { onOpenSource: (index: number) => void }) {
+  const model = useSpectra((s) => s.model)!;
+  const focus = useSpectra((s) => s.focus);
+  const selected = useSpectra((s) => s.selected);
+  const focusNode = useSpectra((s) => s.focusNode);
+  const select = useSpectra((s) => s.select);
+  const target = selected ?? focus;
+  const n = model.nodes[target];
+  const f = model.nodes[focus];
+  const children = [...f.children].sort((a, b) => {
+    const A = model.nodes[a];
+    const B = model.nodes[b];
+    if (A.kind !== B.kind) return A.kind === 'dir' ? -1 : 1;
+    return A.name.localeCompare(B.name);
+  });
+
+  return (
+    <aside className="inspector" aria-label="Inspector">
+      <section className="panel">
+        <header className="panel__head">
+          <span className={`dot dot--${n.kind}`} aria-hidden="true" />
+          <h2 className="panel__title" title={n.path || n.name}>
+            {n.name}
+          </h2>
+        </header>
+        <dl className="facts">
+          <dt>Path</dt>
+          <dd className="mono">{n.path || '/'}</dd>
+          {n.kind === 'file' ? (
+            <>
+              <dt>Size</dt>
+              <dd>{formatBytes(n.size)}</dd>
+            </>
+          ) : (
+            <>
+              <dt>Contents</dt>
+              <dd>
+                {n.files} files · {n.descendants - n.files} folders
+              </dd>
+            </>
+          )}
+          {n.change && (
+            <>
+              <dt>Working tree</dt>
+              <dd>
+                <span className={`badge badge--${n.change}`}>{changeLabel[n.change]}</span>
+              </dd>
+            </>
+          )}
+          {n.kind !== 'file' && n.changedBelow > 0 && (
+            <>
+              <dt>Uncommitted</dt>
+              <dd>{n.changedBelow} changed below</dd>
+            </>
+          )}
+          {n.isSymlink && (
+            <>
+              <dt>Link</dt>
+              <dd>Symbolic link (not followed)</dd>
+            </>
+          )}
+        </dl>
+        <div className="actions" role="group" aria-label="Actions">
+          {n.kind === 'file' ? (
+            <button className="btn btn--primary" onClick={() => onOpenSource(target)} disabled={n.isSymlink}>
+              View source
+            </button>
+          ) : (
+            <button className="btn btn--primary" onClick={() => focusNode(target)}>
+              Explore folder
+            </button>
+          )}
+          <button className="btn" disabled title="Available once Agent Console is connected (Phase 7)">
+            Ask Claude Code
+          </button>
+          <button className="btn" disabled title="Available once Agent Console is connected (Phase 7)">
+            Ask Codex
+          </button>
+        </div>
+      </section>
+
+      <section className="panel panel--grow">
+        <header className="panel__head">
+          <h2 className="panel__title panel__title--small">Navigator</h2>
+          <span className="muted">{f.path || f.name}</span>
+        </header>
+        <ul className="tree" role="tree" aria-label={`Contents of ${f.path || f.name}`}>
+          {f.parent !== null && (
+            <li role="treeitem" aria-selected={false}>
+              <button className="tree__item" onClick={() => focusNode(f.parent!)}>
+                <span className="tree__up" aria-hidden="true">↰</span> ..
+              </button>
+            </li>
+          )}
+          {children.map((c) => {
+            const node = model.nodes[c];
+            return (
+              <li key={node.id} role="treeitem" aria-selected={c === selected} aria-expanded={node.kind === 'dir' ? false : undefined}>
+                <button
+                  className={`tree__item${c === selected ? ' is-selected' : ''}`}
+                  onClick={() => (node.kind === 'dir' ? focusNode(c) : (select(c), focusNode(c)))}
+                  onDoubleClick={() => node.kind === 'file' && onOpenSource(c)}
+                >
+                  <span className={`dot dot--${node.kind}`} aria-hidden="true" />
+                  <span className="tree__name">{node.name}</span>
+                  {node.change && <span className={`badge badge--${node.change}`}>{node.change[0].toUpperCase()}</span>}
+                  {node.kind === 'dir' && <span className="muted">{node.files}</span>}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+    </aside>
+  );
+}
