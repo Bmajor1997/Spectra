@@ -1,4 +1,32 @@
-import type { LibraryItem, OpenedRepository, Scene, SourceFile, SpectraBridge } from './types';
+import type {
+  AgentAvailability,
+  AgentKind,
+  LibraryItem,
+  OpenedRepository,
+  RunEnded,
+  RunEvent,
+  Scene,
+  SourceFile,
+  SpectraBridge,
+} from './types';
+
+/** Agent runs exist only in the desktop shell. */
+abstract class NoAgents {
+  readonly canRunAgents: boolean = false;
+  async agentAvailability(): Promise<AgentAvailability[]> {
+    return [];
+  }
+  async startAgentRun(): Promise<number> {
+    throw new Error('Agent runs need the Spectra desktop app.');
+  }
+  async stopAgentRun() {
+    return false;
+  }
+  async newAgentConversation() {}
+  onAgentEvents() {
+    return () => {};
+  }
+}
 
 const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
@@ -43,6 +71,35 @@ class TauriBridge implements SpectraBridge {
   readSource(repoId: string, path: string) {
     return this.invoke<SourceFile>('read_source_file', { repoId, path });
   }
+  readonly canRunAgents = true;
+  agentAvailability() {
+    return this.invoke<AgentAvailability[]>('agent_availability');
+  }
+  startAgentRun(repoId: string, agent: AgentKind, prompt: string, continueConversation: boolean) {
+    return this.invoke<number>('start_agent_run', { repoId, agent, prompt, continueConversation });
+  }
+  stopAgentRun(runId: number) {
+    return this.invoke<boolean>('stop_agent_run', { runId });
+  }
+  newAgentConversation(repoId: string, agent: AgentKind) {
+    return this.invoke<void>('new_agent_conversation', { repoId, agent });
+  }
+  onAgentEvents(onEvent: (e: RunEvent) => void, onEnded: (e: RunEnded) => void) {
+    let stopped = false;
+    const offs: (() => void)[] = [];
+    void import('@tauri-apps/api/event').then(async ({ listen }) => {
+      const a = await listen<RunEvent>('agent-event', (e) => onEvent(e.payload));
+      const b = await listen<RunEnded>('agent-run-ended', (e) => onEnded(e.payload));
+      if (stopped) {
+        a();
+        b();
+      } else offs.push(a, b);
+    });
+    return () => {
+      stopped = true;
+      offs.forEach((f) => f());
+    };
+  }
 }
 
 interface DevLibraryState {
@@ -52,7 +109,7 @@ interface DevLibraryState {
 }
 
 /** Development-only bridge backed by the Vite middleware in dev/devBridge.ts. */
-class DevBridge implements SpectraBridge {
+class DevBridge extends NoAgents implements SpectraBridge {
   readonly kind = 'dev' as const;
   readonly canPick = false;
   private static readonly KEY = 'spectra.devLibrary.v1';
@@ -125,7 +182,7 @@ class DevBridge implements SpectraBridge {
   }
 }
 
-class UnavailableBridge implements SpectraBridge {
+class UnavailableBridge extends NoAgents implements SpectraBridge {
   readonly kind = 'tauri' as const;
   readonly canPick = false;
   private fail(): never {

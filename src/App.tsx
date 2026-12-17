@@ -6,6 +6,8 @@ import { ErrorBoundary } from './ui/ErrorBoundary';
 import { gridTemplate, LIMITS, resolveColumns } from './ui/layout';
 import { Splitter } from './ui/Splitter';
 import { Inspector } from './ui/Inspector';
+import { connectAgentEvents, useAgents } from './state/agents';
+import { AgentConsole } from './ui/AgentConsole';
 import { ModeSwitch } from './ui/ModeSwitch';
 import { Settings } from './ui/Settings';
 import { TopBar } from './ui/TopBar';
@@ -59,6 +61,12 @@ export default function App() {
   const workspaceRef = useRef<HTMLDivElement>(null);
   const [workspaceWidth, setWorkspaceWidth] = useState(() => window.innerWidth);
   const [inspectorOverlay, setInspectorOverlay] = useState(false);
+  const consoleOpen = useAgents((s) => s.consoleOpen);
+  const setConsole = useAgents((s) => s.setConsole);
+  const runningAgents = useAgents((s) => (s.version, repoId ? s.conversation(repoId).running().length : 0));
+
+  // Agent run events (desktop only) drive the transcript, activity and comets.
+  useEffect(() => connectAgentEvents(), []);
   const setPanels = useCallback(
     (p: Partial<typeof panels>) => setPrefs({ panels: { ...st().prefs.panels, ...p } }),
     [setPrefs, st],
@@ -188,6 +196,9 @@ export default function App() {
           </ErrorBoundary>
           {loading && <div className="stage__loading">Indexing…</div>}
           {error && <p className="error stage__error" role="alert">{error}</p>}
+          <ErrorBoundary region="agent console" onClose={() => setConsole(false)}>
+            <AgentConsole />
+          </ErrorBoundary>
         </div>
         {source && columns.source > 0 && (
           <>
@@ -230,6 +241,9 @@ export default function App() {
         </span>
         <span className="muted" aria-live="off">{fps ? `${fps.toFixed(0)} fps` : ''}</span>
         <span className="spacer" />
+        <button className={`btn btn--ghost agents-toggle${runningAgents ? ' is-live' : ''}`} onClick={() => setConsole(!consoleOpen)} aria-expanded={consoleOpen}>
+          Agents{runningAgents ? ` · ${runningAgents} working` : ''}
+        </button>
         <ModeSwitch />
         <span className="muted">{bridge.kind === 'dev' ? 'browser dev bridge' : 'desktop'}</span>
         <button className="btn btn--ghost" onClick={() => setSettingsOpen((o) => !o)} aria-expanded={settingsOpen}>

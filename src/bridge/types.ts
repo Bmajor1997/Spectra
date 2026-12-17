@@ -78,6 +78,56 @@ export interface LibraryItem {
   available: boolean;
 }
 
+/** Mirrors `spectra_agents::event` (camelCase, kebab-case enums). */
+export type AgentKind = 'claude-code' | 'codex';
+type FileOp = 'read' | 'search' | 'create' | 'write' | 'edit' | 'delete';
+export type AgentEventKind =
+  | { type: 'sessionStarted'; cwd: string | null; model: string | null; source: string | null }
+  | { type: 'sessionEnded'; reason: string | null }
+  | { type: 'turnStarted' }
+  | { type: 'turnCompleted'; lastMessage: string | null }
+  | { type: 'turnFailed'; message: string }
+  | { type: 'toolStarted'; tool: string; toolUseId: string | null }
+  | { type: 'toolCompleted'; tool: string; toolUseId: string | null; ok: boolean }
+  | { type: 'fileTouched'; path: string; op: FileOp }
+  | { type: 'commandStarted'; command: string }
+  | { type: 'commandCompleted'; command: string; exitCode: number | null }
+  | { type: 'permissionRequested'; tool: string; summary: string }
+  | { type: 'permissionDenied'; tool: string }
+  | { type: 'notification'; message: string; notificationType: string | null }
+  | { type: 'agentMessage'; text: string }
+  | { type: 'error'; message: string };
+
+interface AgentEvent {
+  agent: AgentKind;
+  sessionId: string;
+  provenance: 'verified' | 'filesystem-observed' | 'inferred';
+  receivedAt: number;
+  kind: AgentEventKind;
+}
+
+export interface RunEvent {
+  runId: number;
+  repoId: string;
+  event: AgentEvent;
+  /** Repository-relative path for file events inside the repository. */
+  relPath: string | null;
+}
+
+export interface RunEnded {
+  runId: number;
+  repoId: string;
+  agent: AgentKind;
+  ok: boolean;
+  detail: string | null;
+}
+
+export interface AgentAvailability {
+  agent: AgentKind;
+  found: boolean;
+  version: string | null;
+}
+
 /** Transport-independent access to the native core. */
 export interface SpectraBridge {
   readonly kind: 'tauri' | 'dev';
@@ -94,4 +144,13 @@ export interface SpectraBridge {
   openWorktree(repoId: string, path: string): Promise<OpenedRepository>;
   rescan(repoId: string): Promise<Scene>;
   readSource(repoId: string, path: string): Promise<SourceFile>;
+  /** Whether agent runs are possible in this build (desktop only). */
+  readonly canRunAgents: boolean;
+  agentAvailability(): Promise<AgentAvailability[]>;
+  /** Start an agent run with the user's prompt; resolves to the run id. */
+  startAgentRun(repoId: string, agent: AgentKind, prompt: string, continueConversation: boolean): Promise<number>;
+  stopAgentRun(runId: number): Promise<boolean>;
+  newAgentConversation(repoId: string, agent: AgentKind): Promise<void>;
+  /** Subscribe to run events; returns an unsubscribe function. */
+  onAgentEvents(onEvent: (e: RunEvent) => void, onEnded: (e: RunEnded) => void): () => void;
 }

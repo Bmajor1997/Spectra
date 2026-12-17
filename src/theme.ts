@@ -1,6 +1,8 @@
 /**
- * Spectra palette. Agent colours are prototype references; verify official
- * brand colours and usage requirements before production distribution.
+ * Spectra palette. Agent colours follow the README roadmap (Claude Code
+ * vibrant orange, Codex electric blue, human pure white). They identify the
+ * actor in Spectra's own visual language; verify any brand-usage
+ * requirements before production distribution.
  */
 export const palette = {
   obsidian: '#080A0E',
@@ -10,8 +12,9 @@ export const palette = {
   champagne: '#E4B67C',
   brightAmber: '#FFB54A',
   star: '#FFFFFF',
-  claude: '#D97757',
-  codex: '#478BFF',
+  claude: '#FF8C00',
+  codex: '#2979FF',
+  human: '#FFFFFF',
   error: '#EF4444',
   warning: '#EAB308',
   verified: '#22C55E',

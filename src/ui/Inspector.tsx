@@ -1,3 +1,4 @@
+import { useAgents } from '../state/agents';
 import { useSpectra } from '../state/store';
 
 function formatBytes(n: number) {
@@ -26,6 +27,7 @@ export function Inspector({ onOpenSource }: { onOpenSource: (index: number) => v
   const focusNode = useSpectra((s) => s.focusNode);
   const select = useSpectra((s) => s.select);
   const expanded = useSpectra((s) => s.expanded);
+  const ask = useAgents((s) => s.ask);
   const toggleExpanded = useSpectra((s) => s.toggleExpanded);
   const target = selected ?? focus;
   const n = model.nodes[target];
@@ -93,10 +95,10 @@ export function Inspector({ onOpenSource }: { onOpenSource: (index: number) => v
               Explore folder
             </button>
           )}
-          <button className="btn" disabled title="Available once Agent Console is connected (Phase 7)">
+          <button className="btn" onClick={() => ask('claude-code', n.path)} title="Open the agent console with a prompt about this; nothing is sent until you press Send">
             Ask Claude Code
           </button>
-          <button className="btn" disabled title="Available once Agent Console is connected (Phase 7)">
+          <button className="btn" onClick={() => ask('codex', n.path)} title="Open the agent console with a prompt about this; nothing is sent until you press Send">
             Ask Codex
           </button>
         </div>

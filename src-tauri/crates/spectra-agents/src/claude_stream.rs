@@ -242,3 +242,36 @@ mod tests {
         assert!(kinds(&mut p, "   ").is_empty());
     }
 }
+
+/// Replays a captured live `claude -p --output-format stream-json --verbose`
+/// run when `SPECTRA_LIVE_CLAUDE_STREAM` names the capture; skipped otherwise.
+#[cfg(test)]
+mod live {
+    use super::*;
+
+    #[test]
+    fn replays_a_captured_live_run() {
+        let Ok(path) = std::env::var("SPECTRA_LIVE_CLAUDE_STREAM") else {
+            return;
+        };
+        let text = std::fs::read_to_string(path).expect("capture");
+        let mut p = ClaudeStreamParser::new("pending");
+        let kinds: Vec<EventKind> = text
+            .lines()
+            .flat_map(|l| p.parse_line(l))
+            .map(|e| e.kind)
+            .collect();
+        eprintln!("{kinds:#?}");
+        assert!(p.session_id().is_some());
+        assert!(kinds
+            .iter()
+            .any(|k| matches!(k, EventKind::SessionStarted { .. })));
+        assert!(kinds
+            .iter()
+            .any(|k| matches!(k, EventKind::FileTouched { .. })));
+        assert!(kinds
+            .iter()
+            .any(|k| matches!(k, EventKind::TurnCompleted { .. })));
+        assert!(!kinds.iter().any(|k| matches!(k, EventKind::Error { .. })));
+    }
+}

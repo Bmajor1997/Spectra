@@ -11,8 +11,9 @@
   --silk: #ba854b;
   --champagne: #e4b67c;
   --amber: #ffb54a;
-  --claude: #d97757;
-  --codex: #478bff;
+  --claude: #ff8c00;
+  --codex: #2979ff;
+  --human: #ffffff;
   --error: #ef4444;
   --warning: #eab308;
   --verified: #22c55e;
@@ -298,3 +299,43 @@ button { font: inherit; color: inherit; }
 .tree__expand:hover { color: var(--text); background: #ffffff08; }
 .tree__expand.is-on { color: var(--champagne); }
 @media (max-width: 760px) { .statusbar .segmented__btn { padding: 0 6px; } }
+
+/* Agent console: floats over the lower-left of the stage. */
+.console {
+  position: absolute; z-index: 30; left: 12px; bottom: 12px; width: min(560px, calc(100% - 24px)); max-height: min(560px, calc(100% - 24px));
+  display: flex; flex-direction: column; gap: 8px; padding: 10px 12px;
+  background: #0e1014f2; border: 1px solid var(--line-2); border-radius: var(--radius); box-shadow: 0 18px 40px #0009;
+}
+.console__head { display: flex; align-items: center; gap: 8px; }
+.agent-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.agent-pick--claude-code .agent-dot, .agent-dot--claude-code { color: var(--claude); }
+.agent-pick--codex .agent-dot, .agent-dot--codex { color: var(--codex); }
+.agent-dot.is-live { box-shadow: 0 0 8px 1px currentColor; }
+.console__integrations { font-size: 12px; color: var(--text-2); }
+.console__integrations summary { cursor: pointer; }
+.console__facts { margin: 6px 0; padding-left: 18px; display: grid; gap: 3px; }
+.console__facts code { font-family: var(--mono); font-size: 11px; color: var(--text); }
+.console__log { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; min-height: 80px; display: grid; gap: 4px; align-content: start; }
+.console__empty { color: var(--text-3); font-size: 13px; padding: 8px 2px; }
+.entry { display: grid; grid-template-columns: 86px 1fr; gap: 8px; font-size: 12.5px; line-height: 1.45; }
+.entry__who { color: var(--text-3); font-size: 11px; padding-top: 2px; }
+.entry--claude-code .entry__who { color: var(--claude); }
+.entry--codex .entry__who { color: var(--codex); }
+.entry--human .entry__who { color: var(--human); }
+.entry__text { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
+.entry--tool .entry__text, .entry--file .entry__text, .entry--command .entry__text { font-family: var(--mono); font-size: 11.5px; color: var(--text-2); }
+.entry--system .entry__text { color: var(--text-3); }
+.entry.is-bad .entry__text { color: var(--error); }
+.entry__link { background: none; border: 0; padding: 0; text-align: left; cursor: pointer; }
+.entry__link:hover { color: var(--champagne); text-decoration: underline; }
+.console__running { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-2); }
+.console__compose { display: grid; gap: 6px; }
+.console__compose textarea {
+  resize: vertical; min-height: 54px; max-height: 240px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line-2);
+  background: var(--surface); color: var(--text); font: inherit; font-size: 13px;
+}
+.console__compose textarea:focus { outline: 1px solid var(--silk); }
+.console__actions { display: flex; align-items: center; gap: 8px; }
+.console__actions .field { padding: 0; font-size: 12px; color: var(--text-2); }
+.console__error { color: var(--error); font-size: 12px; }
+.agents-toggle.is-live { color: var(--champagne); }
