@@ -213,3 +213,13 @@ button { font: inherit; color: inherit; }
 @media (prefers-reduced-motion: reduce) {
   * { scroll-behavior: auto !important; transition: none !important; }
 }
+
+/* Region failure fallback (ErrorBoundary): contains a failure to one panel. */
+.region-error {
+  display: flex; flex-direction: column; gap: 8px; align-items: flex-start; justify-content: center;
+  padding: 20px; min-height: 0; min-width: 0; background: var(--surface); color: var(--text, #d8dbe2);
+  border-left: 1px solid var(--line); font-size: 13px;
+}
+.region-error strong { color: var(--error); font-weight: 600; }
+.region-error__detail { color: var(--muted, #8a909c); font-size: 12px; word-break: break-word; }
+.region-error__actions { display: flex; gap: 8px; }

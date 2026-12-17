@@ -2,6 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { bridge, type RepoChoice } from './bridge';
 import { Viewport } from './render/Viewport';
 import { useSpectra } from './state/store';
+import { ErrorBoundary } from './ui/ErrorBoundary';
 import { Inspector } from './ui/Inspector';
 import { Settings } from './ui/Settings';
 import { TopBar } from './ui/TopBar';
@@ -138,16 +139,22 @@ export default function App() {
       <TopBar onOpen={() => run(bridge.pickRepository())} canPick={bridge.kind === 'tauri'} />
       <div className={`workspace${source ? ' workspace--source' : ''}`}>
         <div className="stage">
-          <Viewport key={repoId} model={model} onFps={setFps} />
+          <ErrorBoundary region="3D view" resetKey={repoId}>
+            <Viewport key={repoId} model={model} onFps={setFps} />
+          </ErrorBoundary>
           {loading && <div className="stage__loading">Indexing…</div>}
           {error && <p className="error stage__error" role="alert">{error}</p>}
         </div>
         {source && (
-          <Suspense fallback={<div className="source" />}>
-            <SourcePanel />
-          </Suspense>
+          <ErrorBoundary region="source view" resetKey={source.path} onClose={() => st().setSource(null)}>
+            <Suspense fallback={<div className="source" />}>
+              <SourcePanel />
+            </Suspense>
+          </ErrorBoundary>
         )}
-        <Inspector onOpenSource={openSource} />
+        <ErrorBoundary region="inspector" resetKey={repoId}>
+          <Inspector onOpenSource={openSource} />
+        </ErrorBoundary>
       </div>
       <footer className="statusbar" aria-label="Status">
         <span>
