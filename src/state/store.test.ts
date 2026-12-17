@@ -37,6 +37,49 @@ describe('repository open', () => {
   });
 });
 
+function deferredRepo() {
+  let resolve!: (r: OpenedRepository | null) => void;
+  let reject!: (e: Error) => void;
+  const promise = new Promise<OpenedRepository | null>((res, rej) => ((resolve = res), (reject = rej)));
+  return { promise, resolve, reject };
+}
+
+describe('overlapping repository opens', () => {
+  it('a slower earlier open does not replace the latest selection', async () => {
+    const slow = deferredRepo();
+    const first = useSpectra.getState().openRepository(slow.promise);
+    const second = useSpectra.getState().openRepository(Promise.resolve(repo('latest', ['a.ts'])));
+    await second;
+    expect(useSpectra.getState().loading).toBe(false);
+    slow.resolve(repo('older', ['b.ts']));
+    await first;
+    expect(useSpectra.getState().repoId).toBe('latest');
+    expect(useSpectra.getState().loading).toBe(false);
+  });
+
+  it('a stale failure or completion does not touch the current open', async () => {
+    useSpectra.getState().setError(null);
+    const slow = deferredRepo();
+    const latest = deferredRepo();
+    const first = useSpectra.getState().openRepository(slow.promise);
+    const second = useSpectra.getState().openRepository(latest.promise);
+    slow.reject(new Error('stale'));
+    await first;
+    expect(useSpectra.getState().error).toBeNull();
+    expect(useSpectra.getState().loading).toBe(true);
+    latest.resolve(repo('current', ['c.ts']));
+    await second;
+    expect(useSpectra.getState().repoId).toBe('current');
+    expect(useSpectra.getState().loading).toBe(false);
+  });
+
+  it('the latest open reports its own error', async () => {
+    await useSpectra.getState().openRepository(Promise.reject(new Error('denied')));
+    expect(useSpectra.getState().error).toBe('denied');
+    expect(useSpectra.getState().loading).toBe(false);
+  });
+});
+
 describe('source loading', () => {
   beforeEach(() => useSpectra.getState().setRepository(repo('a', ['x.ts', 'y.ts'])));
 

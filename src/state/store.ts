@@ -54,6 +54,11 @@ interface SpectraState {
   setRepository(r: OpenedRepository): void;
   setLoading(l: boolean): void;
   setError(e: string | null): void;
+  /**
+   * Open a repository. Only the latest open request applies its result, error
+   * and loading completion; an older, slower open finishing later is ignored.
+   */
+  openRepository(open: Promise<OpenedRepository | null>): Promise<void>;
   /** Focus a folder (semantic zoom) or the folder containing a file. */
   focusNode(index: number, opts?: { record?: boolean }): void;
   select(index: number | null): void;
@@ -82,6 +87,7 @@ interface SourceView {
 
 let seq = 0;
 let sourceRequests = 0;
+let openRequests = 0;
 
 export const useSpectra = create<SpectraState>((set, get) => ({
   repoId: null,
@@ -114,6 +120,19 @@ export const useSpectra = create<SpectraState>((set, get) => ({
   },
   setLoading: (loading) => set({ loading }),
   setError: (error) => set({ error }),
+  async openRepository(open) {
+    const request = ++openRequests;
+    const current = () => request === openRequests;
+    set({ loading: true });
+    try {
+      const r = await open;
+      if (current() && r) get().setRepository(r);
+    } catch (e) {
+      if (current()) set({ error: String((e as Error)?.message ?? e) });
+    } finally {
+      if (current()) set({ loading: false });
+    }
+  },
 
   focusNode(index, opts) {
     const { model, history } = get();

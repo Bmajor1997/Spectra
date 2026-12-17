@@ -46,17 +46,10 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [choices, setChoices] = useState<RepoChoice[]>([]);
 
-  const run = useCallback(async (p: Promise<import('./bridge').OpenedRepository | null>) => {
-    st().setLoading(true);
-    try {
-      const r = await p;
-      if (r) st().setRepository(r);
-    } catch (e) {
-      st().setError(String((e as Error).message ?? e));
-    } finally {
-      st().setLoading(false);
-    }
-  }, [st]);
+  const run = useCallback(
+    (p: Promise<import('./bridge').OpenedRepository | null>) => st().openRepository(p),
+    [st],
+  );
 
   useEffect(() => {
     bridge.listRepositories().then(setChoices).catch(() => {});
