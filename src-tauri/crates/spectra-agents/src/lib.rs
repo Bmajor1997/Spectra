@@ -12,6 +12,7 @@
 //! * Turn completion is not task completion: adapters emit `TurnCompleted`.
 
 pub mod claude;
+pub mod claude_stream;
 pub mod codex;
 pub mod event;
 pub mod session;

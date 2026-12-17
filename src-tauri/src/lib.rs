@@ -11,7 +11,10 @@
 //!   opaque key; only natively authorised roots (and git worktrees of them)
 //!   are ever added to it.
 //! * Indexing and file IO run off the main thread.
+//! * Agent runs start only from a prompt the user submits; the agents' own
+//!   permission settings apply unchanged (see `agents.rs`).
 
+mod agents;
 mod library;
 mod registry;
 mod window_geometry;
@@ -37,6 +40,8 @@ pub enum CommandError {
     Index(String),
     #[error("{0}")]
     Source(String),
+    #[error("{0}")]
+    Agent(String),
     #[error("internal error")]
     Internal,
 }
@@ -84,6 +89,54 @@ async fn open_root(
         lib.touch(&PathBuf::from(&scene.repo.root), &scene.repo.name);
     }
     Ok(OpenedRepository { repo_id, scene })
+}
+
+fn root_of(state: &State<'_, AppState>, repo_id: &RepoId) -> Result<PathBuf, CommandError> {
+    state
+        .registry
+        .lock()
+        .map_err(|_| CommandError::Internal)?
+        .root(repo_id)
+        .ok_or(CommandError::UnknownRepository)
+}
+
+/// Which agent CLIs are installed (runs `<cli> --version`).
+#[tauri::command]
+async fn agent_availability() -> Result<Vec<agents::Availability>, CommandError> {
+    tauri::async_runtime::spawn_blocking(agents::availability)
+        .await
+        .map_err(|_| CommandError::Internal)
+}
+
+/// Start an agent run in an open repository with the user's prompt.
+#[tauri::command]
+fn start_agent_run(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    runs: State<'_, agents::Runs>,
+    repo_id: RepoId,
+    agent: spectra_agents::AgentKind,
+    prompt: String,
+    continue_conversation: bool,
+) -> Result<u64, CommandError> {
+    let root = root_of(&state, &repo_id)?;
+    runs.start(app, repo_id, root, agent, prompt, continue_conversation)
+        .map_err(CommandError::Agent)
+}
+
+#[tauri::command]
+fn stop_agent_run(runs: State<'_, agents::Runs>, run_id: u64) -> bool {
+    runs.stop(run_id)
+}
+
+/// The next run with this agent starts a new conversation.
+#[tauri::command]
+fn new_agent_conversation(
+    runs: State<'_, agents::Runs>,
+    repo_id: RepoId,
+    agent: spectra_agents::AgentKind,
+) {
+    runs.forget_conversation(&repo_id, agent);
 }
 
 /// Repositories opened before (favourites first, then most recent).
@@ -258,8 +311,13 @@ pub fn run() {
             open_library_repository,
             set_repository_favorite,
             forget_repository,
-            open_worktree
+            open_worktree,
+            agent_availability,
+            start_agent_run,
+            stop_agent_run,
+            new_agent_conversation
         ])
+        .manage(agents::Runs::default())
         .manage(window_geometry::WindowMemory::default())
         .on_window_event(window_geometry::on_event)
         .setup(|app| {
