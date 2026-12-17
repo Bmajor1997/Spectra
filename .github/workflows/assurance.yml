@@ -75,10 +75,64 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo audit
           exit $LASTEXITCODE
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Linux native dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - run: npm ci --ignore-scripts
+      - name: Native workspace tests
+        working-directory: src-tauri
+        run: cargo test --locked --workspace
+      - name: Desktop packaging
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$RUNNER_OS" in
+            Windows) targets=msi,nsis ;;
+            macOS) targets=app ;;
+            Linux) targets=deb ;;
+            *) exit 1 ;;
+          esac
+          npm run tauri -- build --debug --bundles "$targets"
+          cd src-tauri/target/debug/bundle
+          case "$RUNNER_OS" in
+            Windows) test -s msi/*.msi && test -s nsis/*.exe ;;
+            macOS) test -x macos/*.app/Contents/MacOS/spectra ;;
+            Linux) test -s deb/*.deb ;;
+          esac
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Workflow security analysis
+        run: |
+          python3 -m venv "$RUNNER_TEMP/zizmor-venv"
+          "$RUNNER_TEMP/zizmor-venv/bin/python" -m pip install 'zizmor==1.11.0'
+          "$RUNNER_TEMP/zizmor-venv/bin/zizmor" --offline .github/workflows
+      - name: Secret scanning
+        run: |
+          go install github.com/zricethezav/gitleaks/v8@v8.24.3
+          "$(go env GOPATH)/bin/gitleaks" git --redact --no-banner .
   required:
     name: Required assurance
     if: always()
-    needs: [baseline, frontend, native]
+    needs: [baseline, frontend, native, desktop, security]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -87,7 +141,11 @@ jobs:
           BASELINE: ${{ needs.baseline.result }}
           FRONTEND: ${{ needs.frontend.result }}
           NATIVE: ${{ needs.native.result }}
+          DESKTOP: ${{ needs.desktop.result }}
+          SECURITY: ${{ needs.security.result }}
         run: |
           test "$BASELINE" = success
           test "$FRONTEND" = success
           test "$NATIVE" = success
+          test "$DESKTOP" = success
+          test "$SECURITY" = success
