@@ -23,7 +23,6 @@ interface AgentsState {
   /** Bumped whenever a conversation changes. */
   version: number;
   availability: AgentAvailability[] | null;
-  stopping: Set<number>;
   consoleOpen: boolean;
   agent: AgentKind;
   slot: number;
@@ -53,7 +52,6 @@ export const useAgents = create<AgentsState>((set, get) => ({
   conversations: new Map(),
   version: 0,
   availability: null,
-  stopping: new Set(),
   consoleOpen: false,
   agent: 'claude-code',
   slot: 1,
@@ -108,8 +106,6 @@ export const useAgents = create<AgentsState>((set, get) => ({
   },
   async stop(runId) {
     const ok = await bridge.stopAgentRun(runId).catch(() => false);
-    const stopping = new Set(get().stopping);
-    stopping.delete(runId);
     for (const c of get().conversations.values()) {
       const run = c.runs.get(runId);
       if (!run) continue;
@@ -118,9 +114,8 @@ export const useAgents = create<AgentsState>((set, get) => ({
         'system',
         `#${runId} interrupt ${ok ? 'signal sent' : 'unconfirmed'}. Check process state and working tree.`,
       );
-      if (ok && run.status === 'running') stopping.add(runId);
     }
-    set((s) => ({ stopping, version: s.version + 1 }));
+    refreshRelay();
   },
   async newConversation(agent) {
     const repoId = useSpectra.getState().repoId;
@@ -176,13 +171,10 @@ export const useAgents = create<AgentsState>((set, get) => ({
     set((s) => ({ version: s.version + 1 }));
   },
   ended(e) {
-    const stopping = new Set(get().stopping);
-    const stopped = stopping.delete(e.runId);
-    if (stopped) set({ stopping });
     if (!e.slot) return;
     const key = address(e.repoId, e.agent, e.slot);
     if (!get().consoleOpen || get().key() !== key) set({ unread: new Set(get().unread).add(key) });
-    get().conversation(key).end(e, stopped);
+    get().conversation(key).end(e, e.stopped === true);
     set((s) => ({ version: s.version + 1 }));
   },
   humanEdited(path) {

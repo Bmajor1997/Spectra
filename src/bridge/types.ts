@@ -120,6 +120,7 @@ export interface RunEvent {
 }
 
 export interface RunEnded {
+  stopped?: boolean;
   slot?: number;
   runId: number;
   repoId: string;

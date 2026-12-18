@@ -82,3 +82,26 @@ it('routes only selected evidence to the approved fresh session, once', async ()
     useSpectra.setState(original);
   }
 });
+
+it('keeps the native stop result when exit beats the IPC reply or prompt registration', async () => {
+  const state = useAgents.getState();
+  const c = state.conversation('race/CX-01');
+  const event = { agent: 'codex' as const, repoId: 'race', slot: 1, runId: 80, ok: false, stopped: true, detail: null };
+  c.prompt(80, 'race', 'codex', 'run');
+  const stop = vi.spyOn(bridge, 'stopAgentRun').mockImplementation(async () => {
+    state.ended(event);
+    return true;
+  });
+  try {
+    await state.stop(80);
+    expect(c.runs.get(80)?.status).toBe('stopped');
+    state.ended({ ...event, runId: 81 });
+    c.prompt(81, 'race', 'codex', 'another');
+    expect(c.runs.get(81)?.status).toBe('stopped');
+    c.prompt(82, 'race', 'codex', 'failure');
+    state.ended({ ...event, runId: 82, stopped: false });
+    expect(c.runs.get(82)?.status).toBe('failed');
+  } finally {
+    stop.mockRestore();
+  }
+});

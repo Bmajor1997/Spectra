@@ -41,10 +41,6 @@ export function EmergencyStop() {
         refreshRelay();
         const [ticket, results] = await invoke<[number, [number, boolean][]]>('pause_agents');
         setEpoch(ticket);
-        const state = useAgents.getState();
-        const stopping = new Set(state.stopping);
-        for (const [id, ok] of results) if (ok) stopping.add(id);
-        useAgents.setState({ stopping });
         setNotice(results.some(([, ok]) => !ok) ? 'Some interrupts unconfirmed' : 'Dispatch paused');
         interventions.unshift(
           new Date().toISOString() +

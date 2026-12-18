@@ -548,7 +548,7 @@ pub fn run() {
         .expect("error while building Spectra")
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::Exit) {
-                proc::shutdown(&app.state::<agents::Runs>().children);
+                app.state::<agents::Runs>().shutdown();
                 proc::shutdown(&app.state::<checks::Checks>().children);
             }
         });
