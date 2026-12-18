@@ -37,6 +37,7 @@ const MAX_EVIDENCE: usize = 20_000;
 pub struct Checks {
     next: AtomicU64,
     pub(crate) children: crate::proc::Children,
+    cancelled: Mutex<std::collections::HashSet<u64>>,
 }
 
 #[derive(Serialize, Clone)]
@@ -259,13 +260,35 @@ impl Checks {
                 &spectra_core::diagnostics::strip_ansi(&combined),
                 MAX_EVIDENCE,
             );
+            // Stop records its intent under the registry lock before killing.
+            // Windows may report a numeric exit status even for terminated checks.
+            use tauri::Manager;
+            let cancelled = match app.try_state::<Checks>() {
+                None => true,
+                Some(checks) => {
+                    checks
+                        .children
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .remove(&run_id);
+                    checks
+                        .cancelled
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .remove(&run_id)
+                }
+            };
             let _ = app.emit(
                 "check-ended",
                 CheckEnded {
                     run_id,
                     repo_id,
                     command,
-                    exit_code: status.and_then(|s| s.code()),
+                    exit_code: if cancelled || timed_out {
+                        None
+                    } else {
+                        status.and_then(|s| s.code())
+                    },
                     timed_out,
                     duration_ms: started.elapsed().as_millis() as u64,
                     diagnostics,
@@ -274,22 +297,19 @@ impl Checks {
                     output_truncated: cut || out_cut || err_cut,
                 },
             );
-            use tauri::Manager;
-            if let Some(checks) = app.try_state::<Checks>() {
-                if let Ok(mut m) = checks.children.lock() {
-                    m.remove(&run_id);
-                }
-            }
         });
         Ok(run_id)
     }
 
     pub fn stop(&self, run_id: u64) -> bool {
-        let child = self
-            .children
-            .lock()
-            .ok()
-            .and_then(|m| m.get(&run_id).cloned());
+        let child = self.children.lock().ok().and_then(|m| {
+            let child = m.get(&run_id)?.clone();
+            self.cancelled
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(run_id);
+            Some(child)
+        });
         child.is_some_and(|c| {
             c.lock()
                 .map(|mut c| crate::proc::kill_tree(&mut c))
