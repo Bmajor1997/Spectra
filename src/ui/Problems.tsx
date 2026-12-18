@@ -200,7 +200,7 @@ export function Problems() {
                       ? 'timed out'
                       : r.result.exitCode === null
                         ? 'stopped'
-                        : `exit ${r.result.exitCode} · ${r.result.diagnostics.length} located · ${(r.result.durationMs / 1000).toFixed(1)} s`}
+                        : `exit ${r.result.exitCode} · ${r.result.diagnostics.length} located${r.result.diagnosticsIncomplete ? " (partial)" : ""} · ${(r.result.durationMs / 1000).toFixed(1)} s`}
                   </span>
                   <button
                     className="btn btn--ghost"

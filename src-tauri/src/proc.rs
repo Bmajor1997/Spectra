@@ -4,6 +4,18 @@
 
 use std::process::{Child, Command};
 
+pub type Children =
+    std::sync::Mutex<std::collections::HashMap<u64, std::sync::Arc<std::sync::Mutex<Child>>>>;
+
+/// Drain the registry before killing processes so workers can finish cleanup.
+pub fn shutdown(children: &Children) {
+    let active = std::mem::take(&mut *children.lock().unwrap_or_else(|e| e.into_inner()));
+    for child in active.into_values() {
+        let mut process = child.lock().unwrap_or_else(|e| e.into_inner());
+        kill_tree(&mut process);
+    }
+}
+
 /// A command for a process Spectra may later need to stop with its
 /// descendants: its own process group on Unix, no console window on Windows.
 pub fn command(program: &std::path::Path) -> Command {
@@ -70,8 +82,12 @@ mod tests {
         });
         std::thread::sleep(Duration::from_millis(200));
         let started = Instant::now();
-        assert!(kill_tree(&mut child));
-        let _ = child.wait();
+        let registry = Children::default();
+        let child = std::sync::Arc::new(std::sync::Mutex::new(child));
+        registry.lock().unwrap().insert(1, child.clone());
+        shutdown(&registry);
+        assert!(registry.lock().unwrap().is_empty());
+        let _ = child.lock().unwrap().wait();
         reader.join().unwrap();
         assert!(
             started.elapsed() < Duration::from_secs(10),

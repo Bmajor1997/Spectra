@@ -20,7 +20,7 @@ use spectra_agents::{AgentEvent, AgentKind, EventKind};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter};
@@ -31,7 +31,7 @@ pub const MAX_PROMPT: usize = 32_000;
 #[derive(Default)]
 pub struct Runs {
     next: AtomicU64,
-    children: Mutex<HashMap<u64, Arc<Mutex<Child>>>>,
+    pub(crate) children: crate::proc::Children,
     /// Conversation to continue, per repository and agent.
     resume: Arc<Mutex<HashMap<(RepoId, AgentKind), Resume>>>,
 }
@@ -336,7 +336,15 @@ impl Runs {
                         .record(generation, c);
                 }
             }
-            let status = child.lock().ok().and_then(|mut c| c.wait().ok());
+            // Never hold the child lock while waiting for a process that closed
+            // stdout early. Stop and app shutdown both need access to it.
+            let status = loop {
+                let result = child.lock().ok().and_then(|mut c| c.try_wait().ok());
+                match result {
+                    Some(None) => std::thread::sleep(std::time::Duration::from_millis(50)),
+                    other => break other.flatten(),
+                }
+            };
             let tail = err_tail.join().unwrap_or_default();
             let ok = !failed && status.is_some_and(|s| s.success());
             let detail = (!ok && !tail.is_empty()).then_some(tail);

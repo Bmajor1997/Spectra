@@ -409,6 +409,12 @@ pub fn run() {
             }
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running Spectra");
+        .build(tauri::generate_context!())
+        .expect("error while building Spectra")
+        .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                proc::shutdown(&app.state::<agents::Runs>().children);
+                proc::shutdown(&app.state::<checks::Checks>().children);
+            }
+        });
 }

@@ -44,6 +44,13 @@ describe('check results', () => {
     expect(mergeCheck(list, ended('tsc', [], 0))).toEqual({ next: [], cleared: ['a.ts'] });
   });
 
+  it('keeps missing problems and updates observed problems after partial capture', () => {
+    const list = mergeCheck([], ended('tsc', [diag('a.ts'), diag('b.ts')])).next;
+    const result = mergeCheck(list, {...ended('tsc', [diag('b.ts'), diag('c.ts')]), diagnosticsIncomplete: true});
+    expect(result.next.map(p => p.path)).toEqual(['a.ts', 'b.ts', 'c.ts']);
+    expect(result.cleared).toEqual([]);
+  });
+
   it('a stopped run proves nothing and keeps what was known', () => {
     const list = mergeCheck([], ended('tsc', [diag('a.ts')])).next;
     const r = mergeCheck(list, ended('tsc', [], null));
