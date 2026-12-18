@@ -27,10 +27,41 @@ See [`docs/FEATURE_STATUS.md`](docs/FEATURE_STATUS.md) for exactly what works an
 * [Benchmarks](docs/BENCHMARKS.md)
 * [CI/CD coordination](docs/COORDINATION.md)
 
-## Future endeavor — Spectra Teams
+## Planned subscription-wide agent safety and oversight
 
-**Planned, not implemented.** Teams will extend Spectra Premium with a shared spatial development
-environment for engineering teams. Individual Premium capabilities will remain available without
+**Roadmap only; not a claim of implementation.** Agent safety is a baseline product requirement,
+not a paid upgrade. Every subscription tier, including any free tier, Plus, Pro, Teams and
+Enterprise, must provide the same fundamental safeguards for supported agent operations.
+
+- Human-authorized assignments with explicit repository, worktree, directory, operation and
+  collaboration boundaries; agents cannot expand their own permissions.
+- Enforce least privilege through supported sandboxes, filesystem restrictions, credential
+  protection, worktree isolation and provider-native approvals. Block unauthorized actions where
+  enforceable; clearly disclose monitoring-only capabilities for externally managed agents.
+- Require approval for sensitive or out-of-scope actions, including destructive operations,
+  remote writes, deployment and access to protected resources.
+- Provide delegation, conversation-loop and usage limits, with spending controls where supported;
+  never silently incur additional API charges.
+- Detect overlapping edits, protect unsaved changes, record decisions and execution evidence,
+  and provide pause/cancel/emergency-stop controls for managed sessions. Do not promise that
+  cancellation reverses completed actions or stops unmanaged processes.
+- Distinguish proposed, agreed, authorized, executed and independently verified actions.
+  Provide inspectable authorized communication records and alerts for unexpected activity.
+- Treat agent messages as untrusted data; an agent-to-agent request cannot override human policy.
+
+### Individual Plus and Pro experience
+
+Retain contextual conversation text boxes for small numbers of agents, with concise summaries,
+expandable authorized transcripts, execution evidence, approvals and local assignment controls.
+Use the same six-question summary format described below. Keep routine communication visually
+quiet. Plus and Pro may differ in capacity and advanced workflow features, but not in essential
+safety, permission enforcement or the ability to inspect and interrupt supported agent activity.
+Exact tier limits and pricing remain separate commercial decisions.
+
+## Future endeavor — Spectra Teams and Enterprise
+
+**Planned, not implemented.** Teams will extend the individual Spectra experience with a shared spatial development
+environment for engineering teams. Individual capabilities will remain available without
 a Teams subscription. This roadmap does not authorize implementation.
 
 ### Shared development universe
@@ -122,7 +153,7 @@ All of these capabilities are future roadmap items, not implementation instructi
 
 Native source editing, local Git and GitHub operations, optional external editor integration,
 multiple local repositories/worktrees, independent multi-provider AI conversations and local
-participant identification belong to the individual Premium experience. Teams extends these
+participant identification belong to the individual experience (Plus and Pro, subject to feature limits). Teams extends these
 capabilities with shared remote human presence, authorized collaborative activity, cross-developer
 conflict detection, organization-wide agent coordination, shared repository views and team
 administration. Do not gate individual multi-agent communication behind Teams.
@@ -148,12 +179,83 @@ These are roadmap design proposals only; no Teams implementation is authorized.
   metadata by default; source code, diffs and uncommitted work require explicit authorized sharing.
   Never expose secrets or private model reasoning.
 
+### Teams and Enterprise — intelligent activity orchestration
+
+Extend the shared universe with assignment-based activity clusters derived from real repository,
+worktree and task context, not fabricated structural links. Preserve Stars, Radiant Amber Silk
+and orbital comets. Provide Personal (default), Team, Project, Enterprise (where authorized)
+and Diagnostics perspectives. Prioritize the local developer, assigned agents, selected
+participants, errors, approvals and nearby relevant work. Dim or aggregate distant activity,
+use stationary presence for idle participants, and reveal individual comets on zoom or selection.
+Rendering visibility must never determine whether an authorized agent can continue working.
+
+A representative scenario is six humans and six AI agents (Claude Code, Codex, Gemini CLI,
+Cursor, GitHub Copilot CLI and Grok, subject to verified integration support). Group activity
+by actual assignments and reveal individual participants progressively. Scale to larger teams
+through adaptive rendering budgets, filtering and project/team aggregation; validate performance
+and accessibility rather than promising untested capacity.
+
+### Spectra Relay — communication and six-question summaries
+
+Provide a collapsible communication center with Live, Summaries, Approvals, Alerts and History.
+Default to concise six-sentence summaries answering exactly these six questions:
+
+| Question | Required content |
+| --- | --- |
+| Who? | Participants and session identities |
+| What? | Discussion, issue or proposed action |
+| Why? | Reason and relationship to the authorized assignment |
+| Where? | Repository, worktree and affected files |
+| How? | Proposed or agreed technical approach |
+| What's next? | Next action, unresolved decisions and required approval |
+
+Update summaries on meaningful decisions, scope changes, approvals, failures and completion,
+not every message. Link each summary to authorized underlying messages and execution evidence.
+Identify missing or uncertain information rather than inventing agreement or results.
+Progressively reveal title/status, six-question summary, technical details, full available
+conversation, and commands/tool calls/diffs/tests/approval evidence. Support inspect files,
+approve, reject, redirect and pause/cancel where authorized and supported.
+
+Routine messages produce no additional moving particles. Use subtle indicators for new or active
+conversations, a contextual summary card for selected conversations, brief decision notifications,
+persistent approval indicators and security alerts. Save completed summaries to authorized history.
+Do not expose private reasoning, secrets or unauthorized source content.
+
+### Spectra Mission Control — team governance
+
+Build on subscription-wide safety rather than duplicating it. Assign each agent an objective,
+supervising developer, repository/worktree, allowed directories and operations, collaboration
+partners, spending limits and approval policy. Organization policy sets maximum permissions;
+agents cannot grant themselves additional authority.
+
+Planned autonomy levels: (1) Observer, read/recommend only; (2) Supervised, propose changes
+for approval; (3) Controlled, execute scoped authorized work (recommended default);
+(4) Collaborative, coordinate with authorized agents within scope; (5) Delegated, manage
+approved multi-agent assignments within policy. No level bypasses mandatory safeguards.
+
+Escalate unresolved disagreements, repeated conversation loops, permission expansion requests,
+overlapping edits, out-of-scope actions and unauthorized deployment attempts. Block where
+enforceable and notify the responsible supervisor. Record completion summaries and verification.
+Provide role-scoped approval queues, shared policy administration, audit logs and retention,
+with emergency interruption of supported managed sessions.
+
+### Enterprise command center
+
+Provide authorized organization-wide oversight of connected developers, active agents,
+repositories, assignments, files being modified, conversations, pending approvals, unresolved
+decisions, conflicts, running tests, completed assignments and security violations.
+Selecting a metric focuses the relevant activity or Relay summary and supporting evidence.
+Apply tenant isolation, repository permissions and retention rules to summaries and transcripts.
+Teams receives shared project/team oversight; Enterprise extends it with organization-wide
+policy, cross-team aggregation and governance. Essential agent safeguards remain available
+on every tier. All of these additions are future roadmap items, not implementation authorization.
+
 ### Commercial model and rollout
 
 Teams is planned as a paid per-human-seat subscription: adding developers increases the subscription
 cost. Do not impose an arbitrary three-seat cap. Agent identities are distinct from human seats;
 agent usage limits and pricing, seat administration, billing terms and exact prices remain to be
-defined. Premium remains the full individual development experience.
+defined. Plus and Pro are individual subscription editions; exact commercial limits remain to be defined.
 
 Proposed rollout: (1) organization accounts, permissions, secure synchronization and shared
 presence; (2) conflict detection, collaborative debugging, multi-repository views and notifications;
