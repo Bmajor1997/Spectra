@@ -1,3 +1,4 @@
+import { SourceControl } from './ui/SourceControl';
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { bridge, type LibraryItem, type OpenedRepository } from './bridge';
 import { Viewport } from './render/Viewport';
@@ -69,7 +70,7 @@ export default function App() {
   const [inspectorOverlay, setInspectorOverlay] = useState(false);
   const consoleOpen = useAgents((s) => s.consoleOpen);
   const setConsole = useAgents((s) => s.setConsole);
-  const runningAgents = useAgents((s) => (s.version, repoId ? s.conversation(repoId).running().length : 0));
+  const runningAgents = useAgents((s) => (s.version, repoId ? [...s.conversations].reduce((n,[k,c]) => n + (k.startsWith(repoId+'/') ? c.running().length : 0),0) : 0));
 
   // Agent run events (desktop only) drive the transcript, activity and comets.
   useEffect(() => connectAgentEvents(), []);
@@ -304,6 +305,7 @@ export default function App() {
           <span className="problems-toggle__w">▲ {problemCounts.split('/')[1]}</span>
           {checking ? ' · checking' : ''}
         </button>
+        {bridge.kind === "tauri" && repoId && <SourceControl key={repoId} repoId={repoId} />}
         <button className={`btn btn--ghost agents-toggle${runningAgents ? ' is-live' : ''}`} onClick={() => setConsole(!consoleOpen)} aria-expanded={consoleOpen}>
           Agents{runningAgents ? ` · ${runningAgents} working` : ''}
         </button>

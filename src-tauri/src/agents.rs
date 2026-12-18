@@ -28,12 +28,14 @@ use tauri::{AppHandle, Emitter};
 /// Longest prompt Spectra will forward (characters).
 pub const MAX_PROMPT: usize = 32_000;
 
+type ResumeMap = HashMap<(RepoId, AgentKind, u16), Resume>;
+
 #[derive(Default)]
 pub struct Runs {
     next: AtomicU64,
     pub(crate) children: crate::proc::Children,
-    /// Conversation to continue, per repository and agent.
-    resume: Arc<Mutex<HashMap<(RepoId, AgentKind), Resume>>>,
+    /// Conversation to continue, per repository, agent and session.
+    resume: Arc<Mutex<ResumeMap>>,
 }
 
 /// The session to continue, and which conversation it belongs to. "New
@@ -74,6 +76,7 @@ pub struct Availability {
 struct RunEvent {
     run_id: u64,
     repo_id: RepoId,
+    slot: u16,
     event: AgentEvent,
     /// Repository-relative path for file events inside the repository.
     rel_path: Option<String>,
@@ -84,6 +87,7 @@ struct RunEvent {
 struct RunEnded {
     run_id: u64,
     repo_id: RepoId,
+    slot: u16,
     agent: AgentKind,
     ok: bool,
     detail: Option<String>,
@@ -242,21 +246,29 @@ fn stderr_tail(mut stream: impl Read) -> String {
 }
 
 impl Runs {
-    pub fn forget_conversation(&self, repo: &RepoId, agent: AgentKind) {
+    pub fn forget_conversation(&self, repo: &RepoId, agent: AgentKind, slot: u16) {
         if let Ok(mut m) = self.resume.lock() {
-            m.entry((repo.clone(), agent)).or_default().reset();
+            m.entry((repo.clone(), agent, slot)).or_default().reset();
         }
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "native run includes an independent session address"
+    )]
     pub fn start(
         &self,
         app: AppHandle,
         repo_id: RepoId,
+        slot: u16,
         root: PathBuf,
         agent: AgentKind,
         prompt: String,
         continue_conversation: bool,
     ) -> Result<u64, String> {
+        if !(1..=999).contains(&slot) {
+            return Err("invalid session".into());
+        }
         let prompt = prompt.trim();
         if prompt.is_empty() {
             return Err("the prompt is empty".into());
@@ -274,7 +286,7 @@ impl Runs {
             .resume
             .lock()
             .ok()
-            .and_then(|m| m.get(&(repo_id.clone(), agent)).cloned())
+            .and_then(|m| m.get(&(repo_id.clone(), agent, slot)).cloned())
             .unwrap_or_default();
         let generation = current.generation;
         let resume = current.session.filter(|_| continue_conversation);
@@ -324,6 +336,7 @@ impl Runs {
                         "agent-event",
                         RunEvent {
                             run_id,
+                            slot,
                             repo_id: repo_id.clone(),
                             event,
                             rel_path,
@@ -331,7 +344,7 @@ impl Runs {
                     );
                 }
                 if let (Some(c), Ok(mut m)) = (parser.conversation(), resume_map.lock()) {
-                    m.entry((repo_id.clone(), agent))
+                    m.entry((repo_id.clone(), agent, slot))
                         .or_default()
                         .record(generation, c);
                 }
@@ -352,6 +365,7 @@ impl Runs {
                 "agent-run-ended",
                 RunEnded {
                     run_id,
+                    slot,
                     repo_id,
                     agent,
                     ok,

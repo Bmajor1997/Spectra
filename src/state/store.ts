@@ -83,14 +83,14 @@ interface SpectraState {
   activity: ActivityField;
   activityVersion: number;
 
-  setRepository(r: OpenedRepository): void;
+  setRepository(r: OpenedRepository, refresh?: boolean): void;
   setLoading(l: boolean): void;
   setError(e: string | null): void;
   /**
    * Open a repository. Only the latest open request applies its result, error
    * and loading completion; an older, slower open finishing later is ignored.
    */
-  openRepository(open: Promise<OpenedRepository | null>): Promise<void>;
+  openRepository(open: Promise<OpenedRepository | null>, refresh?: boolean): Promise<void>;
   /** Focus a folder (semantic zoom) or the folder containing a file. */
   focusNode(index: number, opts?: { record?: boolean }): void;
   select(index: number | null): void;
@@ -183,8 +183,11 @@ export const useSpectra = create<SpectraState>((set, get) => ({
   activity: new ActivityField(),
   activityVersion: 0,
 
-  setRepository(r) {
+  setRepository(r, refresh = false) {
     const model = new SceneModel(r.scene);
+    // Source views use paths and request IDs, not the old scene's node indices.
+    const current = get();
+    const sameRoot = refresh && current.repoId === r.repoId && current.model?.scene.repo.root === r.scene.repo.root;
     // Restore where the user was in this repository, if those paths still exist.
     const view = loadView(r.scene.repo.root);
     const focusIndex = view ? model.byPath.get(view.focus) : undefined;
@@ -206,21 +209,21 @@ export const useSpectra = create<SpectraState>((set, get) => ({
       hovered: null,
       history: new NavHistory(model.nodes[focus].path),
       historyVersion: 0,
-      source: null,
-      beside: [],
+      source: sameRoot ? current.source : null,
+      beside: sameRoot ? current.beside : [],
       error: null,
       camera: null,
     });
   },
   setLoading: (loading) => set({ loading }),
   setError: (error) => set({ error }),
-  async openRepository(open) {
+  async openRepository(open, refresh = false) {
     const request = ++openRequests;
     const current = () => request === openRequests;
     set({ loading: true });
     try {
       const r = await open;
-      if (current() && r) get().setRepository(r);
+      if (current() && r) get().setRepository(r, refresh);
     } catch (e) {
       if (current()) set({ error: String((e as Error)?.message ?? e) });
     } finally {

@@ -8,7 +8,7 @@ const WHO: Record<string, string> = { ...AGENT_NAME, human: 'You' };
 export function Ticker() {
   const repoId = useSpectra((s) => s.repoId);
   useAgents((s) => s.version);
-  const conversation = repoId ? useAgents.getState().conversation(repoId) : null;
+  const conversation = repoId ? useAgents.getState().conversation(useAgents.getState().key()) : null;
   const entries = conversation?.entries.slice(-4) ?? [];
   const running = conversation?.running().length ?? 0;
   return (

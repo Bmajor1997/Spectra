@@ -18,6 +18,7 @@
 
 mod agents;
 mod checks;
+mod interop;
 mod library;
 mod proc;
 mod registry;
@@ -106,6 +107,31 @@ fn root_of(state: &State<'_, AppState>, repo_id: &RepoId) -> Result<PathBuf, Com
         .ok_or(CommandError::UnknownRepository)
 }
 
+#[tauri::command]
+async fn interoperate(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    repo_id: RepoId,
+    op: String,
+    value: String,
+    proof: String,
+) -> Result<String, CommandError> {
+    let root = root_of(&state, &repo_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        if matches!(op.as_str(),"commit"|"push"|"pull"|"fetch"|"create-pr"|"reviewer"|"switch"|"branch"|"worktree"|"stage"|"unstage"|"code"|"cursor"|"create"){
+            let context=proof.lines().take(3).collect::<Vec<_>>().join(" ");
+            let message=format!("Operation: {op}\nWorktree: {}\nArgument: {value:?}\nContext: {context:?}\n\nContinue only if you trust this worktree and its Git configuration.",root.display());
+            if !app.dialog().message(message).title("Spectra · Confirm local action").buttons(tauri_plugin_dialog::MessageDialogButtons::OkCancel).blocking_show(){
+                return Err("Cancelled".to_owned());
+            }
+        }
+        interop::run(&root, &op, &value, &proof)
+    })
+        .await
+        .map_err(|_| CommandError::Internal)?
+        .map_err(CommandError::Source)
+}
+
 /// Which agent CLIs are installed (runs `<cli> --version`).
 #[tauri::command]
 async fn agent_availability() -> Result<Vec<agents::Availability>, CommandError> {
@@ -116,18 +142,31 @@ async fn agent_availability() -> Result<Vec<agents::Availability>, CommandError>
 
 /// Start an agent run in an open repository with the user's prompt.
 #[tauri::command]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Tauri command takes independent IPC fields"
+)]
 fn start_agent_run(
     app: AppHandle,
     state: State<'_, AppState>,
     runs: State<'_, agents::Runs>,
     repo_id: RepoId,
     agent: spectra_agents::AgentKind,
+    slot: u16,
     prompt: String,
     continue_conversation: bool,
 ) -> Result<u64, CommandError> {
     let root = root_of(&state, &repo_id)?;
-    runs.start(app, repo_id, root, agent, prompt, continue_conversation)
-        .map_err(CommandError::Agent)
+    runs.start(
+        app,
+        repo_id,
+        slot,
+        root,
+        agent,
+        prompt,
+        continue_conversation,
+    )
+    .map_err(CommandError::Agent)
 }
 
 /// Run a verification command the user typed, in the repository root.
@@ -169,8 +208,9 @@ fn new_agent_conversation(
     runs: State<'_, agents::Runs>,
     repo_id: RepoId,
     agent: spectra_agents::AgentKind,
+    slot: u16,
 ) {
-    runs.forget_conversation(&repo_id, agent);
+    runs.forget_conversation(&repo_id, agent, slot);
 }
 
 /// Repositories opened before (favourites first, then most recent).
@@ -381,6 +421,7 @@ pub fn run() {
             set_repository_favorite,
             forget_repository,
             open_worktree,
+            interoperate,
             agent_availability,
             start_agent_run,
             stop_agent_run,
