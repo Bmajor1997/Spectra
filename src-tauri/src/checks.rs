@@ -14,10 +14,10 @@ use crate::agents::locate;
 use crate::registry::RepoId;
 use serde::Serialize;
 use spectra_core::diagnostics::{parse_output, Diagnostic};
-use std::collections::HashMap;
+
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -36,7 +36,7 @@ const MAX_EVIDENCE: usize = 20_000;
 #[derive(Default)]
 pub struct Checks {
     next: AtomicU64,
-    children: Mutex<HashMap<u64, Arc<Mutex<Child>>>>,
+    pub(crate) children: crate::proc::Children,
 }
 
 #[derive(Serialize, Clone)]
@@ -50,6 +50,7 @@ struct CheckEnded {
     timed_out: bool,
     duration_ms: u64,
     diagnostics: Vec<Diagnostic>,
+    diagnostics_incomplete: bool,
     /// The end of the combined output (stdout, then stderr).
     output: String,
     output_truncated: bool,
@@ -127,6 +128,7 @@ fn program(root: &Path, name: &str) -> Result<PathBuf, String> {
 
 #[derive(Default)]
 struct Capture {
+    incomplete: bool,
     prefix: Vec<u8>,
     end: std::collections::VecDeque<u8>,
 }
@@ -135,11 +137,20 @@ fn read_capped(mut r: impl Read + Send + 'static) -> std::thread::JoinHandle<Cap
     std::thread::spawn(move || {
         let mut capture = Capture::default();
         let mut buf = [0u8; 64 * 1024];
-        while let Ok(n) = r.read(&mut buf) {
+        loop {
+            let n = match r.read(&mut buf) {
+                Ok(n) => n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => {
+                    capture.incomplete = true;
+                    break;
+                }
+            };
             if n == 0 {
                 break;
             }
             let keep = n.min(MAX_OUTPUT - capture.prefix.len());
+            capture.incomplete |= keep < n;
             capture.prefix.extend_from_slice(&buf[..keep]);
             capture.end.extend(&buf[..n]);
             // Keep enough bytes for MAX_EVIDENCE four-byte UTF-8 characters.
@@ -221,7 +232,13 @@ impl Checks {
             let err = String::from_utf8_lossy(&stderr.prefix);
             let map = |p: &str| crate::agents::rel_path(&root, p.trim());
             let mut diagnostics = parse_output(&out, &map);
-            for d in parse_output(&err, &map) {
+            let errors = parse_output(&err, &map);
+            // Conservatively treat an exactly full parser as incomplete too.
+            let diagnostics_incomplete = stdout.incomplete
+                || stderr.incomplete
+                || diagnostics.len().max(errors.len())
+                    >= spectra_core::diagnostics::MAX_DIAGNOSTICS;
+            for d in errors {
                 if !diagnostics.contains(&d) {
                     diagnostics.push(d);
                 }
@@ -252,6 +269,7 @@ impl Checks {
                     timed_out,
                     duration_ms: started.elapsed().as_millis() as u64,
                     diagnostics,
+                    diagnostics_incomplete,
                     output,
                     output_truncated: cut || out_cut || err_cut,
                 },
@@ -333,6 +351,7 @@ mod tests {
         let mut bytes = vec![b'x'; MAX_OUTPUT + 1024];
         bytes.extend_from_slice(b"final failure");
         let mut capture = read_capped(std::io::Cursor::new(bytes)).join().unwrap();
+        assert!(capture.incomplete);
         assert_eq!(capture.prefix.len(), MAX_OUTPUT);
         assert!(capture.end.make_contiguous().ends_with(b"final failure"));
         assert_eq!(tail("abcdef", 3), ("def".to_string(), true));

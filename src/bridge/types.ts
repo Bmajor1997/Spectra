@@ -150,6 +150,7 @@ export interface CheckEnded {
   diagnostics: Diagnostic[];
   output: string;
   outputTruncated: boolean;
+  diagnosticsIncomplete?: boolean;
 }
 
 export interface AgentAvailability {
