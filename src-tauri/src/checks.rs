@@ -271,11 +271,8 @@ impl Checks {
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
                         .remove(&run_id);
-                    checks
-                        .cancelled
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .remove(&run_id)
+                    let mut stopped = checks.cancelled.lock().unwrap_or_else(|e| e.into_inner());
+                    stopped.remove(&run_id)
                 }
             };
             let _ = app.emit(
