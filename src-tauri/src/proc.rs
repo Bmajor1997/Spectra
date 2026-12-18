@@ -121,8 +121,12 @@ mod tests {
         assert!(stopped);
         assert!(!status.unwrap().success());
 
-        let mut natural =
-            ManagedChild::new(command(std::path::Path::new("/bin/false")).spawn().unwrap());
+        let mut natural = ManagedChild::new(
+            command(std::path::Path::new("/bin/sh"))
+                .args(["-c", "exit 1"])
+                .spawn()
+                .unwrap(),
+        );
         natural.wait().unwrap();
         assert!(!natural.interrupt());
         assert!(!natural.poll().unwrap().1);

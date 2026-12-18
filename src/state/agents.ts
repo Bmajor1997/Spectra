@@ -69,7 +69,13 @@ export const useAgents = create<AgentsState>((set, get) => ({
     set({ consoleOpen });
   },
   setAgent: (agent) => get().selectSession(agent, 1),
-  setDraft: (draft) => set({ drafts: new Map(get().drafts).set(get().key(), draft) }),
+  setDraft(draft) {
+    const drafts = new Map(get().drafts);
+    const key = get().key();
+    if (draft) drafts.set(key, draft);
+    else drafts.delete(key);
+    set({ drafts });
+  },
   ask(agent, path) {
     const ref = path ? `\`${path}\`` : 'this repository';
     get().setAgent(agent);
@@ -234,7 +240,7 @@ export async function decide(a: Assignment, approve: boolean) {
       origin.runs.get(a.message.runId!)?.workspace !== context(a) ||
       origin.runs.get(a.message.runId!)?.status !== 'done' ||
       destination.runs.size ||
-      store.drafts.has(target) ||
+      store.drafts.get(target) ||
       relay.records.some(
         (r) => r.run !== undefined && store.conversation(endpoints(r)[1]).runs.get(r.run)?.status === 'running',
       )

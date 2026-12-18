@@ -53,6 +53,7 @@ it('routes only selected evidence to the approved fresh session, once', async ()
   const c = store.conversation('root/CX-02');
   const start = vi.spyOn(bridge, 'startAgentRun').mockResolvedValue(71);
   const original = useSpectra.getState();
+  const originalAgents = useAgents.getState();
   try {
     useSpectra.setState({ repoId: 'root', model: { scene: { repo: scope } } as unknown as SceneModel });
     c.prompt(1, 'root', 'codex', 'unrelated private detail', 100, context(scope));
@@ -70,6 +71,11 @@ it('routes only selected evidence to the approved fresh session, once', async ()
       },
     });
     c.end({ runId: 1, repoId: 'root', slot: 2, ok: true, agent: 'codex', detail: null });
+    store.selectSession('claude-code', 3);
+    store.setDraft('unsent context');
+    expect(useAgents.getState().drafts.get('root/CL-03')).toBe('unsent context');
+    store.setDraft('');
+    expect(useAgents.getState().drafts.has('root/CL-03')).toBe(false);
     const a = relay.propose(scope, 'codex', 2, c.entries[1], 3, 'Diagnostics', 'Explain parsing');
     expect(start).not.toHaveBeenCalled();
     await Promise.all([decide(a, true), expect(decide(a, true)).rejects.toThrow('consumed')]);
@@ -80,6 +86,7 @@ it('routes only selected evidence to the approved fresh session, once', async ()
   } finally {
     start.mockRestore();
     useSpectra.setState(original);
+    useAgents.setState(originalAgents);
   }
 });
 
