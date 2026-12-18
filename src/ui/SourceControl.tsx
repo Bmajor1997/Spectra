@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { bridge } from '../bridge';
 
 import { useSpectra } from '../state/store';
 import { hasDrafts } from '../state/drafts';
@@ -64,6 +65,13 @@ export function SourceControl({ repoId }: { repoId: string }) {
       if (op === 'commit') compose('');
       if (op === 'prs') associate(result.split('\n')[0]);
       if (writes.has(op)) reviewed('');
+      // Rebuild branch, worktree and scene data through the same request
+      // ordering as the picker. Never reopen a repo the user has left.
+      const state = useSpectra.getState();
+      if (state.repoId === repoId && !state.loading &&
+          ['status', 'switch', 'worktree', 'branch', 'pull', 'commit', 'create', 'stage', 'unstage'].includes(op)) {
+        await state.openRepository(bridge.rescan(repoId).then((scene) => ({ repoId, scene })));
+      }
       if (op === 'status' || writes.has(op)) {
         list((await call('status')).split('\0').filter(Boolean));
       }
