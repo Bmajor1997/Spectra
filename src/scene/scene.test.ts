@@ -134,10 +134,14 @@ describe('silk geometry', () => {
 });
 
 // Contract test: the scene emitted by the real Rust core must satisfy the
-// invariants the renderer relies on. Skipped when the binary is not built.
-const bin = path.resolve('src-tauri/target/release/spectra-index');
-describe.skipIf(!fs.existsSync(bin))('Rust core contract', () => {
+// invariants the renderer relies on. Local JS-only runs may omit the binary.
+const exe = process.platform === 'win32' ? 'spectra-index.exe' : 'spectra-index';
+const bin = ['release', 'debug']
+  .map((profile) => path.resolve('src-tauri', 'target', profile, exe))
+  .find((candidate) => fs.existsSync(candidate));
+describe.skipIf(!bin && process.env.SPECTRA_REQUIRE_INDEXER !== '1')('Rust core contract', () => {
   it('indexes this repository into a well-formed scene', () => {
+    if (!bin) throw new Error('Build spectra-index before running the required Rust core contract');
     const scene: Scene = JSON.parse(execFileSync(bin, ['scene', process.cwd()], { maxBuffer: 1 << 28 }).toString());
     expect(scene.schema).toBe(1);
     expect(scene.nodes[0].kind).toBe('root');

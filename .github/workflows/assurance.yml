@@ -37,6 +37,8 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Build the Rust indexer used by the browser and contract tests
+        run: cargo build --locked --manifest-path src-tauri/Cargo.toml -p spectra-core --bin spectra-index
       - name: Frontend checks
         run: |
           if [ ! -f package.json ]; then
@@ -47,9 +49,27 @@ jobs:
           npm audit --audit-level=high
           npm run lint
           npm run typecheck
-          npm run test:ci
+          SPECTRA_REQUIRE_INDEXER=1 npm run test:ci
           npm run deadcode
           npm run build
+      - name: Install browser smoke test tools
+        run: |
+          npm install --prefix "$RUNNER_TEMP/spectra-browser" --ignore-scripts --no-audit --no-fund playwright@1.56.1
+          node "$RUNNER_TEMP/spectra-browser/node_modules/playwright/cli.js" install --with-deps chromium
+      - name: Browser smoke with a real Rust indexer
+        env:
+          NODE_PATH: ${{ runner.temp }}/spectra-browser/node_modules
+        run: |
+          set -euo pipefail
+          other="$(mktemp -d)"
+          mkdir -p "$other/lib" "$other/docs"
+          printf 'export const value = 42;\n' > "$other/lib/value.ts"
+          printf '# Fixture repository\n' > "$other/docs/readme.md"
+          SPECTRA_DEV_REPOS="$PWD:$other" ./node_modules/.bin/vite > "$RUNNER_TEMP/spectra-vite.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true; rm -rf -- "$other"; cat "$RUNNER_TEMP/spectra-vite.log"' EXIT
+          curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:1420/__spectra/repos
+          npm run e2e
   native:
     runs-on: windows-latest
     timeout-minutes: 40
@@ -112,6 +132,29 @@ jobs:
             macOS) test -x macos/*.app/Contents/MacOS/spectra ;;
             Linux) test -s deb/*.deb ;;
           esac
+      - name: Windows desktop launch smoke
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $binary = (Resolve-Path 'src-tauri/target/debug/spectra.exe').Path
+          $process = Start-Process -FilePath $binary -PassThru
+          try {
+            $deadline = [DateTime]::UtcNow.AddSeconds(45)
+            do {
+              $process.Refresh()
+              if ($process.HasExited) {
+                throw "Spectra exited before showing a window (exit $($process.ExitCode))"
+              }
+              if ($process.MainWindowHandle -ne 0 -and $process.MainWindowTitle -eq 'Spectra') {
+                return
+              }
+              Start-Sleep -Milliseconds 250
+            } while ([DateTime]::UtcNow -lt $deadline)
+            throw 'Spectra did not show its main window'
+          } finally {
+            $process.Refresh()
+            if (!$process.HasExited) { Stop-Process -Id $process.Id }
+          }
   security:
     runs-on: ubuntu-latest
     timeout-minutes: 15

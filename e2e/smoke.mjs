@@ -8,6 +8,7 @@
 import { createRequire } from 'node:module';
 // CommonJS resolution so a globally provided Playwright (NODE_PATH) also works.
 const { chromium } = createRequire(import.meta.url)('playwright');
+import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -28,7 +29,8 @@ page.on('pageerror', (e) => errors.push(String(e)));
 page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 
 const repos = await (await fetch(`${base}/__spectra/repos`)).json();
-const signatures = {};
+assert.ok(repos.some((repo) => repo.id === 'dev0'), 'Expected the Spectra checkout as the first repository');
+const signatures = new Map();
 
 for (const repo of repos) {
   await page.goto(`${base}/?repo=${repo.id}`);
@@ -56,16 +58,21 @@ for (const repo of repos) {
     return { lit, amber };
   }, shot);
   check(`${repo.name}: stars and silk are drawn`, pixels.lit > 5 && pixels.amber > 0, JSON.stringify(pixels));
-  signatures[repo.name] = await (await fetch(`${base}/__spectra/scene?repo=${repo.id}`)).json().then((s) => ({
+  signatures.set(repo.id, await (await fetch(`${base}/__spectra/scene?repo=${repo.id}`)).json().then((s) => ({
     n: s.nodes.length,
     r: s.stats.radius.toFixed(1),
     first: s.nodes.slice(1, 4).map((n) => n.pos.map((v) => v.toFixed(1)).join(',')).join('|'),
-  }));
+  })));
   await page.screenshot({ path: path.join(out, `${repo.name}-overview.png`) });
 }
 
-const sigs = Object.values(signatures).map((s) => JSON.stringify(s));
-check('distinct geometry per repository', new Set(sigs).size === sigs.length, JSON.stringify(signatures));
+const sigs = [...signatures.values()].map((s) => JSON.stringify(s));
+if (process.env.CI) assert.ok(sigs.length >= 2, 'CI requires two indexed repositories');
+check('distinct geometry per repository', new Set(sigs).size === sigs.length, JSON.stringify([...signatures]));
+const missing = await fetch(`${base}/__spectra/scene?repo=dev9999`);
+check('unknown repository is refused', missing.status === 404);
+const unreadable = await fetch(`${base}/__spectra/read?repo=dev0&path=missing-smoke-fixture.ts`);
+check('missing source returns an error', unreadable.status === 400 && typeof (await unreadable.json()).error === 'string');
 
 // Interaction flow on the Spectra repository itself.
 await page.goto(`${base}/?repo=dev0`);
@@ -82,7 +89,7 @@ const crumbs = await page.$$eval('.crumb', (b) => b.map((x) => x.textContent));
 check('fly-to updates breadcrumbs', crumbs.join('/').includes('scene/silk.ts') || crumbs.join('/').includes('silk.ts'), crumbs.join(' / '));
 await page.waitForSelector('.monaco-editor', { timeout: 20000 });
 await page.waitForTimeout(800);
-const code = await page.textContent('.source__body');
+const code = (await page.textContent('.source__body .view-lines'))?.replace(/\u00a0/g, ' ');
 check('selecting a file star opens its source', /Radiant\sAmber\sSilk/.test(code ?? ''), (await page.textContent('.source__path')) ?? '');
 await page.screenshot({ path: path.join(out, 'source-view.png') });
 
@@ -104,6 +111,13 @@ check('Home returns to overview', home === 1, String(home));
 
 const fps = await page.textContent('.statusbar');
 check('frame rate is measured', /\d+ fps/.test(fps ?? ''), (fps ?? '').match(/\d+ fps/)?.[0] ?? '');
+
+await page.setViewportSize({ width: 800, height: 640 });
+await page.waitForFunction(() => {
+  const canvas = document.querySelector('canvas');
+  return canvas && canvas.clientWidth > 0 && canvas.clientHeight > 0 && canvas.clientWidth <= 800;
+});
+check('scene remains visible in a compact viewport', await page.locator('canvas').isVisible());
 
 check('no console or page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
 await browser.close();
