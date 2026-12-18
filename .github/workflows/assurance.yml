@@ -65,11 +65,21 @@ jobs:
           mkdir -p "$other/lib" "$other/docs"
           printf 'export const value = 42;\n' > "$other/lib/value.ts"
           printf '# Fixture repository\n' > "$other/docs/readme.md"
+          for module in alpha beta gamma; do
+            mkdir -p "$other/lib/$module"
+            for file in index parser model render; do
+              printf 'export const value = 42;\n' > "$other/lib/$module/$file.ts"
+            done
+          done
           SPECTRA_DEV_REPOS="$PWD:$other" ./node_modules/.bin/vite > "$RUNNER_TEMP/spectra-vite.log" 2>&1 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true; rm -rf -- "$other"; cat "$RUNNER_TEMP/spectra-vite.log"' EXIT
           curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:1420/__spectra/repos
           npm run e2e
+      - name: Measure indexer and renderer scale
+        env:
+          SPECTRA_BENCH_SIZES: '1000,10000'
+        run: npm run bench
   native:
     runs-on: windows-latest
     timeout-minutes: 40

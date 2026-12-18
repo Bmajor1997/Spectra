@@ -28,8 +28,9 @@ GHSA-hrxw-jjj6-2g2j, high). `package.json` overrides it to the patched
 `^3.5.1`; `npm audit` reports 0 vulnerabilities. Remove the override once
 Monaco ships the fix.
 
-## Known gaps in what CI proves
+## Regression coverage
 
-* The Vitest contract test that runs the real Rust indexer is skipped in CI
-  (the frontend job does not build `spectra-index`).
-* The Playwright e2e smoke test is not part of CI.
+The frontend job builds `spectra-index`, requires the Rust-to-TypeScript
+contract test, and runs the Playwright development-bridge smoke test. See
+[testing requirements](TESTING-REQUIREMENTS.md) for remaining native, live
+provider, and future-feature scenarios.

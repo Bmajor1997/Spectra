@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type { Scene, SceneNode } from '../bridge/types';
 import { NavHistory } from './history';
@@ -140,9 +141,25 @@ const bin = ['release', 'debug']
   .map((profile) => path.resolve('src-tauri', 'target', profile, exe))
   .find((candidate) => fs.existsSync(candidate));
 describe.skipIf(!bin && process.env.SPECTRA_REQUIRE_INDEXER !== '1')('Rust core contract', () => {
-  it('indexes this repository into a well-formed scene', () => {
+  it('indexes a disposable repository into a well-formed scene', () => {
     if (!bin) throw new Error('Build spectra-index before running the required Rust core contract');
-    const scene: Scene = JSON.parse(execFileSync(bin, ['scene', process.cwd()], { maxBuffer: 1 << 28 }).toString());
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'spectra-contract-'));
+    let scene: Scene;
+    try {
+      fs.mkdirSync(path.join(root, 'src'));
+      fs.mkdirSync(path.join(root, 'ignored'));
+      fs.writeFileSync(path.join(root, '.gitignore'), 'ignored/\n');
+      fs.writeFileSync(path.join(root, 'src', 'model.ts'), 'export const model = 1;\n');
+      fs.writeFileSync(path.join(root, 'ignored', 'sentinel.txt'), 'ignored fixture\n');
+      const output = execFileSync(bin, ['scene', root], {
+        encoding: 'utf8',
+        env: { ...process.env, GIT_CEILING_DIRECTORIES: fs.realpathSync(os.tmpdir()) },
+        timeout: 15_000,
+      });
+      scene = JSON.parse(output);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
     expect(scene.schema).toBe(1);
     expect(scene.nodes[0].kind).toBe('root');
     const m = new SceneModel(scene);
@@ -155,8 +172,8 @@ describe.skipIf(!bin && process.env.SPECTRA_REQUIRE_INDEXER !== '1')('Rust core 
       }
       expect(n.pos.every(Number.isFinite)).toBe(true);
     });
-    expect(m.byPath.get('src/scene/model.ts')).toBeDefined();
-    expect(m.byPath.has('node_modules')).toBe(false);
+    expect(m.byPath.get('src/model.ts')).toBeDefined();
+    expect(m.byPath.has('ignored/sentinel.txt')).toBe(false);
     expect(buildSilk(m).edgeCount).toBe(scene.nodes.length - 1);
-  });
+  }, 20_000);
 });

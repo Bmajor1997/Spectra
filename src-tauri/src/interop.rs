@@ -473,6 +473,17 @@ mod tests {
             "second"
         );
         assert_eq!(fs::read_to_string(root.join("-literal")).unwrap(), "dirty");
+        // The same relative file can have different working and staged contents
+        // in each worktree. Stage through the normal command in the sibling.
+        let sibling = dir.join("spectra-isolated");
+        fs::write(sibling.join("-literal"), "sibling edit\n").unwrap();
+        run(&sibling, "stage", "-literal", "").unwrap();
+        assert!(run(&sibling, "cached", "-literal", "")
+            .unwrap()
+            .contains("+sibling edit"));
+        assert!(call("cached", "-literal").unwrap().is_empty());
+        assert!(call("diff", "-literal").unwrap().contains("+dirty"));
+        assert!(run(&sibling, "diff", "-literal", "").unwrap().is_empty());
         let target = call("push-target", "").unwrap();
         assert!(target.contains("feature"));
         git(&[
