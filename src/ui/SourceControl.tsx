@@ -70,7 +70,7 @@ export function SourceControl({ repoId }: { repoId: string }) {
       const state = useSpectra.getState();
       if (state.repoId === repoId && !state.loading &&
           ['status', 'switch', 'worktree', 'branch', 'pull', 'commit', 'create', 'stage', 'unstage'].includes(op)) {
-        await state.openRepository(bridge.rescan(repoId).then((scene) => ({ repoId, scene })));
+        await state.openRepository(bridge.rescan(repoId).then((scene) => ({ repoId, scene })), true);
       }
       if (op === 'status' || writes.has(op)) {
         list((await call('status')).split('\0').filter(Boolean));

@@ -113,7 +113,7 @@ describe('source loading', () => {
     const { source, beside } = useSpectra.getState();
     const scan = repo('a', ['y.ts', 'x.ts']);
     scan.scene.repo.branch = 'new-branch';
-    await state.openRepository(Promise.resolve(scan));
+    await state.openRepository(Promise.resolve(scan), true);
     expect(useSpectra.getState().source).toBe(source);
     expect(useSpectra.getState().beside).toBe(beside);
     expect(useSpectra.getState().model?.scene.repo.branch).toBe('new-branch');
