@@ -185,6 +185,9 @@ export const useSpectra = create<SpectraState>((set, get) => ({
 
   setRepository(r) {
     const model = new SceneModel(r.scene);
+    // Source views use paths and request IDs, not the old scene's node indices.
+    const current = get();
+    const sameRoot = current.repoId === r.repoId && current.model?.scene.repo.root === r.scene.repo.root;
     // Restore where the user was in this repository, if those paths still exist.
     const view = loadView(r.scene.repo.root);
     const focusIndex = view ? model.byPath.get(view.focus) : undefined;
@@ -206,8 +209,8 @@ export const useSpectra = create<SpectraState>((set, get) => ({
       hovered: null,
       history: new NavHistory(model.nodes[focus].path),
       historyVersion: 0,
-      source: null,
-      beside: [],
+      source: sameRoot ? current.source : null,
+      beside: sameRoot ? current.beside : [],
       error: null,
       camera: null,
     });

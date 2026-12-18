@@ -105,6 +105,23 @@ describe('source loading', () => {
     expect(useSpectra.getState().source).toBe(before);
   });
 
+  it('refreshes Git metadata without dropping active or side-by-side editors', async () => {
+    const state = useSpectra.getState();
+    await state.openSource(1, async (_r, p) => file(p, 'left'));
+    state.keepBeside();
+    await state.openSource(2, async (_r, p) => file(p, 'right'));
+    const { source, beside } = useSpectra.getState();
+    const scan = repo('a', ['y.ts', 'x.ts']);
+    scan.scene.repo.branch = 'new-branch';
+    await state.openRepository(Promise.resolve(scan));
+    expect(useSpectra.getState().source).toBe(source);
+    expect(useSpectra.getState().beside).toBe(beside);
+    expect(useSpectra.getState().model?.scene.repo.branch).toBe('new-branch');
+    state.setRepository(repo('other', ['x.ts']));
+    expect(useSpectra.getState().source).toBeNull();
+    expect(useSpectra.getState().beside).toEqual([]);
+  });
+
   it('a file kept open beside is not opened a second time', async () => {
     await useSpectra.getState().openSource(1, async (_r, p) => file(p, 'kept'));
     useSpectra.getState().keepBeside();
