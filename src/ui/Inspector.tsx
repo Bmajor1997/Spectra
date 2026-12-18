@@ -1,3 +1,4 @@
+import { useAgents } from '../state/agents';
 import { useSpectra } from '../state/store';
 
 function formatBytes(n: number) {
@@ -25,6 +26,9 @@ export function Inspector({ onOpenSource }: { onOpenSource: (index: number) => v
   const selected = useSpectra((s) => s.selected);
   const focusNode = useSpectra((s) => s.focusNode);
   const select = useSpectra((s) => s.select);
+  const expanded = useSpectra((s) => s.expanded);
+  const ask = useAgents((s) => s.ask);
+  const toggleExpanded = useSpectra((s) => s.toggleExpanded);
   const target = selected ?? focus;
   const n = model.nodes[target];
   const f = model.nodes[focus];
@@ -91,10 +95,10 @@ export function Inspector({ onOpenSource }: { onOpenSource: (index: number) => v
               Explore folder
             </button>
           )}
-          <button className="btn" disabled title="Available once Agent Console is connected (Phase 7)">
+          <button className="btn" onClick={() => ask('claude-code', n.path)} title="Open the agent console with a prompt about this; nothing is sent until you press Send">
             Ask Claude Code
           </button>
-          <button className="btn" disabled title="Available once Agent Console is connected (Phase 7)">
+          <button className="btn" onClick={() => ask('codex', n.path)} title="Open the agent console with a prompt about this; nothing is sent until you press Send">
             Ask Codex
           </button>
         </div>
@@ -116,7 +120,13 @@ export function Inspector({ onOpenSource }: { onOpenSource: (index: number) => v
           {children.map((c) => {
             const node = model.nodes[c];
             return (
-              <li key={node.id} role="treeitem" aria-selected={c === selected} aria-expanded={node.kind === 'dir' ? false : undefined}>
+              <li
+                key={node.id}
+                role="treeitem"
+                className="tree__row"
+                aria-selected={c === selected}
+                aria-expanded={node.kind === 'dir' ? expanded.has(c) : undefined}
+              >
                 <button
                   className={`tree__item${c === selected ? ' is-selected' : ''}`}
                   onClick={() => (node.kind === 'dir' ? focusNode(c) : (select(c), focusNode(c)))}
@@ -127,6 +137,16 @@ export function Inspector({ onOpenSource }: { onOpenSource: (index: number) => v
                   {node.change && <span className={`badge badge--${node.change}`}>{node.change[0].toUpperCase()}</span>}
                   {node.kind === 'dir' && <span className="muted">{node.files}</span>}
                 </button>
+                {node.kind === 'dir' && (
+                  <button
+                    className={`tree__expand${expanded.has(c) ? ' is-on' : ''}`}
+                    onClick={() => toggleExpanded(c)}
+                    aria-label={`${expanded.has(c) ? 'Hide' : 'Show'} the stars inside ${node.name}`}
+                    title={expanded.has(c) ? 'Hide contents in space' : 'Show contents in space'}
+                  >
+                    {expanded.has(c) ? '◉' : '○'}
+                  </button>
+                )}
               </li>
             );
           })}

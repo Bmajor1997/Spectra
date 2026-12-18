@@ -15,6 +15,7 @@
     "test:ci": "vitest run",
     "deadcode": "knip",
     "e2e": "node e2e/smoke.mjs",
+    "bench": "vitest run -c bench/vitest.config.ts",
     "tauri": "tauri",
     "app": "tauri dev -- --"
   },

@@ -26,7 +26,7 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-const file = (path: string, text: string): SourceFile => ({ path, size: text.length, binary: false, truncated: false, text });
+const file = (path: string, text: string): SourceFile => ({ path, size: text.length, binary: false, truncated: false, text, version: 'v', editable: true });
 
 describe('repository open', () => {
   it('does not queue a camera flight, so a restored camera pose is kept', () => {
@@ -98,6 +98,21 @@ describe('source loading', () => {
     expect(useSpectra.getState().source?.file?.text).toBe('ok');
   });
 
+  it('reopening the open file keeps its panel (and any unsaved edits)', async () => {
+    await useSpectra.getState().openSource(1, async (_r, p) => file(p, 'first'));
+    const before = useSpectra.getState().source;
+    await useSpectra.getState().openSource(1, async (_r, p) => file(p, 'second'));
+    expect(useSpectra.getState().source).toBe(before);
+  });
+
+  it('a file kept open beside is not opened a second time', async () => {
+    await useSpectra.getState().openSource(1, async (_r, p) => file(p, 'kept'));
+    useSpectra.getState().keepBeside();
+    await useSpectra.getState().openSource(1, async (_r, p) => file(p, 'again'));
+    expect(useSpectra.getState().source).toBeNull();
+    expect(useSpectra.getState().beside.map((b) => b.path)).toEqual(['x.ts']);
+  });
+
   it('a late error does not reopen a panel the user closed', async () => {
     const d = deferred();
     const pending = useSpectra.getState().openSource(1, () => d.promise);
@@ -130,5 +145,97 @@ describe('source loading', () => {
     await p2;
     expect(useSpectra.getState().source?.repoId).toBe('b');
     expect(useSpectra.getState().source?.file?.text).toBe('from repo b');
+  });
+});
+
+describe('per-repository view state', () => {
+  beforeEach(() => {
+    const data = new Map<string, string>();
+    globalThis.localStorage = {
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: (k: string, v: string) => void data.set(k, String(v)),
+      removeItem: (k: string) => void data.delete(k),
+      clear: () => data.clear(),
+      key: (i: number) => [...data.keys()][i] ?? null,
+      get length() {
+        return data.size;
+      },
+    } as Storage;
+  });
+
+  it('restores the selected file when a repository is reopened', () => {
+    useSpectra.getState().setRepository(repo('view1', ['x.ts', 'y.ts']));
+    useSpectra.getState().focusNode(2);
+    useSpectra.getState().setRepository(repo('view2', ['z.ts']));
+    expect(useSpectra.getState().selected).toBeNull();
+    useSpectra.getState().setRepository(repo('view1', ['x.ts', 'y.ts']));
+    expect(useSpectra.getState().selected).toBe(2);
+    expect(useSpectra.getState().focus).toBe(0);
+    expect(useSpectra.getState().camera).toBeNull();
+  });
+
+  it('ignores a remembered path that no longer exists, and corrupt storage', () => {
+    useSpectra.getState().setRepository(repo('view3', ['gone.ts']));
+    useSpectra.getState().focusNode(1);
+    useSpectra.getState().setRepository(repo('view3', ['other.ts']));
+    expect(useSpectra.getState().selected).toBeNull();
+    localStorage.setItem('spectra.view.v1:/view3', '{not json');
+    useSpectra.getState().setRepository(repo('view3', ['other.ts']));
+    expect(useSpectra.getState().focus).toBe(0);
+  });
+});
+
+describe('per-repository mode and expanded folders', () => {
+  it('are remembered with the repository and ignored when invalid', () => {
+    const data = new Map<string, string>();
+    globalThis.localStorage = {
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: (k: string, v: string) => void data.set(k, String(v)),
+      removeItem: (k: string) => void data.delete(k),
+      clear: () => data.clear(),
+      key: () => null,
+      length: 0,
+    } as Storage;
+    useSpectra.getState().setRepository(repo('modes', ['x.ts']));
+    expect(useSpectra.getState().mode).toBe('focus');
+    useSpectra.getState().setMode('universe');
+    useSpectra.getState().toggleExpanded(1); // a file: ignored
+    useSpectra.getState().toggleExpanded(0);
+    expect([...useSpectra.getState().expanded]).toEqual([0]);
+    useSpectra.getState().setRepository(repo('other', ['y.ts']));
+    expect(useSpectra.getState().mode).toBe('focus');
+    useSpectra.getState().setRepository(repo('modes', ['x.ts']));
+    expect(useSpectra.getState().mode).toBe('universe');
+    expect([...useSpectra.getState().expanded]).toEqual([0]);
+    data.set('spectra.view.v1:/modes', JSON.stringify({ focus: '', selected: null, mode: 'warp', expanded: ['nope'] }));
+    useSpectra.getState().setRepository(repo('modes', ['x.ts']));
+    expect(useSpectra.getState().mode).toBe('focus');
+    expect(useSpectra.getState().expanded.size).toBe(0);
+  });
+
+  it('activity for unknown paths is ignored and is cleared on repository change', () => {
+    useSpectra.getState().setRepository(repo('act', ['x.ts']));
+    useSpectra.getState().recordActivity('missing.ts', 'error');
+    expect(useSpectra.getState().activity.problems()).toEqual([]);
+    useSpectra.getState().recordActivity('x.ts', 'error');
+    expect(useSpectra.getState().activity.problems()).toEqual([{ node: 1, kind: 'error' }]);
+    useSpectra.getState().setRepository(repo('act2', ['x.ts']));
+    expect(useSpectra.getState().activity.problems()).toEqual([]);
+  });
+});
+
+describe('side-by-side source panels', () => {
+  it('keeps up to two files beside the active one and resets with the repository', async () => {
+    useSpectra.getState().setRepository(repo('panels', ['a.ts', 'b.ts', 'c.ts', 'd.ts']));
+    for (const [i, p] of [[1, 'a.ts'], [2, 'b.ts'], [3, 'c.ts']] as const) {
+      await useSpectra.getState().openSource(i, async () => file(p, p));
+      useSpectra.getState().keepBeside();
+    }
+    expect(useSpectra.getState().beside.map((b) => b.path)).toEqual(['b.ts', 'c.ts']);
+    expect(useSpectra.getState().source).toBeNull();
+    useSpectra.getState().closeBeside('b.ts');
+    expect(useSpectra.getState().beside.map((b) => b.path)).toEqual(['c.ts']);
+    useSpectra.getState().setRepository(repo('panels2', ['x.ts']));
+    expect(useSpectra.getState().beside).toEqual([]);
   });
 });

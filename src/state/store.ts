@@ -1,6 +1,10 @@
+import { DEFAULT_PANELS, type PanelPrefs } from '../ui/layout';
+import { isOperating, type Operating } from '../ui/operating';
 import { create } from 'zustand';
 import type { OpenedRepository, SourceFile } from '../bridge/types';
 import { NavHistory } from '../scene/history';
+import { ActivityField } from '../scene/activity';
+import type { Density, VizMode } from '../scene/detail';
 import { SceneModel } from '../scene/model';
 
 export interface Preferences {
@@ -10,6 +14,14 @@ export interface Preferences {
   highContrast: boolean;
   showLabels: boolean;
   pauseAnimation: boolean;
+  /** Workspace panel widths and inspector visibility (see ui/layout.ts). */
+  panels: PanelPrefs;
+  /** How many stars the overview shows before folders must be opened. */
+  density: Density;
+  /** Overall application layout (see ui/operating.ts). */
+  operating: Operating;
+  /** Keep the compact monitor above other windows (user-controlled; compact only). */
+  alwaysOnTop: boolean;
 }
 
 const PREF_KEY = 'spectra.preferences.v1';
@@ -26,10 +38,21 @@ function loadPrefs(): Preferences {
     highContrast: false,
     showLabels: true,
     pauseAnimation: false,
+    panels: DEFAULT_PANELS,
+    density: 'balanced',
+    operating: 'workspace',
+    alwaysOnTop: false,
   };
   try {
     const raw = localStorage.getItem(PREF_KEY);
-    return raw ? { ...defaults, ...JSON.parse(raw) } : defaults;
+    if (!raw) return defaults;
+    const saved = JSON.parse(raw) as Partial<Preferences>;
+    return {
+      ...defaults,
+      ...saved,
+      panels: { ...DEFAULT_PANELS, ...saved.panels },
+      operating: isOperating(saved.operating) ? saved.operating : defaults.operating,
+    };
   } catch {
     return defaults;
   }
@@ -49,7 +72,16 @@ interface SpectraState {
   historyVersion: number;
   camera: CameraRequest | null;
   source: SourceView | null;
+  /** Files kept open beside the active source view (equal-width panels). */
+  beside: SourceView[];
   prefs: Preferences;
+  /** Visualization mode; remembered per repository. */
+  mode: VizMode;
+  /** Folders the user opened explicitly (navigator), beyond semantic zoom. */
+  expanded: ReadonlySet<number>;
+  /** Real activity on stars (agent events, diagnostics), with decay. Mutable; see `activityVersion`. */
+  activity: ActivityField;
+  activityVersion: number;
 
   setRepository(r: OpenedRepository): void;
   setLoading(l: boolean): void;
@@ -67,12 +99,19 @@ interface SpectraState {
   forward(): void;
   overview(): void;
   setSource(s: SpectraState['source']): void;
+  /** Keep the active file open beside the next one (at most MAX_BESIDE). */
+  keepBeside(): void;
+  closeBeside(path: string): void;
   /**
    * Load a file into the source panel. A result is applied only if the same
    * request is still current (panel not closed, no newer file, same repo).
    */
   openSource(index: number, read: (repoId: string, path: string) => Promise<SourceFile>): Promise<void>;
   setPrefs(p: Partial<Preferences>): void;
+  setMode(mode: VizMode): void;
+  toggleExpanded(index: number): void;
+  /** Record a real event against a star (by path). Unknown paths are ignored. */
+  recordActivity(path: string, kind: Parameters<ActivityField['record']>[1], actor?: Parameters<ActivityField['record']>[3]): void;
 }
 
 /** A source panel's content plus the identity of the request that produced it. */
@@ -84,6 +123,42 @@ interface SourceView {
   error: string | null;
   loading: boolean;
 }
+
+/** Per-repository view state, keyed by the repository root (like the camera). */
+interface RepoView {
+  focus: string;
+  selected: string | null;
+  mode?: VizMode;
+  expanded?: string[];
+}
+const MODES: VizMode[] = ['universe', 'focus', 'detail'];
+const viewKey = (root: string) => `spectra.view.v1:${root}`;
+
+function loadView(root: string): RepoView | null {
+  try {
+    const raw = localStorage.getItem(viewKey(root));
+    return raw ? (JSON.parse(raw) as RepoView) : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveView(model: SceneModel, s: Pick<SpectraState, 'focus' | 'selected' | 'mode' | 'expanded'>) {
+  try {
+    const v: RepoView = {
+      focus: model.nodes[s.focus]?.path ?? '',
+      selected: s.selected === null ? null : (model.nodes[s.selected]?.path ?? null),
+      mode: s.mode,
+      expanded: [...s.expanded].map((i) => model.nodes[i]?.path).filter((p): p is string => p !== undefined),
+    };
+    localStorage.setItem(viewKey(model.scene.repo.root), JSON.stringify(v));
+  } catch {
+    /* storage unavailable: view state is session-only */
+  }
+}
+
+/** Up to three files side by side: two kept plus the active one. */
+const MAX_BESIDE = 2;
 
 let seq = 0;
 let sourceRequests = 0;
@@ -101,19 +176,38 @@ export const useSpectra = create<SpectraState>((set, get) => ({
   historyVersion: 0,
   camera: null,
   source: null,
+  beside: [],
   prefs: loadPrefs(),
+  mode: 'focus',
+  expanded: new Set(),
+  activity: new ActivityField(),
+  activityVersion: 0,
 
   setRepository(r) {
     const model = new SceneModel(r.scene);
+    // Restore where the user was in this repository, if those paths still exist.
+    const view = loadView(r.scene.repo.root);
+    const focusIndex = view ? model.byPath.get(view.focus) : undefined;
+    const focus = focusIndex !== undefined && model.nodes[focusIndex].kind !== 'file' ? focusIndex : 0;
+    const selectedIndex = view?.selected != null ? model.byPath.get(view.selected) : undefined;
+    const expanded = new Set<number>();
+    for (const p of view?.expanded ?? []) {
+      const i = model.byPath.get(p);
+      if (i !== undefined && model.nodes[i].kind !== 'file') expanded.add(i);
+    }
+    get().activity.clear();
     set({
+      mode: view?.mode && MODES.includes(view.mode) ? view.mode : 'focus',
+      expanded,
       repoId: r.repoId,
       model,
-      focus: 0,
-      selected: null,
+      focus,
+      selected: selectedIndex ?? null,
       hovered: null,
-      history: new NavHistory(''),
+      history: new NavHistory(model.nodes[focus].path),
       historyVersion: 0,
       source: null,
+      beside: [],
       error: null,
       camera: null,
     });
@@ -169,10 +263,22 @@ export const useSpectra = create<SpectraState>((set, get) => ({
     set((s) => ({ focus: 0, selected: null, camera: { kind: 'overview', seq: ++seq }, historyVersion: s.historyVersion + 1 }));
   },
   setSource: (source) => set({ source }),
+  keepBeside() {
+    const { source, beside } = get();
+    if (!source?.file) return;
+    const rest = beside.filter((b) => b.path !== source.path);
+    set({ beside: [...rest, source].slice(-MAX_BESIDE), source: null });
+  },
+  closeBeside: (path) => set((s) => ({ beside: s.beside.filter((b) => b.path !== path) })),
   async openSource(index, read) {
     const { model, repoId } = get();
     if (!model || !repoId || !model.nodes[index]) return;
     const path = model.nodes[index].path;
+    // Already open: keep the panel (and any unsaved edits); it watches the disk itself.
+    const open = get().source;
+    if (open && open.repoId === repoId && open.path === path && (open.file || open.loading)) return;
+    // Kept open beside: one editor per file, so its unsaved edits have one home.
+    if (get().beside.some((b) => b.repoId === repoId && b.path === path)) return;
     const base = { repoId, requestId: ++sourceRequests, path };
     set({ source: { ...base, file: null, error: null, loading: true } });
     const current = () => {
@@ -195,4 +301,30 @@ export const useSpectra = create<SpectraState>((set, get) => ({
     }
     set({ prefs });
   },
+  setMode: (mode) => set({ mode }),
+  toggleExpanded(index) {
+    const { model, expanded } = get();
+    if (!model?.nodes[index] || model.nodes[index].kind === 'file') return;
+    const next = new Set(expanded);
+    if (!next.delete(index)) next.add(index);
+    set({ expanded: next });
+  },
+  recordActivity(path, kind, actor) {
+    const { model, activity } = get();
+    const i = model?.byPath.get(path);
+    if (i === undefined) return;
+    activity.record(i, kind, performance.now() / 1000, actor);
+    set((s) => ({ activityVersion: s.activityVersion + 1 }));
+  },
 }));
+
+// Remember focus and selection per repository so switching back resumes where the user was.
+useSpectra.subscribe((s, prev) => {
+  if (
+    s.model &&
+    s.model === prev.model &&
+    (s.focus !== prev.focus || s.selected !== prev.selected || s.mode !== prev.mode || s.expanded !== prev.expanded)
+  ) {
+    saveView(s.model, s);
+  }
+});

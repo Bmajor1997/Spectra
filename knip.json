@@ -1,11 +1,13 @@
 {
   "$schema": "https://unpkg.com/knip@5/schema.json",
   "entry": [
-    "src/main.tsx"
+    "src/main.tsx",
+    "bench/**/*.bench.test.ts"
   ],
   "project": [
     "src/**/*.{ts,tsx}",
     "dev/**/*.ts",
-    "e2e/**/*.mjs"
+    "e2e/**/*.mjs",
+    "bench/**/*.ts"
   ]
 }

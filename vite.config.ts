@@ -19,6 +19,9 @@ export default defineConfig({
     chunkSizeWarningLimit: 4000,
   },
   worker: { format: 'es' },
+  // Tauri APIs are imported lazily; pre-bundle them so the dev server does not
+  // re-optimise and reload mid-start (which would drop the startup repository).
+  optimizeDeps: { include: ['@tauri-apps/api/core', '@tauri-apps/api/event'] },
   test: {
     include: ['src/**/*.test.ts'],
     environment: 'node',

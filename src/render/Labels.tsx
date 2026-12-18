@@ -1,10 +1,10 @@
 import { useFrame, useThree } from '@react-three/fiber';
 import { useMemo } from 'react';
 import * as THREE from 'three';
+import { labelPriority } from '../scene/labels';
 import type { SceneModel } from '../scene/model';
 import { useSpectra } from '../state/store';
 
-const MAX_LABELS = 28;
 
 /**
  * Label elements live in ONE ordinary DOM overlay (rendered outside the
@@ -19,25 +19,25 @@ function useLabelIndices(model: SceneModel | null): number[] {
   const focus = useSpectra((s) => s.focus);
   const hovered = useSpectra((s) => s.hovered);
   const selected = useSpectra((s) => s.selected);
-  const show = useSpectra((s) => s.prefs.showLabels);
-  const base = useMemo(() => {
+  const showLabels = useSpectra((s) => s.prefs.showLabels);
+  const expanded = useSpectra((s) => s.expanded);
+  const activity = useSpectra((s) => s.activity);
+  const activityVersion = useSpectra((s) => s.activityVersion);
+  return useMemo(() => {
     if (!model) return [];
-    const set = new Set<number>([0, focus]);
-    const f = model.nodes[focus];
-    const kids = [...f.children].sort((a, b) => model.nodes[b].files - model.nodes[a].files);
-    const cap = focus === 0 ? 12 : MAX_LABELS;
-    for (const c of kids) {
-      if (set.size >= cap) break;
-      if (model.nodes[c].kind === 'dir' || focus !== 0) set.add(c);
-    }
-    return [...set];
-  }, [model, focus]);
-  // Priority order (used for collision avoidance): interaction first.
-  const all = new Set<number>();
-  if (hovered !== null) all.add(hovered);
-  if (selected !== null) all.add(selected);
-  if (show) base.forEach((i) => all.add(i));
-  return [...all];
+    const now = performance.now() / 1000;
+    return labelPriority(model, {
+      focus,
+      selected,
+      hovered,
+      showLabels,
+      problems: activity.problems().map((p) => p.node),
+      active: activity.active(now),
+      expanded,
+    });
+    // activityVersion: re-rank when real events arrive.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [model, focus, selected, hovered, showLabels, expanded, activity, activityVersion]);
 }
 
 export function LabelOverlay({ model }: { model: SceneModel }) {

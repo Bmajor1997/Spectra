@@ -326,6 +326,15 @@ mod tests {
     }
 
     #[test]
+    fn worktree_git_pointer_file_is_not_indexed() {
+        // A linked worktree has a `.git` *file*; nested ones in content stay.
+        let d = tree(&[".git", "src/lib.rs", "vendored/.git"]);
+        let idx = RepoIndex::build(d.path(), &IndexOptions::default()).unwrap();
+        assert!(idx.find(".git").is_none());
+        assert!(idx.find("src/lib.rs").is_some());
+    }
+
+    #[test]
     fn excludes_dependencies_caches_and_gitignored() {
         let d = tree(&[
             "src/a.ts",

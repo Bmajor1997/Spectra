@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { search } from '../scene/search';
+import type { OpenedRepository } from '../bridge';
 import { useSpectra } from '../state/store';
+import { RepoSwitcher } from './RepoSwitcher';
 
 function Highlight({ text, matches }: { text: string; matches: number[] }) {
   const set = new Set(matches);
@@ -118,7 +120,15 @@ function SearchBox() {
   );
 }
 
-export function TopBar({ onOpen, canPick }: { onOpen: () => void; canPick: boolean }) {
+interface TopBarProps {
+  /** Search, branch chips and the inspector toggle (hidden in Ambient and Compact). */
+  tools: boolean;
+  onOpenRepository: (p: Promise<OpenedRepository | null>) => void;
+  inspectorOpen: boolean;
+  onToggleInspector: () => void;
+}
+
+export function TopBar({ tools, onOpenRepository, inspectorOpen, onToggleInspector }: TopBarProps) {
   const model = useSpectra((s) => s.model)!;
   const history = useSpectra((s) => s.history);
   useSpectra((s) => s.historyVersion);
@@ -128,10 +138,7 @@ export function TopBar({ onOpen, canPick }: { onOpen: () => void; canPick: boole
   const { repo } = model.scene;
   return (
     <header className="topbar">
-      <div className="brand" aria-label="Spectra">
-        <span className="brand__mark" aria-hidden="true" />
-        <span className="brand__name">Spectra</span>
-      </div>
+      <RepoSwitcher onOpen={onOpenRepository} />
       <div className="nav-buttons">
         <button className="icon-btn" onClick={back} disabled={!history?.canBack} aria-label="Back (Alt+Left)" title="Back (Alt+←)">
           ‹
@@ -144,26 +151,32 @@ export function TopBar({ onOpen, canPick }: { onOpen: () => void; canPick: boole
         </button>
       </div>
       <Breadcrumbs />
-      <SearchBox />
-      <div className="repo-meta">
-        {repo.isGit ? (
-          <span className="chip" title={repo.head ?? ''}>
-            <span className="chip__label">branch</span> {repo.branch ?? 'detached'}
-          </span>
-        ) : (
-          <span className="chip chip--muted">not a git repository</span>
-        )}
-        {repo.worktrees.length > 1 && (
-          <span className="chip" title={repo.worktrees.map((w) => `${w.branch ?? '?'} — ${w.path}`).join('\n')}>
-            <span className="chip__label">worktrees</span> {repo.worktrees.length}
-          </span>
-        )}
-        {canPick && (
-          <button className="btn" onClick={onOpen}>
-            Open…
+      {tools && <SearchBox />}
+      {tools && (
+        <div className="repo-meta">
+          {repo.isGit ? (
+            <span className="chip" title={repo.head ?? ''}>
+              <span className="chip__label">branch</span> {repo.branch ?? 'detached'}
+            </span>
+          ) : (
+            <span className="chip chip--muted">not a git repository</span>
+          )}
+          {repo.worktrees.length > 1 && (
+            <span className="chip chip--worktrees" title={repo.worktrees.map((w) => `${w.branch ?? '?'} — ${w.path}`).join('\n')}>
+              <span className="chip__label">worktrees</span> {repo.worktrees.length}
+            </span>
+          )}
+          <button
+            className={`icon-btn${inspectorOpen ? ' is-on' : ''}`}
+            onClick={onToggleInspector}
+            aria-pressed={inspectorOpen}
+            aria-label={inspectorOpen ? 'Hide inspector panel' : 'Show inspector panel'}
+            title={inspectorOpen ? 'Hide inspector' : 'Show inspector'}
+          >
+            ▥
           </button>
-        )}
-      </div>
+        </div>
+      )}
     </header>
   );
 }

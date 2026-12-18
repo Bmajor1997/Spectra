@@ -9,6 +9,16 @@ use std::path::{Path, PathBuf};
 #[serde(transparent)]
 pub struct RepoId(String);
 
+impl RepoId {
+    /// Stable opaque identity of a canonical repository root.
+    pub fn for_root(canon: &Path) -> Self {
+        RepoId(format!(
+            "r{:016x}",
+            mix64(fnv1a64(canon.to_string_lossy().as_bytes()))
+        ))
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Registry {
     roots: HashMap<RepoId, PathBuf>,
@@ -23,21 +33,13 @@ impl Registry {
                 "not a directory",
             ));
         }
-        let id = RepoId(format!(
-            "r{:016x}",
-            mix64(fnv1a64(canon.to_string_lossy().as_bytes()))
-        ));
+        let id = RepoId::for_root(&canon);
         self.roots.insert(id.clone(), canon);
         Ok(id)
     }
 
     pub fn root(&self, id: &RepoId) -> Option<PathBuf> {
         self.roots.get(id).cloned()
-    }
-
-    #[allow(dead_code)]
-    pub fn contains_root(&self, p: &Path) -> bool {
-        self.roots.values().any(|r| r == p)
     }
 }
 

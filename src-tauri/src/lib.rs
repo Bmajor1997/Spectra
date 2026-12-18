@@ -7,10 +7,23 @@
 //!   registered under an opaque `repoId`.
 //! * Every subsequent command names a `repoId` plus a repository-relative
 //!   path, which `spectra_core::security` resolves inside the registered root.
+//! * Repositories opened before are kept in a local library and reopened by
+//!   opaque key; only natively authorised roots (and git worktrees of them)
+//!   are ever added to it.
 //! * Indexing and file IO run off the main thread.
+//! * Agent runs start only from a prompt the user submits; the agents' own
+//!   permission settings apply unchanged (see `agents.rs`).
+//! * Verification checks run one program the user typed, without a shell,
+//!   only when the user presses Run (see `checks.rs`).
 
+mod agents;
+mod checks;
+mod library;
+mod proc;
 mod registry;
+mod window_geometry;
 
+use library::{Library, LibraryItem};
 use registry::{Registry, RepoId};
 use serde::Serialize;
 use spectra_core::{build_scene, source::read_source, IndexOptions, LayoutEngine, Scene};
@@ -23,10 +36,18 @@ use tauri_plugin_dialog::DialogExt;
 pub enum CommandError {
     #[error("unknown repository")]
     UnknownRepository,
+    #[error("that folder is no longer available; it may have been moved or deleted")]
+    Unavailable,
+    #[error("not a worktree of the open repository")]
+    NotAWorktree,
     #[error("{0}")]
     Index(String),
     #[error("{0}")]
     Source(String),
+    #[error("{0}")]
+    Agent(String),
+    #[error("{0}")]
+    Check(String),
     #[error("internal error")]
     Internal,
 }
@@ -47,6 +68,7 @@ pub struct OpenedRepository {
 pub struct AppState {
     registry: Mutex<Registry>,
     initial: Mutex<Option<PathBuf>>,
+    library: Mutex<Library>,
 }
 
 async fn index_root(root: PathBuf) -> Result<Scene, CommandError> {
@@ -69,7 +91,165 @@ async fn open_root(
         .map_err(|_| CommandError::Internal)?
         .register(PathBuf::from(&scene.repo.root))
         .map_err(|e| CommandError::Index(e.to_string()))?;
+    if let Ok(mut lib) = state.library.lock() {
+        lib.touch(&PathBuf::from(&scene.repo.root), &scene.repo.name);
+    }
     Ok(OpenedRepository { repo_id, scene })
+}
+
+fn root_of(state: &State<'_, AppState>, repo_id: &RepoId) -> Result<PathBuf, CommandError> {
+    state
+        .registry
+        .lock()
+        .map_err(|_| CommandError::Internal)?
+        .root(repo_id)
+        .ok_or(CommandError::UnknownRepository)
+}
+
+/// Which agent CLIs are installed (runs `<cli> --version`).
+#[tauri::command]
+async fn agent_availability() -> Result<Vec<agents::Availability>, CommandError> {
+    tauri::async_runtime::spawn_blocking(agents::availability)
+        .await
+        .map_err(|_| CommandError::Internal)
+}
+
+/// Start an agent run in an open repository with the user's prompt.
+#[tauri::command]
+fn start_agent_run(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    runs: State<'_, agents::Runs>,
+    repo_id: RepoId,
+    agent: spectra_agents::AgentKind,
+    prompt: String,
+    continue_conversation: bool,
+) -> Result<u64, CommandError> {
+    let root = root_of(&state, &repo_id)?;
+    runs.start(app, repo_id, root, agent, prompt, continue_conversation)
+        .map_err(CommandError::Agent)
+}
+
+/// Run a verification command the user typed, in the repository root.
+/// The result arrives as a `check-ended` event.
+#[tauri::command]
+fn run_check(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    checks: State<'_, checks::Checks>,
+    repo_id: RepoId,
+    command: String,
+) -> Result<u64, CommandError> {
+    let root = root_of(&state, &repo_id)?;
+    checks
+        .start(app, repo_id, root, command)
+        .map_err(CommandError::Check)
+}
+
+/// Switch the main window to or from the compact activity monitor. Native,
+/// so the webview needs no window-sizing or always-on-top permissions.
+#[tauri::command]
+fn set_compact_window(window: tauri::WebviewWindow, compact: bool, always_on_top: bool) {
+    window_geometry::set_compact(&window, compact, always_on_top);
+}
+
+#[tauri::command]
+fn stop_check(checks: State<'_, checks::Checks>, run_id: u64) -> bool {
+    checks.stop(run_id)
+}
+
+#[tauri::command]
+fn stop_agent_run(runs: State<'_, agents::Runs>, run_id: u64) -> bool {
+    runs.stop(run_id)
+}
+
+/// The next run with this agent starts a new conversation.
+#[tauri::command]
+fn new_agent_conversation(
+    runs: State<'_, agents::Runs>,
+    repo_id: RepoId,
+    agent: spectra_agents::AgentKind,
+) {
+    runs.forget_conversation(&repo_id, agent);
+}
+
+/// Repositories opened before (favourites first, then most recent).
+#[tauri::command]
+fn list_library(state: State<'_, AppState>) -> Result<Vec<LibraryItem>, CommandError> {
+    Ok(state
+        .library
+        .lock()
+        .map_err(|_| CommandError::Internal)?
+        .items())
+}
+
+/// Reopen a repository from the library. Only roots that were authorised
+/// natively before can be reached this way.
+#[tauri::command]
+async fn open_library_repository(
+    state: State<'_, AppState>,
+    key: RepoId,
+) -> Result<OpenedRepository, CommandError> {
+    let root = state
+        .library
+        .lock()
+        .map_err(|_| CommandError::Internal)?
+        .root(&key)
+        .ok_or(CommandError::UnknownRepository)?;
+    if !root.is_dir() {
+        return Err(CommandError::Unavailable);
+    }
+    open_root(&state, root).await
+}
+
+#[tauri::command]
+fn set_repository_favorite(
+    state: State<'_, AppState>,
+    key: RepoId,
+    favorite: bool,
+) -> Result<(), CommandError> {
+    let mut lib = state.library.lock().map_err(|_| CommandError::Internal)?;
+    lib.set_favorite(&key, favorite)
+        .then_some(())
+        .ok_or(CommandError::UnknownRepository)
+}
+
+/// Remove a repository from Spectra's list. The folder is not touched.
+#[tauri::command]
+fn forget_repository(state: State<'_, AppState>, key: RepoId) -> Result<(), CommandError> {
+    let mut lib = state.library.lock().map_err(|_| CommandError::Internal)?;
+    lib.forget(&key)
+        .then_some(())
+        .ok_or(CommandError::UnknownRepository)
+}
+
+/// Open another git worktree of an open repository. The path must be one
+/// that `git worktree list` reports for that repository right now.
+#[tauri::command]
+async fn open_worktree(
+    state: State<'_, AppState>,
+    repo_id: RepoId,
+    path: String,
+) -> Result<OpenedRepository, CommandError> {
+    let root = state
+        .registry
+        .lock()
+        .map_err(|_| CommandError::Internal)?
+        .root(&repo_id)
+        .ok_or(CommandError::UnknownRepository)?;
+    let wanted = PathBuf::from(&path);
+    let target = tauri::async_runtime::spawn_blocking(move || {
+        let wanted = wanted.canonicalize().ok()?;
+        spectra_core::git::GitState::read(&root)
+            .worktrees
+            .into_iter()
+            .filter_map(|w| w.path.canonicalize().ok())
+            .find(|p| *p == wanted)
+    })
+    .await
+    .map_err(|_| CommandError::Internal)?
+    .ok_or(CommandError::NotAWorktree)?;
+    open_root(&state, target).await
 }
 
 /// Shows a native folder picker. The chosen folder is the user's explicit
@@ -144,6 +324,41 @@ async fn read_source_file(
     .map_err(|_| CommandError::Internal)?
 }
 
+/// Save an edit the user made in the source view. Refused if the file
+/// changed on disk since `expected_version` (the UI then offers a diff).
+#[tauri::command]
+async fn write_source_file(
+    state: State<'_, AppState>,
+    repo_id: RepoId,
+    path: String,
+    text: String,
+    expected_version: String,
+) -> Result<spectra_core::source::SourceFile, CommandError> {
+    let root = root_of(&state, &repo_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        spectra_core::source::write_source(&root, &path, &text, &expected_version)
+            .map_err(|e| CommandError::Source(e.to_string()))
+    })
+    .await
+    .map_err(|_| CommandError::Internal)?
+}
+
+/// Current content version of a file, for external-change detection.
+#[tauri::command]
+async fn source_file_version(
+    state: State<'_, AppState>,
+    repo_id: RepoId,
+    path: String,
+) -> Result<String, CommandError> {
+    let root = root_of(&state, &repo_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        spectra_core::source::source_version(&root, &path)
+            .map_err(|e| CommandError::Source(e.to_string()))
+    })
+    .await
+    .map_err(|_| CommandError::Internal)?
+}
+
 pub fn run() {
     let initial = std::env::args_os()
         .nth(1)
@@ -154,19 +369,52 @@ pub fn run() {
         .manage(AppState {
             registry: Mutex::new(Registry::default()),
             initial: Mutex::new(initial),
+            library: Mutex::new(Library::default()),
         })
         .invoke_handler(tauri::generate_handler![
             pick_repository,
             initial_repository,
             rescan_repository,
-            read_source_file
+            read_source_file,
+            list_library,
+            open_library_repository,
+            set_repository_favorite,
+            forget_repository,
+            open_worktree,
+            agent_availability,
+            start_agent_run,
+            stop_agent_run,
+            new_agent_conversation,
+            write_source_file,
+            source_file_version,
+            run_check,
+            stop_check,
+            set_compact_window
         ])
+        .manage(agents::Runs::default())
+        .manage(checks::Checks::default())
+        .manage(window_geometry::WindowMemory::default())
+        .on_window_event(window_geometry::on_event)
         .setup(|app| {
+            if let Ok(dir) = app.path().app_config_dir() {
+                if let Ok(mut lib) = app.state::<AppState>().library.lock() {
+                    *lib = Library::load(dir.join("repositories.json"));
+                }
+            }
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.set_title("Spectra");
+                // The window starts hidden; fit it to the monitor's work area
+                // (or restore a still-visible saved placement), then show it.
+                window_geometry::apply(&w);
             }
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running Spectra");
+        .build(tauri::generate_context!())
+        .expect("error while building Spectra")
+        .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                proc::shutdown(&app.state::<agents::Runs>().children);
+                proc::shutdown(&app.state::<checks::Checks>().children);
+            }
+        });
 }

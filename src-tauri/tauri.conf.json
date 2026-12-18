@@ -14,12 +14,16 @@
     "windows": [
       {
         "title": "Spectra",
-        "width": 1440,
-        "height": 900,
-        "minWidth": 960,
-        "minHeight": 600,
+        "width": 1280,
+        "height": 800,
+        "minWidth": 640,
+        "minHeight": 440,
         "backgroundColor": "#080A0E",
-        "decorations": true
+        "decorations": true,
+        "label": "main",
+        "center": true,
+        "visible": false,
+        "resizable": true
       }
     ],
     "security": {
@@ -36,7 +40,7 @@
         "frame-src": "'none'",
         "form-action": "'none'"
       },
-      "freezePrototype": true
+      "freezePrototype": false
     }
   },
   "bundle": {

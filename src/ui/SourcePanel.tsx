@@ -1,10 +1,15 @@
-import Editor, { loader } from '@monaco-editor/react';
+import Editor, { DiffEditor, loader, type OnMount } from '@monaco-editor/react';
 import * as monaco from 'monaco-editor';
 import EditorWorker from 'monaco-editor/editor/editor.worker?worker';
 import CssWorker from 'monaco-editor/language/css/css.worker?worker';
 import HtmlWorker from 'monaco-editor/language/html/html.worker?worker';
 import JsonWorker from 'monaco-editor/language/json/json.worker?worker';
 import TsWorker from 'monaco-editor/language/typescript/ts.worker?worker';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { bridge, type SourceFile } from '../bridge';
+import { useAgents } from '../state/agents';
+import { useDiagnostics } from '../state/diagnostics';
+import { clearDraft, draftKey, getDraft, keepDraft } from '../state/drafts';
 import { useSpectra } from '../state/store';
 import { palette } from '../theme';
 
@@ -59,51 +64,313 @@ function languageFor(path: string): string {
   return LANG[ext] ?? 'plaintext';
 }
 
+const EDITOR_OPTIONS = {
+  minimap: { enabled: false },
+  fontSize: 13,
+  lineHeight: 20,
+  fontFamily: "'JetBrains Mono', 'Cascadia Code', Consolas, monospace",
+  scrollBeyondLastLine: false,
+  renderLineHighlight: 'line' as const,
+  smoothScrolling: true,
+  folding: true,
+  automaticLayout: true,
+  unicodeHighlight: { ambiguousCharacters: true, invisibleCharacters: true },
+};
+
+/** How often an open file is checked for changes made outside Spectra. */
+const POLL_MS = 2000;
+
+type Mode = 'review' | 'edit' | 'diff';
+
 /**
- * Review state of the source view (read-only). Editing, diffs, tabs and
- * language-server intelligence arrive in Phase 6.
+ * One source panel. Review is read-only. Editing is explicit (Edit), saves
+ * only on Save / Ctrl+S, and is refused by the core if the file changed on
+ * disk in the meantime, so an agent's or another editor's change is never
+ * silently overwritten: the user compares, reloads or deliberately overwrites.
  */
-export default function SourcePanel() {
-  const source = useSpectra((s) => s.source);
-  const setSource = useSpectra((s) => s.setSource);
-  if (!source) return null;
-  const f = source.file;
+function SourceEditor({ path, initial, onClose, onKeep }: { path: string; initial: SourceFile; onClose: () => void; onKeep?: () => void }) {
+  const repoId = useSpectra((s) => s.repoId);
+  const humanEdited = useAgents((s) => s.humanEdited);
+  // Unsaved edits survive remounts (moved beside, reopened, other layouts).
+  const key = draftKey(repoId ?? '', path);
+  const [restored] = useState(() => getDraft(key));
+  const [base, setBase] = useState(restored?.base ?? initial); // what is on disk, as last loaded/saved
+  const [draft, setDraft] = useState(restored?.text ?? initial.text);
+  const [mode, setMode] = useState<Mode>(restored ? 'edit' : 'review');
+  const [disk, setDisk] = useState<SourceFile | null>(null); // a newer version found on disk while editing
+  const [compareDisk, setCompareDisk] = useState(false);
+  const [note, setNote] = useState<string | null>(restored ? 'Restored your unsaved changes.' : null);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const dirty = draft !== base.text;
+  useEffect(() => keepDraft(key, base, draft), [key, base, draft]);
+  const closeNow = () => {
+    clearDraft(key);
+    onClose();
+  };
+  const state = useRef({ dirty, base, saving });
+  state.current = { dirty, base, saving };
+
+  // External change detection.
+  useEffect(() => {
+    if (!repoId) return;
+    let alive = true;
+    const tick = async () => {
+      const cur = state.current;
+      if (cur.saving) return;
+      const v = await bridge.sourceVersion(repoId, path).catch(() => null);
+      if (!alive || v === null || v === cur.base.version) return;
+      const fresh = await bridge.readSource(repoId, path).catch(() => null);
+      if (!alive || !fresh) return;
+      if (state.current.dirty) setDisk(fresh);
+      else {
+        setBase(fresh);
+        setDraft(fresh.text);
+        setNote('Updated from disk.');
+      }
+    };
+    const id = window.setInterval(() => void tick(), POLL_MS);
+    return () => {
+      alive = false;
+      window.clearInterval(id);
+    };
+  }, [repoId, path]);
+
+  const save = useCallback(
+    async (expected: string) => {
+      if (!repoId) return;
+      setSaving(true);
+      setError(null);
+      try {
+        const submitted = draft;
+        const saved = await bridge.writeSource(repoId, path, submitted, expected);
+        setBase(saved);
+        // Keystrokes typed while the save was in flight stay as unsaved edits.
+        setDraft((cur) => (cur === submitted ? saved.text : cur));
+        setDisk(null);
+        setCompareDisk(false);
+        setNote('Saved.');
+        humanEdited(path);
+      } catch (e) {
+        const msg = String((e as Error).message ?? e);
+        if (msg.includes('changed on disk')) {
+          const fresh = await bridge.readSource(repoId, path).catch(() => null);
+          if (fresh) setDisk(fresh);
+        } else setError(msg);
+      } finally {
+        setSaving(false);
+      }
+    },
+    [repoId, path, draft, humanEdited],
+  );
+
+  // Destructive choices are confirmed inline: native dialogs are not shown
+  // consistently by every platform's webview.
+  const [ask, setAsk] = useState<{ message: string; label: string; run: () => void } | null>(null);
+  const confirmThen = (message: string, label: string, run: () => void) => (dirty ? setAsk({ message, label, run }) : run());
+
+  const discardNow = () => {
+    setDraft(base.text);
+    setMode('review');
+    setDisk(null);
+    setCompareDisk(false);
+  };
+
+  const discard = () => confirmThen(`Discard your unsaved changes to ${path}?`, 'Discard changes', discardNow);
+
+  const reloadNow = () => {
+    if (!disk) return;
+    setBase(disk);
+    setDraft(disk.text);
+    setDisk(null);
+    setCompareDisk(false);
+  };
+  const reloadFromDisk = () => confirmThen('Replace your unsaved changes with the version on disk?', 'Reload from disk', reloadNow);
+
+  // The editor registers Ctrl+S once, at mount: route it through a ref so it
+  // always saves the current draft, never the text from the first render.
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  // Show a location chosen in the problems list (path, line and column).
+  const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
+  const revealed = useRef(0);
+  const highlight = useRef<monaco.editor.IEditorDecorationsCollection | null>(null);
+  const reveal = useDiagnostics((s) => s.reveal);
+  const applyReveal = useCallback(() => {
+    const ed = editorRef.current;
+    const r = useDiagnostics.getState().reveal;
+    if (!ed || !r || r.path !== path || r.seq === revealed.current) return;
+    revealed.current = r.seq;
+    ed.revealLineInCenter(r.line);
+    ed.setPosition({ lineNumber: r.line, column: r.column });
+    highlight.current?.clear();
+    highlight.current = ed.createDecorationsCollection([
+      {
+        range: new monaco.Range(r.line, 1, r.line, 1),
+        options: { isWholeLine: true, className: 'source-reveal-line', linesDecorationsClassName: 'source-reveal-glyph' },
+      },
+    ]);
+  }, [path]);
+  useEffect(applyReveal, [reveal, applyReveal]);
+
+  const onMount: OnMount = (editor, m) => {
+    editorRef.current = editor;
+    editor.onDidDispose(() => {
+      if (editorRef.current === editor) editorRef.current = null;
+    });
+    applyReveal();
+    editor.addCommand(m.KeyMod.CtrlCmd | m.KeyCode.KeyS, () => {
+      const cur = state.current;
+      if (cur.dirty && !cur.saving) void saveRef.current(cur.base.version);
+    });
+  };
+
+  useEffect(() => {
+    if (!note) return;
+    const id = window.setTimeout(() => setNote(null), 2500);
+    return () => window.clearTimeout(id);
+  }, [note]);
+
+  const canEdit = base.editable && bridge.canWrite;
+  const editReason = !bridge.canWrite
+    ? 'Saving needs the Spectra desktop app'
+    : !base.editable
+      ? 'This file cannot be edited here (binary, over 2 MB, not UTF-8, a symbolic link or inside .git)'
+      : 'Edit this file';
+
   return (
-    <section className="source" aria-label={`Source of ${source.path}`}>
+    <section className={`source${dirty ? ' is-dirty' : ''}`} aria-label={`Source of ${path}`}>
       <header className="source__head">
-        <span className="mode-pill" title="Read-only review. Editing arrives with the Monaco editing milestone.">Review</span>
-        <span className="mono source__path">{source.path}</span>
-        {f?.truncated && <span className="badge badge--modified">truncated at 2 MB</span>}
-        <button className="icon-btn" onClick={() => setSource(null)} aria-label="Close source view">
+        <span className={`mode-pill${mode !== 'review' ? ' mode-pill--edit' : ''}`}>{mode === 'review' ? 'Review' : mode === 'edit' ? 'Editing' : 'Changes'}</span>
+        <span className="mono source__path" title={path}>
+          {path}
+          {dirty ? ' •' : ''}
+        </span>
+        {base.truncated && <span className="badge badge--modified">truncated at 2 MB</span>}
+        {mode === 'review' ? (
+          <button className="btn btn--ghost" onClick={() => setMode('edit')} disabled={!canEdit} title={editReason}>
+            Edit
+          </button>
+        ) : (
+          <>
+            <button className="btn btn--ghost" onClick={() => setMode(mode === 'diff' ? 'edit' : 'diff')} disabled={!dirty && mode !== 'diff'}>
+              {mode === 'diff' ? 'Back to editing' : 'Review changes'}
+            </button>
+            <button className="btn btn--ghost" onClick={discard}>
+              Discard
+            </button>
+            <button className="btn btn--primary" onClick={() => void save(base.version)} disabled={!dirty || saving}>
+              {saving ? 'Saving…' : 'Save'}
+            </button>
+          </>
+        )}
+        {onKeep && (
+          <button className="icon-btn" onClick={onKeep} aria-label="Keep this file open beside the next one" title="Keep open beside the next file">
+            ⫽
+          </button>
+        )}
+        <button
+          className="icon-btn"
+          onClick={() => confirmThen(`Close ${path} and discard unsaved changes?`, 'Close and discard', closeNow)}
+          aria-label={`Close ${path}`}
+        >
           ×
         </button>
       </header>
-      <div className="source__body">
-        {source.loading && <div className="source__msg">Loading…</div>}
-        {source.error && <div className="source__msg source__msg--error">{source.error}</div>}
-        {f && f.binary && <div className="source__msg">Binary file — not displayed.</div>}
-        {f && !f.binary && (
-          <Editor
-            value={f.text}
-            language={languageFor(f.path)}
-            theme="spectra-obsidian"
-            options={{
-              readOnly: true,
-              domReadOnly: true,
-              minimap: { enabled: false },
-              fontSize: 13,
-              lineHeight: 20,
-              fontFamily: "'JetBrains Mono', 'Cascadia Code', Consolas, monospace",
-              scrollBeyondLastLine: false,
-              renderLineHighlight: 'line',
-              smoothScrolling: true,
-              folding: true,
-              automaticLayout: true,
-              unicodeHighlight: { ambiguousCharacters: true, invisibleCharacters: true },
+      {disk && (
+        <div className="source__banner" role="alert">
+          <span>This file changed on disk while you were editing.</span>
+          <button className="btn btn--ghost" onClick={() => setCompareDisk((c) => !c)}>
+            {compareDisk ? 'Hide comparison' : 'Compare'}
+          </button>
+          <button className="btn btn--ghost" onClick={reloadFromDisk}>
+            Reload from disk
+          </button>
+          <button className="btn btn--ghost" onClick={() => setAsk({ message: 'Overwrite the version on disk with your edits?', label: 'Overwrite', run: () => void save(disk.version) })}>
+            Overwrite with mine
+          </button>
+        </div>
+      )}
+      {ask && (
+        <div className="source__banner source__banner--confirm" role="alertdialog" aria-label={ask.message}>
+          <span>{ask.message}</span>
+          <button
+            className="btn btn--primary"
+            onClick={() => {
+              setAsk(null);
+              ask.run();
             }}
+          >
+            {ask.label}
+          </button>
+          <button className="btn btn--ghost" onClick={() => setAsk(null)} autoFocus>
+            Cancel
+          </button>
+        </div>
+      )}
+      {(note || error) && <div className={`source__note${error ? ' source__note--error' : ''}`}>{error ?? note}</div>}
+      <div className="source__body">
+        {base.binary ? (
+          <div className="source__msg">Binary file — not displayed.</div>
+        ) : compareDisk && disk ? (
+          <DiffEditor
+            original={disk.text}
+            modified={draft}
+            language={languageFor(path)}
+            theme="spectra-obsidian"
+            options={{ ...EDITOR_OPTIONS, readOnly: true, renderSideBySide: false }}
+          />
+        ) : mode === 'diff' ? (
+          <DiffEditor
+            original={base.text}
+            modified={draft}
+            language={languageFor(path)}
+            theme="spectra-obsidian"
+            options={{ ...EDITOR_OPTIONS, readOnly: true, renderSideBySide: false }}
+          />
+        ) : (
+          <Editor
+            value={draft}
+            language={languageFor(path)}
+            theme="spectra-obsidian"
+            onMount={onMount}
+            onChange={(v) => mode === 'edit' && setDraft(v ?? '')}
+            options={{ ...EDITOR_OPTIONS, readOnly: mode !== 'edit', domReadOnly: mode !== 'edit' }}
           />
         )}
       </div>
     </section>
+  );
+}
+
+/** The active source view plus any files kept open beside it, at equal widths. */
+export default function SourcePanel() {
+  const source = useSpectra((s) => s.source);
+  const beside = useSpectra((s) => s.beside);
+  const setSource = useSpectra((s) => s.setSource);
+  const keepBeside = useSpectra((s) => s.keepBeside);
+  const closeBeside = useSpectra((s) => s.closeBeside);
+  if (!source && beside.length === 0) return null;
+  return (
+    <div className="source-grid" style={{ gridTemplateColumns: `repeat(${beside.length + (source ? 1 : 0)}, minmax(0, 1fr))` }}>
+      {beside.map((b) => (
+        <SourceEditor key={`${b.repoId}:${b.path}`} path={b.path} initial={b.file!} onClose={() => closeBeside(b.path)} />
+      ))}
+      {source && (
+        <div className="source-slot">
+          {source.loading && <div className="source__msg">Loading…</div>}
+          {source.error && <div className="source__msg source__msg--error">{source.error}</div>}
+          {source.file && (
+            <SourceEditor
+              key={`${source.repoId}:${source.path}:${source.requestId}`}
+              path={source.path}
+              initial={source.file}
+              onClose={() => setSource(null)}
+              onKeep={beside.some((b) => b.path === source.path) ? undefined : keepBeside}
+            />
+          )}
+        </div>
+      )}
+    </div>
   );
 }

@@ -5,7 +5,9 @@
  * constant (aRadius), satisfying the "fixed physical size" requirement.
  * aReveal animates ignition/dissolution when semantic zoom changes what is
  * shown. aHeat (0..1) blends in radiant amber when an agent is active on the
- * star; it is zero until real agent events drive it (Phase 4).
+ * star; it is zero until real events drive it. aEmphasis (0..1) is contextual
+ * prominence (focus trail, Focus mode). aState marks problems: 1 warning,
+ * 2 error, 3 resolved — tinting the light, never changing the star's size.
  */
 export const starVertex = /* glsl */ `
   attribute float aRadius;
@@ -14,7 +16,11 @@ export const starVertex = /* glsl */ `
   attribute float aReveal;
   attribute float aHeat;
   attribute float aTier;
+  attribute float aEmphasis;
+  attribute float aState;
   uniform float uStarScale;
+  varying float vEmphasis;
+  varying float vState;
   varying vec3 vNormal;
   varying vec3 vView;
   varying float vPhase;
@@ -33,6 +39,7 @@ export const starVertex = /* glsl */ `
     vNormal = normalize(normalMatrix * position);
     vView = normalize(-mv.xyz);
     vPhase = aPhase; vPeriod = aPeriod; vReveal = aReveal; vHeat = aHeat; vTier = aTier;
+    vEmphasis = aEmphasis; vState = aState;
     vDepth = -mv.z;
     gl_Position = projectionMatrix * mv;
     // Hidden stars are culled before rasterisation.
@@ -45,6 +52,14 @@ export const starFragment = /* glsl */ `
   uniform float uPulse;      // 0 disables pulsation (reduced motion / paused)
   uniform vec3 uAmber;
   uniform float uFar;
+  uniform vec3 uWarning;
+  uniform vec3 uError;
+  uniform vec3 uVerified;
+  vec3 stateColor(float s) {
+    return s < 1.5 ? uWarning : s < 2.5 ? uError : uVerified;
+  }
+  varying float vEmphasis;
+  varying float vState;
   varying vec3 vNormal;
   varying vec3 vView;
   varying float vPhase;
@@ -67,7 +82,9 @@ export const starFragment = /* glsl */ `
     vec3 hot = vec3(1.0, 0.99, 0.97);
     vec3 cool = vec3(0.86, 0.85, 0.84);
     vec3 col = mix(cool, hot, core);
-    col = mix(col, uAmber, vHeat * 0.85) * body * pulse;
+    col = mix(col, uAmber, vHeat * 0.85);
+    if (vState > 0.5) col = mix(col, stateColor(vState), 0.7);
+    col *= body * pulse * mix(0.4, 1.0, vEmphasis);
     // Atmospheric depth: distant stars recede gently.
     float fade = mix(1.0, 0.55, smoothstep(uFar * 0.15, uFar, vDepth));
     gl_FragColor = vec4(col * fade, vReveal * edge);
@@ -81,7 +98,11 @@ export const haloVertex = /* glsl */ `
   attribute float aPeriod;
   attribute float aReveal;
   attribute float aHeat;
+  attribute float aEmphasis;
+  attribute float aState;
   uniform float uStarScale;
+  varying float vEmphasis;
+  varying float vState;
   varying vec2 vUv;
   varying float vPhase;
   varying float vPeriod;
@@ -94,6 +115,7 @@ export const haloVertex = /* glsl */ `
     center.xy += position.xy * size;
     vUv = position.xy;
     vPhase = aPhase; vPeriod = aPeriod; vReveal = aReveal; vHeat = aHeat;
+    vEmphasis = aEmphasis; vState = aState;
     vDepth = -center.z;
     gl_Position = projectionMatrix * center;
     if (aReveal < 0.005) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -106,6 +128,14 @@ export const haloFragment = /* glsl */ `
   uniform float uGlow;
   uniform vec3 uAmber;
   uniform float uFar;
+  uniform vec3 uWarning;
+  uniform vec3 uError;
+  uniform vec3 uVerified;
+  vec3 stateColor(float s) {
+    return s < 1.5 ? uWarning : s < 2.5 ? uError : uVerified;
+  }
+  varying float vEmphasis;
+  varying float vState;
   varying vec2 vUv;
   varying float vPhase;
   varying float vPeriod;
@@ -120,6 +150,8 @@ export const haloFragment = /* glsl */ `
     float wave = sin(6.2831853 * uTime / vPeriod + vPhase);
     float pulse = 1.0 + uPulse * 0.3 * wave;
     vec3 col = mix(vec3(1.0, 0.97, 0.92), uAmber, vHeat);
+    if (vState > 0.5) col = mix(col, stateColor(vState), 0.8);
+    g *= mix(0.3, 1.0, vEmphasis);
     float fade = mix(1.0, 0.35, smoothstep(uFar * 0.15, uFar, vDepth));
     gl_FragColor = vec4(col * g * pulse * uGlow * vReveal * fade, 1.0);
   }

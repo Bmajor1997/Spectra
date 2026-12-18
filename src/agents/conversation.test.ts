@@ -1,0 +1,71 @@
+import { describe, expect, it } from 'vitest';
+import type { AgentEventKind, RunEvent } from '../bridge/types';
+import { Conversation } from './conversation';
+
+const ev = (kind: AgentEventKind, relPath: string | null = null, agent: 'claude-code' | 'codex' = 'claude-code'): RunEvent => ({
+  runId: 1,
+  repoId: 'r',
+  relPath,
+  event: { agent, sessionId: 's', provenance: 'verified', receivedAt: 1, kind },
+});
+
+describe('unified conversation', () => {
+  it('interleaves the prompt with what the agent reported, and lights the touched star', () => {
+    const c = new Conversation();
+    c.prompt(1, 'r', 'claude-code', 'Fix the bug');
+    c.apply(ev({ type: 'agentMessage', text: 'Looking.' }));
+    c.apply(ev({ type: 'toolStarted', tool: 'Edit', toolUseId: 't1' }));
+    const fx = c.apply(ev({ type: 'fileTouched', path: '/r/src/a.ts', op: 'edit' }, 'src/a.ts'));
+    expect(fx).toEqual([{ path: 'src/a.ts', activity: 'touch', actor: 'claude', comet: true }]);
+    expect(c.entries.map((e) => [e.speaker, e.kind])).toEqual([
+      ['human', 'prompt'],
+      ['claude-code', 'message'],
+      ['claude-code', 'tool'],
+      ['claude-code', 'file'],
+    ]);
+    expect(c.running()).toHaveLength(1);
+  });
+
+  it('a failed edit marks its file with an error; a later success resolves it', () => {
+    const c = new Conversation();
+    c.apply(ev({ type: 'toolStarted', tool: 'Edit', toolUseId: 't1' }));
+    c.apply(ev({ type: 'fileTouched', path: 'src/a.ts', op: 'edit' }, 'src/a.ts'));
+    expect(c.apply(ev({ type: 'toolCompleted', tool: 'Edit', toolUseId: 't1', ok: false }))).toEqual([
+      { path: 'src/a.ts', activity: 'error', actor: 'claude', comet: false, tool: 'Edit' },
+    ]);
+    c.apply(ev({ type: 'toolStarted', tool: 'Read', toolUseId: 'read' }));
+    c.apply(ev({ type: 'fileTouched', path: 'src/a.ts', op: 'read' }, 'src/a.ts'));
+    expect(c.apply(ev({ type: 'toolCompleted', tool: 'Read', toolUseId: 'read', ok: true }))).toEqual([]);
+    c.apply(ev({ type: 'toolStarted', tool: 'Edit', toolUseId: 't2' }));
+    c.apply(ev({ type: 'fileTouched', path: 'src/a.ts', op: 'edit' }, 'src/a.ts'));
+    expect(c.apply(ev({ type: 'toolCompleted', tool: 'Edit', toolUseId: 't2', ok: true }))[0].activity).toBe('resolved');
+  });
+
+  it('files outside the repository produce no visual effect', () => {
+    const c = new Conversation();
+    expect(c.apply(ev({ type: 'fileTouched', path: '/etc/hosts', op: 'read' }, null, 'codex'))).toEqual([]);
+    expect(c.entries[0].path).toBeUndefined();
+  });
+
+  it('records how a run ended', () => {
+    const c = new Conversation();
+    c.prompt(1, 'r', 'codex', 'Go');
+    c.end({ runId: 1, repoId: 'r', agent: 'codex', ok: false, detail: 'not signed in' });
+    expect(c.runs.get(1)?.status).toBe('failed');
+    expect(c.entries.at(-1)?.text).toBe('not signed in');
+    c.prompt(2, 'r', 'codex', 'Again');
+    c.end({ runId: 2, repoId: 'r', agent: 'codex', ok: false, detail: null }, true);
+    expect(c.runs.get(2)?.status).toBe('stopped');
+    expect(c.running()).toEqual([]);
+  });
+
+  it('keeps an end that arrives before the run is registered', () => {
+    const c = new Conversation();
+    c.end({ runId: 3, repoId: 'r', agent: 'codex', ok: false, detail: 'not signed in' });
+    expect(c.entries).toEqual([]);
+    c.prompt(3, 'r', 'codex', 'Go');
+    expect(c.runs.get(3)?.status).toBe('failed');
+    expect(c.running()).toEqual([]);
+    expect(c.entries.map((e) => e.kind)).toEqual(['prompt', 'error']);
+  });
+});

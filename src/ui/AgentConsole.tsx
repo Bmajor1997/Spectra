@@ -1,0 +1,214 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { bridge, type AgentKind } from '../bridge';
+import { AGENT_NAME, type Entry } from '../agents/conversation';
+import { useAgents } from '../state/agents';
+import { useSpectra } from '../state/store';
+
+const AGENTS: AgentKind[] = ['claude-code', 'codex'];
+const SPEAKER: Record<Entry['speaker'], string> = { human: 'You', 'claude-code': 'Claude Code', codex: 'Codex' };
+
+/**
+ * Unified agent communication: one transcript per repository, a composer that
+ * addresses Claude Code or Codex, and the integration status of each. Runs
+ * use the agents' own CLIs and permission settings; Spectra adds none.
+ */
+export function AgentConsole() {
+  const open = useAgents((s) => s.consoleOpen);
+  const setOpen = useAgents((s) => s.setConsole);
+  const agent = useAgents((s) => s.agent);
+  const setAgent = useAgents((s) => s.setAgent);
+  const draft = useAgents((s) => s.draft);
+  const setDraft = useAgents((s) => s.setDraft);
+  const send = useAgents((s) => s.send);
+  const stop = useAgents((s) => s.stop);
+  const newConversation = useAgents((s) => s.newConversation);
+  const availability = useAgents((s) => s.availability);
+  const refresh = useAgents((s) => s.refreshAvailability);
+  useAgents((s) => s.version); // re-render on transcript changes
+  const repoId = useSpectra((s) => s.repoId);
+  const model = useSpectra((s) => s.model);
+  const focusNode = useSpectra((s) => s.focusNode);
+  const select = useSpectra((s) => s.select);
+  const [cont, setCont] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const list = useRef<HTMLOListElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (open && availability === null) void refresh();
+  }, [open, availability, refresh]);
+
+  // Focus the composer with the caret after any prefilled text (e.g. from "Ask Claude Code").
+  const prefill = useAgents((s) => s.draftSeq);
+  useEffect(() => {
+    const el = input.current;
+    if (!open || !el) return;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+  }, [open, prefill]);
+
+  const conversation = repoId ? useAgents.getState().conversation(repoId) : null;
+  const entries = conversation?.entries ?? [];
+  const running = conversation?.running() ?? [];
+  const status = useMemo(() => new Map(availability?.map((a) => [a.agent, a]) ?? []), [availability]);
+  const current = status.get(agent);
+
+  useEffect(() => {
+    list.current?.scrollTo({ top: list.current.scrollHeight });
+  }, [entries.length, open]);
+
+  if (!open) return null;
+
+  const submit = async () => {
+    if (!draft.trim() || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await send(agent, draft, cont);
+      const latest = useAgents.getState();
+      if (latest.draft === draft && latest.agent === agent && latest.draftSeq === prefill && useSpectra.getState().repoId === repoId) {
+        setDraft('');
+      }
+    } catch (e) {
+      setError(String((e as Error).message ?? e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const show = (path: string) => {
+    const i = model?.byPath.get(path);
+    if (i === undefined) return;
+    select(i);
+    focusNode(i);
+  };
+
+  return (
+    <section className="console" aria-label="Agent console">
+      <header className="console__head">
+        <h2 className="panel__title panel__title--small">Agents</h2>
+        <div className="segmented" role="radiogroup" aria-label="Address">
+          {AGENTS.map((a) => (
+            <button
+              key={a}
+              role="radio"
+              aria-checked={agent === a}
+              className={`segmented__btn agent-pick agent-pick--${a}${agent === a ? ' is-on' : ''}`}
+              onClick={() => setAgent(a)}
+            >
+              <span className="agent-dot" aria-hidden="true" /> {AGENT_NAME[a]}
+            </button>
+          ))}
+        </div>
+        <span className="spacer" />
+        <button className="btn btn--ghost" onClick={() => void newConversation(agent)} disabled={!bridge.canRunAgents || !repoId}>
+          New conversation
+        </button>
+        <button className="icon-btn" onClick={() => setOpen(false)} aria-label="Close agent console">
+          ×
+        </button>
+      </header>
+
+      <details className="console__integrations">
+        <summary>
+          Integrations ·{' '}
+          {AGENTS.map((a) => (
+            <span key={a} className="muted">
+              {AGENT_NAME[a]}: {!bridge.canRunAgents ? 'desktop only' : availability === null ? '…' : status.get(a)?.found ? status.get(a)?.version || 'installed' : 'not found'}
+              {a === 'claude-code' ? ' · ' : ''}
+            </span>
+          ))}
+        </summary>
+        <ul className="console__facts">
+          <li>
+            <b>Claude Code</b> runs as <code>claude -p --output-format stream-json</code>; <b>Codex</b> as <code>codex exec --experimental-json</code>, in the open repository.
+          </li>
+          <li>Each agent uses its own sign-in and your own permission, approval and sandbox settings. Spectra passes no overrides.</li>
+          <li>Spectra shows what the agent reports doing (messages, tools, files, commands). It does not show model reasoning.</li>
+          <li>Sessions started outside Spectra are not shown yet.</li>
+        </ul>
+        {bridge.canRunAgents && (
+          <button className="btn btn--ghost" onClick={() => void refresh()}>
+            Check again
+          </button>
+        )}
+      </details>
+
+      <ol className="console__log" ref={list} aria-live="polite">
+        {entries.length === 0 && (
+          <li className="console__empty">
+            {bridge.canRunAgents
+              ? 'Ask Claude Code or Codex about this repository. Their activity appears here and in space.'
+              : 'Agent runs need the Spectra desktop app.'}
+          </li>
+        )}
+        {entries.map((e) => (
+          <li key={e.id} className={`entry entry--${e.kind} entry--${e.speaker}${e.ok === false ? ' is-bad' : ''}`}>
+            <span className="entry__who">{SPEAKER[e.speaker]}</span>
+            {e.path ? (
+              <button className="entry__text entry__link" onClick={() => show(e.path!)} title="Show in space">
+                {e.text}
+              </button>
+            ) : (
+              <span className="entry__text">{e.text}</span>
+            )}
+          </li>
+        ))}
+      </ol>
+
+      {running.map((r) => (
+        <div key={r.runId} className="console__running">
+          <span className={`agent-dot agent-dot--${r.agent} is-live`} aria-hidden="true" />
+          {AGENT_NAME[r.agent]} is working…
+          <button className="btn btn--ghost" onClick={() => void stop(r.runId)}>
+            Stop
+          </button>
+        </div>
+      ))}
+
+      <form
+        className="console__compose"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit();
+        }}
+      >
+        <textarea
+          ref={input}
+          value={draft}
+          rows={3}
+          maxLength={32000}
+          placeholder={`Message ${AGENT_NAME[agent]}…  (Ctrl+Enter to send)`}
+          aria-label={`Message ${AGENT_NAME[agent]}`}
+          disabled={!bridge.canRunAgents || !repoId}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+              e.preventDefault();
+              void submit();
+            }
+          }}
+        />
+        <div className="console__actions">
+          <label className="field">
+            <input type="checkbox" checked={cont} onChange={(e) => setCont(e.target.checked)} /> Continue conversation
+          </label>
+          {error && (
+            <span className="console__error" role="alert">
+              {error}
+            </span>
+          )}
+          <span className="spacer" />
+          <button
+            className="btn btn--primary"
+            type="submit"
+            disabled={!bridge.canRunAgents || !repoId || !draft.trim() || busy || (availability !== null && !current?.found)}
+          >
+            Send to {AGENT_NAME[agent]}
+          </button>
+        </div>
+      </form>
+    </section>
+  );
+}

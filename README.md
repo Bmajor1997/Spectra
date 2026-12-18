@@ -11,9 +11,11 @@ developers watch, steer, review and debug the work of Claude Code, Codex and the
 
 ## Status
 
-Foundation milestone (Phases 1–2): desktop shell, security boundaries, real repository indexing,
-deterministic 3D layout, stars, silk, semantic-zoom navigation, search and read-only source review,
-plus verified-schema parsers for Claude Code hooks and Codex JSONL events.
+Core product milestone: desktop shell, security boundaries, real repository indexing,
+deterministic 3D layout, stars and silk with semantic zoom and visualization modes, a repository
+switcher with worktrees, conflict-safe source editing, Claude Code and Codex runs through their
+official CLIs with comets and a unified agent console, diagnostics with spatial navigation, and
+Ambient / Workspace / Focus / Compact operating modes.
 See [`docs/FEATURE_STATUS.md`](docs/FEATURE_STATUS.md) for exactly what works and how it was verified.
 
 ## Documentation
@@ -22,6 +24,7 @@ See [`docs/FEATURE_STATUS.md`](docs/FEATURE_STATUS.md) for exactly what works an
 * [Integrations](docs/INTEGRATIONS.md)
 * [Security](docs/SECURITY.md)
 * [Development](docs/DEVELOPMENT.md)
+* [Benchmarks](docs/BENCHMARKS.md)
 * [CI/CD coordination](docs/COORDINATION.md)
 
 ## Future endeavor — Spectra Teams

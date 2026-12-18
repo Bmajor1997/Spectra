@@ -1,34 +1,50 @@
-import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
-import { bridge, type RepoChoice } from './bridge';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { bridge, type LibraryItem, type OpenedRepository } from './bridge';
 import { Viewport } from './render/Viewport';
 import { useSpectra } from './state/store';
+import { ErrorBoundary } from './ui/ErrorBoundary';
+import { gridTemplate, LIMITS, resolveColumns } from './ui/layout';
+import { Splitter } from './ui/Splitter';
 import { Inspector } from './ui/Inspector';
+import { connectAgentEvents, useAgents } from './state/agents';
+import { AgentConsole } from './ui/AgentConsole';
+import { Problems } from './ui/Problems';
+import { connectDiagnostics, useDiagnostics } from './state/diagnostics';
+import { ModeSwitch } from './ui/ModeSwitch';
+import { OperatingSwitch } from './ui/OperatingSwitch';
+import { surfaces } from './ui/operating';
+import { Ticker } from './ui/Ticker';
 import { Settings } from './ui/Settings';
 import { TopBar } from './ui/TopBar';
 
 const SourcePanel = lazy(() => import('./ui/SourcePanel'));
 
-function Welcome({ onOpen, error, choices, onChoose }: { onOpen: () => void; error: string | null; choices: RepoChoice[]; onChoose: (id: string) => void }) {
+function Welcome({ onOpen, error, library, onChoose }: { onOpen: () => void; error: string | null; library: LibraryItem[]; onChoose: (key: string) => void }) {
   return (
     <main className="welcome">
       <div className="welcome__mark" aria-hidden="true" />
       <h1>Spectra</h1>
       <p className="welcome__tag">Intelligence in motion.</p>
-      {bridge.kind === 'tauri' && (
+      {bridge.canPick && (
         <button className="btn btn--primary" onClick={onOpen}>
           Open repository…
         </button>
       )}
-      {choices.length > 0 && (
-        <ul className="welcome__list">
-          {choices.map((c) => (
-            <li key={c.id}>
-              <button className="btn" onClick={() => onChoose(c.id)}>
-                {c.name}
-              </button>
-            </li>
-          ))}
-        </ul>
+      {library.length > 0 && (
+        <>
+          <h2 className="welcome__heading">Recent repositories</h2>
+          <ul className="welcome__list">
+            {library.map((c) => (
+              <li key={c.key}>
+                <button className="btn welcome__repo" disabled={!c.available} onClick={() => onChoose(c.key)} title={c.path}>
+                  {c.favorite && <span aria-label="favorite">★ </span>}
+                  {c.name}
+                  <span className="mono welcome__path">{c.available ? c.path : 'folder not found'}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
       {error && <p className="error" role="alert">{error}</p>}
     </main>
@@ -41,20 +57,70 @@ export default function App() {
   const loading = useSpectra((s) => s.loading);
   const error = useSpectra((s) => s.error);
   const source = useSpectra((s) => s.source);
+  const beside = useSpectra((s) => s.beside);
   const st = useSpectra.getState;
   const [fps, setFps] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [choices, setChoices] = useState<RepoChoice[]>([]);
+  const [library, setLibrary] = useState<LibraryItem[]>([]);
+  const panels = useSpectra((s) => s.prefs.panels);
+  const setPrefs = useSpectra((s) => s.setPrefs);
+  const workspaceRef = useRef<HTMLDivElement>(null);
+  const [workspaceWidth, setWorkspaceWidth] = useState(() => window.innerWidth);
+  const [inspectorOverlay, setInspectorOverlay] = useState(false);
+  const consoleOpen = useAgents((s) => s.consoleOpen);
+  const setConsole = useAgents((s) => s.setConsole);
+  const runningAgents = useAgents((s) => (s.version, repoId ? s.conversation(repoId).running().length : 0));
 
-  const run = useCallback(
-    (p: Promise<import('./bridge').OpenedRepository | null>) => st().openRepository(p),
-    [st],
+  // Agent run events (desktop only) drive the transcript, activity and comets.
+  useEffect(() => connectAgentEvents(), []);
+  // Check results and git conflicts drive the problems list and star states.
+  useEffect(() => connectDiagnostics(), []);
+  const problemsOpen = useDiagnostics((s) => s.panelOpen);
+  const setProblems = useDiagnostics((s) => s.setPanel);
+  const problemCounts = useDiagnostics((s) => {
+    const list = s.forRepo(repoId);
+    return `${list.filter((p) => p.severity === 'error').length}/${list.filter((p) => p.severity === 'warning').length}`;
+  });
+  const checking = useDiagnostics((s) => (repoId ? (s.runs.get(repoId) ?? []).some((r) => r.result === null) : false));
+  // Operating mode: which surfaces show. Hidden ones stay mounted.
+  const operating = useSpectra((s) => s.prefs.operating);
+  const alwaysOnTop = useSpectra((s) => s.prefs.alwaysOnTop);
+  const surf = surfaces(operating);
+  useEffect(() => {
+    void bridge.setCompactWindow(operating === 'compact', alwaysOnTop).catch(() => {});
+  }, [operating, alwaysOnTop]);
+  const previousOp = useRef(operating);
+  useEffect(() => {
+    // Entering Focus brings agents and diagnostics forward (once; the user can close them).
+    if (operating === 'focus' && previousOp.current !== 'focus') {
+      setConsole(true);
+      setProblems(true);
+    }
+    previousOp.current = operating;
+  }, [operating, setConsole, setProblems]);
+  const setPanels = useCallback(
+    (p: Partial<typeof panels>) => setPrefs({ panels: { ...st().prefs.panels, ...p } }),
+    [setPrefs, st],
   );
 
+  // Track the workspace width so columns can be resolved to fit the window.
   useEffect(() => {
-    bridge.listRepositories().then(setChoices).catch(() => {});
+    const el = workspaceRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setWorkspaceWidth(e.contentRect.width));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [model]);
+
+  const run = useCallback((p: Promise<OpenedRepository | null>) => st().openRepository(p), [st]);
+
+  useEffect(() => {
     run(bridge.openInitial());
   }, [run]);
+  // The welcome screen lists the library; refresh it whenever it is shown.
+  useEffect(() => {
+    if (!model) bridge.listLibrary().then(setLibrary).catch(() => {});
+  }, [model]);
 
   const openSource = useCallback(
     (index: number) => st().openSource(index, (repoId, path) => bridge.readSource(repoId, path)),
@@ -78,6 +144,7 @@ export default function App() {
       const typing = (e.target as HTMLElement)?.closest('input, textarea, select, .monaco-editor');
       if (e.altKey && e.key === 'ArrowLeft') return e.preventDefault(), s.back();
       if (e.altKey && e.key === 'ArrowRight') return e.preventDefault(), s.forward();
+      if (e.key === 'F8') return e.preventDefault(), useDiagnostics.getState().step(e.shiftKey ? -1 : 1);
       if (typing) return;
       const m = s.model;
       const cur = s.selected ?? s.focus;
@@ -126,55 +193,123 @@ export default function App() {
       <Welcome
         onOpen={() => run(bridge.pickRepository())}
         error={error}
-        choices={choices}
-        onChoose={(id) => run(bridge.openById(id))}
+        library={library}
+        onChoose={(key) => run(bridge.openLibrary(key))}
       />
     );
   }
 
   const { stats } = model.scene;
+  // Each open file gets the preferred source width; the resolver shrinks them together if needed.
+  const sourcePanels = beside.length + (source ? 1 : 0);
+  const columns = resolveColumns(
+    workspaceWidth,
+    { ...panels, inspectorCollapsed: panels.inspectorCollapsed || !surf.inspector, sourceWidth: panels.sourceWidth * Math.max(1, sourcePanels) },
+    sourcePanels > 0 && surf.source,
+  );
+  const showSource = sourcePanels > 0 && columns.source > 0;
+  const inspectorHidden = columns.inspector === 0;
+  const toggleInspector = () => {
+    if (columns.inspectorAutoHidden) setInspectorOverlay((v) => !v);
+    else {
+      setInspectorOverlay(false);
+      setPanels({ inspectorCollapsed: !panels.inspectorCollapsed });
+    }
+  };
+  const inspector = (
+    <ErrorBoundary region="inspector" resetKey={repoId}>
+      <Inspector onOpenSource={openSource} />
+    </ErrorBoundary>
+  );
   return (
-    <div className={`app${st().prefs.highContrast ? ' app--hc' : ''}`}>
-      <TopBar onOpen={() => run(bridge.pickRepository())} canPick={bridge.kind === 'tauri'} />
-      <div className={`workspace${source ? ' workspace--source' : ''}`}>
-        <div className="stage">
-          <Viewport key={repoId} model={model} onFps={setFps} />
+    <div className={`app app--op-${operating}${st().prefs.highContrast ? ' app--hc' : ''}`}>
+      <TopBar
+        tools={surf.topbarTools}
+        onOpenRepository={run}
+        inspectorOpen={!inspectorHidden || inspectorOverlay}
+        onToggleInspector={toggleInspector}
+      />
+      <div ref={workspaceRef} className="workspace" style={{ gridTemplateColumns: gridTemplate(columns) }}>
+        <div className={`stage${surf.overlays ? '' : ' stage--bare'}${consoleOpen && problemsOpen ? ' stage--both' : ''}`}>
+          <ErrorBoundary region="3D view" resetKey={repoId}>
+            <Viewport key={repoId} model={model} onFps={setFps} />
+          </ErrorBoundary>
           {loading && <div className="stage__loading">Indexing…</div>}
           {error && <p className="error stage__error" role="alert">{error}</p>}
+          <ErrorBoundary region="agent console" onClose={() => setConsole(false)}>
+            <AgentConsole />
+          </ErrorBoundary>
+          <ErrorBoundary region="problems" onClose={() => setProblems(false)}>
+            <Problems />
+          </ErrorBoundary>
+          {surf.ticker && <Ticker />}
         </div>
-        {source && (
-          <Suspense fallback={<div className="source" />}>
-            <SourcePanel />
-          </Suspense>
+        {sourcePanels > 0 && (
+          <>
+            {showSource && (
+              <Splitter
+                label="Resize source panel"
+                value={columns.source}
+                min={LIMITS.sourceMin}
+                max={Math.max(LIMITS.sourceMin, workspaceWidth - LIMITS.stageMin - columns.inspector)}
+                onChange={(w) => setPanels({ sourceWidth: Math.round(w / sourcePanels) })}
+              />
+            )}
+            {/* Kept mounted while hidden (other operating modes), so unsaved edits survive. */}
+            <div className="source-col" style={showSource ? undefined : { display: 'none' }}>
+              <ErrorBoundary region="source view" resetKey={source?.path} onClose={() => st().setSource(null)}>
+                <Suspense fallback={<div className="source" />}>
+                  <SourcePanel />
+                </Suspense>
+              </ErrorBoundary>
+            </div>
+          </>
         )}
-        <Inspector onOpenSource={openSource} />
+        {columns.inspector > 0 && (
+          <>
+            <Splitter
+              label="Resize inspector"
+              value={columns.inspector}
+              min={LIMITS.inspectorMin}
+              max={LIMITS.inspectorMax}
+              onChange={(w) => setPanels({ inspectorWidth: w })}
+            />
+            {inspector}
+          </>
+        )}
+        {inspectorHidden && inspectorOverlay && surf.topbarTools && <div className="inspector-overlay">{inspector}</div>}
       </div>
       <footer className="statusbar" aria-label="Status">
-        <span>
-          {stats.dirs} folders · {stats.files} files · depth {stats.maxDepth}
-          {stats.truncated && ' · truncated'}
-        </span>
-        {stats.changed > 0 && <span className="status-amber">{stats.changed} uncommitted</span>}
-        <span className="muted">
-          index {stats.indexMs.toFixed(0)} ms · layout {stats.layoutMs.toFixed(0)} ms
-        </span>
-        <span className="muted" aria-live="off">{fps ? `${fps.toFixed(0)} fps` : ''}</span>
-        <span className="spacer" />
-        {choices.length > 1 && (
-          <select
-            className="repo-select"
-            aria-label="Development repository"
-            value={repoId ?? ''}
-            onChange={(e) => run(bridge.openById(e.target.value))}
-          >
-            {choices.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
+        {surf.statusDetails && (
+          <>
+            <span>
+              {stats.dirs} folders · {stats.files} files · depth {stats.maxDepth}
+              {stats.truncated && ' · truncated'}
+            </span>
+            {stats.changed > 0 && <span className="status-amber">{stats.changed} uncommitted</span>}
+            <span className="muted">
+              index {stats.indexMs.toFixed(0)} ms · layout {stats.layoutMs.toFixed(0)} ms
+            </span>
+            <span className="muted" aria-live="off">{fps ? `${fps.toFixed(0)} fps` : ''}</span>
+          </>
         )}
-        <span className="muted">{bridge.kind === 'dev' ? 'browser dev bridge' : 'desktop'}</span>
+        <span className="spacer" />
+        <button
+          className={`btn btn--ghost problems-toggle${checking ? ' is-live' : ''}`}
+          onClick={() => setProblems(!problemsOpen)}
+          aria-expanded={problemsOpen}
+          title="Problems and checks (F8 next problem)"
+        >
+          <span className="problems-toggle__e">● {problemCounts.split('/')[0]}</span>
+          <span className="problems-toggle__w">▲ {problemCounts.split('/')[1]}</span>
+          {checking ? ' · checking' : ''}
+        </button>
+        <button className={`btn btn--ghost agents-toggle${runningAgents ? ' is-live' : ''}`} onClick={() => setConsole(!consoleOpen)} aria-expanded={consoleOpen}>
+          Agents{runningAgents ? ` · ${runningAgents} working` : ''}
+        </button>
+        {surf.statusDetails && <ModeSwitch />}
+        <OperatingSwitch />
+        {surf.statusDetails && <span className="muted">{bridge.kind === 'dev' ? 'browser dev bridge' : 'desktop'}</span>}
         <button className="btn btn--ghost" onClick={() => setSettingsOpen((o) => !o)} aria-expanded={settingsOpen}>
           View
         </button>
