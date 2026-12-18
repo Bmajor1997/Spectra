@@ -1,3 +1,4 @@
+import {Forward,MissionControl} from './Relay';
 import { address, participant, matchesParticipant } from '../agents/participants';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { bridge, type AgentKind } from '../bridge';
@@ -219,6 +220,7 @@ export function AgentConsole() {
         )}
       </details>
 
+      {repoId && bridge.canRunAgents && <MissionControl key={repoId} repo={repoId} show={show}/>}
       <div style={{ display: 'flex', gap: 8, minHeight: 80, overflow: 'hidden', flex: '1 1 auto' }}>
         {beside && pinned && (
           <aside style={{ width: '45%', overflow: 'auto' }}>
@@ -241,7 +243,7 @@ export function AgentConsole() {
             </li>
           )}
           {entries.map((e) => (
-            <li key={e.id} className={`entry entry--${e.kind} entry--${e.speaker}${e.ok === false ? ' is-bad' : ''}`}>
+            <li key={key+e.id} className={`entry entry--${e.kind} entry--${e.speaker}${e.ok === false ? ' is-bad' : ''}`}>
               <span className="entry__who">{SPEAKER[e.speaker]}</span>
               {e.path ? (
                 <button className="entry__text entry__link" onClick={() => show(e.path!)} title="Show in space">
@@ -250,6 +252,7 @@ export function AgentConsole() {
               ) : (
                 <span className="entry__text">{e.text}</span>
               )}
+              {e.kind==='message'&&e.runId!==null&&conversation?.runs.get(e.runId)?.status==='done'&&<Forward entry={e} onError={setError}/>}
             </li>
           ))}
         </ol>

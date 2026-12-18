@@ -6,18 +6,16 @@ not yet tested against a live agent.
 
 ## Managed runs (both agents)
 
-Spectra starts an agent only when the user presses **Send** in the agent
-console, using the agent's own documented command-line interface, in the
+Spectra starts an agent after native approval of **Send** or an explicit [Relay](RELAY.md) request, using the agent's own documented command-line interface, in the
 repository root, with the prompt on stdin. It passes **no** permission,
 approval, sandbox or model overrides, so each agent applies the user's own
 configuration and approvals unchanged. Spectra sees only what the
 documented output stream reports; reasoning/thinking content is dropped.
 "Continue conversation" resumes the agent's last session for that
 repository (`--resume <session>` / `resume <thread>`); "New conversation"
-starts fresh. Stop kills the process Spectra started.
+starts fresh. Stop requests termination of the managed process tree.
 
-Run events drive the unified conversation (one per repository, both agents
-and the user in one timeline), star activity, comets (Claude Code orange
+Run events drive the unified conversation (one per repository, provider and slot), star activity, comets (Claude Code orange
 `#FF8C00`, Codex blue `#2979FF`, the user's own saves white) and
 diagnostics (a tool failure the agent reports on a file becomes a problem
 on that star, with the session as evidence).
@@ -25,7 +23,7 @@ on that star, with the session as evidence).
 | | Claude Code | Codex |
 |---|---|---|
 | Command | `claude -p --output-format stream-json --verbose` | `codex exec --experimental-json --cd <root>` |
-| Continue | `--resume <session_id>` | `resume <thread_id>` |
+| Continue | `--resume <session_id>` | `resume <thread_id> -` |
 | Parser | `spectra-agents/src/claude_stream.rs` | `spectra-agents/src/codex.rs` |
 | Verified against | `SDKMessage` types of `@anthropic-ai/claude-agent-sdk@0.3.352`; a live `claude` 2.1.352 stream (replay test, gated on `SPECTRA_LIVE_CLAUDE_STREAM`); a live run inside the desktop app | `@openai/codex-sdk@0.178.0` declarations |
 | Live status | **Verified live** (Linux) | **Unverified live**: the Codex CLI was not available in the build environment |
@@ -115,3 +113,7 @@ On the supplemental branch, resume state and transcripts are scoped to the
 worktree root, provider and local slot. Earlier descriptions of a shared
 per-repository transcript apply to the previous version. See [usage, provider
 matrix and verification](INTEROP.md).
+
+## Relay verification update
+
+The previous live evidence above is historical. In this environment codex-cli 0.172.0-alpha.2 accepted the JSON and resume help forms. Resume specifies the documented stdin marker. No paid prompt or new authenticated live session was run. Claude Code, Gemini, agy, Cursor Agent, Copilot CLI and Grok executables were unavailable. See the [provider matrix](INTEROP.md) for interfaces, evidence and unsupported secondary candidates. Neither managed CLI offers an in-console tool approval channel through the current adapters. Both retain vendor sign-in, plan limits and potential separate API costs. Spectra neither verifies entitlements nor caps spend. ACP remains a controlled peer test. No attachment, live recovery or third-provider claim.

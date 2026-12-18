@@ -68,3 +68,8 @@ export function gridTemplate(c: Columns): string {
   if (c.inspector) cols.push(`${LIMITS.splitter}px`, `${c.inspector}px`);
   return cols.join(' ');
 }
+
+/** One row up to three, then two rows, then scroll four columns. */
+export function sourceColumns(count: number) {
+  return count <= 3 ? Math.max(1, count) : Math.min(4, Math.ceil(count / 2));
+}

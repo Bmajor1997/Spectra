@@ -1,3 +1,4 @@
+import { sourceColumns } from './layout';
 import Editor, { DiffEditor, loader, type OnMount } from '@monaco-editor/react';
 import * as monaco from 'monaco-editor';
 import EditorWorker from 'monaco-editor/editor/editor.worker?worker';
@@ -90,6 +91,16 @@ type Mode = 'review' | 'edit' | 'diff';
  */
 function SourceEditor({ path, initial, onClose, onKeep }: { path: string; initial: SourceFile; onClose: () => void; onKeep?: () => void }) {
   const repoId = useSpectra((s) => s.repoId);
+  const [zoom, setZoom] = useState(false);
+  const root = useSpectra(s=>s.model?.scene.repo.root);
+  function locate() {
+    const state = useSpectra.getState();
+    const index = state.model?.byPath.get(path);
+    if (index !== undefined) {
+      state.select(index);
+      state.focusNode(index);
+    }
+  }
   const humanEdited = useAgents((s) => s.humanEdited);
   // Unsaved edits survive remounts (moved beside, reopened, other layouts).
   const key = draftKey(repoId ?? '', path);
@@ -239,13 +250,14 @@ function SourceEditor({ path, initial, onClose, onKeep }: { path: string; initia
       : 'Edit this file';
 
   return (
-    <section className={`source${dirty ? ' is-dirty' : ''}`} aria-label={`Source of ${path}`}>
+    <section className={`source${zoom ? " is-expanded" : ""}${dirty ? ' is-dirty' : ''}`} aria-label={`Source of ${path}`}>
       <header className="source__head">
         <span className={`mode-pill${mode !== 'review' ? ' mode-pill--edit' : ''}`}>{mode === 'review' ? 'Review' : mode === 'edit' ? 'Editing' : 'Changes'}</span>
-        <span className="mono source__path" title={path}>
+        <button className="mono source__path" onClick={locate} title={root + " · Locate " + path}>
           {path}
           {dirty ? ' •' : ''}
-        </span>
+        </button>
+        <button className="icon-btn" aria-label={zoom ? 'Restore grid' : 'Expand file'} onClick={() => setZoom(!zoom)}>{zoom ? '−' : '⤢'}</button>
         {base.truncated && <span className="badge badge--modified">truncated at 2 MB</span>}
         {mode === 'review' ? (
           <button className="btn btn--ghost" onClick={() => setMode('edit')} disabled={!canEdit} title={editReason}>
@@ -350,9 +362,10 @@ export default function SourcePanel() {
   const setSource = useSpectra((s) => s.setSource);
   const keepBeside = useSpectra((s) => s.keepBeside);
   const closeBeside = useSpectra((s) => s.closeBeside);
-  if (!source && beside.length === 0) return null;
+  const count = beside.length + Number(!!source);
+  if (!count) return null;
   return (
-    <div className="source-grid" style={{ gridTemplateColumns: `repeat(${beside.length + (source ? 1 : 0)}, minmax(0, 1fr))` }}>
+    <div className="source-grid" style={{ gridTemplateColumns: `repeat(${sourceColumns(count)}, minmax(${count===1?0:420}px, 1fr))` }}>
       {beside.map((b) => (
         <SourceEditor key={`${b.repoId}:${b.path}`} path={b.path} initial={b.file!} onClose={() => closeBeside(b.path)} />
       ))}

@@ -421,3 +421,15 @@ button { font: inherit; color: inherit; }
 .git-panel pre {white-space:pre-wrap; max-height:32vh; overflow:auto; font:12px/1.5 var(--mono)}
 .git-confirm {border:1px solid #e4b67c; padding:8px}
 .git-panel summary {cursor:pointer; margin:8px 0}
+
+.source-grid { overflow: auto; grid-auto-rows: minmax(280px, 1fr); }
+.source-grid:has(.is-expanded) { grid-template-columns: 1fr !important; }
+.source-grid:has(.is-expanded) > :not(.is-expanded, :has(.is-expanded)) { display: none; }
+button.source__path { background: transparent; color: inherit; border: none; cursor: pointer; text-align: left; }
+.console { overflow: auto; }
+.mission { overflow: auto; max-height: 42vh; font-size: 12px; overflow-wrap: anywhere; flex-shrink: 0; }
+.mission article { padding: 8px; border-left: 2px solid var(--champagne); line-height: 1.6; }
+.mission pre { white-space: pre-wrap; }
+.console summary { cursor: pointer; color: var(--champagne); }
+.console input[type=number] { width: 64px; }
+.statusbar { overflow-x: auto; white-space: nowrap; }

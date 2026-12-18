@@ -1,0 +1,295 @@
+import { useEffect, useState } from 'react';
+
+import { decide, refreshRelay, scope, useAgents } from '../state/agents';
+import { relay, endpoints, purposes, summary, type Assignment } from '../agents/relay';
+import { participant } from '../agents/participants';
+import type { Entry } from '../agents/conversation';
+
+const describe = (error: unknown) =>
+  error instanceof Error ? error.message : typeof error === 'string' ? error : 'Native request failed or was cancelled';
+
+async function invoke<T>(command: string, args?: Record<string, unknown>) {
+  const api = await import('@tauri-apps/api/core');
+  return api.invoke<T>(command, args);
+}
+
+const interventions: string[] = [];
+export function EmergencyStop() {
+  const [epoch, setEpoch] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  useEffect(() => {
+    let live = true;
+    void invoke<number | null>('agent_pause_state')
+      .then((value) => {
+        if (live) setEpoch(value);
+      })
+      .catch(() => setNotice('Pause status unavailable'));
+    return () => {
+      live = false;
+    };
+  }, [busy]);
+  async function control(resume: boolean) {
+    setBusy(true);
+    try {
+      if (resume) {
+        await invoke('resume_agents', { epoch });
+        setEpoch(null);
+        setNotice('Dispatch enabled');
+      } else {
+        relay.revoke();
+        refreshRelay();
+        const [ticket, results] = await invoke<[number, [number, boolean][]]>('pause_agents');
+        setEpoch(ticket);
+        const state = useAgents.getState();
+        const stopping = new Set(state.stopping);
+        for (const [id, ok] of results) if (ok) stopping.add(id);
+        useAgents.setState({ stopping });
+        setNotice(results.some(([, ok]) => !ok) ? 'Some interrupts unconfirmed' : 'Dispatch paused');
+        interventions.unshift(
+          new Date().toISOString() +
+            ' · Stop ' +
+            ticket +
+            ' · ' +
+            (results.map(([id, ok]) => `#${id} signal ${ok ? 'sent' : 'unconfirmed'}`).join(', ') ||
+              'No registered runs'),
+        );
+        refreshRelay();
+      }
+    } catch (error) {
+      setNotice(describe(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <button
+        className="btn"
+        disabled={busy}
+        onClick={() => void control(false)}
+        title="Pause dispatch and interrupt managed agents across all worktrees. Changes are not undone."
+      >
+        Stop all agents
+      </button>
+      {epoch !== null && (
+        <button className="btn" disabled={busy} onClick={() => void control(true)}>
+          Resume dispatch
+        </button>
+      )}
+      {notice && <span role="status">{notice}</span>}
+    </>
+  );
+}
+
+export function Forward({ entry, onError }: { entry: Entry; onError: (s: string | null) => void }) {
+  const [purpose, setPurpose] = useState<(typeof purposes)[number]>(purposes[0]);
+  const [reason, setReason] = useState('');
+  const [to, setTo] = useState(() => {
+    const state = useAgents.getState();
+    const prefix = scope().repo + '/' + (entry.speaker === 'codex' ? 'CL' : 'CX') + '-';
+    let slot = 1;
+    while (slot < 999) {
+      const key = prefix + String(slot).padStart(2, '0');
+      if (!state.conversations.get(key)?.runs.size && !state.drafts.get(key)) break;
+      slot++;
+    }
+    return slot;
+  });
+  if (entry.speaker === 'human') return null;
+  const from = entry.speaker;
+  const target = from === 'codex' ? 'claude-code' : 'codex';
+  return (
+    <details style={{ gridColumn: '2' }}>
+      <summary>Relay</summary>
+      <label>
+        New {target} slot{' '}
+        <input type="number" min="1" max="999" value={to} onChange={(e) => setTo(e.target.valueAsNumber)} />
+      </label>
+      <select
+        aria-label="Assignment type"
+        value={purpose}
+        onChange={(e) => setPurpose(purposes[e.target.selectedIndex])}
+      >
+        {purposes.map((p) => (
+          <option key={p}>{p}</option>
+        ))}
+      </select>
+      <input
+        aria-label="Developer objective"
+        placeholder="Why is this needed?"
+        maxLength={160}
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+      />
+      <button
+        className="btn"
+        onClick={() => {
+          try {
+            const state = useAgents.getState();
+            relay.propose(scope(), from, state.slot, entry, to, purpose, reason);
+            onError(null);
+            refreshRelay();
+          } catch (error) {
+            onError(describe(error));
+          }
+        }}
+      >
+        Preview request
+      </button>
+    </details>
+  );
+}
+
+function RecordCard({ record: a, show }: { record: Assignment; show: (s: string) => void }) {
+  const store = useAgents.getState();
+  const [source, dest] = endpoints(a);
+  const origin = store.conversation(source),
+    recipient = store.conversation(dest);
+  const status = a.run === undefined ? undefined : recipient.runs.get(a.run)?.status;
+  const entries = [
+    ...origin.entries.filter((e) => e.runId === a.message.runId),
+    ...recipient.entries.filter((e) => e.runId === a.run),
+  ];
+  const act = (approve: boolean) =>
+    void decide(a, approve).catch((error) => {
+      if (!a.failure) a.failure = describe(error);
+      refreshRelay();
+    });
+  return (
+    <article>
+      <strong>
+        {participant(a.from, a.slot)} → {participant(a.target, a.destination)} · {a.purpose} · {a.status} {status}
+      </strong>
+      {summary(a, status).map(([q, text]) => (
+        <div key={q}>
+          <b>{q}? </b>
+          {text}
+        </div>
+      ))}
+      <details>
+        <summary>Technical details</summary>
+        <p>
+          Assignment {a.id} · {new Date(a.at).toISOString()} · local developer decision{' '}
+          {a.decided ? new Date(a.decided).toISOString() : 'pending'}
+        </p>
+        <p>
+          {source} #{a.message.runId} message {a.message.id} at {new Date(a.message.at).toISOString()} → {dest} #
+          {a.run ?? 'unconfirmed'}
+        </p>
+        <p>
+          {a.root} · {a.branch ?? 'branch unavailable'} · {a.head ?? 'HEAD unavailable'}
+        </p>
+        <details>
+          <summary>Conversation · retained turns</summary>
+          {entries
+            .filter((e) => e.kind === 'prompt' || e.kind === 'message')
+            .map((e) => (
+              <p key={e.runId + '-' + e.id}>
+                #{e.runId}/{e.id} {e.speaker} · {e.text}
+              </p>
+            ))}
+        </details>
+        <details>
+          <summary>Execution evidence · provider reports</summary>
+          {entries
+            .filter((e) => e.kind !== 'prompt' && e.kind !== 'message')
+            .map((e) => (
+              <p key={e.runId + '-' + e.id}>
+                #{e.runId}/{e.id} · {e.at} · {e.text}{' '}
+                {e.path && (
+                  <button className="btn" onClick={() => show(e.path!)}>
+                    Locate {e.path}
+                  </button>
+                )}
+              </p>
+            ))}
+        </details>
+      </details>
+      {a.status === 'pending' && (
+        <>
+          <p>
+            {a.root} · {a.branch ?? 'branch unavailable'} · Review the entire outgoing prompt for secrets or unsafe
+            instructions. Provider permissions and charges apply. One fresh turn, no automatic forwarding.
+          </p>
+          <pre className="entry__text">{a.prompt}</pre>
+          <button className="btn" onClick={() => act(true)}>
+            Approve once
+          </button>
+          <button className="btn" onClick={() => act(false)}>
+            Deny
+          </button>
+        </>
+      )}
+      {a.run !== undefined && (
+        <button className="btn" onClick={() => store.selectSession(a.target, a.destination)}>
+          Open recipient
+        </button>
+      )}
+      {a.failure && <p role="alert">{a.failure}</p>}
+    </article>
+  );
+}
+export function MissionControl({ repo, show }: { repo: string; show: (s: string) => void }) {
+  const records = relay.records.filter((a) => a.repo === repo);
+  const [limit, setLimit] = useState(relay.limit);
+  const pending = records.filter((a) => a.status === 'pending');
+  const latest = records[0];
+  return (
+    <div className="mission">
+      {pending.map((a) => (
+        <RecordCard key={a.id} record={a} show={show} />
+      ))}
+      {latest && latest.status !== 'pending' && (
+        <div role="status">
+          Latest Relay · {latest.status} {latest.failure}{' '}
+          {latest.run !== undefined && (
+            <button
+              className="btn"
+              onClick={() => useAgents.getState().selectSession(latest.target, latest.destination)}
+            >
+              Open {participant(latest.target, latest.destination)}
+            </button>
+          )}
+        </div>
+      )}
+      <details>
+        <summary>Mission Control · Relay history ({records.length})</summary>
+        <p>
+          Supervised dispatch only. CLI tools can still write or run commands under provider settings. Stop all pauses
+          new dispatch across worktrees. It cannot undo changes.
+        </p>
+        <label>
+          Relay attempts across all worktrees this session{' '}
+          <select
+            value={limit}
+            onChange={(e) => {
+              relay.limit = Number(e.target.value);
+              setLimit(relay.limit);
+              relay.revoke();
+              refreshRelay();
+            }}
+          >
+            {[0, 1, 2, 4, 8, 16].map((n) => (
+              <option key={n}>{n}</option>
+            ))}
+          </select>
+        </label>
+        <p>Review the destination provider settings separately. A report request cannot restrict CLI tools.</p>
+        {interventions.map((line) => (
+          <p key={line}>{line}</p>
+        ))}
+        {records
+          .filter((a) => a.status !== 'pending')
+          .map((a) => (
+            <details key={a.id}>
+              <summary>
+                {a.purpose} · {a.status} · {new Date(a.at).toLocaleTimeString()}
+              </summary>
+              <RecordCard record={a} show={show} />
+            </details>
+          ))}
+      </details>
+    </div>
+  );
+}

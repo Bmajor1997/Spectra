@@ -242,16 +242,16 @@ describe('per-repository mode and expanded folders', () => {
 });
 
 describe('side-by-side source panels', () => {
-  it('keeps up to two files beside the active one and resets with the repository', async () => {
+  it('keeps every pinned file beside the active one and resets with the repository', async () => {
     useSpectra.getState().setRepository(repo('panels', ['a.ts', 'b.ts', 'c.ts', 'd.ts']));
     for (const [i, p] of [[1, 'a.ts'], [2, 'b.ts'], [3, 'c.ts']] as const) {
       await useSpectra.getState().openSource(i, async () => file(p, p));
       useSpectra.getState().keepBeside();
     }
-    expect(useSpectra.getState().beside.map((b) => b.path)).toEqual(['b.ts', 'c.ts']);
+    expect(useSpectra.getState().beside.map((b) => b.path)).toEqual(['a.ts', 'b.ts', 'c.ts']);
     expect(useSpectra.getState().source).toBeNull();
     useSpectra.getState().closeBeside('b.ts');
-    expect(useSpectra.getState().beside.map((b) => b.path)).toEqual(['c.ts']);
+    expect(useSpectra.getState().beside.map((b) => b.path)).toEqual(['a.ts','c.ts']);
     useSpectra.getState().setRepository(repo('panels2', ['x.ts']));
     expect(useSpectra.getState().beside).toEqual([]);
   });

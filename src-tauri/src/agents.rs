@@ -33,6 +33,7 @@ type ResumeMap = HashMap<(RepoId, AgentKind, u16), Resume>;
 #[derive(Default)]
 pub struct Runs {
     next: AtomicU64,
+    pub gate: Mutex<crate::interlock::Interlock>,
     pub(crate) children: crate::proc::Children,
     /// Conversation to continue, per repository, agent and session.
     resume: Arc<Mutex<ResumeMap>>,
@@ -152,7 +153,7 @@ pub fn args(agent: AgentKind, root: &Path, resume: Option<&str>) -> Vec<String> 
     if let Some(r) = resume {
         match agent {
             AgentKind::ClaudeCode => a.extend(["--resume".into(), r.into()]),
-            AgentKind::Codex => a.extend(["resume".into(), r.into()]),
+            AgentKind::Codex => a.extend(["resume".into(), r.into(), "-".into()]),
         }
     }
     a
@@ -265,6 +266,7 @@ impl Runs {
         agent: AgentKind,
         prompt: String,
         continue_conversation: bool,
+        ticket: u64,
     ) -> Result<u64, String> {
         if !(1..=999).contains(&slot) {
             return Err("invalid session".into());
@@ -282,6 +284,11 @@ impl Runs {
                 program(agent)
             )
         })?;
+        let guard = self.gate.lock().map_err(|_| "Agent lock failed")?;
+        guard.check(ticket)?;
+        if !continue_conversation {
+            self.forget_conversation(&repo_id, agent, slot);
+        }
         let current = self
             .resume
             .lock()
@@ -303,12 +310,6 @@ impl Runs {
         let stdout = child.stdout.take().ok_or("no stdout")?;
         let stderr = child.stderr.take().ok_or("no stderr")?;
         let err_tail = std::thread::spawn(move || stderr_tail(stderr));
-        stdin
-            .write_all(prompt.as_bytes())
-            .and_then(|_| stdin.flush())
-            .map_err(|e| format!("could not send the prompt: {e}"))?;
-        drop(stdin);
-
         let run_id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
         let child = Arc::new(Mutex::new(child));
         self.children
@@ -316,6 +317,22 @@ impl Runs {
             .map_err(|_| "internal error")?
             .insert(run_id, child.clone());
 
+        drop(guard);
+        if let Err(error) = stdin
+            .write_all(prompt.as_bytes())
+            .and_then(|_| stdin.flush())
+        {
+            drop(stdin);
+            self.stop(run_id);
+            if let Ok(mut c) = child.lock() {
+                let _ = c.wait();
+            }
+            if let Ok(mut map) = self.children.lock() {
+                map.remove(&run_id);
+            }
+            return Err(format!("could not send the prompt: {error}"));
+        }
+        drop(stdin);
         let resume_map = self.resume.clone();
         std::thread::spawn(move || {
             let provisional = format!("spectra-run-{run_id}");
@@ -427,7 +444,8 @@ mod tests {
                 "--cd",
                 "/repo",
                 "resume",
-                "th_1"
+                "th_1",
+                "-"
             ]
         );
         for a in c.iter().chain(&x) {

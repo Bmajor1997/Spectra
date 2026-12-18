@@ -5,7 +5,13 @@ interface Provider {
   symbol: string;
   protocol: 'native' | 'acp';
   capabilities: readonly string[];
-  start(repo: string, slot: number, text: string, resume: boolean): Promise<number>;
+  start(
+    repo: string,
+    slot: number,
+    text: string,
+    resume: boolean,
+    revision?: [string | null, string | null],
+  ): Promise<number>;
 }
 
 export class Providers {
@@ -24,7 +30,14 @@ export class Providers {
     );
   }
   private starting = new Set<string>();
-  async dispatch(id: string, repo: string, slot: number, text: string, resume: boolean) {
+  async dispatch(
+    id: string,
+    repo: string,
+    slot: number,
+    text: string,
+    resume: boolean,
+    revision?: [string | null, string | null],
+  ) {
     const adapter = this.require(id, 'prompt');
     if (resume) this.require(id, 'continue');
     if (!repo || !text.trim() || !Number.isSafeInteger(slot) || slot < 1 || slot > 999)
@@ -33,7 +46,7 @@ export class Providers {
     if (this.starting.has(key)) throw Error('Session already starting');
     this.starting.add(key);
     try {
-      return await adapter.start(repo, slot, text, resume);
+      return await adapter.start(repo, slot, text, resume, revision);
     } finally {
       this.starting.delete(key);
     }
@@ -54,7 +67,7 @@ for (const [id, symbol] of [
     id,
     symbol,
     protocol: 'native',
-    start: (repo, slot, text, resume) => bridge.startAgentRun(repo, id, text, resume, slot),
+    start: (repo, slot, text, resume, revision) => bridge.startAgentRun(repo, id, text, resume, slot, revision),
     capabilities: ['prompt', 'stop', 'continue'],
   });
 
