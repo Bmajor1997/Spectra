@@ -9,7 +9,7 @@ import { SceneModel } from './model';
  * Synthetic unit-test tree (not a real repository): root → 3 folders, each
  * with 4 subfolders of 5 files, laid out on a line so distances are exact.
  */
-function tree(): SceneModel {
+function tree(filesPerFolder = 5): SceneModel {
   const nodes: SceneNode[] = [];
   const add = (parent: number | null, name: string, kind: SceneNode['kind'], pos: [number, number, number]) => {
     const path = parent === null ? '' : [nodes[parent].path, name].filter(Boolean).join('/');
@@ -37,7 +37,7 @@ function tree(): SceneModel {
     const dir = add(root, `d${a}`, 'dir', [100 * (a + 1), 0, 0]);
     for (let b = 0; b < 4; b++) {
       const sub = add(dir, `s${b}`, 'dir', [100 * (a + 1) + 10 * (b + 1), 0, 0]);
-      for (let c = 0; c < 5; c++) add(sub, `f${c}.ts`, 'file', [100 * (a + 1) + 10 * (b + 1), c + 1, 0]);
+      for (let c = 0; c < filesPerFolder; c++) add(sub, `f${c}.ts`, 'file', [100 * (a + 1) + 10 * (b + 1), c + 1, 0]);
     }
   }
   const scene = {
@@ -45,7 +45,7 @@ function tree(): SceneModel {
     repo: { name: 'repo', root: '/repo', isGit: false, branch: null, head: null, worktrees: [] },
     nodes,
     unindexedChanges: [],
-    stats: { dirs: 15, files: 60, maxDepth: 3, changed: 0, truncated: false, radius: 300, indexMs: 0, layoutMs: 0 },
+    stats: { dirs: 15, files: 12 * filesPerFolder, maxDepth: 3, changed: 0, truncated: false, radius: 300, indexMs: 0, layoutMs: 0 },
   } as Scene;
   return new SceneModel(scene);
 }
@@ -93,6 +93,17 @@ describe('visualization modes and density', () => {
   it('density raises the overview budget', () => {
     expect(DENSITY_BUDGET.sparse).toBeLessThan(DENSITY_BUDGET.balanced);
     expect(DENSITY_BUDGET.balanced).toBeLessThan(DENSITY_BUDGET.dense);
+  });
+
+  it('keeps the overview bounded in a large repository and reveals the active file trail', () => {
+    const m = tree(1000);
+    const active = at(m, 'd2/s3/f999.ts');
+    const mask = visibleSet(m, { focus: 0, mode: 'focus', density: 'sparse', active: [active] });
+    expect(m.size).toBeGreaterThan(12000);
+    expect(mask.reduce((count, visible) => count + visible, 0)).toBeLessThanOrEqual(
+      DENSITY_BUDGET.sparse + m.trail(active).length,
+    );
+    for (const i of m.trail(active)) expect(mask[i]).toBe(1);
   });
 
   it('user-expanded folders and active stars are shown with their trail', () => {
