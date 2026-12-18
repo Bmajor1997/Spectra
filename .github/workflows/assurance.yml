@@ -109,7 +109,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-24.04]
+        os: [windows-latest, macos-15, ubuntu-24.04]
+    # Pin macOS to a known runner generation rather than following macos-latest.
+    # This retains desktop packaging coverage on all three operating systems.
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
