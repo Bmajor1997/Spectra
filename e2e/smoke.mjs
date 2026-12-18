@@ -119,6 +119,17 @@ await page.waitForFunction(() => {
 });
 check('scene remains visible in a compact viewport', await page.locator('canvas').isVisible());
 
+const alternate = repos.find((repo) => repo.id !== 'dev0');
+if (alternate) {
+  await page.getByTitle('Switch repository', { exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Switch repository' });
+  await dialog.getByLabel('Find a repository').fill(alternate.name);
+  await dialog.getByRole('button').filter({ hasText: alternate.path }).click();
+  await page.locator('.switcher__current').filter({ hasText: alternate.name }).waitFor();
+  await page.locator('canvas').waitFor();
+  check('switches repositories through the library', (await page.locator('.switcher__current').textContent()) === alternate.name);
+}
+
 check('no console or page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
 await browser.close();
 fs.writeFileSync(path.join(out, 'results.json'), JSON.stringify(results, null, 2));
