@@ -160,10 +160,10 @@ pub fn write_source(
     let (tmp, mut file) = create_temp(dir, &name)?;
     let result = (|| {
         use std::io::Write;
+        file.set_permissions(link.permissions())?;
         file.write_all(text.as_bytes())?;
         file.sync_all()?;
         drop(file);
-        std::fs::set_permissions(&tmp, link.permissions())?;
         std::fs::rename(&tmp, &abs)
     })();
     if result.is_err() {
@@ -180,11 +180,14 @@ fn create_temp(dir: &Path, name: &str) -> std::io::Result<(PathBuf, std::fs::Fil
     let pid = std::process::id();
     for attempt in 0..64u32 {
         let tmp = dir.join(format!(".{name}.spectra-save-{pid}-{attempt}"));
-        match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&tmp)
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
         {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        match options.open(&tmp) {
             Ok(f) => return Ok((tmp, f)),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e),
@@ -199,6 +202,24 @@ fn create_temp(dir: &Path, name: &str) -> std::io::Result<(PathBuf, std::fs::Fil
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn save_is_private_from_creation_and_preserves_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let (_, file) = create_temp(dir.path(), "private").unwrap();
+        assert_eq!(file.metadata().unwrap().permissions().mode() & 0o077, 0);
+        let target = dir.path().join("private");
+        std::fs::write(&target, "old").unwrap();
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let version = source_version(dir.path(), "private").unwrap();
+        write_source(dir.path(), "private", "new", &version).unwrap();
+        assert_eq!(
+            std::fs::metadata(target).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
 
     #[test]
     fn truncated_preview_matches_polled_version() {
