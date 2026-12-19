@@ -126,7 +126,7 @@ pub fn run(root: &Path, op: &str, value: &str, proof: &str) -> Result<String, St
             git(&["write-tree"])?,
             staged()?
         )),
-        "stage" | "unstage" | "diff" | "cached" | "code" | "cursor" => {
+        "stage" | "unstage" | "diff" | "cached" | "code" => {
             path_ok(root, value)?;
             match op {
                 "stage" => git(&["add", "--", value]),
@@ -146,7 +146,7 @@ pub fn run(root: &Path, op: &str, value: &str, proof: &str) -> Result<String, St
                     if !file.starts_with(root) || !file.is_file() {
                         return Err("Outside repository".into());
                     }
-                    let exe = editor(op)?;
+                    let exe = editor()?;
                     Command::new(exe)
                         .arg("--reuse-window")
                         .arg(file)
@@ -355,14 +355,10 @@ pub fn run(root: &Path, op: &str, value: &str, proof: &str) -> Result<String, St
         _ => Err("Unsupported operation".into()),
     }
 }
-fn editor(name: &str) -> Result<std::path::PathBuf, String> {
+fn editor() -> Result<std::path::PathBuf, String> {
     #[cfg(windows)]
     {
-        let (folder, exe) = if name == "code" {
-            ("Microsoft VS Code", "Code.exe")
-        } else {
-            ("Cursor", "Cursor.exe")
-        };
+        let (folder, exe) = ("Microsoft VS Code", "Code.exe");
         for base in [
             std::env::var_os("LOCALAPPDATA").map(|p| Path::new(&p).join("Programs")),
             std::env::var_os("ProgramFiles").map(Into::into),
@@ -378,7 +374,7 @@ fn editor(name: &str) -> Result<std::path::PathBuf, String> {
     }
     #[cfg(not(windows))]
     for dir in ["/usr/bin", "/usr/local/bin", "/snap/bin"] {
-        let path = Path::new(dir).join(name);
+        let path = Path::new(dir).join("code");
         if path.is_file() {
             return Ok(path);
         }

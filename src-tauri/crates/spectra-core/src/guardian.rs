@@ -32,7 +32,7 @@ pub fn classify(operation: &str) -> Decision {
         | "fetch-target" | "pull-target" | "push-target" => Decision::Allow,
         "save" | "check" | "stage" | "unstage" | "commit" | "create" | "branch" | "switch"
         | "worktree" | "fetch" | "pull" | "push" | "rules" | "comments" | "protection" | "prs"
-        | "runs" | "pr" | "patch" | "checks" | "create-pr" | "reviewer" | "code" | "cursor"
+        | "runs" | "pr" | "patch" | "checks" | "create-pr" | "reviewer" | "code"
         | "prompt" | "relay" => Decision::Confirm,
         _ => Decision::Deny,
     }

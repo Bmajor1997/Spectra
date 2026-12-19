@@ -43,7 +43,6 @@ The head migrates existing history on first open. Use one app instance. At 1 MiB
 |---|---|
 | Codex | Existing codex exec CLI retains provider permissions and login. Separate [Responses](https://platform.openai.com/docs/api-reference/responses/create) trial uses api.openai.com, gpt-5.2-codex, API bearer key, store false. |
 | Claude Code | Existing claude -p retains provider permissions and login. Separate [Messages](https://docs.anthropic.com/en/api/messages) trial uses api.anthropic.com, claude-sonnet-4-6, x-api-key. |
-| Gemini CLI, Cursor, Copilot CLI, Grok | No managed cloud adapters. Authentication, network, tool gates, interruption, cost and autonomy unverified. Editor launch grants no agent capability. |
 
 No CLI account is reused. For each API test only synthetic envelopes in CI. Verify current model availability, retention policy, pricing and key scope separately. All tiers share the same restrictions and existing local capacity choices.
 

@@ -457,7 +457,7 @@ function Controlled({ repo, disabled }: { repo: string; disabled: boolean }) {
   }
   return (
     <details>
-      <summary>Controlled Execution · experimental API review</summary>
+      <summary>Cloud excerpt review · no execution</summary>
       <p>
         Opt-in only. Turn off monitored mode first. One paid request with native confirmation and a separate API key
         file. No tools, file access or Relay. 90 seconds · 1024 output tokens · live access unverified.

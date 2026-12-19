@@ -17,7 +17,7 @@ The operation field accepts a plain root filename for create, a local branch for
 
 Use an already authenticated plain github.com HTTPS or SSH origin. Fetch, fast-forward pull and explicit push are separate. Push uses the reviewed commit and same-named feature ref and refuses main/master. No force or automatic push. Server rules still apply. Authenticate gh separately. Use prs to record the origin and current branch before a remote write. Use a PR number for pr, patch, comments or checks. Review reported head and status before acting. Runs lists recent Actions runs. Rules and protection query main, subject to permissions. Create-pr uses the entered title, current remote branch and main as base. Reviewer uses the entered account on the current branch PR. No AI-specific review request, merge, webhook or deployment. Empty results do not establish protection.
 
-**code** or **cursor** requests opening the source panel file, falling back to the selected path. The editor must already be installed. On Windows the launcher checks standard local Programs and Program Files locations for Code.exe or Cursor.exe. On Unix it checks /usr/bin, /usr/local/bin and /snap/bin. No shell shims, extension installs, configuration changes or local listeners. Existing source-version polling can observe saved changes only. No identification of the originating editor or unsaved external buffer is possible here.
+**code** requests opening the source panel file, falling back to the selected path. The editor must already be installed. On Windows the launcher checks standard local Programs and Program Files locations for Code.exe. On Unix it checks /usr/bin, /usr/local/bin and /snap/bin. No shell shims, extension installs, configuration changes or local listeners. Existing source-version polling can observe saved changes only. No identification of the originating editor or unsaved external buffer is possible here.
 
 ## Provider matrix
 
@@ -28,15 +28,7 @@ Scope is Spectra support on this branch. Unless explicitly shown, no supported v
 | Claude Code | Partially verified | Existing native claude CLI, user CLI authentication and policy. Parser tests and slot routing. Separate launches, resume IDs, tool/file events where emitted and process stop. No new live run or attachment. |
 | Codex | Partially verified | Existing codex CLI and own login. Parser and slot tests, separate launch, thread continuation and stop. No new live run or external attachment. |
 | ACP | Experimental | [Official initialization](https://agentclientprotocol.com/protocol/initialization) and Apache-2.0 @agentclientprotocol/sdk 2.15.0 stable v1. Controlled SDK peer only. No terminal or file capabilities requested. Permission responses cancel. Single active prompt per channel, bounded text chunks, scoped session ID, cancel notification. No connection broker, tool display, recovery, provider authentication, load or UI binding yet. |
-| Cursor CLI | Blocked | The [Cursor ACP location](https://cursor.com/docs/cli/acp) returned Grok Build material during inspection. A separate Cursor interface could not be verified. Editor launch is independent. |
-| xAI Grok Build | Not implemented | Retrieved Grok Build material described grok agent stdio. No executable, Windows, licensing or authentication verification. |
-| Google Antigravity | Not implemented | [Google CLI documentation](https://antigravity.google/docs/cli) describes agy acp and Windows installation. No local binary or entitlement test. |
-| Gemini CLI | Not implemented | Direct ACP documentation path returned 404. SDK references an implementation. No assumption of Antigravity compatibility. |
-| GitHub Copilot CLI | Not implemented | [Official ACP reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server) describes copilot --acp --stdio. GitHub CLI authentication alone does not verify Copilot access. |
-| OpenCode, Cline, Kilo Code, Amazon Kiro, Devin, JetBrains Junie | Not implemented | Primary live slices pending. No validated local launch, licensing, permissions or stream contract for any of these candidates. |
-| Goose, Qwen Code, Mistral Vibe, Factory Droid, Amp, OpenHands | Not implemented | Same prerequisites. No per-vendor support inference from ACP compatibility claims. |
-| ChatGPT, Claude, Grok, Gemini, DeepSeek, Perplexity | Not implemented | Consultation candidates only. Require explicit API credentials, data-sharing consent and separate billing review. No access to existing chats or comet attribution. |
-| Ollama | Not implemented | No local model or endpoint verified. Require explicit model selection and endpoint trust before sending context. |
+
 
 ## Security and remaining verification
 
