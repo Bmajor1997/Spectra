@@ -88,7 +88,10 @@ await page.waitForTimeout(2200);
 const crumbs = await page.$$eval('.crumb', (b) => b.map((x) => x.textContent));
 check('fly-to updates breadcrumbs', crumbs.join('/').includes('scene/silk.ts') || crumbs.join('/').includes('silk.ts'), crumbs.join(' / '));
 await page.waitForSelector('.monaco-editor', { timeout: 20000 });
-await page.waitForTimeout(800);
+// Monaco can mount before its virtualized first lines have been painted.
+await page.waitForFunction(() => /Radiant\sAmber\sSilk/.test(
+  document.querySelector('.source__body .view-lines')?.textContent ?? ''
+), undefined, { timeout: 20000 });
 const code = (await page.textContent('.source__body .view-lines'))?.replace(/\u00a0/g, ' ');
 check('selecting a file star opens its source', /Radiant\sAmber\sSilk/.test(code ?? ''), (await page.textContent('.source__path')) ?? '');
 await page.screenshot({ path: path.join(out, 'source-view.png') });

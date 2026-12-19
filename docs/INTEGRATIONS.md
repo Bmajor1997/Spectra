@@ -2,7 +2,7 @@
 
 ## Guardian profiles
 
-Claude Code and Codex support manually supervised dispatch with native receipts and local interruption. Their tool permissions, provider identity, spending and network access are unverified in monitored mode. Gemini CLI, Cursor Agent, Copilot CLI and Grok have no approved execution adapter. External editor launching grants no agent identity. See [Guardian](GUARDIAN.md).
+Claude Code and Codex support manually supervised dispatch with native receipts and local interruption. Their tool permissions, provider identity, spending and network access are unverified in monitored mode. External editor launching grants no agent identity. See [Guardian](GUARDIAN.md).
 
 Status legend: **Verified** = checked against the published interface and
 covered by tests; **Planned** = designed, not implemented; **Unverified** =
@@ -120,8 +120,12 @@ matrix and verification](INTEROP.md).
 
 ## Relay verification update
 
-The previous live evidence above is historical. In this environment codex-cli 0.172.0-alpha.2 accepted the JSON and resume help forms. Resume specifies the documented stdin marker. No paid prompt or new authenticated live session was run. Claude Code, Gemini, agy, Cursor Agent, Copilot CLI and Grok executables were unavailable. See the [provider matrix](INTEROP.md) for interfaces, evidence and unsupported secondary candidates. Neither managed CLI offers an in-console tool approval channel through the current adapters. Both retain vendor sign-in, plan limits and potential separate API costs. Spectra neither verifies entitlements nor caps spend. ACP remains a controlled peer test. No attachment, live recovery or third-provider claim.
+The previous live evidence above is historical. In this environment codex-cli 0.172.0-alpha.2 accepted the JSON and resume help forms. Resume specifies the documented stdin marker. No paid prompt or new authenticated live session was run. Claude Code was unavailable in that environment. See the [provider matrix](INTEROP.md) for interfaces, evidence and unsupported secondary candidates. Neither managed CLI offers an in-console tool approval channel through the current adapters. Both retain vendor sign-in, plan limits and potential separate API costs. Spectra neither verifies entitlements nor caps spend. ACP remains a controlled peer test. No attachment, live recovery or third-provider claim.
 
 ## Guardian Phase II
 
 See [Controlled Execution](CONTROLLED.md) for the disabled-by-default cloud excerpt review, persistent worktree holds and audit recovery. API reports cannot enter Relay or execute tools. Monitored CLI sessions remain uncontained.
+
+## Supervised coding tasks
+
+See [isolated coding and Windows verification](EXECUTION.md) for opt-in Claude Code and Codex Python tasks. This path returns an unsaved editor diff. It is separate from cloud excerpt review and uncontained Monitored CLI sessions.

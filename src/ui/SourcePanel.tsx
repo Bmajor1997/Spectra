@@ -122,6 +122,37 @@ function SourceEditor({ path, initial, onClose, onKeep }: { path: string; initia
   const state = useRef({ dirty, base, saving });
   state.current = { dirty, base, saving };
 
+  const [objective, setObjective] = useState('');
+  const [executing, setExecuting] = useState(false);
+  const [planning, setPlanning] = useState(false);
+  const agent = useAgents((s) => s.agent);
+  const slot = useAgents((s) => s.slot);
+  async function execute() {
+    if (!repoId || dirty || saving || executing || disk) return;
+    setExecuting(true);
+    setError(null);
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+      const candidate = await invoke<string>('execute_task', {
+        repoId,
+        task: { path, version: base.version, goal: objective, agent: agent === 'codex' ? 'codex' : 'claude', slot },
+      });
+      const current = state.current;
+      if (current.dirty || current.saving || current.base.version !== base.version)
+        throw Error('Local edits preserved. Run again against the latest saved file.');
+      setDraft(candidate);
+      setCompareDisk(false);
+      setMode('diff');
+      setPlanning(false);
+      setObjective('');
+      setNote('Untrusted agent draft. Test process exited successfully. Review code and tests before saving.');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : typeof e === 'string' ? e : JSON.stringify(e));
+    } finally {
+      setExecuting(false);
+    }
+  }
+
   async function compareCheckpoint() {
     if (!repoId || dirty || saving) return;
     try {
@@ -291,6 +322,11 @@ function SourceEditor({ path, initial, onClose, onKeep }: { path: string; initia
             </button>
           </>
         )}
+        {bridge.canWrite && canEdit && path.endsWith('.py') && (
+          <button className="btn" disabled={dirty || saving || !!disk || executing} onClick={() => setPlanning(!planning)}>
+            {executing ? 'Running…' : 'Controlled task'}
+          </button>
+        )}
         {bridge.canWrite && canEdit && !dirty && !saving && <button className="icon-btn" onClick={()=>void compareCheckpoint()} aria-label="Compare previous local save" title="Compare previous local save">↶</button>}
         {onKeep && (
           <button className="icon-btn" onClick={onKeep} aria-label="Keep this file open beside the next one" title="Keep open beside the next file">
@@ -333,6 +369,16 @@ function SourceEditor({ path, initial, onClose, onKeep }: { path: string; initia
           </button>
           <button className="btn btn--ghost" onClick={() => setAsk(null)} autoFocus>
             Cancel
+          </button>
+        </div>
+      )}
+      {planning && (
+        <div className="source__banner">
+          <label>Supervised · {agent} #{slot} · paid API · single-file Python with unittest
+            <input aria-label="Coding objective" maxLength={320} disabled={executing} value={objective} onChange={(e) => setObjective(e.target.value)} />
+          </label>
+          <button className="btn" disabled={!objective.trim() || dirty || saving || !!disk || executing} onClick={() => void execute()}>
+            {executing ? 'Stop in Guardian' : 'Review scope'}
           </button>
         </div>
       )}

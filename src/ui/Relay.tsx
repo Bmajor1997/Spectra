@@ -401,6 +401,7 @@ function Guardian({ repo }: { repo: string }) {
             <button className="btn" disabled={busy} onClick={() => void act('capacity')}>
               Review capacity
             </button>
+            <p>Controlled tasks · opt-in Docker isolation. Choose an agent and open a saved Python file with unittest. Use Controlled task in the editor. Each assignment gets one worktree, 768 MiB, one CPU and six paid calls at most. Review the resulting draft before saving.</p>
             <Controlled repo={repo} disabled={busy || report.paused || report.monitored} />
             {report.active.map(([id, a]) => (
               <p key={id}>
@@ -457,7 +458,7 @@ function Controlled({ repo, disabled }: { repo: string; disabled: boolean }) {
   }
   return (
     <details>
-      <summary>Controlled Execution · experimental API review</summary>
+      <summary>Cloud excerpt review · no execution</summary>
       <p>
         Opt-in only. Turn off monitored mode first. One paid request with native confirmation and a separate API key
         file. No tools, file access or Relay. 90 seconds · 1024 output tokens · live access unverified.

@@ -94,46 +94,8 @@ fn review(
         record(app, "controlled-denied", &subject)?;
         return Err("Cancelled".into());
     }
-    let key_path = app
-        .dialog()
-        .file()
-        .set_title(format!(
-            "Select a private {} API key file outside your workspace",
-            request.identity()
-        ))
-        .blocking_pick_file()
-        .and_then(|p| p.into_path().ok())
-        .ok_or("No credential selected")?;
-    let meta = key_path
-        .symlink_metadata()
-        .map_err(|_| "Key file unavailable")?;
-    if !meta.is_file()
-        || meta.len() > 260
-        || key_path
-            .canonicalize()
-            .map_err(|_| "Invalid key path")?
-            .starts_with(root)
-    {
-        return Err("Use an external regular key file".into());
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if meta.permissions().mode() & 0o077 != 0 {
-            return Err("Restrict credential file permissions to owner only".into());
-        }
-    }
-    let mut key = String::new();
-    std::fs::File::open(key_path)
-        .and_then(|file| file.take(261).read_to_string(&mut key))
-        .map_err(|_| "Cannot load credential")?;
-    let exe = PathBuf::from(if cfg!(windows) {
-        r"C:\Windows\System32\curl.exe"
-    } else {
-        "/usr/bin/curl"
-    });
-    let mut cmd = command(&exe);
-    cmd.current_dir(exe.parent().ok_or("System client unavailable")?);
+    let key = pick_key(app, root, request.identity())?;
+    let mut cmd = http_client()?;
     let config = request.configure(&mut cmd, key.trim_end())?;
     if root.canonicalize().ok().as_deref() != Some(root) {
         return Err("Worktree changed".into());
@@ -222,4 +184,51 @@ fn review(
         )?;
     }
     result
+}
+
+pub(crate) fn pick_key(app: &AppHandle, root: &Path, identity: &str) -> Result<String, String> {
+    let key_path = app
+        .dialog()
+        .file()
+        .set_title(format!(
+            "Select a private {} API key file outside your workspace",
+            identity
+        ))
+        .blocking_pick_file()
+        .and_then(|p| p.into_path().ok())
+        .ok_or("No credential selected")?;
+    let meta = key_path
+        .symlink_metadata()
+        .map_err(|_| "Key file unavailable")?;
+    if !meta.is_file()
+        || meta.len() > 260
+        || key_path
+            .canonicalize()
+            .map_err(|_| "Invalid key path")?
+            .starts_with(root)
+    {
+        return Err("Use an external regular key file".into());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if meta.permissions().mode() & 0o077 != 0 {
+            return Err("Restrict credential file permissions to owner only".into());
+        }
+    }
+    let mut key = String::new();
+    std::fs::File::open(key_path)
+        .and_then(|file| file.take(261).read_to_string(&mut key))
+        .map_err(|_| "Cannot load credential")?;
+    Ok(key)
+}
+pub(crate) fn http_client() -> Result<std::process::Command, String> {
+    let exe = PathBuf::from(if cfg!(windows) {
+        r"C:\Windows\System32\curl.exe"
+    } else {
+        "/usr/bin/curl"
+    });
+    let mut cmd = command(&exe);
+    cmd.current_dir(exe.parent().ok_or("System client unavailable")?);
+    Ok(cmd)
 }

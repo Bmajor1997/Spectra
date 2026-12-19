@@ -6,6 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub mod cell;
 pub mod controlled;
 pub mod isolation;
 pub mod journal;
@@ -32,8 +33,8 @@ pub fn classify(operation: &str) -> Decision {
         | "fetch-target" | "pull-target" | "push-target" => Decision::Allow,
         "save" | "check" | "stage" | "unstage" | "commit" | "create" | "branch" | "switch"
         | "worktree" | "fetch" | "pull" | "push" | "rules" | "comments" | "protection" | "prs"
-        | "runs" | "pr" | "patch" | "checks" | "create-pr" | "reviewer" | "code" | "cursor"
-        | "prompt" | "relay" => Decision::Confirm,
+        | "runs" | "pr" | "patch" | "checks" | "create-pr" | "reviewer" | "code" | "prompt"
+        | "relay" => Decision::Confirm,
         _ => Decision::Deny,
     }
 }
@@ -56,6 +57,10 @@ pub fn protected(path: &str) -> bool {
                     | "guardian-v2.head"
                     | "controlled.enabled"
                     | "controlled.rs"
+                    | "cell.rs"
+                    | "worker.py"
+                    | "guardian.image"
+                    | "execution.rs"
                     | "security.md"
                     | "codeowners"
                     | ".cargo"
@@ -263,9 +268,31 @@ impl Guardian {
                 "Guardian hold. Inspect the incident and release in Mission Control.".into(),
             );
         }
+        let cell = matches!(s.provider.as_str(), "codex-cell" | "claude-cell");
+        if cell
+            && (!a.isolated
+                || resume
+                || a.parent.is_some()
+                || self
+                    .active
+                    .values()
+                    .any(|other| other.session.repo == s.repo))
+        {
+            return Err("Controlled assignments require an idle worktree and fresh session".into());
+        }
+        if self
+            .active
+            .values()
+            .any(|b| b.session.repo == s.repo && b.session.provider.ends_with("-cell"))
+        {
+            return Err("Controlled assignment owns this worktree".into());
+        }
         let cloud = matches!(s.provider.as_str(), "openai-api" | "anthropic-api");
         if self.active.values().any(|other| {
-            (cloud && !other.isolated) || (!a.isolated && other.session.provider.ends_with("-api"))
+            ((cloud || cell) && !other.isolated)
+                || (!a.isolated
+                    && (other.session.provider.ends_with("-api")
+                        || other.session.provider.ends_with("-cell")))
         }) {
             return Err("Stop uncontained agents before using cloud review and vice versa".into());
         }
@@ -280,7 +307,7 @@ impl Guardian {
             return Err("Four reviews per minute. Wait before retrying.".into());
         }
         if (cloud && (!a.isolated || resume || a.parent.is_some() || s.slot != 1))
-            || (!cloud && !matches!(s.provider.as_str(), "codex" | "claude-code"))
+            || (!cloud && !cell && !matches!(s.provider.as_str(), "codex" | "claude-code"))
             || s.repo.is_empty()
             || !(1..=999).contains(&s.slot)
             || text.trim().is_empty()
@@ -416,6 +443,7 @@ impl Guardian {
         if let Some(a) = self.active.remove(&id) {
             if success
                 && !a.session.provider.ends_with("-api")
+                && !a.session.provider.ends_with("-cell")
                 && !self.incidents.contains_key(&a.session)
                 && !self.paused(&a.session.repo)
                 && a.parent.is_none()

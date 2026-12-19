@@ -118,6 +118,23 @@ impl Proposal {
         &self.payload
     }
     pub fn configure(&self, cmd: &mut Command, key: &str) -> Result<Vec<u8>, String> {
+        self.transfer(cmd, key, &self.payload)
+    }
+    pub fn agent_transfer(
+        agent: super::cell::Agent,
+        cmd: &mut Command,
+        key: &str,
+        call: Value,
+    ) -> Result<Vec<u8>, String> {
+        let provider = match agent {
+            super::cell::Agent::Codex => Provider::Openai,
+            super::cell::Agent::Claude => Provider::Anthropic,
+        };
+        let body = super::cell::body(agent, call)?;
+        let spec = Self::new(provider, "session")?;
+        spec.transfer(cmd, key, &body)
+    }
+    fn transfer(&self, cmd: &mut Command, key: &str, body: &str) -> Result<Vec<u8>, String> {
         let (prefix, header) = match self.provider {
             Provider::Openai => ("sk-", "Authorization: Bearer "),
             Provider::Anthropic => ("sk-ant-", "x-api-key: "),
@@ -162,11 +179,7 @@ impl Proposal {
             cmd.args(["--header", "anthropic-version: 2023-06-01"]);
         }
         // Both lines are ASCII. JSON quoting escapes every backslash and double quote.
-        Ok(format!(
-            "header = \"{header}{key}\"\ndata-raw = {}\n",
-            json!(self.payload)
-        )
-        .into_bytes())
+        Ok(format!("header = \"{header}{key}\"\ndata-raw = {}\n", json!(body)).into_bytes())
     }
     pub fn parse(&self, bytes: &[u8]) -> Result<String, String> {
         let invalid = "Unverified provider response";

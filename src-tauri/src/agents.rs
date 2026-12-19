@@ -34,6 +34,7 @@ type ResumeMap = HashMap<(RepoId, AgentKind, u16), Resume>;
 #[derive(Default)]
 pub struct Runs {
     pub(crate) next: AtomicU64,
+    pub(crate) cells: Mutex<HashMap<u64, Arc<crate::execution::Flight>>>,
     pub gate: Mutex<crate::interlock::Interlock>,
     pub(crate) cloud_dialog: Mutex<()>,
     pub(crate) children: Mutex<HashMap<u64, Arc<Mutex<ManagedChild>>>>,
@@ -489,15 +490,35 @@ impl Runs {
         Ok(run_id)
     }
 
-    pub fn shutdown(&self) {
+    pub fn shutdown(&self) -> Result<(), String> {
+        self.gate.lock().unwrap_or_else(|e| e.into_inner()).pause();
+        let cells: Vec<_> = self
+            .cells
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .values()
+            .cloned()
+            .collect();
+        for cell in &cells {
+            cell.cancel();
+        }
         let active = std::mem::take(&mut *self.children.lock().unwrap_or_else(|e| e.into_inner()));
         for child in active.into_values() {
             child.lock().unwrap_or_else(|e| e.into_inner()).interrupt();
+        }
+        let failures: Vec<_> = cells.iter().filter_map(|c| c.cleanup().err()).collect();
+        if failures.is_empty() {
+            Ok(())
+        } else {
+            Err(failures.join("\n"))
         }
     }
 
     /// Stop a run Spectra started (the user pressed Stop).
     pub fn stop(&self, run_id: u64) -> bool {
+        if let Some(cell) = self.cells.lock().ok().and_then(|m| m.get(&run_id).cloned()) {
+            return cell.cancel();
+        }
         let child = self
             .children
             .lock()

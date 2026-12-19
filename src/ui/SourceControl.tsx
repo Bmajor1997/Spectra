@@ -19,7 +19,6 @@ const writes = new Set([
   'create-pr',
   'reviewer',
   'code',
-  'cursor',
 ]);
 export function SourceControl({ repoId }: { repoId: string }) {
   const [open, toggle] = useState(false);
@@ -144,7 +143,7 @@ export function SourceControl({ repoId }: { repoId: string }) {
           {(source || selected) && (
             <div>
               {source || selected}{' '}
-              {['code', 'cursor', 'diff', 'stage'].map((op) => button(op, source || selected || ''))}
+              {['code', 'diff', 'stage'].map((op) => button(op, source || selected || ''))}
             </div>
           )}
           {files.map((row) => {
