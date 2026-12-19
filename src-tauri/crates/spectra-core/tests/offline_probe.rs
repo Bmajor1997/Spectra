@@ -19,11 +19,12 @@ fn linux_negative_boundaries() {
  test ! -e /run
  test -z "${USER-}"
  test ! -w /work
+ test ! -w /tmp
  test ! -w /usr/bin
  test "$(wc -l </proc/net/route)" -le 1
  if touch /work/unapproved 2>/dev/null; then exit 5; fi
- ln -s "$1" /tmp/link
- if cat /tmp/link 2>/dev/null; then exit 6; fi
+ ln -s "$1" /dev/shm/link
+ if cat /dev/shm/link 2>/dev/null; then exit 6; fi
  /bin/sh -c 'test ! -e "$1"' child "$1"
  echo contained
  "#,
