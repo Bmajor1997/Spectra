@@ -121,3 +121,7 @@ matrix and verification](INTEROP.md).
 ## Relay verification update
 
 The previous live evidence above is historical. In this environment codex-cli 0.172.0-alpha.2 accepted the JSON and resume help forms. Resume specifies the documented stdin marker. No paid prompt or new authenticated live session was run. Claude Code, Gemini, agy, Cursor Agent, Copilot CLI and Grok executables were unavailable. See the [provider matrix](INTEROP.md) for interfaces, evidence and unsupported secondary candidates. Neither managed CLI offers an in-console tool approval channel through the current adapters. Both retain vendor sign-in, plan limits and potential separate API costs. Spectra neither verifies entitlements nor caps spend. ACP remains a controlled peer test. No attachment, live recovery or third-provider claim.
+
+## Guardian Phase II
+
+See [Controlled Execution](CONTROLLED.md) for the disabled-by-default cloud excerpt review, persistent worktree holds and audit recovery. API reports cannot enter Relay or execute tools. Monitored CLI sessions remain uncontained.

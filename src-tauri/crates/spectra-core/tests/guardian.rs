@@ -231,3 +231,29 @@ fn new_conversation_allows_recovery_without_recycling_a_relay_destination() {
     a.session.slot = 2;
     assert!(g.request(a, msg, false).is_ok());
 }
+
+#[test]
+fn incident_survives_restart_and_slot_change_and_rejects_valid_prefix_rollback() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("guardian-v1.log");
+    let mut j = Journal::default();
+    j.open(dir.path()).unwrap();
+    let before = std::fs::read(&log).unwrap();
+    j.append("hold-high", "root").unwrap();
+    let mut g = Guardian::default();
+    g.journal.open(dir.path()).unwrap();
+    let mut other = client("root", "claude-code");
+    other.session.slot = 12;
+    assert!(g.request(other.clone(), "inspect", false).is_err());
+    assert!(g
+        .request(client("elsewhere", "codex"), "inspect", false)
+        .is_ok());
+    g.release("root", g.epoch()).unwrap();
+    let mut fresh = Guardian::default();
+    fresh.journal.open(dir.path()).unwrap();
+    assert!(fresh.request(other, "inspect", false).is_ok());
+    std::fs::write(&log, before).unwrap();
+    assert!(Journal::default().open(dir.path()).is_err());
+    std::fs::remove_file(log).unwrap();
+    assert!(Journal::default().open(dir.path()).is_err());
+}

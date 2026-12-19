@@ -45,3 +45,7 @@ The native IPC allowlist resolves a registered root, uses argument vectors and l
 Before merge run a Windows Tauri build, smoke-test prompts, focus and dialog cancellation, simulate interrupted helper processes, concurrent changes and protected remote rejections in a disposable sandbox, validate a real vendor ACP handshake under approved credentials and test malformed frames and transport shutdown. Keep worktree removal, complex file mutations, live editor telemetry, API-backed assistants and Teams disabled until independently designed and tested.
 
 Local verification commands include npm ci --ignore-scripts, npm audit --audit-level=high, npm run typecheck, npm run lint, npm run deadcode, npm run test:ci and npm run build. From src-tauri run cargo fmt --all -- --check, cargo test --locked -p spectra-core -p spectra-agents, cargo build --release --locked -p spectra-core --bin spectra-index and cargo check --locked. Build the indexer before Vitest. For standalone Git fixtures run rustc --edition 2021 --test src/interop.rs -o /tmp/interop-tests followed by /tmp/interop-tests. Tests use temporary worktrees. Live GitHub probes only read PR #5 and repository metadata.
+
+## Guardian Phase II
+
+See [Controlled Execution](CONTROLLED.md) for the disabled-by-default cloud excerpt review, persistent worktree holds and audit recovery. API reports cannot enter Relay or execute tools. Monitored CLI sessions remain uncontained.

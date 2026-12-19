@@ -33,8 +33,9 @@ type ResumeMap = HashMap<(RepoId, AgentKind, u16), Resume>;
 
 #[derive(Default)]
 pub struct Runs {
-    next: AtomicU64,
+    pub(crate) next: AtomicU64,
     pub gate: Mutex<crate::interlock::Interlock>,
+    pub(crate) cloud_dialog: Mutex<()>,
     pub(crate) children: Mutex<HashMap<u64, Arc<Mutex<ManagedChild>>>>,
     /// Conversation to continue, per repository, agent and session.
     resume: Arc<Mutex<ResumeMap>>,
@@ -510,10 +511,16 @@ fn contain(app: &AppHandle, id: u64, why: &'static str) {
     if let Some(runs) = app_runs(app) {
         if let Ok(mut lock) = runs.gate.lock() {
             if let Some(session) = lock.guardian.incident(id, why) {
+                let affected = lock.guardian.active(&session.repo);
+                let _ = lock.guardian.journal.append("hold-high", &session.repo);
                 let _ = lock
                     .guardian
                     .journal
                     .append("quarantine", &format!("{id}/{session:?}"));
+                drop(lock);
+                for other in affected {
+                    runs.stop(other);
+                }
                 runs.forget_conversation(
                     &RepoId::from_key(session.repo),
                     if session.provider == "codex" {

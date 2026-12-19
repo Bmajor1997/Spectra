@@ -6,6 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub mod controlled;
 pub mod isolation;
 pub mod journal;
 
@@ -52,6 +53,9 @@ pub fn protected(path: &str) -> bool {
                     | ".codex"
                     | ".spectra"
                     | "guardian-v1.log"
+                    | "guardian-v2.head"
+                    | "controlled.enabled"
+                    | "controlled.rs"
                     | "security.md"
                     | "codeowners"
                     | ".cargo"
@@ -66,6 +70,7 @@ pub fn protected(path: &str) -> bool {
                     | "security.rs"
                     | ".npmrc"
             )
+            || p.starts_with("guardian-v2-")
             || p.starts_with(".env")
             || p.ends_with(".pem")
             || p.ends_with(".key")
@@ -153,6 +158,7 @@ pub struct Guardian {
     generations: HashMap<Session, u64>,
     monitored: HashSet<String>,
     capacity: Option<usize>,
+    shares: VecDeque<Instant>,
     pub journal: journal::Journal,
 }
 
@@ -194,7 +200,7 @@ impl Guardian {
         Ok(())
     }
     pub fn paused(&self, repo: &str) -> bool {
-        self.paused.contains(repo)
+        self.paused.contains(repo) || self.journal.held(repo)
     }
     pub fn epoch(&self) -> u64 {
         self.epoch
@@ -213,6 +219,9 @@ impl Guardian {
         if self.epoch != epoch || !self.active(repo).is_empty() {
             return Err("State changed or processes still active".into());
         }
+        if self.journal.held(repo) {
+            self.journal.append("release-hold", repo)?;
+        }
         self.paused.remove(repo);
         self.incidents.retain(|s, _| s.repo != repo);
         self.completed.retain(|(_, a, _)| a.session.repo != repo);
@@ -226,9 +235,10 @@ impl Guardian {
     }
     pub fn quarantine(&mut self, s: &Session, why: &'static str) {
         self.epoch += 1;
+        self.paused.insert(s.repo.clone());
         self.incidents.insert(s.clone(), why);
         self.seen.insert(s.clone(), String::new());
-        self.completed.retain(|(_, a, _)| a.session != *s);
+        self.completed.retain(|(_, a, _)| a.session.repo != s.repo);
     }
     pub fn report(&self, repo: &str) -> serde_json::Value {
         let incidents: Vec<_> = self
@@ -253,12 +263,30 @@ impl Guardian {
                 "Guardian hold. Inspect the incident and release in Mission Control.".into(),
             );
         }
-        if !matches!(s.provider.as_str(), "codex" | "claude-code")
+        let cloud = matches!(s.provider.as_str(), "openai-api" | "anthropic-api");
+        if self.active.values().any(|other| {
+            (cloud && !other.isolated) || (!a.isolated && other.session.provider.ends_with("-api"))
+        }) {
+            return Err("Stop uncontained agents before using cloud review and vice versa".into());
+        }
+        if cloud
+            && self
+                .shares
+                .iter()
+                .filter(|t| t.elapsed() < Duration::from_secs(60))
+                .count()
+                >= 4
+        {
+            return Err("Four reviews per minute. Wait before retrying.".into());
+        }
+        if (cloud && (!a.isolated || resume || a.parent.is_some() || s.slot != 1))
+            || (!cloud && !matches!(s.provider.as_str(), "codex" | "claude-code"))
             || s.repo.is_empty()
             || !(1..=999).contains(&s.slot)
             || text.trim().is_empty()
             || text.chars().count() > 32000
-            || sensitive(text)
+            || (cloud && !controlled::Proposal::authentic_payload(&s.provider, text))
+            || (!cloud && sensitive(text))
         {
             return Err("Invalid scope or sensitive prompt".into());
         }
@@ -375,12 +403,19 @@ impl Guardian {
                 format!("{}:{}", a.isolated, a.revision)
             },
         );
+        if a.session.provider.ends_with("-api") {
+            if self.shares.len() == 4 {
+                self.shares.pop_front();
+            }
+            self.shares.push_back(Instant::now());
+        }
         self.active.insert(id, a);
         Ok(())
     }
     pub fn finish(&mut self, id: u64, success: bool, receipts: Vec<String>) {
         if let Some(a) = self.active.remove(&id) {
             if success
+                && !a.session.provider.ends_with("-api")
                 && !self.incidents.contains_key(&a.session)
                 && !self.paused(&a.session.repo)
                 && a.parent.is_none()

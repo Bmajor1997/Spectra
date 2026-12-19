@@ -5,7 +5,7 @@ use std::{path::Path, time::Instant};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
-fn confirm(app: &AppHandle, text: String) -> bool {
+pub(crate) fn confirm(app: &AppHandle, text: String) -> bool {
     app.dialog()
         .message(text)
         .title("Spectra · Agent Guardian")
@@ -97,7 +97,16 @@ pub fn request(
                 &session,
                 "Rejected handoff or sensitive input. Review before release.",
             );
-            g.journal.append("quarantine", &subject)?;
+            let ids = g.active(&session.repo);
+            let saved = g
+                .journal
+                .append("hold-high", &session.repo)
+                .and_then(|_| g.journal.append("quarantine", &subject));
+            drop(gate);
+            for id in ids {
+                runs.stop(id);
+            }
+            saved?;
         } else {
             g.journal.append("blocked", &subject)?
         }

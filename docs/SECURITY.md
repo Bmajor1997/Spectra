@@ -52,3 +52,7 @@ talks to its provider exactly as it would from a terminal.
 See [Relay](RELAY.md) for the test matrix. Native start requires a registered root, explicit dialog, matching canonical path and Git snapshot, and a valid pause epoch before spawn. The new pause_agents command interrupts registered agent process trees and blocks future starts. agent_pause_state reads that lock and resume_agents requires its current epoch and native confirmation. Verification commands and unmanaged processes are separate. A successful signal does not prove every descendant stopped.
 
 The trusted local UI checks selected response kind, origin, slot, revision, completion, freshness, duplicates, relay depth and global attempt limit. These UI checks do not protect against a compromised renderer. A new prompt still requires native confirmation. Deny if the prompt or recipient is unexpected. Output is untrusted even in a quoted string. Common credential patterns and control characters block forwarding, but arbitrary secrets can evade detection. Local transcripts, dialogs, provider logs and provider-side data retention may expose prompt data. No added filesystem capability, external summary service, organization policy or telemetry.
+
+## Guardian Phase II
+
+See [Controlled Execution](CONTROLLED.md) for the disabled-by-default cloud excerpt review, persistent worktree holds and audit recovery. API reports cannot enter Relay or execute tools. Monitored CLI sessions remain uncontained.
