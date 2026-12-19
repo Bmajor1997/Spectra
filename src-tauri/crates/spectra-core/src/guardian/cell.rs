@@ -112,6 +112,12 @@ pub fn body(agent: Agent, mut input: Value) -> Result<String, String> {
     if obj.get("model").and_then(Value::as_str) != Some(model) {
         return Err(denied.into());
     }
+    // Codex 0.179 advertises a user channel. Never delegate approvals to it.
+    if agent == Agent::Codex {
+        if let Some(tools) = obj.get_mut("tools").and_then(Value::as_array_mut) {
+            tools.retain(|t| t["type"] != "namespace" || t["name"] != "message_user");
+        }
+    }
     if let Some(tools) = obj.get("tools") {
         for tool in tools.as_array().ok_or(denied)? {
             match agent {
