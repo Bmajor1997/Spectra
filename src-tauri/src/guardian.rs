@@ -36,7 +36,12 @@ pub fn authorize(app: &AppHandle, root: &Path, op: &str, argument: &str) -> Resu
         return Err("Operation exceeds safe confirmation size".into());
     }
     let gate = app.state::<Runs>();
-    let ticket = gate.gate.lock().map_err(|_| "Lock unavailable")?.ticket()?;
+    // Human recovery remains available during a pause. A new stop invalidates pending confirmations.
+    let ticket = gate
+        .gate
+        .lock()
+        .map_err(|_| "Lock unavailable")?
+        .human_epoch();
     let revision = spectra_core::git::revision(root);
     let started = Instant::now();
     record(app, "operation-request", &subject)?;
@@ -52,10 +57,15 @@ pub fn authorize(app: &AppHandle, root: &Path, op: &str, argument: &str) -> Resu
         return Err("Workspace changed or approval expired".into());
     }
     record(app, "operation-approved", &subject)?;
-    gate.gate
+    if gate
+        .gate
         .lock()
         .map_err(|_| "Lock unavailable")?
-        .check(ticket)?;
+        .human_epoch()
+        != ticket
+    {
+        return Err("Stop state changed. Confirm again.".into());
+    }
     Ok(())
 }
 pub fn request(

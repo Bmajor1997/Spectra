@@ -149,6 +149,7 @@ pub struct Guardian {
     completed: VecDeque<(u64, Assignment, Vec<String>)>,
     used: HashSet<String>,
     seen: HashMap<Session, String>,
+    occupied: HashSet<Session>,
     generations: HashMap<Session, u64>,
     monitored: HashSet<String>,
     capacity: Option<usize>,
@@ -157,6 +158,7 @@ pub struct Guardian {
 
 impl Guardian {
     pub fn reset(&mut self, s: &Session) {
+        self.seen.remove(s);
         *self.generations.entry(s.clone()).or_default() += 1;
         self.completed.retain(|(_, a, _)| a.session != *s);
     }
@@ -309,7 +311,7 @@ impl Guardian {
             }
 
             if resume
-                || self.seen.contains_key(s)
+                || self.occupied.contains(s)
                 || origin.parent.is_some()
                 || origin.session.provider == s.provider
                 || origin.session.repo != s.repo
@@ -363,6 +365,7 @@ impl Guardian {
             ));
         }
         self.reset(&a.session);
+        self.occupied.insert(a.session.clone());
         // Relay recipients cannot continue into an unlabelled direct run.
         self.seen.insert(
             a.session.clone(),

@@ -6,6 +6,9 @@ pub struct Interlock {
     paused: bool,
 }
 impl Interlock {
+    pub fn human_epoch(&self) -> u64 {
+        self.epoch
+    }
     pub fn ticket(&self) -> Result<u64, String> {
         if self.paused {
             Err("Managed agents are paused".into())
@@ -44,9 +47,12 @@ mod tests {
         let mut gate = Interlock::default();
         let old = gate.ticket().unwrap();
         let first = gate.pause();
+        let recovery = gate.human_epoch();
+        assert_ne!(recovery, old);
         assert!(gate.ticket().is_err());
         let second = gate.pause();
         assert_eq!(gate.state(), Some(second));
+        assert_ne!(recovery, gate.human_epoch());
         assert!(gate.resume(first).is_err());
         gate.resume(second).unwrap();
         assert!(gate.check(old).is_err());
