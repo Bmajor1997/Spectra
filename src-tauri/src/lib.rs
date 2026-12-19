@@ -511,25 +511,50 @@ async fn write_source_file(
         if before.version != expected_version {
             return Err(CommandError::Source("File changed on disk".into()));
         }
+        let recovery = app.state::<guardian::Recovery>();
+        let key = guardian::draft_key(repo_id.key(), &path, &expected_version, &text);
+        let assignment = recovery
+            .drafts
+            .lock()
+            .map_err(|_| CommandError::Internal)?
+            .iter()
+            .rev()
+            .find(|(k, _)| k == &key)
+            .map(|(_, a)| a.clone());
+        let provenance = assignment
+            .as_deref()
+            .unwrap_or("No exact controlled draft match");
         guardian::authorize(
             &app,
             &root,
             "save",
             &format!(
-                "{path:?} · {} bytes · SHA256 {} · previous {expected_version}",
+                "{path:?} · {} bytes · SHA256 {} · previous {expected_version} · {provenance}",
                 text.len(),
                 spectra_core::guardian::digest(&text)
             ),
         )
         .map_err(CommandError::Source)?;
-        let recovery = app.state::<guardian::Recovery>();
-        let mut backups = recovery.0.lock().map_err(|_| CommandError::Internal)?;
+        if let Some(origin) = &assignment {
+            guardian::record(&app, "cell-checkpoint-intent", origin)
+                .map_err(CommandError::Source)?;
+        }
+        let mut backups = recovery
+            .backups
+            .lock()
+            .map_err(|_| CommandError::Internal)?;
         let saved = spectra_core::source::write_source(&root, &path, &text, &expected_version)
             .map_err(|e| CommandError::Source(e.to_string()))?;
         if backups.len() == 8 {
             backups.pop_front();
         }
-        backups.push_back((repo_id, path, saved.version.clone(), before.text));
+        backups.push_back(guardian::Backup {
+            repo: repo_id,
+            path,
+            version: saved.version.clone(),
+            text: before.text,
+            assignment,
+        });
         Ok(saved)
     })
     .await
@@ -614,8 +639,17 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building Spectra")
         .run(|app, event| {
+            if let tauri::RunEvent::ExitRequested { ref api, .. } = event {
+                if let Err(reason) = app.state::<agents::Runs>().shutdown() {
+                    api.prevent_exit();
+                    app.dialog()
+                        .message(reason)
+                        .title("Guardian · exit paused")
+                        .show(|_| {});
+                }
+            }
             if matches!(event, tauri::RunEvent::Exit) {
-                app.state::<agents::Runs>().shutdown();
+                let _ = app.state::<agents::Runs>().shutdown();
                 proc::shutdown(&app.state::<checks::Checks>().children);
             }
         });

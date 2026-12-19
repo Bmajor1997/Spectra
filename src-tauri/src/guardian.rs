@@ -226,9 +226,22 @@ pub fn assignment(
     }
 }
 
-type Checkpoints = std::collections::VecDeque<(RepoId, String, String, String)>;
+pub struct Backup {
+    pub repo: RepoId,
+    pub path: String,
+    pub version: String,
+    pub text: String,
+    pub assignment: Option<String>,
+}
+
 #[derive(Default)]
-pub struct Recovery(pub std::sync::Mutex<Checkpoints>);
+pub struct Recovery {
+    pub backups: std::sync::Mutex<std::collections::VecDeque<Backup>>,
+    pub drafts: std::sync::Mutex<std::collections::VecDeque<(String, String)>>,
+}
+pub fn draft_key(repo: &str, path: &str, base: &str, text: &str) -> String {
+    digest(format!("{repo:?}/{path:?}/{base:?}/{}", digest(text)))
+}
 
 #[tauri::command]
 pub async fn checkpoint(
@@ -252,17 +265,21 @@ pub async fn checkpoint(
         {
             return Err("File changed on disk".into());
         }
-        let prior = app
+        let (prior, assignment) = app
             .state::<Recovery>()
-            .0
+            .backups
             .lock()
             .map_err(|_| "Recovery unavailable")?
             .iter()
             .rev()
-            .find(|(r, p, v, _)| r == &repo_id && p == &path && v == &version)
-            .map(|(_, _, _, t)| t.clone())
+            .find(|b| b.repo == repo_id && b.path == path && b.version == version)
+            .map(|b| (b.text.clone(), b.assignment.clone()))
             .ok_or("No matching local checkpoint")?;
-        record(&app, "checkpoint-preview", repo_id.key())?;
+        record(
+            &app,
+            "checkpoint-preview",
+            assignment.as_deref().unwrap_or(repo_id.key()),
+        )?;
         Ok(prior)
     })
     .await

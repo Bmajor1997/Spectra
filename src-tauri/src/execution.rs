@@ -33,6 +33,7 @@ type ResultOf<T> = Result<T, String>;
 #[derive(Default)]
 pub(crate) struct Flight {
     cancelled: AtomicBool,
+    lease: Mutex<Option<(tempfile::TempDir, String)>>,
     live: Mutex<Vec<Arc<Mutex<ManagedChild>>>>,
 }
 impl Flight {
@@ -116,42 +117,111 @@ fn docker(dir: &Path) -> Command {
     cmd
 }
 
+// Lifecycle calls have tiny output (one full container ID or nothing).
+// Redirect to a private file so even a blocked pipe cannot defeat the deadline.
+fn lifecycle(cmd: &mut Command, cancel: Option<&AtomicBool>, limit: Duration) -> ResultOf<Vec<u8>> {
+    let mut output = tempfile::tempfile().map_err(|_| "No lifecycle storage")?;
+    let writer = output
+        .try_clone()
+        .map_err(|_| "Cannot capture lifecycle output")?;
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(writer)
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| "Docker Desktop is unavailable")?;
+    let started = std::time::Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(exit)) if exit.success() => break,
+            Ok(Some(_)) => return Err("Docker operation failed".into()),
+            Ok(None)
+                if started.elapsed() < limit
+                    && !cancel.is_some_and(|c| c.load(Ordering::SeqCst)) =>
+            {
+                std::thread::sleep(Duration::from_millis(40))
+            }
+            _ => {
+                let _ = child.kill();
+                std::thread::spawn(move || {
+                    let _ = child.wait();
+                });
+                return Err("Docker operation interrupted or timed out".into());
+            }
+        }
+    }
+    use std::io::Seek;
+    output
+        .rewind()
+        .map_err(|_| "Cannot inspect lifecycle output")?;
+    let mut data = vec![];
+    output
+        .take(256)
+        .read_to_end(&mut data)
+        .map_err(|_| "Unreadable lifecycle output")?;
+    Ok(data)
+}
+
+impl Flight {
+    pub(crate) fn pending(&self) -> bool {
+        self.lease
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some()
+    }
+    pub(crate) fn cleanup(&self) -> ResultOf<()> {
+        let mut lease = self.lease.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((tmp, id)) = lease.as_ref() {
+            let dir = tmp.path();
+            let _ = lifecycle(
+                docker(dir).args(["rm", "-f", id]),
+                None,
+                Duration::from_secs(8),
+            );
+            let check = lifecycle(
+                docker(dir).args(["ps", "-aq", "--no-trunc", "--filter", &format!("id={id}")]),
+                None,
+                Duration::from_secs(6),
+            );
+            if !check.is_ok_and(|v| v.is_empty()) {
+                return Err(format!(
+                    "Unconfirmed cleanup. Check Docker container {id} and retry exit."
+                ));
+            }
+            *lease = None;
+        }
+        Ok(())
+    }
+}
+
 fn workspace<T>(
     flight: &Flight,
     image: &str,
     io: impl FnOnce(std::process::ChildStdin, std::process::ChildStdout) -> ResultOf<T>,
 ) -> ResultOf<T> {
+    let mut lease = flight.lease.lock().unwrap_or_else(|e| e.into_inner());
+    flight.check()?;
     let tmp = tempfile::tempdir().map_err(|_| "Missing private storage")?;
     let dir = tmp.path();
     let cid = dir.join("id");
     let mut create = docker(dir);
     cell::configure(&mut create, image, &cid)?;
-    flight.check()?;
-    if !create.status().is_ok_and(|s| s.success()) {
-        return Err(
-            "Cannot create isolated Linux container. Check Docker Desktop and local image.".into(),
-        );
-    }
-    let id = fs::read_to_string(cid).map_err(|_| "Missing container identity")?;
-    let id = id.trim();
+    let output = lifecycle(
+        &mut create,
+        Some(&flight.cancelled),
+        Duration::from_secs(15),
+    )?;
+    let id = String::from_utf8(output).map_err(|_| "Invalid container identity")?;
+    let id = id.trim().to_owned();
     if id.len() != 64 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err("Invalid container identity".into());
     }
-    let result = flight.run(docker(dir).args(["start", "-ai", id]), io);
-    let _ = docker(dir)
-        .args(["rm", "-f", id])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
-    let check = docker(dir)
-        .args(["ps", "-aq", "--no-trunc", "--filter", &format!("id={id}")])
-        .output()
-        .map_err(|_| "Cannot verify cleanup")?;
-    if !check.status.success() || !check.stdout.is_empty() {
-        return Err(format!(
-            "Unconfirmed cleanup. Inspect Docker container {id}"
-        ));
-    }
+    let mut start = docker(dir);
+    start.args(["start", "-ai", &id]);
+    *lease = Some((tmp, id));
+    drop(lease);
+    let result = flight.run(&mut start, io);
+    flight.cleanup()?;
     result
 }
 
@@ -267,10 +337,12 @@ fn execute(app: &AppHandle, root: &Path, repo: &str, task: Task) -> ResultOf<Str
     });
     let unchanged = current();
     let mut gate = runs.gate.lock().map_err(|_| "Guardian unavailable")?;
-    runs.cells
-        .lock()
-        .map_err(|_| "Registry unavailable")?
-        .remove(&id);
+    if !flight.pending() {
+        runs.cells
+            .lock()
+            .map_err(|_| "Registry unavailable")?
+            .remove(&id);
+    }
     let cancelled =
         flight.check().is_err() || gate.check(ticket).is_err() || gate.guardian.paused(repo);
     let g = &mut gate.guardian;
@@ -280,7 +352,9 @@ fn execute(app: &AppHandle, root: &Path, repo: &str, task: Task) -> ResultOf<Str
             "Controlled execution incomplete. Inspect Docker, usage and workspace before release.",
         );
     }
-    g.finish(id, false, vec![]);
+    if !flight.pending() {
+        g.finish(id, false, vec![]);
+    }
     if result.is_err() {
         g.journal.append("hold-high", repo)?;
     }
@@ -293,6 +367,24 @@ fn execute(app: &AppHandle, root: &Path, repo: &str, task: Task) -> ResultOf<Str
         "cell-tested-draft",
         &format!("{binding}/{}", digest(&candidate)),
     )?;
+    drop(gate);
+    let key = crate::guardian::draft_key(repo, &task.path, &task.version, &candidate);
+    let recovery = app.state::<crate::guardian::Recovery>();
+    let mut drafts = recovery
+        .drafts
+        .lock()
+        .map_err(|_| "Checkpoint storage unavailable")?;
+    if drafts.len() == 32 {
+        drafts.pop_front();
+    }
+    drafts.push_back((
+        key,
+        format!(
+            "{} slot {} run #{id} · {binding}",
+            task.agent.identity(),
+            task.slot
+        ),
+    ));
     Ok(candidate)
 }
 
@@ -361,4 +453,32 @@ fn run_task(
             .map_err(|_| "Cannot start tests".to_string())
     })?;
     Ok(candidate)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    #[test]
+    fn lifecycle_deadlines_and_cancel_do_not_block_cleanup() {
+        let aborted = AtomicBool::new(true);
+        for state in [Some(&aborted), None] {
+            let started = std::time::Instant::now();
+            assert!(lifecycle(
+                Command::new("/bin/sleep").arg("20"),
+                state,
+                Duration::from_millis(150)
+            )
+            .is_err());
+            assert!(started.elapsed() < Duration::from_secs(5));
+        }
+        assert_eq!(
+            lifecycle(
+                Command::new("/bin/echo").arg("id"),
+                None,
+                Duration::from_secs(5)
+            )
+            .unwrap(),
+            b"id\n"
+        );
+    }
 }

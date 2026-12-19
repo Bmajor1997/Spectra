@@ -490,15 +490,27 @@ impl Runs {
         Ok(run_id)
     }
 
-    pub fn shutdown(&self) {
-        if let Ok(cells) = self.cells.lock() {
-            for cell in cells.values() {
-                cell.cancel();
-            }
+    pub fn shutdown(&self) -> Result<(), String> {
+        self.gate.lock().unwrap_or_else(|e| e.into_inner()).pause();
+        let cells: Vec<_> = self
+            .cells
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .values()
+            .cloned()
+            .collect();
+        for cell in &cells {
+            cell.cancel();
         }
         let active = std::mem::take(&mut *self.children.lock().unwrap_or_else(|e| e.into_inner()));
         for child in active.into_values() {
             child.lock().unwrap_or_else(|e| e.into_inner()).interrupt();
+        }
+        let failures: Vec<_> = cells.iter().filter_map(|c| c.cleanup().err()).collect();
+        if failures.is_empty() {
+            Ok(())
+        } else {
+            Err(failures.join("\n"))
         }
     }
 
