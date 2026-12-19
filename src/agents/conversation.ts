@@ -26,6 +26,8 @@ export interface RunInfo {
   agent: AgentKind;
   status: 'running' | 'done' | 'failed' | 'stopped';
   startedAt: number;
+  endedAt?: number;
+  workspace?: string;
 }
 
 /** Effects the visualization should apply for an event. */
@@ -66,8 +68,8 @@ export class Conversation {
     if (this.entries.length > MAX_ENTRIES) this.entries.splice(0, this.entries.length - MAX_ENTRIES);
   }
 
-  prompt(runId: number, repoId: string, agent: AgentKind, text: string, at = Date.now()) {
-    this.runs.set(runId, { runId, repoId, agent, status: 'running', startedAt: at });
+  prompt(runId: number, repoId: string, agent: AgentKind, text: string, at = Date.now(), workspace?: string) {
+    this.runs.set(runId, { runId, repoId, agent, status: 'running', startedAt: at, workspace });
     this.push({ at, speaker: 'human', runId, kind: 'prompt', text });
     const ended = this.early.get(runId);
     if (ended) {
@@ -159,7 +161,10 @@ export class Conversation {
       if (this.early.size > MAX_EARLY) this.early.delete(this.early.keys().next().value as number);
       return;
     }
+    if (run.status !== 'running') return;
+    run.endedAt = Date.now();
     run.status = stopped ? 'stopped' : e.ok ? 'done' : 'failed';
+    this.push({at:run.endedAt,speaker:e.agent,kind:'system',runId:e.runId,text:`CLI #${e.runId} · ${run.status}. Verify changes separately.`});
     if (!e.ok && e.detail) this.push({ at: Date.now(), speaker: e.agent, runId: e.runId, kind: 'error', text: e.detail, ok: false });
   }
 

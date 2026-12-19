@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_PANELS, LIMITS, resolveColumns } from './layout';
+import { DEFAULT_PANELS, LIMITS, resolveColumns, sourceColumns } from './layout';
 
 const total = (c: ReturnType<typeof resolveColumns>) =>
   c.stage + c.source + c.inspector + (c.source ? LIMITS.splitter : 0) + (c.inspector ? LIMITS.splitter : 0);
@@ -37,4 +37,8 @@ describe('workspace columns', () => {
     expect(resolveColumns(2000, { ...DEFAULT_PANELS, inspectorWidth: 5000 }, false).inspector).toBe(LIMITS.inspectorMax);
     expect(resolveColumns(2000, { ...DEFAULT_PANELS, inspectorWidth: -4 }, false).inspector).toBe(LIMITS.inspectorMin);
   });
+});
+
+it('balances pinned editors and bounds width above eight', () => {
+  expect([1, 2, 3, 4, 6, 8, 12].map(sourceColumns)).toEqual([1, 2, 3, 2, 3, 4, 4]);
 });

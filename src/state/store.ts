@@ -99,7 +99,7 @@ interface SpectraState {
   forward(): void;
   overview(): void;
   setSource(s: SpectraState['source']): void;
-  /** Keep the active file open beside the next one (at most MAX_BESIDE). */
+  /** Keep the active file open beside the next one. */
   keepBeside(): void;
   closeBeside(path: string): void;
   /**
@@ -157,8 +157,6 @@ function saveView(model: SceneModel, s: Pick<SpectraState, 'focus' | 'selected' 
   }
 }
 
-/** Up to three files side by side: two kept plus the active one. */
-const MAX_BESIDE = 2;
 
 let seq = 0;
 let sourceRequests = 0;
@@ -270,7 +268,7 @@ export const useSpectra = create<SpectraState>((set, get) => ({
     const { source, beside } = get();
     if (!source?.file) return;
     const rest = beside.filter((b) => b.path !== source.path);
-    set({ beside: [...rest, source].slice(-MAX_BESIDE), source: null });
+    set({ beside: [...rest, source], source: null });
   },
   closeBeside: (path) => set((s) => ({ beside: s.beside.filter((b) => b.path !== path) })),
   async openSource(index, read) {

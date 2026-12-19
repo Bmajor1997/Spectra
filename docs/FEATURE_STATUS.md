@@ -37,11 +37,11 @@ this environment.
 | Source | Explicit edit mode, save (Ctrl+S) / discard, inline confirmations | ✅ | U (core), D |
 | Source | Conflict-safe saves: version check, atomic write, refuses `.git`/symlinks/binary/new files | ✅ | U (`source.rs`), D |
 | Source | External change detection (polling), compare / reload / overwrite | ✅ | D |
-| Source | Diff of unsaved changes; up to three equal-width panels side by side | ✅ | U (store), D |
+| Source | Diff of unsaved changes; pinned scrollable grid with expansion | ✅ | U (store), D |
 | Source | LSP, tabs, commit | ⬜ | — |
 | Agents | Claude Code managed runs (`claude -p --output-format stream-json`) | ✅ | U (parser), I (replay of a live stream), D (live run in the app) |
-| Agents | Codex managed runs (`codex exec --experimental-json`) | 🧪 | U (parser); **no live Codex run** (CLI not installed here) |
-| Agents | Unified agent console: one conversation per repository, continue / new, stop | ✅ | U, D (Claude Code) |
+| Agents | Codex managed runs (`codex exec --experimental-json`) | 🧪 | U (parser); **no live Codex run** (CLI help checked separately) |
+| Agents | Unified agent console: one conversation per repository, provider and slot, continue / new, stop | ✅ | U, D (Claude Code) |
 | Agents | Comets from real file events (Claude orange, Codex blue, human white) | ✅ | U, E, D |
 | Agents | Observing sessions Spectra did not start (Claude Code hook relay, Codex app-server) | ⬜ | not implemented; see `INTEGRATIONS.md` |
 | Agents | Permission prompts answered from Spectra | ⬜ | runs use each agent's own settings; prompts are shown, not answered |
@@ -79,3 +79,7 @@ additional providers or remote writes. No Teams features were added.
 | 14–15 | Launch by validated file path implemented for two editors. No live launch test, extension, selection telemetry, unsaved edit detection in external editors or authenticated editor connection. |
 | 16–17 | Recent write overlap heuristic tested. Dirty switches blocked. Existing draft/version checks retained. No desktop race, semantic or cross-worktree attribution proof. |
 | 18–20 | Limitations documented. Existing core and frontend tests passed. Full desktop regression unverified. Teams excluded. |
+
+## Individual communication
+
+[Relay and Mission Control](RELAY.md) add supervised one-hop requests, local decision history, six-question summaries, run evidence, completion indicators and a native emergency dispatch lock. Controlled routing and interlock tests cover policy behavior. Authenticated joint sessions, real interruption on Windows and provider-enforced file or spending restrictions remain unverified.

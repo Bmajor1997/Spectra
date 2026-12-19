@@ -120,6 +120,7 @@ export interface RunEvent {
 }
 
 export interface RunEnded {
+  stopped?: boolean;
   slot?: number;
   runId: number;
   repoId: string;
@@ -184,7 +185,7 @@ export interface SpectraBridge {
   readonly canRunAgents: boolean;
   agentAvailability(): Promise<AgentAvailability[]>;
   /** Start an agent run with the user's prompt; resolves to the run id. */
-  startAgentRun(repoId: string, agent: AgentKind, prompt: string, continueConversation: boolean, slot: number): Promise<number>;
+  startAgentRun(repoId: string, agent: AgentKind, prompt: string, continueConversation: boolean, slot: number, revision?: [string|null,string|null]): Promise<number>;
   stopAgentRun(runId: number): Promise<boolean>;
   newAgentConversation(repoId: string, agent: AgentKind, slot: number): Promise<void>;
   /** Subscribe to run events; returns an unsubscribe function. */

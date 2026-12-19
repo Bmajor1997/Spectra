@@ -102,8 +102,8 @@ class TauriBridge implements SpectraBridge {
   agentAvailability() {
     return this.invoke<AgentAvailability[]>('agent_availability');
   }
-  startAgentRun(repoId: string, agent: AgentKind, prompt: string, continueConversation: boolean, slot: number) {
-    return this.invoke<number>('start_agent_run', { repoId, agent, prompt, continueConversation, slot });
+  startAgentRun(repoId: string, agent: AgentKind, prompt: string, continueConversation: boolean, slot: number, revision?: [string|null,string|null]) {
+    return this.invoke<number>('start_agent_run', { repoId, agent, prompt, continueConversation, slot, revision });
   }
   stopAgentRun(runId: number) {
     return this.invoke<boolean>('stop_agent_run', { runId });

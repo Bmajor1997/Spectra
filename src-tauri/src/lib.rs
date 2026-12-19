@@ -18,6 +18,7 @@
 
 mod agents;
 mod checks;
+mod interlock;
 mod interop;
 mod library;
 mod proc;
@@ -140,13 +141,70 @@ async fn agent_availability() -> Result<Vec<agents::Availability>, CommandError>
         .map_err(|_| CommandError::Internal)
 }
 
+#[tauri::command]
+fn agent_pause_state(runs: State<'_, agents::Runs>) -> Result<Option<u64>, CommandError> {
+    Ok(runs
+        .gate
+        .lock()
+        .map_err(|_| CommandError::Internal)?
+        .state())
+}
+
+type StopReport = (u64, Vec<(u64, bool)>);
+
+#[tauri::command]
+async fn pause_agents(app: AppHandle) -> Result<StopReport, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let runs = app.state::<agents::Runs>();
+        let mut gate = runs.gate.lock().map_err(|_| CommandError::Internal)?;
+        let epoch = gate.pause();
+        let ids: Vec<_> = runs
+            .children
+            .lock()
+            .map_err(|_| CommandError::Internal)?
+            .keys()
+            .copied()
+            .collect();
+        drop(gate);
+        Ok((
+            epoch,
+            ids.into_iter().map(|id| (id, runs.stop(id))).collect(),
+        ))
+    })
+    .await
+    .map_err(|_| CommandError::Internal)?
+}
+
+#[tauri::command]
+async fn resume_agents(app: AppHandle, epoch: u64) -> Result<(), CommandError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if !app
+            .dialog()
+            .message("Allow new managed prompts? Stopped runs will not restart.")
+            .title("Spectra · Resume dispatch")
+            .buttons(tauri_plugin_dialog::MessageDialogButtons::OkCancel)
+            .blocking_show()
+        {
+            return Err(CommandError::Agent("Cancelled".into()));
+        }
+        app.state::<agents::Runs>()
+            .gate
+            .lock()
+            .map_err(|_| CommandError::Internal)?
+            .resume(epoch)
+            .map_err(CommandError::Agent)
+    })
+    .await
+    .map_err(|_| CommandError::Internal)?
+}
+
 /// Start an agent run in an open repository with the user's prompt.
 #[tauri::command]
 #[expect(
     clippy::too_many_arguments,
     reason = "Tauri command takes independent IPC fields"
 )]
-fn start_agent_run(
+async fn start_agent_run(
     app: AppHandle,
     state: State<'_, AppState>,
     runs: State<'_, agents::Runs>,
@@ -155,17 +213,50 @@ fn start_agent_run(
     slot: u16,
     prompt: String,
     continue_conversation: bool,
+    revision: Option<(Option<String>, Option<String>)>,
 ) -> Result<u64, CommandError> {
     let root = root_of(&state, &repo_id)?;
-    runs.start(
-        app,
-        repo_id,
-        slot,
-        root,
-        agent,
-        prompt,
-        continue_conversation,
-    )
+    let ticket = runs
+        .gate
+        .lock()
+        .map_err(|_| CommandError::Internal)?
+        .ticket()
+        .map_err(CommandError::Agent)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let started = std::time::Instant::now();
+        let message = format!(
+            "Allow one CLI prompt? Provider settings apply, including possible writes and costs.\n\
+             Agent: {agent:?}, slot {slot}, continue if available: {continue_conversation}\n\
+             Worktree: {root:?}\nBranch and HEAD: {revision:?}\nPrompt (quoted): {prompt:?}"
+        );
+        if !app
+            .dialog()
+            .message(message)
+            .title("Spectra · Mission Control")
+            .buttons(tauri_plugin_dialog::MessageDialogButtons::OkCancel)
+            .blocking_show()
+        {
+            return Err("Cancelled".to_owned());
+        }
+        if root.canonicalize().ok().as_ref() != Some(&root)
+            || revision.as_ref() != Some(&spectra_core::git::revision(&root))
+            || started.elapsed().as_secs() >= 120
+        {
+            return Err("Approval expired or workspace changed. Refresh and review again.".into());
+        }
+        app.state::<agents::Runs>().start(
+            app.clone(),
+            repo_id,
+            slot,
+            root,
+            agent,
+            prompt,
+            continue_conversation,
+            ticket,
+        )
+    })
+    .await
+    .map_err(|_| CommandError::Internal)?
     .map_err(CommandError::Agent)
 }
 
@@ -423,6 +514,9 @@ pub fn run() {
             open_worktree,
             interoperate,
             agent_availability,
+            pause_agents,
+            resume_agents,
+            agent_pause_state,
             start_agent_run,
             stop_agent_run,
             new_agent_conversation,
@@ -454,7 +548,7 @@ pub fn run() {
         .expect("error while building Spectra")
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::Exit) {
-                proc::shutdown(&app.state::<agents::Runs>().children);
+                app.state::<agents::Runs>().shutdown();
                 proc::shutdown(&app.state::<checks::Checks>().children);
             }
         });

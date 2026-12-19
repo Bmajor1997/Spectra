@@ -162,14 +162,21 @@ pub fn parse_worktrees(raw: &str, current: &Path) -> Vec<Worktree> {
     v
 }
 
+/// Lightweight branch and HEAD check without walking the working tree.
+pub fn revision(root: &Path) -> (Option<String>, Option<String>) {
+    (
+        run(root, &["symbolic-ref", "--quiet", "--short", "HEAD"]).and_then(line),
+        run(root, &["rev-parse", "--verify", "--quiet", "HEAD"]).and_then(line),
+    )
+}
+
 impl GitState {
     pub fn read(root: &Path) -> GitState {
         let Some(top) = run(root, &["rev-parse", "--show-toplevel"]).and_then(line) else {
             return GitState::default();
         };
         let top = PathBuf::from(top);
-        let branch = run(root, &["symbolic-ref", "--quiet", "--short", "HEAD"]).and_then(line);
-        let head = run(root, &["rev-parse", "--verify", "--quiet", "HEAD"]).and_then(line);
+        let (branch, head) = revision(root);
         let worktrees = run(root, &["worktree", "list", "--porcelain"])
             .map(|b| parse_worktrees(&String::from_utf8_lossy(&b), &top))
             .unwrap_or_default();

@@ -1,3 +1,5 @@
+import { sourceColumns } from './ui/layout';
+import { EmergencyStop } from './ui/Relay';
 import { SourceControl } from './ui/SourceControl';
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { bridge, type LibraryItem, type OpenedRepository } from './bridge';
@@ -68,6 +70,7 @@ export default function App() {
   const workspaceRef = useRef<HTMLDivElement>(null);
   const [workspaceWidth, setWorkspaceWidth] = useState(() => window.innerWidth);
   const [inspectorOverlay, setInspectorOverlay] = useState(false);
+  const unread = useAgents(s=>s.unread.size);
   const consoleOpen = useAgents((s) => s.consoleOpen);
   const setConsole = useAgents((s) => s.setConsole);
   const runningAgents = useAgents((s) => (s.version, repoId ? [...s.conversations].reduce((n,[k,c]) => n + (k.startsWith(repoId+'/') ? c.running().length : 0),0) : 0));
@@ -205,7 +208,7 @@ export default function App() {
   const sourcePanels = beside.length + (source ? 1 : 0);
   const columns = resolveColumns(
     workspaceWidth,
-    { ...panels, inspectorCollapsed: panels.inspectorCollapsed || !surf.inspector, sourceWidth: panels.sourceWidth * Math.max(1, sourcePanels) },
+    { ...panels, inspectorCollapsed: panels.inspectorCollapsed || !surf.inspector, sourceWidth: panels.sourceWidth * sourceColumns(sourcePanels) },
     sourcePanels > 0 && surf.source,
   );
   const showSource = sourcePanels > 0 && columns.source > 0;
@@ -253,7 +256,7 @@ export default function App() {
                 value={columns.source}
                 min={LIMITS.sourceMin}
                 max={Math.max(LIMITS.sourceMin, workspaceWidth - LIMITS.stageMin - columns.inspector)}
-                onChange={(w) => setPanels({ sourceWidth: Math.round(w / sourcePanels) })}
+                onChange={(w) => setPanels({ sourceWidth: Math.round(w / sourceColumns(sourcePanels)) })}
               />
             )}
             {/* Kept mounted while hidden (other operating modes), so unsaved edits survive. */}
@@ -281,6 +284,7 @@ export default function App() {
         {inspectorHidden && inspectorOverlay && surf.topbarTools && <div className="inspector-overlay">{inspector}</div>}
       </div>
       <footer className="statusbar" aria-label="Status">
+        {bridge.canRunAgents && <EmergencyStop />}
         {surf.statusDetails && (
           <>
             <span>
@@ -307,7 +311,7 @@ export default function App() {
         </button>
         {bridge.kind === "tauri" && repoId && <SourceControl key={repoId} repoId={repoId} />}
         <button className={`btn btn--ghost agents-toggle${runningAgents ? ' is-live' : ''}`} onClick={() => setConsole(!consoleOpen)} aria-expanded={consoleOpen}>
-          Agents{runningAgents ? ` · ${runningAgents} working` : ''}
+          Agents{unread ? ` · ${unread} unread` : ''}{runningAgents ? ` · ${runningAgents} working` : ''}
         </button>
         {surf.statusDetails && <ModeSwitch />}
         <OperatingSwitch />

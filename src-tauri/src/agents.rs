@@ -12,6 +12,7 @@
 //! own configuration, so provider approvals stay exactly as the user set
 //! them. Spectra sees only what the documented output stream reports.
 
+use crate::proc::ManagedChild;
 use crate::registry::RepoId;
 use serde::Serialize;
 use spectra_agents::claude_stream::ClaudeStreamParser;
@@ -33,7 +34,8 @@ type ResumeMap = HashMap<(RepoId, AgentKind, u16), Resume>;
 #[derive(Default)]
 pub struct Runs {
     next: AtomicU64,
-    pub(crate) children: crate::proc::Children,
+    pub gate: Mutex<crate::interlock::Interlock>,
+    pub(crate) children: Mutex<HashMap<u64, Arc<Mutex<ManagedChild>>>>,
     /// Conversation to continue, per repository, agent and session.
     resume: Arc<Mutex<ResumeMap>>,
 }
@@ -90,6 +92,7 @@ struct RunEnded {
     slot: u16,
     agent: AgentKind,
     ok: bool,
+    stopped: bool,
     detail: Option<String>,
 }
 
@@ -152,7 +155,7 @@ pub fn args(agent: AgentKind, root: &Path, resume: Option<&str>) -> Vec<String> 
     if let Some(r) = resume {
         match agent {
             AgentKind::ClaudeCode => a.extend(["--resume".into(), r.into()]),
-            AgentKind::Codex => a.extend(["resume".into(), r.into()]),
+            AgentKind::Codex => a.extend(["resume".into(), r.into(), "-".into()]),
         }
     }
     a
@@ -265,6 +268,7 @@ impl Runs {
         agent: AgentKind,
         prompt: String,
         continue_conversation: bool,
+        ticket: u64,
     ) -> Result<u64, String> {
         if !(1..=999).contains(&slot) {
             return Err("invalid session".into());
@@ -282,6 +286,11 @@ impl Runs {
                 program(agent)
             )
         })?;
+        let guard = self.gate.lock().map_err(|_| "Agent lock failed")?;
+        guard.check(ticket)?;
+        if !continue_conversation {
+            self.forget_conversation(&repo_id, agent, slot);
+        }
         let current = self
             .resume
             .lock()
@@ -303,19 +312,29 @@ impl Runs {
         let stdout = child.stdout.take().ok_or("no stdout")?;
         let stderr = child.stderr.take().ok_or("no stderr")?;
         let err_tail = std::thread::spawn(move || stderr_tail(stderr));
-        stdin
-            .write_all(prompt.as_bytes())
-            .and_then(|_| stdin.flush())
-            .map_err(|e| format!("could not send the prompt: {e}"))?;
-        drop(stdin);
-
         let run_id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
-        let child = Arc::new(Mutex::new(child));
+        let child = Arc::new(Mutex::new(ManagedChild::new(child)));
         self.children
             .lock()
             .map_err(|_| "internal error")?
             .insert(run_id, child.clone());
 
+        drop(guard);
+        if let Err(error) = stdin
+            .write_all(prompt.as_bytes())
+            .and_then(|_| stdin.flush())
+        {
+            drop(stdin);
+            self.stop(run_id);
+            if let Ok(mut c) = child.lock() {
+                let _ = c.wait();
+            }
+            if let Ok(mut map) = self.children.lock() {
+                map.remove(&run_id);
+            }
+            return Err(format!("could not send the prompt: {error}"));
+        }
+        drop(stdin);
         let resume_map = self.resume.clone();
         std::thread::spawn(move || {
             let provisional = format!("spectra-run-{run_id}");
@@ -349,17 +368,8 @@ impl Runs {
                         .record(generation, c);
                 }
             }
-            // Never hold the child lock while waiting for a process that closed
-            // stdout early. Stop and app shutdown both need access to it.
-            let status = loop {
-                let result = child.lock().ok().and_then(|mut c| c.try_wait().ok());
-                match result {
-                    Some(None) => std::thread::sleep(std::time::Duration::from_millis(50)),
-                    other => break other.flatten(),
-                }
-            };
-            let tail = err_tail.join().unwrap_or_default();
-            let ok = !failed && status.is_some_and(|s| s.success());
+            let (status, stopped, tail) = crate::proc::finish_run(&child, err_tail);
+            let ok = !stopped && !failed && status.is_some_and(|s| s.success());
             let detail = (!ok && !tail.is_empty()).then_some(tail);
             let _ = app.emit(
                 "agent-run-ended",
@@ -369,6 +379,7 @@ impl Runs {
                     repo_id,
                     agent,
                     ok,
+                    stopped,
                     detail,
                 },
             );
@@ -381,6 +392,13 @@ impl Runs {
         Ok(run_id)
     }
 
+    pub fn shutdown(&self) {
+        let active = std::mem::take(&mut *self.children.lock().unwrap_or_else(|e| e.into_inner()));
+        for child in active.into_values() {
+            child.lock().unwrap_or_else(|e| e.into_inner()).interrupt();
+        }
+    }
+
     /// Stop a run Spectra started (the user pressed Stop).
     pub fn stop(&self, run_id: u64) -> bool {
         let child = self
@@ -388,11 +406,7 @@ impl Runs {
             .lock()
             .ok()
             .and_then(|m| m.get(&run_id).cloned());
-        child.is_some_and(|c| {
-            c.lock()
-                .map(|mut c| crate::proc::kill_tree(&mut c))
-                .unwrap_or(false)
-        })
+        child.is_some_and(|c| c.lock().map(|mut c| c.interrupt()).unwrap_or(false))
     }
 }
 
@@ -427,7 +441,8 @@ mod tests {
                 "--cd",
                 "/repo",
                 "resume",
-                "th_1"
+                "th_1",
+                "-"
             ]
         );
         for a in c.iter().chain(&x) {

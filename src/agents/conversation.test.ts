@@ -66,6 +66,10 @@ describe('unified conversation', () => {
     c.prompt(3, 'r', 'codex', 'Go');
     expect(c.runs.get(3)?.status).toBe('failed');
     expect(c.running()).toEqual([]);
-    expect(c.entries.map((e) => e.kind)).toEqual(['prompt', 'error']);
+    expect(c.entries.map((e) => e.kind)).toEqual(['prompt', 'system', 'error']);
+    expect(c.entries[1].text).toContain('CLI #3 · failed');
+    c.end({runId:3,repoId:'r',agent:'codex',ok:true,detail:null});
+    expect(c.runs.get(3)?.status).toBe('failed');
+    expect(c.entries).toHaveLength(3);
   });
 });

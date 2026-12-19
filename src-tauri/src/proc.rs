@@ -7,6 +7,64 @@ use std::process::{Child, Command};
 pub type Children =
     std::sync::Mutex<std::collections::HashMap<u64, std::sync::Arc<std::sync::Mutex<Child>>>>;
 
+/// Both stop paths and the reader serialize on the same process lock.
+/// Attach the signal result to the exit event even if IPC returns later.
+pub(crate) struct ManagedChild {
+    process: std::process::Child,
+    stopped: bool,
+    finished: bool,
+}
+
+impl ManagedChild {
+    pub(crate) fn new(process: Child) -> Self {
+        Self {
+            process,
+            stopped: false,
+            finished: false,
+        }
+    }
+    pub(crate) fn wait(&mut self) -> std::io::Result<std::process::ExitStatus> {
+        self.finished = true;
+        self.process.wait()
+    }
+
+    pub(crate) fn interrupt(&mut self) -> bool {
+        if self.finished || self.stopped {
+            return self.stopped;
+        }
+        self.stopped = kill_tree(&mut self.process);
+        self.stopped
+    }
+
+    pub(crate) fn poll(&mut self) -> Option<(Option<std::process::ExitStatus>, bool)> {
+        match self.process.try_wait() {
+            Ok(None) => None,
+            result => {
+                self.finished = true;
+                Some((result.ok().flatten(), self.stopped))
+            }
+        }
+    }
+}
+
+pub(crate) fn finish_run(
+    child: &std::sync::Mutex<ManagedChild>,
+    err_tail: std::thread::JoinHandle<String>,
+) -> (Option<std::process::ExitStatus>, bool, String) {
+    // A tool can inherit stderr after its parent exits. Leave the group
+    // interruptible and the leader unreaped until both pipes close. Joining
+    // outside the lock lets Stop, Stop all and shutdown signal the group.
+    let tail = err_tail.join().unwrap_or_default();
+    let (status, stopped) = loop {
+        let result = child.lock().unwrap_or_else(|err| err.into_inner()).poll();
+        if let Some(done) = result {
+            break done;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+    (status, stopped, tail)
+}
+
 /// Drain the registry before killing processes so workers can finish cleanup.
 pub fn shutdown(children: &Children) {
     let active = std::mem::take(&mut *children.lock().unwrap_or_else(|e| e.into_inner()));
@@ -66,6 +124,65 @@ mod tests {
     use std::io::Read;
     use std::process::Stdio;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn interrupt_after_parent_exit_releases_inherited_stderr() {
+        let mut process = command(std::path::Path::new("/bin/sh"))
+            .args(["-c", "sleep 15 >/dev/null & exit 0"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stderr = process.stderr.take().unwrap();
+        let reader = std::thread::spawn(move || {
+            let mut text = String::new();
+            stderr.read_to_string(&mut text).unwrap();
+            text
+        });
+        // The background tool holds only stderr. The shell closes stdout on exit.
+        process
+            .stdout
+            .take()
+            .unwrap()
+            .read_to_end(&mut Vec::new())
+            .unwrap();
+        let child = std::sync::Mutex::new(ManagedChild::new(process));
+        std::thread::scope(|scope| {
+            let waiter = scope.spawn(|| finish_run(&child, reader));
+            std::thread::sleep(Duration::from_millis(250));
+            assert!(!waiter.is_finished());
+            let start = Instant::now();
+            assert!(child.lock().unwrap().interrupt());
+            let (_, stopped, _) = waiter.join().unwrap();
+            assert!(stopped);
+            assert!(start.elapsed() < Duration::from_secs(10));
+        });
+    }
+
+    #[test]
+    fn interrupted_exit_carries_signal_result() {
+        let mut child = ManagedChild::new(
+            command(std::path::Path::new("/bin/sleep"))
+                .arg("30")
+                .spawn()
+                .unwrap(),
+        );
+        assert!(child.interrupt());
+        child.wait().unwrap();
+        let (status, stopped) = child.poll().unwrap();
+        assert!(stopped);
+        assert!(!status.unwrap().success());
+
+        let mut natural = ManagedChild::new(
+            command(std::path::Path::new("/bin/sh"))
+                .args(["-c", "exit 1"])
+                .spawn()
+                .unwrap(),
+        );
+        natural.wait().unwrap();
+        assert!(!natural.interrupt());
+        assert!(!natural.poll().unwrap().1);
+    }
 
     #[test]
     fn stopping_ends_descendants_that_hold_the_output_pipe() {

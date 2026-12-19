@@ -1,3 +1,4 @@
+import { relay, endpoints, context, type Assignment } from '../agents/relay';
 import { draftKey, getDraft } from './drafts';
 import { address, overlap, providers } from '../agents/participants';
 import { create } from 'zustand';
@@ -22,7 +23,6 @@ interface AgentsState {
   /** Bumped whenever a conversation changes. */
   version: number;
   availability: AgentAvailability[] | null;
-  stopping: Set<number>;
   consoleOpen: boolean;
   agent: AgentKind;
   slot: number;
@@ -52,7 +52,6 @@ export const useAgents = create<AgentsState>((set, get) => ({
   conversations: new Map(),
   version: 0,
   availability: null,
-  stopping: new Set(),
   consoleOpen: false,
   agent: 'claude-code',
   slot: 1,
@@ -70,7 +69,13 @@ export const useAgents = create<AgentsState>((set, get) => ({
     set({ consoleOpen });
   },
   setAgent: (agent) => get().selectSession(agent, 1),
-  setDraft: (draft) => set({ drafts: new Map(get().drafts).set(get().key(), draft) }),
+  setDraft(draft) {
+    const drafts = new Map(get().drafts);
+    const key = get().key();
+    if (draft) drafts.set(key, draft);
+    else drafts.delete(key);
+    set({ drafts });
+  },
   ask(agent, path) {
     const ref = path ? `\`${path}\`` : 'this repository';
     get().setAgent(agent);
@@ -94,16 +99,29 @@ export const useAgents = create<AgentsState>((set, get) => ({
     const slot = get().slot;
     const key = address(repoId, agent, slot);
     if (get().conversation(key).running().length) throw Error('This session is busy');
-    const runId = await providers.dispatch(agent, repoId, slot, prompt, continueConversation);
+    const current = scope();
+    const runId = await providers.dispatch(agent, repoId, slot, prompt, continueConversation, [
+      current.branch,
+      current.head,
+    ]);
     const drafts = new Map(get().drafts);
     if (drafts.get(key) === prompt) drafts.delete(key);
     set({ drafts });
-    get().conversation(key).prompt(runId, repoId, agent, prompt.trim());
+    get().conversation(key).prompt(runId, repoId, agent, prompt.trim(), Date.now(), context(current));
     set((s) => ({ version: s.version + 1 }));
   },
   async stop(runId) {
-    set((s) => ({ stopping: new Set(s.stopping).add(runId) }));
-    await bridge.stopAgentRun(runId);
+    const ok = await bridge.stopAgentRun(runId).catch(() => false);
+    for (const c of get().conversations.values()) {
+      const run = c.runs.get(runId);
+      if (!run) continue;
+      c.note(
+        run.agent,
+        'system',
+        `#${runId} interrupt ${ok ? 'signal sent' : 'unconfirmed'}. Check process state and working tree.`,
+      );
+    }
+    refreshRelay();
   },
   async newConversation(agent) {
     const repoId = useSpectra.getState().repoId;
@@ -139,8 +157,10 @@ export const useAgents = create<AgentsState>((set, get) => ({
     // Tool failures the agent reported are diagnostics (with the session as evidence).
     const diagnostics = useDiagnostics.getState();
     for (const fx of effects) {
-      if (fx.activity === 'error') diagnostics.agentFailed(e.repoId, fx.path, e.event.agent, e.runId, fx.tool ?? 'A tool');
-      else if (fx.activity === 'resolved' && fx.tool && fx.failedRun !== undefined) diagnostics.agentResolved(e.repoId, fx.path, e.event.agent, fx.tool, fx.failedRun);
+      if (fx.activity === 'error')
+        diagnostics.agentFailed(e.repoId, fx.path, e.event.agent, e.runId, fx.tool ?? 'A tool');
+      else if (fx.activity === 'resolved' && fx.tool && fx.failedRun !== undefined)
+        diagnostics.agentResolved(e.repoId, fx.path, e.event.agent, fx.tool, fx.failedRun);
     }
     // Visual effects only for the repository on screen.
     if (spectra.repoId === e.repoId && spectra.model) {
@@ -157,11 +177,10 @@ export const useAgents = create<AgentsState>((set, get) => ({
     set((s) => ({ version: s.version + 1 }));
   },
   ended(e) {
-    const stopped = get().stopping.has(e.runId);
     if (!e.slot) return;
-    get()
-      .conversation(address(e.repoId, e.agent, e.slot))
-      .end(e, stopped);
+    const key = address(e.repoId, e.agent, e.slot);
+    if (!get().consoleOpen || get().key() !== key) set({ unread: new Set(get().unread).add(key) });
+    get().conversation(key).end(e, e.stopped === true);
     set((s) => ({ version: s.version + 1 }));
   },
   humanEdited(path) {
@@ -190,4 +209,54 @@ export const useAgents = create<AgentsState>((set, get) => ({
 export function connectAgentEvents(): () => void {
   const { ingest, ended } = useAgents.getState();
   return bridge.onAgentEvents(ingest, ended);
+}
+
+export function scope() {
+  const { repoId, model } = useSpectra.getState();
+  if (!repoId || !model) throw Error('Open a repository');
+  const { root, branch, head } = model.scene.repo;
+  return { repo: repoId, root, branch, head };
+}
+export function refreshRelay() {
+  useAgents.setState((s) => ({ version: s.version + 1 }));
+}
+
+export async function decide(a: Assignment, approve: boolean) {
+  const store = useAgents.getState();
+  const [source, target] = endpoints(a);
+  try {
+    relay.decide(a, approve, scope());
+  } catch (error) {
+    if (a.status === 'expired' || a.status === 'blocked') a.failure = String(error);
+    refreshRelay();
+    throw error;
+  }
+  try {
+    if (!approve) return;
+    const origin = store.conversation(source);
+    const destination = store.conversation(target);
+    if (
+      !origin.entries.some((e) => e.id === a.message.id && e.text === a.message.text && e.runId === a.message.runId) ||
+      origin.runs.get(a.message.runId!)?.workspace !== context(a) ||
+      origin.runs.get(a.message.runId!)?.status !== 'done' ||
+      destination.runs.size ||
+      store.drafts.get(target) ||
+      relay.records.some(
+        (r) => r.run !== undefined && store.conversation(endpoints(r)[1]).runs.get(r.run)?.status === 'running',
+      )
+    )
+      throw Error('Check source completion, active assignments and unused destination.');
+    refreshRelay();
+    const run = await providers.dispatch(a.target, a.repo, a.destination, a.prompt, false, [a.branch, a.head]);
+    relay.started(a, run);
+    destination.prompt(run, a.repo, a.target, a.prompt, Date.now(), context(a));
+  } catch (error) {
+    if (a.status === 'submitted') {
+      a.status = 'blocked';
+      a.failure = String(error);
+    }
+    throw error;
+  } finally {
+    refreshRelay();
+  }
 }
