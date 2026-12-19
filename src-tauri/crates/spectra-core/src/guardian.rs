@@ -6,6 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub mod controlled;
 pub mod isolation;
 pub mod journal;
 
@@ -53,6 +54,7 @@ pub fn protected(path: &str) -> bool {
                     | ".spectra"
                     | "guardian-v1.log"
                     | "guardian-v2.head"
+                    | "controlled.enabled"
                     | "controlled.rs"
                     | "security.md"
                     | "codeowners"
@@ -155,6 +157,7 @@ pub struct Guardian {
     generations: HashMap<Session, u64>,
     monitored: HashSet<String>,
     capacity: Option<usize>,
+    shares: VecDeque<Instant>,
     pub journal: journal::Journal,
 }
 
@@ -259,7 +262,24 @@ impl Guardian {
                 "Guardian hold. Inspect the incident and release in Mission Control.".into(),
             );
         }
-        if !matches!(s.provider.as_str(), "codex" | "claude-code")
+        let cloud = matches!(s.provider.as_str(), "openai-api" | "anthropic-api");
+        if self.active.values().any(|other| {
+            (cloud && !other.isolated) || (!a.isolated && other.session.provider.ends_with("-api"))
+        }) {
+            return Err("Stop uncontained agents before using cloud review and vice versa".into());
+        }
+        if cloud
+            && self
+                .shares
+                .iter()
+                .filter(|t| t.elapsed() < Duration::from_secs(60))
+                .count()
+                >= 4
+        {
+            return Err("Four reviews per minute. Wait before retrying.".into());
+        }
+        if (cloud && (!a.isolated || resume || a.parent.is_some() || s.slot != 1))
+            || (!cloud && !matches!(s.provider.as_str(), "codex" | "claude-code"))
             || s.repo.is_empty()
             || !(1..=999).contains(&s.slot)
             || text.trim().is_empty()
@@ -381,12 +401,19 @@ impl Guardian {
                 format!("{}:{}", a.isolated, a.revision)
             },
         );
+        if a.session.provider.ends_with("-api") {
+            if self.shares.len() == 4 {
+                self.shares.pop_front();
+            }
+            self.shares.push_back(Instant::now());
+        }
         self.active.insert(id, a);
         Ok(())
     }
     pub fn finish(&mut self, id: u64, success: bool, receipts: Vec<String>) {
         if let Some(a) = self.active.remove(&id) {
             if success
+                && !a.session.provider.ends_with("-api")
                 && !self.incidents.contains_key(&a.session)
                 && !self.paused(&a.session.repo)
                 && a.parent.is_none()

@@ -33,7 +33,7 @@ type ResumeMap = HashMap<(RepoId, AgentKind, u16), Resume>;
 
 #[derive(Default)]
 pub struct Runs {
-    next: AtomicU64,
+    pub(crate) next: AtomicU64,
     pub gate: Mutex<crate::interlock::Interlock>,
     pub(crate) children: Mutex<HashMap<u64, Arc<Mutex<ManagedChild>>>>,
     /// Conversation to continue, per repository, agent and session.

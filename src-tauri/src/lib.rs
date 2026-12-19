@@ -18,6 +18,7 @@
 
 mod agents;
 mod checks;
+mod controlled;
 mod guardian;
 mod interlock;
 mod interop;
@@ -557,6 +558,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             guardian::guardian_control,
+            controlled::controlled_review,
             guardian::checkpoint,
             pick_repository,
             initial_repository,

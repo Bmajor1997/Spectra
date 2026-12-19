@@ -233,7 +233,7 @@ export function MissionControl({ repo, show }: { repo: string; show: (s: string)
   const latest = records[0];
   return (
     <div className="mission">
-      <Guardian repo={repo} />
+      <Guardian key={repo} repo={repo} />
       {pending.map((a) => (
         <RecordCard key={a.id} record={a} show={show} />
       ))}
@@ -359,7 +359,7 @@ function Guardian({ repo }: { repo: string }) {
               ? 'Worktree paused'
               : report.monitored
                 ? 'Monitor only · unsandboxed'
-                : 'Offline only · Linux'
+                : 'Offline CLI · Linux'
             : 'Checking'}{' '}
           {report?.incidents.length ? ` · ${report.incidents.length} quarantined` : ''}
         </summary>
@@ -401,10 +401,21 @@ function Guardian({ repo }: { repo: string }) {
             <button className="btn" disabled={busy} onClick={() => void act('capacity')}>
               Review capacity
             </button>
+            <Controlled repo={repo} disabled={busy || report.paused || report.monitored} />
             {report.active.map(([id, a]) => (
               <p key={id}>
                 Run #{id} · {a.session.provider} slot {a.session.slot} ·{' '}
                 {a.parent === null ? 'Direct' : `Relay from #${a.parent}`}
+                <button
+                  className="btn"
+                  onClick={() =>
+                    void invoke<boolean>('stop_agent_run', { runId: id })
+                      .then((sent) => setError(sent ? 'Stop requested. Verify exit in receipts.' : 'Stop unconfirmed.'))
+                      .catch((e) => setError(describe(e)))
+                  }
+                >
+                  Stop #{id}
+                </button>
               </p>
             ))}
             {report.incidents.map(([s, why]) => (
@@ -423,5 +434,71 @@ function Guardian({ repo }: { repo: string }) {
       </details>
       {error && <p role="alert">{error}</p>}
     </>
+  );
+}
+
+function Controlled({ repo, disabled }: { repo: string; disabled: boolean }) {
+  const [excerpt, setExcerpt] = useState('');
+  const [provider, setProvider] = useState('openai');
+  const [waiting, setWaiting] = useState(false);
+  const [answer, setAnswer] = useState('');
+  const [error, setError] = useState('');
+  async function request() {
+    setWaiting(true);
+    setAnswer('');
+    setError('');
+    try {
+      setAnswer(await invoke<string>('controlled_review', { repoId: repo, provider, excerpt }));
+    } catch (e) {
+      setError(describe(e));
+    } finally {
+      setWaiting(false);
+    }
+  }
+  return (
+    <details>
+      <summary>Controlled Execution · experimental API review</summary>
+      <p>
+        Opt-in only. Turn off monitored mode first. One paid request with native confirmation and a separate API key
+        file. No tools, file access or Relay. 90 seconds · 1024 output tokens · live access unverified.
+      </p>
+      <label>
+        Destination{' '}
+        <select
+          value={provider}
+          disabled={waiting}
+          onChange={(e) => {
+            setProvider(e.target.value);
+            setAnswer('');
+          }}
+        >
+          <option value="openai">OpenAI Responses</option>
+          <option value="anthropic">Anthropic Messages</option>
+        </select>
+      </label>
+      <label>
+        Cleared excerpt · ASCII only
+        <textarea
+          maxLength={768}
+          disabled={waiting}
+          value={excerpt}
+          onChange={(e) => {
+            setExcerpt(e.target.value);
+            setAnswer('');
+          }}
+        />
+      </label>
+      <button className="btn" disabled={disabled || waiting || !excerpt.trim()} onClick={() => void request()}>
+        Review sharing request
+      </button>
+      {waiting && <p role="status">Awaiting approval or provider response…</p>}
+      {error && <p role="alert">{error}</p>}
+      {answer && (
+        <div>
+          <strong>Untrusted recommendation</strong>
+          <pre style={{ whiteSpace: 'pre-wrap' }}>{answer}</pre>
+        </div>
+      )}
+    </details>
   );
 }

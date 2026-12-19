@@ -5,7 +5,7 @@ use std::{path::Path, time::Instant};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
-fn confirm(app: &AppHandle, text: String) -> bool {
+pub(crate) fn confirm(app: &AppHandle, text: String) -> bool {
     app.dialog()
         .message(text)
         .title("Spectra · Agent Guardian")
