@@ -19,6 +19,7 @@
 mod agents;
 mod checks;
 mod controlled;
+mod execution;
 mod guardian;
 mod interlock;
 mod interop;
@@ -159,13 +160,20 @@ async fn pause_agents(app: AppHandle) -> Result<StopReport, CommandError> {
         let runs = app.state::<agents::Runs>();
         let mut gate = runs.gate.lock().map_err(|_| CommandError::Internal)?;
         let epoch = gate.pause();
-        let ids: Vec<_> = runs
+        let mut ids: Vec<_> = runs
             .children
             .lock()
             .map_err(|_| CommandError::Internal)?
             .keys()
             .copied()
             .collect();
+        ids.extend(
+            runs.cells
+                .lock()
+                .map_err(|_| CommandError::Internal)?
+                .keys()
+                .copied(),
+        );
         drop(gate);
         let results = ids.into_iter().map(|id| (id, runs.stop(id))).collect();
         let _ = guardian::record(&app, "global-pause", "all");
@@ -559,6 +567,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             guardian::guardian_control,
             controlled::controlled_review,
+            execution::execute_task,
             guardian::checkpoint,
             pick_repository,
             initial_repository,

@@ -401,6 +401,7 @@ function Guardian({ repo }: { repo: string }) {
             <button className="btn" disabled={busy} onClick={() => void act('capacity')}>
               Review capacity
             </button>
+            <p>Controlled tasks · opt-in Docker isolation. Choose an agent and open a saved Python file with unittest. Use Controlled task in the editor. Each assignment gets one worktree, 768 MiB, one CPU and six paid calls at most. Review the resulting draft before saving.</p>
             <Controlled repo={repo} disabled={busy || report.paused || report.monitored} />
             {report.active.map(([id, a]) => (
               <p key={id}>
