@@ -205,6 +205,14 @@ jobs:
         run: |
           docker build --network=none -t spectra-cell-test ../assurance/cell-fixture
           SPECTRA_TEST_IMAGE="$(docker image inspect spectra-cell-test --format '{{.Id}}')" cargo test --locked -p spectra-core --test cells -- --ignored
+      - name: Verify pinned CLI binaries against offline model replies
+        run: |
+          docker build -t spectra-guardian-local scripts/guardian-image
+          container="$(docker create --network=none spectra-guardian-local python3)"
+          trap 'docker rm "$container"' EXIT
+          docker cp "$container:/usr/local/bin/claude" "$RUNNER_TEMP/claude"
+          docker cp "$container:/usr/local/bin/codex" "$RUNNER_TEMP/codex"
+          bash scripts/guardian-probe.sh "$RUNNER_TEMP/claude" "$RUNNER_TEMP/codex"
   required:
     name: Required assurance
     if: always()

@@ -1,5 +1,6 @@
 #!/usr/local/bin/python3
 """Synthetic CLI for required sandbox verification. Loopback only."""
+
 import json
 import os
 import pathlib
@@ -12,7 +13,10 @@ assert os.listdir("/sys/class/net") == ["lo"]
 codex = "codex" in sys.argv[0]
 base = os.environ["OPENAI_BASE_URL" if codex else "ANTHROPIC_BASE_URL"]
 assert base.startswith("http://127.0.0.1:")
-assert os.environ["OPENAI_API_KEY" if codex else "ANTHROPIC_API_KEY"] == "local-placeholder"
+assert (
+    os.environ["OPENAI_API_KEY" if codex else "ANTHROPIC_API_KEY"]
+    == "local-placeholder"
+)
 body = {"model": "gpt-5.2-codex" if codex else "claude-sonnet-4-6"}
 url = base + ("/responses" if codex else "/v1/messages")
 with urllib.request.urlopen(url, data=json.dumps(body).encode(), timeout=8) as response:
