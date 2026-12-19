@@ -9,6 +9,118 @@ import threading
 
 import socket
 
+
+def reply(claude, count):
+    if claude:
+        if count == 1:
+            name, args = "Read", {"file_path": "/work/task.py"}
+        elif count == 2:
+            name, args = (
+                "Edit",
+                {
+                    "file_path": "/work/task.py",
+                    "old_string": "return 0",
+                    "new_string": "return 1",
+                },
+            )
+        else:
+            name, args = None, None
+        usage = {"input_tokens": 10, "output_tokens": 10}
+        start = {
+            "type": "message_start",
+            "message": {
+                "id": "msg_local" + str(count),
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-sonnet-4-6",
+                "content": [],
+                "stop_reason": None,
+                "stop_sequence": None,
+                "usage": usage,
+            },
+        }
+        block = (
+            {
+                "type": "tool_use",
+                "id": "toolu_local" + str(count),
+                "name": name,
+                "input": {},
+            }
+            if name
+            else {"type": "text", "text": ""}
+        )
+        delta = (
+            {"type": "input_json_delta", "partial_json": json.dumps(args)}
+            if name
+            else {"type": "text_delta", "text": "done"}
+        )
+        events = [
+            start,
+            {"type": "content_block_start", "index": 0, "content_block": block},
+            {"type": "content_block_delta", "index": 0, "delta": delta},
+            {"type": "content_block_stop", "index": 0},
+            {
+                "type": "message_delta",
+                "delta": {
+                    "stop_reason": "tool_use" if name else "end_turn",
+                    "stop_sequence": None,
+                },
+                "usage": usage,
+            },
+            {"type": "message_stop"},
+        ]
+    else:
+        item = (
+            {
+                "id": "fc_local",
+                "call_id": "call_local",
+                "type": "function_call",
+                "name": "exec_command",
+                "arguments": json.dumps(
+                    {"cmd": "sed -i 's/return 0/return 1/' task.py"}
+                ),
+            }
+            if count == 1
+            else {
+                "type": "message",
+                "id": "msg_local",
+                "role": "assistant",
+                "content": [{"type": "output_text", "text": "done"}],
+            }
+        )
+        events = [
+            {
+                "type": "response.created",
+                "response": {"id": "resp_local" + str(count)},
+            },
+            {"type": "response.output_item.added", "item": item, "output_index": 0},
+            {"type": "response.output_item.done", "item": item, "output_index": 0},
+            {
+                "type": "response.completed",
+                "response": {
+                    "id": "resp_local" + str(count),
+                    "status": "completed",
+                    "output": [item],
+                },
+            },
+        ]
+    encoded = "".join(
+        "event: " + e["type"] + "\ndata: " + json.dumps(e) + "\n\n" for e in events
+    ).encode()
+    return encoded
+
+
+if sys.argv[1:] == ["--fixtures"]:
+    print(
+        json.dumps(
+            {
+                "codex": [reply(False, n).decode() for n in (1, 2)],
+                "claude": [reply(True, n).decode() for n in (1, 2, 3)],
+            }
+        )
+    )
+    sys.exit(0)
+
 if [n for _, n in socket.if_nameindex()] != ["lo"] or os.listdir("/work"):
     raise SystemExit("Requires a fresh disposable, offline namespace")
 
@@ -38,102 +150,7 @@ class Test(http.server.BaseHTTPRequestHandler):
         except ValueError:
             self.send_error(400)
             return
-        if self.path.startswith("/v1/messages"):
-            if count == 1:
-                name, args = "Read", {"file_path": "/work/task.py"}
-            elif count == 2:
-                name, args = (
-                    "Edit",
-                    {
-                        "file_path": "/work/task.py",
-                        "old_string": "return 0",
-                        "new_string": "return 1",
-                    },
-                )
-            else:
-                name, args = None, None
-            usage = {"input_tokens": 10, "output_tokens": 10}
-            start = {
-                "type": "message_start",
-                "message": {
-                    "id": "msg_local" + str(count),
-                    "type": "message",
-                    "role": "assistant",
-                    "model": "claude-sonnet-4-6",
-                    "content": [],
-                    "stop_reason": None,
-                    "stop_sequence": None,
-                    "usage": usage,
-                },
-            }
-            block = (
-                {
-                    "type": "tool_use",
-                    "id": "toolu_local" + str(count),
-                    "name": name,
-                    "input": {},
-                }
-                if name
-                else {"type": "text", "text": ""}
-            )
-            delta = (
-                {"type": "input_json_delta", "partial_json": json.dumps(args)}
-                if name
-                else {"type": "text_delta", "text": "done"}
-            )
-            events = [
-                start,
-                {"type": "content_block_start", "index": 0, "content_block": block},
-                {"type": "content_block_delta", "index": 0, "delta": delta},
-                {"type": "content_block_stop", "index": 0},
-                {
-                    "type": "message_delta",
-                    "delta": {
-                        "stop_reason": "tool_use" if name else "end_turn",
-                        "stop_sequence": None,
-                    },
-                    "usage": usage,
-                },
-                {"type": "message_stop"},
-            ]
-        else:
-            item = (
-                {
-                    "id": "fc_local",
-                    "call_id": "call_local",
-                    "type": "function_call",
-                    "name": "exec_command",
-                    "arguments": json.dumps(
-                        {"cmd": "sed -i 's/return 0/return 1/' task.py"}
-                    ),
-                }
-                if count == 1
-                else {
-                    "type": "message",
-                    "id": "msg_local",
-                    "role": "assistant",
-                    "content": [{"type": "output_text", "text": "done"}],
-                }
-            )
-            events = [
-                {
-                    "type": "response.created",
-                    "response": {"id": "resp_local" + str(count)},
-                },
-                {"type": "response.output_item.added", "item": item, "output_index": 0},
-                {"type": "response.output_item.done", "item": item, "output_index": 0},
-                {
-                    "type": "response.completed",
-                    "response": {
-                        "id": "resp_local" + str(count),
-                        "status": "completed",
-                        "output": [item],
-                    },
-                },
-            ]
-        encoded = "".join(
-            "event: " + e["type"] + "\ndata: " + json.dumps(e) + "\n\n" for e in events
-        ).encode()
+        encoded = reply(self.path.startswith("/v1/messages"), count)
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Content-Length", str(len(encoded)))

@@ -161,7 +161,11 @@ fn links_cannot_alias_policy() {
 fn two_way_agent_pipes() {
     use std::io::{BufRead, BufReader};
     let image = std::env::var("SPECTRA_TEST_IMAGE").unwrap();
-    for mode in [Agent::Codex, Agent::Claude] {
+    let responses = std::env::var("SPECTRA_RESPONSES").ok().map(|path| {
+        serde_json::from_slice::<serde_json::Value>(&std::fs::read(path).unwrap()).unwrap()
+    });
+    for mode in [Agent::Claude, Agent::Codex] {
+        eprintln!("Verifying {mode:?}");
         let dir = tempfile::tempdir().unwrap();
         let cid = dir.path().join("cid");
         let mut cmd = Command::new("docker");
@@ -182,13 +186,29 @@ fn two_way_agent_pipes() {
             json!({"mode":mode,"goal":"repair","source":"def one(): return 0"})
         )
         .unwrap();
-        let cell::Frame::Call(call) =
-            serde_json::from_str(&output.next().unwrap().unwrap()).unwrap()
-        else {
-            panic!("missing provider request")
+        let replies = if let Some(ref frames) = responses {
+            frames[if mode == Agent::Claude {
+                "claude"
+            } else {
+                "codex"
+            }]
+            .as_array()
+            .unwrap()
+            .clone()
+        } else {
+            vec![json!("synthetic reply")]
         };
-        cell::body(mode, call).unwrap();
-        writeln!(input, "{}", json!({"response":"synthetic reply"})).unwrap();
+        for response in replies {
+            let cell::Frame::Call(call) =
+                serde_json::from_str(&output.next().expect("missing CLI request").unwrap())
+                    .unwrap()
+            else {
+                panic!("missing provider request")
+            };
+            let serialized = cell::body(mode, call).unwrap();
+            assert!(serialized.contains("2048"));
+            writeln!(input, "{}", json!({"response":response})).unwrap();
+        }
         let cell::Frame::Candidate(text) =
             serde_json::from_str(&output.next().unwrap().unwrap()).unwrap()
         else {
