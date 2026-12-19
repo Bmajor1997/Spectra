@@ -79,7 +79,7 @@ it('routes only selected evidence to the approved fresh session, once', async ()
     const a = relay.propose(scope, 'codex', 2, c.entries[1], 3, 'Diagnostics', 'Explain parsing');
     expect(start).not.toHaveBeenCalled();
     await Promise.all([decide(a, true), expect(decide(a, true)).rejects.toThrow('consumed')]);
-    expect(start).toHaveBeenCalledExactlyOnceWith('root', 'claude-code', a.prompt, false, 3, ['feature', 'abc']);
+    expect(start).toHaveBeenCalledExactlyOnceWith('root', 'claude-code', a.prompt, false, 3, ['feature', 'abc'], 1);
     expect(a.prompt).not.toContain('private detail');
     expect(store.conversation('root/CL-03').runs.has(71)).toBe(true);
     expect(c.runs.has(71)).toBe(false);

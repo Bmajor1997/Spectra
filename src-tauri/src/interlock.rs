@@ -1,6 +1,7 @@
 //! Hold the enclosing mutex from admission through child registration.
 #[derive(Default)]
 pub struct Interlock {
+    pub guardian: spectra_core::guardian::Guardian,
     epoch: u64,
     paused: bool,
 }
@@ -19,6 +20,7 @@ impl Interlock {
         Ok(())
     }
     pub fn pause(&mut self) -> u64 {
+        self.guardian.invalidate();
         self.paused = true;
         self.epoch += 1;
         self.epoch

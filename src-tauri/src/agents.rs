@@ -113,6 +113,9 @@ pub fn locate(name: &str) -> Option<PathBuf> {
     };
     let path = std::env::var_os("PATH")?;
     for dir in std::env::split_paths(&path) {
+        if !dir.is_absolute() {
+            continue;
+        }
         for ext in exts {
             let p = if ext.is_empty() {
                 dir.join(name)
@@ -165,27 +168,12 @@ pub fn availability() -> Vec<Availability> {
     [AgentKind::ClaudeCode, AgentKind::Codex]
         .into_iter()
         .map(|agent| {
-            let version = locate(program(agent)).and_then(|exe| {
-                let out = crate::proc::command(&exe)
-                    .arg("--version")
-                    .stdin(Stdio::null())
-                    .output()
-                    .ok()?;
-                out.status.success().then(|| {
-                    String::from_utf8_lossy(&out.stdout)
-                        .lines()
-                        .next()
-                        .unwrap_or("")
-                        .trim()
-                        .chars()
-                        .take(80)
-                        .collect()
-                })
-            });
+            // Discovery must never execute a program just because it is on PATH.
+            let found = locate(program(agent)).is_some();
             Availability {
                 agent,
-                found: version.is_some(),
-                version,
+                found,
+                version: None,
             }
         })
         .collect()
@@ -269,6 +257,7 @@ impl Runs {
         prompt: String,
         continue_conversation: bool,
         ticket: u64,
+        permit: spectra_core::guardian::Permit,
     ) -> Result<u64, String> {
         if !(1..=999).contains(&slot) {
             return Err("invalid session".into());
@@ -286,8 +275,39 @@ impl Runs {
                 program(agent)
             )
         })?;
-        let guard = self.gate.lock().map_err(|_| "Agent lock failed")?;
+        let exe = exe
+            .canonicalize()
+            .map_err(|_| "Cannot verify executable location")?;
+        if exe.starts_with(&root) {
+            return Err("Refusing repository-local agent executable".into());
+        }
+        let assignment = permit.assignment().clone();
+        let isolated = assignment.isolated;
+        let mut command = if isolated {
+            spectra_core::guardian::isolation::offline(&exe)?
+        } else {
+            let mut cmd = crate::proc::command(&exe);
+            cmd.current_dir(&root);
+            cmd
+        };
+        let mut guard = self.gate.lock().map_err(|_| "Agent lock failed")?;
         guard.check(ticket)?;
+        let run_id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
+        let subject = format!("{run_id}/{assignment:?}");
+        guard
+            .guardian
+            .admit(run_id, permit, prompt, continue_conversation)?;
+        if let Err(err) = guard.guardian.journal.append(
+            if assignment.parent.is_some() {
+                "relay-approved"
+            } else {
+                "launch-approved"
+            },
+            &subject,
+        ) {
+            guard.guardian.finish(run_id, false, vec![]);
+            return Err(err);
+        }
         if !continue_conversation {
             self.forget_conversation(&repo_id, agent, slot);
         }
@@ -300,19 +320,36 @@ impl Runs {
         let generation = current.generation;
         let resume = current.session.filter(|_| continue_conversation);
         // Its own process group / tree, so Stop ends the agent's tool subprocesses too.
-        let mut child = crate::proc::command(&exe)
-            .args(args(agent, &root, resume.as_deref()))
-            .current_dir(&root)
+        let mut child = command
+            .args(args(
+                agent,
+                if isolated { Path::new("/work") } else { &root },
+                resume.as_deref(),
+            ))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(|e| format!("could not start {}: {e}", program(agent)))?;
+            .map_err(|e| {
+                guard.guardian.finish(run_id, false, vec![]);
+                format!("could not start {}: {e}", program(agent))
+            })?;
         let mut stdin = child.stdin.take().ok_or("no stdin")?;
         let stdout = child.stdout.take().ok_or("no stdout")?;
         let stderr = child.stderr.take().ok_or("no stderr")?;
-        let err_tail = std::thread::spawn(move || stderr_tail(stderr));
-        let run_id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
+        let error_app = app.clone();
+        let err_tail = std::thread::spawn(move || {
+            let mut stream = stderr.take(2 * 1024 * 1024);
+            let text = stderr_tail(&mut stream);
+            if stream.limit() == 0 {
+                contain(&error_app, run_id, "stderr limit");
+            }
+            if spectra_core::guardian::sensitive(&text) {
+                "[sensitive diagnostic removed]".to_owned()
+            } else {
+                text
+            }
+        });
         let child = Arc::new(Mutex::new(ManagedChild::new(child)));
         self.children
             .lock()
@@ -320,6 +357,17 @@ impl Runs {
             .insert(run_id, child.clone());
 
         drop(guard);
+        let monitor = app.clone();
+        let tracked = Arc::downgrade(&child);
+        std::thread::spawn(move || {
+            for _ in 0..900 {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+                if tracked.strong_count() == 0 {
+                    return;
+                }
+            }
+            contain(&monitor, run_id, "15 minute timeout");
+        });
         if let Err(error) = stdin
             .write_all(prompt.as_bytes())
             .and_then(|_| stdin.flush())
@@ -332,6 +380,9 @@ impl Runs {
             if let Ok(mut map) = self.children.lock() {
                 map.remove(&run_id);
             }
+            if let Ok(mut gate) = self.gate.lock() {
+                gate.guardian.finish(run_id, false, vec![]);
+            }
             return Err(format!("could not send the prompt: {error}"));
         }
         drop(stdin);
@@ -343,9 +394,38 @@ impl Runs {
                 AgentKind::Codex => Parser::Codex(CodexStreamParser::new(provisional)),
             };
             let mut failed = false;
-            for line in BufReader::new(stdout).lines() {
-                let Ok(line) = line else { break };
-                for event in parser.parse(&line) {
+            let mut receipts = Vec::new();
+            let mut output = BufReader::new(stdout);
+            let mut total = 0;
+            let mut count = 0;
+            'output: loop {
+                let mut line = String::new();
+                let read = (&mut output).take(262145).read_line(&mut line);
+                if matches!(read, Ok(0)) {
+                    break;
+                }
+                total += line.len();
+                count += 1;
+                if read.is_err() || line.len() > 262144 || total > 8388608 || count > 20000 {
+                    failed = true;
+                    contain(&app, run_id, "Malformed or excessive stdout");
+                    break;
+                }
+                for event in parser.parse(line.trim_end()) {
+                    if let EventKind::AgentMessage { text } = &event.kind {
+                        if receipts.len() < 64 && !spectra_core::guardian::sensitive(text) {
+                            receipts.push(spectra_core::guardian::digest(text));
+                        }
+                    }
+                    if matches!(&event.kind,EventKind::AgentMessage{text} if spectra_core::guardian::sensitive(text))
+                        || spectra_core::guardian::sensitive(
+                            &serde_json::to_string(&event.kind).unwrap_or_default(),
+                        )
+                    {
+                        failed = true;
+                        contain(&app, run_id, "Potential credential in provider output");
+                        break 'output;
+                    }
                     failed |= matches!(event.kind, EventKind::TurnFailed { .. });
                     let rel_path = match &event.kind {
                         EventKind::FileTouched { path, .. } => rel_path(&root, path),
@@ -368,9 +448,25 @@ impl Runs {
                         .record(generation, c);
                 }
             }
+            drop(output);
             let (status, stopped, tail) = crate::proc::finish_run(&child, err_tail);
             let ok = !stopped && !failed && status.is_some_and(|s| s.success());
             let detail = (!ok && !tail.is_empty()).then_some(tail);
+            if let Some(runs) = app_runs(&app) {
+                if let Ok(mut gate) = runs.gate.lock() {
+                    gate.guardian.finish(run_id, ok, receipts);
+                    let _ = gate.guardian.journal.append(
+                        if stopped {
+                            "interrupt-exit"
+                        } else if ok {
+                            "process-success"
+                        } else {
+                            "process-failed"
+                        },
+                        &subject,
+                    );
+                }
+            }
             let _ = app.emit(
                 "agent-run-ended",
                 RunEnded {
@@ -407,6 +503,29 @@ impl Runs {
             .ok()
             .and_then(|m| m.get(&run_id).cloned());
         child.is_some_and(|c| c.lock().map(|mut c| c.interrupt()).unwrap_or(false))
+    }
+}
+
+fn contain(app: &AppHandle, id: u64, why: &'static str) {
+    if let Some(runs) = app_runs(app) {
+        if let Ok(mut lock) = runs.gate.lock() {
+            if let Some(session) = lock.guardian.incident(id, why) {
+                let _ = lock
+                    .guardian
+                    .journal
+                    .append("quarantine", &format!("{id}/{session:?}"));
+                runs.forget_conversation(
+                    &RepoId::from_key(session.repo),
+                    if session.provider == "codex" {
+                        AgentKind::Codex
+                    } else {
+                        AgentKind::ClaudeCode
+                    },
+                    session.slot,
+                );
+            }
+        }
+        runs.stop(id);
     }
 }
 

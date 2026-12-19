@@ -10,6 +10,12 @@ use std::path::{Path, PathBuf};
 pub struct RepoId(String);
 
 impl RepoId {
+    pub(crate) fn from_key(key: String) -> Self {
+        Self(key)
+    }
+    pub fn key(&self) -> &str {
+        &self.0
+    }
     /// Stable opaque identity of a canonical repository root.
     pub fn for_root(canon: &Path) -> Self {
         RepoId(format!(
