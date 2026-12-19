@@ -133,6 +133,9 @@ pub fn body(agent: Agent, mut input: Value) -> Result<String, String> {
             }
         }
     }
+    if agent == Agent::Codex {
+        obj.remove("tools");
+    }
     // Only forward ordinary model input. Never pass provider-side session,
     // hosted tool, callback, attachment or remote resource capabilities.
     obj.retain(|key, _| match agent {

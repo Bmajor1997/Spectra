@@ -114,7 +114,7 @@ if sys.argv[1:] == ["--fixtures"]:
     print(
         json.dumps(
             {
-                "codex": [reply(False, n).decode() for n in (1, 2)],
+                "codex": [reply(False, 2).decode().replace('"done"', json.dumps(json.dumps({"replacement":"def one(): return 1"})))],
                 "claude": [reply(True, n).decode() for n in (1, 2, 3)],
             }
         )
