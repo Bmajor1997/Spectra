@@ -98,7 +98,7 @@ pub fn command(program: &std::path::Path) -> Command {
 pub fn kill_tree(child: &mut Child) -> bool {
     let pid = child.id();
     #[cfg(unix)]
-    let tree = Command::new("kill")
+    let tree = Command::new("/bin/kill")
         .args(["-KILL", "--", &format!("-{pid}")])
         .status()
         .is_ok_and(|s| s.success());
@@ -106,7 +106,7 @@ pub fn kill_tree(child: &mut Child) -> bool {
     let tree = {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        Command::new("taskkill")
+        Command::new(r"C:\Windows\System32\taskkill.exe")
             .args(["/T", "/F", "/PID", &pid.to_string()])
             .creation_flags(CREATE_NO_WINDOW)
             .status()
@@ -210,5 +210,63 @@ mod tests {
             started.elapsed() < Duration::from_secs(10),
             "pipe closed once the tree was killed"
         );
+    }
+}
+
+#[cfg(test)]
+mod cross_platform {
+    use super::*;
+    use std::{
+        io::{BufRead, BufReader, Write},
+        process::Stdio,
+        time::{Duration, Instant},
+    };
+
+    // The leaf inherits the pipe. EOF after interruption proves both fixture
+    // writers closed, independently of taskkill/kill's return code.
+    #[test]
+    fn registered_tree_closes_inherited_pipe() {
+        const ROLE: &str = "SPECTRA_GUARDIAN_TEST_PROCESS";
+        let exe = std::env::current_exe().unwrap();
+        let args = [
+            "cross_platform::registered_tree_closes_inherited_pipe",
+            "--nocapture",
+        ];
+        match std::env::var(ROLE).as_deref() {
+            Ok("leaf") => {
+                println!("LEAF_READY");
+                std::io::stdout().flush().unwrap();
+                std::thread::sleep(Duration::from_secs(20));
+                return;
+            }
+            Ok("leader") => {
+                let status = Command::new(exe)
+                    .args(args)
+                    .env(ROLE, "leaf")
+                    .status()
+                    .unwrap();
+                assert!(status.success());
+                return;
+            }
+            _ => {}
+        }
+        let mut leader = command(&exe)
+            .args(args)
+            .env(ROLE, "leader")
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut reader = BufReader::new(leader.stdout.take().unwrap());
+        let mut line = String::new();
+        while !line.contains("LEAF_READY") {
+            line.clear();
+            assert_ne!(reader.read_line(&mut line).unwrap(), 0);
+        }
+        let mut registered = ManagedChild::new(leader);
+        let start = Instant::now();
+        assert!(registered.interrupt());
+        assert!(!registered.wait().unwrap().success());
+        std::io::copy(&mut reader, &mut std::io::sink()).unwrap();
+        assert!(start.elapsed() < Duration::from_secs(12));
     }
 }

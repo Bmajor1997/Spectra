@@ -47,16 +47,24 @@ fn review(
         .app_local_data_dir()
         .map_err(|_| "Missing local directory")?
         .join("controlled.enabled");
-    if marker.is_symlink()
-        || !marker.is_file()
-        || std::fs::metadata(marker)
-            .map_err(|_| "Missing opt-in")?
-            .len()
-            != 0
-    {
-        return Err("Disabled. See docs/CONTROLLED.md for the local opt-in.".into());
-    }
+    let enabled = || -> Result<(), String> {
+        if marker.is_symlink()
+            || !marker.is_file()
+            || std::fs::metadata(&marker)
+                .map_err(|_| "Missing opt-in")?
+                .len()
+                != 0
+        {
+            return Err("Disabled. See docs/CONTROLLED.md for the local opt-in.".into());
+        }
+        Ok(())
+    };
+    enabled()?;
     let runs = app.state::<Runs>();
+    let dialog = runs
+        .cloud_dialog
+        .try_lock()
+        .map_err(|_| "Another cloud confirmation is pending")?;
     let request = Proposal::new(provider, text).inspect_err(|_| {
         let _ = record(app, "sharing-blocked", repo);
     })?;
@@ -81,10 +89,11 @@ fn review(
                 .request(assignment, request.payload(), false)?,
         )
     };
-    if !confirm(app,format!("PAID API REQUEST #{id} · one review, no tools. Provider may retain content. Only send authorized public or cleared data. Max 1024 output tokens.\n{}\nWorkspace (not sent): {root:?}\nSend this entire quoted excerpt? Cancel if clipped.\n{}\nEND OF DATA",request.endpoint(),request.preview())){
- record(app,"controlled-denied",&subject)?;
- return Err("Cancelled".into())
- }
+    let notice=format!("PAID API REQUEST #{id} · one review, no tools. Provider may retain content. Only send authorized public or cleared data. Max 1024 output tokens.\n{}\nWorkspace (not sent): {root:?}\nSend this entire quoted excerpt? Cancel if clipped.\n{}\nEND OF DATA",request.endpoint(),request.preview());
+    if !confirm(app, notice) {
+        record(app, "controlled-denied", &subject)?;
+        return Err("Cancelled".into());
+    }
     let key_path = app
         .dialog()
         .file()
@@ -129,6 +138,9 @@ fn review(
     if root.canonicalize().ok().as_deref() != Some(root) {
         return Err("Worktree changed".into());
     }
+    enabled()?;
+    record(app, "controlled-consent", &subject)?;
+    drop(dialog);
     let mut gate = runs.gate.lock().map_err(|_| "Guardian unavailable")?;
     gate.check(ticket)?;
     let mut children = runs
