@@ -1,5 +1,9 @@
 # Feature status matrix
 
+## Guardian status
+
+Native session admission, approval binding, worktree interruption, quarantine, bounded streams, local recovery previews and audit receipts are implemented. Linux offline isolation has a synthetic negative probe. Provider-level autonomy, organization policy, spend limits and complete tree verification are unsupported. See [all fourteen controls](GUARDIAN.md).
+
 Legend: ✅ implemented & tested · 🟡 partial · 🧪 implemented, not yet verified live · ⬜ not started.
 "Tested" names the kind of verification: **U** unit, **I** integration
 (real filesystem/git/Rust binary), **E** end-to-end (Chromium + real

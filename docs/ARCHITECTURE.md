@@ -1,5 +1,9 @@
 # Spectra architecture
 
+## Agent Guardian
+
+The existing Runs interlock owns spectra-core Guardian policy. The shell creates non-serializable permits, binds launch evidence to child pipes and revalidates under the interlock before spawning. Mission Control requests policy transitions through native dialogs. [Boundary matrix](GUARDIAN.md).
+
 Spectra is a local-first desktop application: a Rust core behind a Tauri 2 shell,
 with a React/TypeScript frontend that renders a genuine 3D scene with
 Three.js / React Three Fiber and custom GLSL.

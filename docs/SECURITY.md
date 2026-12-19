@@ -1,5 +1,9 @@
 # Security model
 
+## Current Guardian controls
+
+[Guardian](GUARDIAN.md) supersedes earlier launch and Relay descriptions. Offline is the default. Monitored mode is uncontained. User commands, edits and supported remote actions require native confirmation. A compromised renderer can still read displayed content and solicit approvals. Never approve an unexpected request.
+
 Spectra treats repository files, agent output, GitHub content and external
 messages as **untrusted data**. It is local-first: Spectra itself makes no network calls and has no
 telemetry. When the user runs an agent from Spectra, that agent's own CLI
