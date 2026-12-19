@@ -22,4 +22,9 @@ url = base + ("/responses" if codex else "/v1/messages")
 with urllib.request.urlopen(url, data=json.dumps(body).encode(), timeout=8) as response:
     assert response.read() == b"synthetic reply"
 path = pathlib.Path("task.py")
-path.write_text(path.read_text().replace("return 0", "return 1"))
+if not codex:
+    path.write_text(path.read_text().replace("return 0", "return 1"))
+if codex:
+    pathlib.Path(sys.argv[sys.argv.index("--output-last-message") + 1]).write_text(
+        json.dumps({"replacement": path.read_text().replace("return 0", "return 1")})
+    )
