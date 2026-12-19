@@ -51,6 +51,28 @@ pub struct Proposal {
 }
 
 impl Proposal {
+    // Reconstruct the only envelope the broker can send. Scan the excerpt,
+    // never trusted field names such as max_tokens.
+    pub(super) fn authentic_payload(identity: &str, body: &str) -> bool {
+        let Ok(v) = serde_json::from_str::<Value>(body) else {
+            return false;
+        };
+        let (provider, input) = match identity {
+            "anthropic-api" => (Provider::Anthropic, &v["messages"][0]["content"]),
+            "openai-api" => (Provider::Openai, &v["input"]),
+            _ => return false,
+        };
+        let Some(data) = input
+            .as_str()
+            .and_then(|s| serde_json::from_str::<Value>(s).ok())
+        else {
+            return false;
+        };
+        data["untrusted_excerpt"]
+            .as_str()
+            .is_some_and(|s| Self::new(provider, s).is_ok_and(|p| p.payload() == body))
+    }
+
     pub fn new(provider: Provider, text: &str) -> Result<Self, String> {
         if text.trim().is_empty()
             || text.len() > 768

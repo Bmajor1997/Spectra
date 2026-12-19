@@ -285,7 +285,8 @@ impl Guardian {
             || !(1..=999).contains(&s.slot)
             || text.trim().is_empty()
             || text.chars().count() > 32000
-            || sensitive(text)
+            || (cloud && !controlled::Proposal::authentic_payload(&s.provider, text))
+            || (!cloud && sensitive(text))
         {
             return Err("Invalid scope or sensitive prompt".into());
         }

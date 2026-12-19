@@ -131,12 +131,43 @@ fn aggregate_rate_and_uncontained_concurrency_are_bounded() {
         isolated: false,
         ..a.clone()
     };
+    let body = Proposal::new(Provider::Openai, "excerpt").unwrap();
     for i in 1..=4 {
-        let permit = g.request(a.clone(), "excerpt", false).unwrap();
-        g.admit(i, permit, "excerpt", false).unwrap();
+        let permit = g.request(a.clone(), body.payload(), false).unwrap();
+        g.admit(i, permit, body.payload(), false).unwrap();
         assert!(g.request(b.clone(), "inspect", false).is_err());
         g.finish(i, false, vec![]);
     }
-    assert!(g.request(a, "excerpt", false).is_err());
+    assert!(g.request(a, body.payload(), false).is_err());
     assert!(g.request(b, "inspect", false).is_ok());
+}
+
+#[test]
+fn admit_exact_provider_envelopes_without_trusting_provider_fields() {
+    for provider in [Provider::Anthropic, Provider::Openai] {
+        let p = Proposal::new(provider, "inspect").unwrap();
+        let mut g = Guardian::default();
+        let a = Assignment {
+            session: Session {
+                provider: p.identity().into(),
+                slot: 1,
+                repo: "root".into(),
+            },
+            revision: "scope".into(),
+            parent: None,
+            isolated: true,
+        };
+        let mut forged: serde_json::Value = serde_json::from_str(p.payload()).unwrap();
+        forged["tools"] = serde_json::json!([{"type":"unapproved"}]);
+        assert!(g.request(a.clone(), &forged.to_string(), false).is_err());
+        assert!(g
+            .request(
+                a.clone(),
+                &p.payload().replace("inspect", "ghp_synthetic"),
+                false
+            )
+            .is_err());
+        let permit = g.request(a, p.payload(), false).unwrap();
+        g.admit(1, permit, p.payload(), false).unwrap();
+    }
 }
