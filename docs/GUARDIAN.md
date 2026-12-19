@@ -61,3 +61,7 @@ The design applies least privilege and OWASP Agentic Top 10 (2026) guidance on g
 From src-tauri run cargo test --locked --workspace and cargo test --locked -p spectra-core --test offline_probe -- --ignored on provisioned Linux. The dedicated Linux CI step explicitly executes that probe. Run cargo fmt --all -- --check and cargo clippy --locked --all-targets -- -D warnings. Frontend and indexer commands are in INTEROP. The negative tests use synthetic messages and temporary files. Provider, Windows and macOS sandbox testing must precede enabling additional profiles.
 
 The required sandbox job runs separately on Ubuntu 22.04 because the Ubuntu 24.04 hosted desktop image denied Bubblewrap loopback setup. No host security settings are disabled. Ubuntu 24.04 remains in the desktop matrix. New conversation clears the provider continuation and its resume scope while preserving used destination history. A global stop cancels earlier approvals. New developer approvals for saves, checks and Git recovery remain possible while managed dispatch is paused.
+
+## Guardian Phase II
+
+See [Controlled Execution](CONTROLLED.md) for the disabled-by-default cloud excerpt review, persistent worktree holds and audit recovery. API reports cannot enter Relay or execute tools. Monitored CLI sessions remain uncontained.

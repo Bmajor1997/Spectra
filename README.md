@@ -274,3 +274,7 @@ npm ci
 npm run tauri dev          # desktop app
 npm run app -- <repo>      # desktop app, opening a repository on launch
 ```
+
+## Guardian Phase II
+
+See [Controlled Execution](docs/CONTROLLED.md) for the disabled-by-default cloud excerpt review, persistent worktree holds and audit recovery. API reports cannot enter Relay or execute tools. Monitored CLI sessions remain uncontained.

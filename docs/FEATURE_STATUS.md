@@ -87,3 +87,7 @@ additional providers or remote writes. No Teams features were added.
 ## Individual communication
 
 [Relay and Mission Control](RELAY.md) add supervised one-hop requests, local decision history, six-question summaries, run evidence, completion indicators and a native emergency dispatch lock. Controlled routing and interlock tests cover policy behavior. Authenticated joint sessions, real interruption on Windows and provider-enforced file or spending restrictions remain unverified.
+
+## Guardian Phase II
+
+See [Controlled Execution](CONTROLLED.md) for the disabled-by-default cloud excerpt review, persistent worktree holds and audit recovery. API reports cannot enter Relay or execute tools. Monitored CLI sessions remain uncontained.

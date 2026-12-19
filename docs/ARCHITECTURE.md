@@ -129,3 +129,7 @@ session_id, provenance, kind }`:
 `SessionTracker` changes state only on explicit events: filesystem silence
 never implies completion, and `TurnComplete` is distinct from task completion.
 See `INTEGRATIONS.md`.
+
+## Guardian Phase II
+
+See [Controlled Execution](CONTROLLED.md) for the disabled-by-default cloud excerpt review, persistent worktree holds and audit recovery. API reports cannot enter Relay or execute tools. Monitored CLI sessions remain uncontained.

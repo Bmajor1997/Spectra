@@ -44,3 +44,7 @@ Keep PR #8's startup probes separate. Before enabling further autonomy require a
 ## Local verification
 
 Build the release indexer before npm run test:ci as in INTEROP. Run npm run lint, npm run typecheck, npm run deadcode and npm run build. Run cargo fmt --all -- --check and cargo test --locked -p spectra-core -p spectra-agents in src-tauri. The gate unit test also runs standalone with rustc --edition 2021 --test src/interlock.rs. Run the full desktop suite on a provisioned host. Synthetic Linux benchmark with SPECTRA_BENCH_SIZES=100,1000,10000 and npm run bench measured indexer wall times of 9, 34 and 317 ms in one run. These are observations only.
+
+## Guardian Phase II
+
+See [Controlled Execution](CONTROLLED.md) for the disabled-by-default cloud excerpt review, persistent worktree holds and audit recovery. API reports cannot enter Relay or execute tools. Monitored CLI sessions remain uncontained.
