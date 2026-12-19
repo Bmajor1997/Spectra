@@ -200,6 +200,11 @@ jobs:
       - name: Verify isolated Linux execution
         working-directory: src-tauri
         run: cargo test --locked -p spectra-core --test offline_probe -- --ignored
+      - name: Verify controlled execution and effective cgroup limits
+        working-directory: src-tauri
+        run: |
+          docker build --network=none -t spectra-cell-test ../assurance/cell-fixture
+          SPECTRA_TEST_IMAGE="$(docker image inspect spectra-cell-test --format '{{.Id}}')" cargo test --locked -p spectra-core --test cells -- --ignored
   required:
     name: Required assurance
     if: always()
