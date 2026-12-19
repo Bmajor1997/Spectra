@@ -368,16 +368,7 @@ impl Runs {
                         .record(generation, c);
                 }
             }
-            // Never hold the child lock while waiting for a process that closed
-            // stdout early. Stop and app shutdown both need access to it.
-            let (status, stopped) = loop {
-                let result = child.lock().unwrap_or_else(|err| err.into_inner()).poll();
-                if let Some(done) = result {
-                    break done;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(50));
-            };
-            let tail = err_tail.join().unwrap_or_default();
+            let (status, stopped, tail) = crate::proc::finish_run(&child, err_tail);
             let ok = !stopped && !failed && status.is_some_and(|s| s.success());
             let detail = (!ok && !tail.is_empty()).then_some(tail);
             let _ = app.emit(
