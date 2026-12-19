@@ -30,12 +30,12 @@ Instead use one trusted OS curl process and no local untrusted runtime. Only /us
 | H1 | Volatile incidents | Partial. High severity worktree hold replayed by canonical root ID. Renaming a root or losing both files can evade it. |
 | H2 | Stream and Linux caps | Partial. Four cloud admissions/minute per app, 90s transfer, 128 KiB response, 1024 output tokens, shared capacity, no retry. No host-wide accounting, queue or dollar cap. |
 | H3 | Editor checkpoints | Unchanged partial. No cloud writes. CLI modifications lack checkpoints. |
-| H4 | Linked log | Partial. Atomic adjacent head detects valid-prefix rollback across restarts. No independent key, rotation or external anchor. |
+| H4 | Linked log | Partial. Atomic adjacent head detects valid-prefix rollback across restarts. Sealed segments replay holds. No independent signing key or external anchor. |
 | H5 | Pipe provenance | Partial. Per-request pipes, HTTPS and separate API identities. No remote account attestation. |
 | H6 | Core and OS fixtures | Partial. Added controlled.rs and restart tests. Live keys and platform runtime trials outstanding. |
 | H7 | Independent runs | Partial. Stop all runs sharing a quarantined worktree, reject new admissions, preserve other active roots. No arbitrary task graph. |
 
-The head migrates existing history on first open. The two files cannot be committed atomically together. On mismatch, storage failure or 8 MiB exhaustion stop work, preserve both files and verify against a trusted backup. Restore only a verified consistent pair offline. Deleting both loses holds. Local logs are evidence within this threat model only. Separate signing hardware or externally anchored receipts would need provisioning, explicit consent and an independent latest checkpoint.
+The head migrates existing history on first open. Use one app instance. At 1 MiB the journal seals a numbered guardian-v2-N.log segment before the next append. Eight archives are retained without automatic deletion. The active log, segments and head cannot be committed atomically together. On mismatch, storage failure or exhaustion stop work, preserve the full directory and verify against a trusted backup. Restore only a verified consistent set offline. Deleting all files loses holds. Local logs are evidence within this threat model only. Separate signing hardware or externally anchored receipts would need provisioning, explicit consent and an independent latest checkpoint.
 
 ## Provider and verification boundaries
 

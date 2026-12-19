@@ -70,6 +70,7 @@ pub fn protected(path: &str) -> bool {
                     | "security.rs"
                     | ".npmrc"
             )
+            || p.starts_with("guardian-v2-")
             || p.starts_with(".env")
             || p.ends_with(".pem")
             || p.ends_with(".key")
