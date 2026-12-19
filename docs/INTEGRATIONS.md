@@ -1,5 +1,9 @@
 # Agent and service integrations
 
+## Guardian profiles
+
+Claude Code and Codex support manually supervised dispatch with native receipts and local interruption. Their tool permissions, provider identity, spending and network access are unverified in monitored mode. Gemini CLI, Cursor Agent, Copilot CLI and Grok have no approved execution adapter. External editor launching grants no agent identity. See [Guardian](GUARDIAN.md).
+
 Status legend: **Verified** = checked against the published interface and
 covered by tests; **Planned** = designed, not implemented; **Unverified** =
 not yet tested against a live agent.

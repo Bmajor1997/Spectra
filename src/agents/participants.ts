@@ -11,6 +11,7 @@ interface Provider {
     text: string,
     resume: boolean,
     revision?: [string | null, string | null],
+    relayFrom?: number,
   ): Promise<number>;
 }
 
@@ -37,6 +38,7 @@ export class Providers {
     text: string,
     resume: boolean,
     revision?: [string | null, string | null],
+    relayFrom?: number,
   ) {
     const adapter = this.require(id, 'prompt');
     if (resume) this.require(id, 'continue');
@@ -46,7 +48,7 @@ export class Providers {
     if (this.starting.has(key)) throw Error('Session already starting');
     this.starting.add(key);
     try {
-      return await adapter.start(repo, slot, text, resume, revision);
+      return await adapter.start(repo, slot, text, resume, revision, relayFrom);
     } finally {
       this.starting.delete(key);
     }
@@ -67,7 +69,8 @@ for (const [id, symbol] of [
     id,
     symbol,
     protocol: 'native',
-    start: (repo, slot, text, resume, revision) => bridge.startAgentRun(repo, id, text, resume, slot, revision),
+    start: (repo, slot, text, resume, revision, relayFrom) =>
+      bridge.startAgentRun(repo, id, text, resume, slot, revision, relayFrom),
     capabilities: ['prompt', 'stop', 'continue'],
   });
 

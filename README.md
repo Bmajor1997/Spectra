@@ -9,6 +9,10 @@ developers watch, steer, review and debug the work of Claude Code, Codex and the
 
 ![Votic rendered by Spectra](docs/media/votic-overview.png)
 
+## Agent Guardian
+
+Managed agents start in an offline-only profile. Linux requires Bubblewrap and prlimit. Other platforms refuse isolated launches. Explicitly monitored CLI turns require separate native consent and run with user permissions. See the [security guide](docs/GUARDIAN.md) before enabling them.
+
 ## Status
 
 Core product milestone: desktop shell, security boundaries, real repository indexing,

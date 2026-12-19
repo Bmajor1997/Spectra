@@ -184,10 +184,26 @@ jobs:
         run: |
           go install github.com/zricethezav/gitleaks/v8@v8.24.3
           "$(go env GOPATH)/bin/gitleaks" git --redact --no-banner .
+  sandbox:
+    # Ubuntu 24.04 denies unprivileged namespace setup on hosted runners.
+    # Keep its desktop coverage intact and test on a separate namespace-capable host.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install isolation runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap util-linux
+      - name: Verify isolated Linux execution
+        working-directory: src-tauri
+        run: cargo test --locked -p spectra-core --test offline_probe -- --ignored
   required:
     name: Required assurance
     if: always()
-    needs: [baseline, frontend, native, desktop, security]
+    needs: [baseline, frontend, native, desktop, security, sandbox]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -197,10 +213,12 @@ jobs:
           FRONTEND: ${{ needs.frontend.result }}
           NATIVE: ${{ needs.native.result }}
           DESKTOP: ${{ needs.desktop.result }}
+          SANDBOX: ${{ needs.sandbox.result }}
           SECURITY: ${{ needs.security.result }}
         run: |
           test "$BASELINE" = success
           test "$FRONTEND" = success
           test "$NATIVE" = success
           test "$DESKTOP" = success
+          test "$SANDBOX" = success
           test "$SECURITY" = success

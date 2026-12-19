@@ -123,6 +123,9 @@ pub fn write_source(
     expected: &str,
 ) -> Result<SourceFile, SourceError> {
     let path = crate::security::normalize_rel(rel)?;
+    if crate::guardian::protected(&path) {
+        return Err(SourceError::NotEditable("protected configuration"));
+    }
     if in_git_dir(&path) {
         return Err(SourceError::NotEditable("inside .git"));
     }
@@ -132,6 +135,21 @@ pub fn write_source(
     let abs = resolve_within(root, &path)?;
     if git_data(root, &path, &abs) {
         return Err(SourceError::NotEditable("inside .git"));
+    }
+    let mut ancestor = root.to_owned();
+    for part in path.split('/') {
+        ancestor.push(part);
+        let meta = std::fs::symlink_metadata(&ancestor)?;
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            if meta.file_attributes() & 0x400 != 0 {
+                return Err(SourceError::NotEditable("reparse point"));
+            }
+        }
+        if meta.file_type().is_symlink() {
+            return Err(SourceError::NotEditable("symbolic link"));
+        }
     }
     let link = std::fs::symlink_metadata(root.join(&path))?;
     if link.file_type().is_symlink() {

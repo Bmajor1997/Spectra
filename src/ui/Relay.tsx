@@ -233,6 +233,7 @@ export function MissionControl({ repo, show }: { repo: string; show: (s: string)
   const latest = records[0];
   return (
     <div className="mission">
+      <Guardian repo={repo} />
       {pending.map((a) => (
         <RecordCard key={a.id} record={a} show={show} />
       ))}
@@ -287,5 +288,140 @@ export function MissionControl({ repo, show }: { repo: string; show: (s: string)
           ))}
       </details>
     </div>
+  );
+}
+
+interface GuardianSession {
+  provider: string;
+  slot: number;
+}
+interface GuardianReport {
+  epoch: number;
+  paused: boolean;
+  monitored: boolean;
+  capacity: number;
+  relayUsed: number;
+  active: [number, { session: GuardianSession; parent: number | null }][];
+  incidents: [GuardianSession, string][];
+  audit: string[];
+}
+function Guardian({ repo }: { repo: string }) {
+  const [report, setReport] = useState<GuardianReport>();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [capacity, setCapacity] = useState(1);
+  useEffect(() => {
+    let live = true;
+    async function refresh() {
+      try {
+        const snapshot = await invoke<GuardianReport>('guardian_control', {
+          repoId: repo,
+          action: 'status',
+          epoch: 0,
+          capacity: 1,
+        });
+        if (live) setReport(snapshot);
+      } catch (e) {
+        if (live) setError(describe(e));
+      }
+    }
+    void refresh();
+    const timer = setInterval(() => void refresh(), 5000);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [repo]);
+  async function act(action: string) {
+    setError('');
+    setBusy(true);
+    try {
+      if (action === 'pause') {
+        relay.revoke();
+        refreshRelay();
+      }
+      setReport(
+        await invoke<GuardianReport>('guardian_control', { repoId: repo, action, capacity, epoch: report?.epoch ?? 0 }),
+      );
+    } catch (e) {
+      setError(describe(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <details>
+        <summary>
+          Agent Guardian ·{' '}
+          {report
+            ? report.paused
+              ? 'Worktree paused'
+              : report.monitored
+                ? 'Monitor only · unsandboxed'
+                : 'Offline only · Linux'
+            : 'Checking'}{' '}
+          {report?.incidents.length ? ` · ${report.incidents.length} quarantined` : ''}
+        </summary>
+        <p>
+          Offline launches have no provider network, host worktree or home access. Most signed-in CLIs require monitored
+          mode. That mode can expose data, run tools and incur costs under your account.
+        </p>
+        <button className="btn" onClick={() => void act('pause')}>
+          Stop this worktree
+        </button>
+        {report && (
+          <>
+            <button
+              className="btn"
+              disabled={busy || !!report.active.length || (!report.paused && !report.incidents.length)}
+              onClick={() => void act('release')}
+            >
+              Review and release holds
+            </button>
+            <button
+              className="btn"
+              disabled={busy || !!report.active.length}
+              onClick={() => void act(report.monitored ? 'offline' : 'monitored')}
+            >
+              {report.monitored ? 'Require offline' : 'Review monitored mode'}
+            </button>
+            <p>
+              {report.active.length} running here · global ceiling {report.capacity} · {report.relayUsed}/8 native Relay
+              uses · 15 min per run · 8 MiB stdout · 2 MiB stderr
+            </p>
+            <label>
+              Global limit{' '}
+              <select value={capacity} onChange={(e) => setCapacity(Number(e.target.value))}>
+                {[1, 2, 3, 6].map((n) => (
+                  <option key={n}>{n}</option>
+                ))}
+              </select>
+            </label>
+            <button className="btn" disabled={busy} onClick={() => void act('capacity')}>
+              Review capacity
+            </button>
+            {report.active.map(([id, a]) => (
+              <p key={id}>
+                Run #{id} · {a.session.provider} slot {a.session.slot} ·{' '}
+                {a.parent === null ? 'Direct' : `Relay from #${a.parent}`}
+              </p>
+            ))}
+            {report.incidents.map(([s, why]) => (
+              <p role="alert" key={s.provider + s.slot}>
+                {s.provider} slot {s.slot} · {why}
+              </p>
+            ))}
+            <details>
+              <summary>Local audit · latest receipts across worktrees</summary>
+              {report.audit.map((line, index) => (
+                <p key={index}>{line}</p>
+              ))}
+            </details>
+          </>
+        )}
+      </details>
+      {error && <p role="alert">{error}</p>}
+    </>
   );
 }

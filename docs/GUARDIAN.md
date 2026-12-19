@@ -1,0 +1,63 @@
+# Spectra Agent Guardian
+
+## Inspection and gap matrix
+
+Baseline c33f7102f14c8b2aeaa08ea33c576d1a1949ede7 includes PR #10 at 1d74053683ef6fc65a7f01936f66e6a33b8e0f75. No newer PRs at inspection. The unmerged expanded-assurance branch touches CI. Use the existing workspace test gates and leave workflows intact.
+
+| Control | Baseline before this change | Evidence and gap |
+|---|---|---|
+| C1 | Partial | lib.rs confirms starts and selected Git operations. Verification commands and source saves trust the renderer. |
+| C2 | Missing | proc.rs process groups support interruption only. No OS boundary. |
+| C3 | Partial | Escaped text and Relay checks. No trusted content labels in the native request. |
+| C4 | Partial | Compiled interlock, protected CI reviews. CLI tools inherit user permissions. |
+| C5 | Partial | relay.ts caps and quotes handoffs. Renderer decides provenance. |
+| C6 | Missing | Pattern checks only. No destination isolation. |
+| C7 | Implemented for individual and global interruption | proc.rs and interlock.rs tests. No worktree stop. Descendant death unverified. |
+| H1 | Missing | No incident lifecycle. |
+| H2 | Partial | Prompt and transcript caps, no bounded native stream lines. |
+| H3 | Partial | source.rs checks versions and replaces atomically. No pre-save recovery history. |
+| H4 | Missing | Renderer history disappears on reload. |
+| H5 | Partial | Native child pipes, slot and generation. Account identity unverified. |
+| H6 | Partial | Process, Git, parser and approval tests. No containment or journal fixtures. |
+| H7 | Partial | Independent sessions. No native dependency checks. |
+
+## Operating instructions
+
+Open Agents → Agent Guardian in Mission Control. Controls are local and independent of subscriptions. Start with one concurrent agent. The developer may approve a global ceiling of 1, 2, 3 or 6 when idle. These correspond to the intended Free, Plus, Pro and Max capacities. No entitlement service exists. Teams and Enterprise can use the same safeguards and ceiling. Custom organization capacity, policy distribution and identity administration remain future extensions. An organization integration must restrict the intersection of local and administrator grants and fail closed on missing required policy.
+
+**Offline** is the startup profile. On Linux it requires /usr/bin/prlimit, /usr/bin/bwrap, enabled user namespaces and a system-installed executable resolving under /usr/bin. No repository mount, host home, auth store, host network or inherited environment is provided. The CLI receives the approved prompt on stdin and empty read-only /work and /tmp directories. Most authenticated CLIs will fail here. Windows and macOS reject this profile. Installation or namespace failure never retries unsandboxed.
+
+**Review monitored mode** is a separate native consent for a trusted worktree, held only in memory. This explicitly allows unsandboxed, human-launched CLI turns. Every launch still needs a separate native approval. Reject if the path, slot, profile, resume choice, text or cost is unclear. In this mode the CLI and its tools can access everything the OS account permits, including network, credentials, other worktrees and the audit directory. Use an independently restricted OS account or VM for untrusted work. Never select this mode where containment is required. No Observer, Controlled, Collaborative or Delegated autonomy guarantee is offered. Supervision covers dispatch only. No autonomous tool authorization API exists.
+
+Use Stop for one run, Stop this worktree for a registered root, or Stop all agents for every registered run. Review CLI exit events separately from signal delivery. Check OS processes, diffs, untracked files and remote services before releasing holds. Review and release holds requires native consent, the current policy epoch and no active runs here. Start a fresh conversation after a quarantine, isolation or revision change. Resume global dispatch separately. No recovery action restarts a process. External processes, detached tools and unrelated verification commands are outside the agent stop registry.
+
+For a recent Spectra save use Compare previous local save in the source header. Native confirmation retrieves the previous text only if the current version matches. A dirty editor refuses replacement. Inspect the comparison and explicitly save or discard. Eight prior saves are retained across worktrees in process memory. No source snapshot is written to the journal. This cannot undo CLI changes, Git operations, remote writes or deployments. Use separate worktrees and independent backups.
+
+## Enforcement and residual risk after implementation
+
+| Control | Status and evidence |
+|---|---|
+| C1 | Partial. An explicit allowlist classifies Git and editor actions. Registered native commands confirm changes, GitHub requests, verification and launches. Unknown operations fail closed. Compiled approval code owns the exact arguments. File dialogs include a content digest, not an independently rendered diff. Human tools may execute arbitrary code. |
+| C2 | Partial. Linux isolated process probe tests denied host reads, symlink access, writes, inherited environment, network routes and child isolation. No validated authenticated provider in containment. Windows and macOS offline execution disabled. No host source write capability in isolation. |
+| C3 | Partial. Input cannot construct native permits. Quoted messages require receipts. Escaped UI, suspicious credential and directional control checks supplement policy. No detection claim for every encoding or social engineering attempt. Treat files, web pages, comments, transcripts, summaries and tool output as untrusted even after parsing. |
+| C4 | Partial. Binary policy, native changes, protected configuration path components and reparse/link checks on saves. Use independent Git review outside the app for protected paths. Local account compromise, malicious build inputs, hooks and filesystem races remain risks. |
+| C5 | Native one-hop checks for explicit Relay. Successful original process, exact message digest, provider, worktree, revision, profile, fresh slot and bounded attempts. No onward resume of a Relay turn. Direct human prompts can contain copied text and require separate consent. |
+| C6 | Offline denies provider traffic as well. Monitored CLI communication is unrestricted. Pattern filtering can miss secrets or block legitimate text. No general network destination broker. |
+| C7 | Native pause epochs and worktree holds. Best-effort process groups or taskkill and direct child exit evidence. No assertion that detached descendants died. |
+| H1 | Partial. Sensitive prompts, rejected handoffs, malformed streams and resource limits can quarantine a slot. Review incidents before release. Holds are process-local and restart returns to offline. |
+| H2 | Partial. 15 minutes, 8 MiB stdout, 256 KiB lines, 20,000 lines and 2 MiB stderr per run. Isolated Linux adds 120 CPU seconds, 2 GiB address space, 128 descriptors, 256 process limit and 16 MiB file size. OS limits have per-process or UID semantics. No aggregate memory controller, metered spending, queue or token measurement. |
+| H3 | Partial. Version-checked editor checkpoints only. No automated Git reset or cross-agent attribution inferred from file changes. |
+| H4 | Partial. Local SHA-256 linked receipts, Unix creation mode 0600, no prompts, filenames or raw command bodies. See retention below. No externally anchored signature. |
+| H5 | Partial. Native launch IDs and dedicated child pipes establish local provenance. Provider account authentication stays with the CLI. A provider label or claimed activity cannot authorize execution. |
+| H6 | Native adversarial fixtures, browser checks and existing desktop matrix. No live account tests. |
+| H7 | No automatic retries. Only successful original turns can source a Relay. Quarantine invalidates approval epochs and blocks the affected slot. Existing independent agents continue. No arbitrary workflow dependency graph. |
+
+## Audit, trust and verification
+
+The Guardian view shows the most recent 24 local receipts across worktrees. Times are Unix milliseconds, followed by event and a truncated subject digest. The native journal guardian-v1.log lives under Tauri app-local data. At 8 MiB, audited operations stop until the operator archives the file with the app closed. Preserve evidence separately before remediation. Changed chains, truncation or deletion during the process lifetime should trigger investigation. Stop remains available. Same-account attackers can recompute chains or replace an entire history between restarts. No remote logging, AI judge or secret storage. Record linkage is limited. A consent record is distinct from process success and neither confirms a provider claim.
+
+The design applies least privilege and OWASP Agentic Top 10 (2026) guidance on goal hijacking, tool misuse, identity, inter-agent communication and cascading failures, plus OWASP LLM Top 10 guidance on prompt injection, sensitive information and excessive agency. This is a threat analysis, not certification.
+
+From src-tauri run cargo test --locked --workspace and cargo test --locked -p spectra-core --test offline_probe -- --ignored on provisioned Linux. The dedicated Linux CI step explicitly executes that probe. Run cargo fmt --all -- --check and cargo clippy --locked --all-targets -- -D warnings. Frontend and indexer commands are in INTEROP. The negative tests use synthetic messages and temporary files. Provider, Windows and macOS sandbox testing must precede enabling additional profiles.
+
+The required sandbox job runs separately on Ubuntu 22.04 because the Ubuntu 24.04 hosted desktop image denied Bubblewrap loopback setup. No host security settings are disabled. Ubuntu 24.04 remains in the desktop matrix. New conversation clears the provider continuation and its resume scope while preserving used destination history. A global stop cancels earlier approvals. New developer approvals for saves, checks and Git recovery remain possible while managed dispatch is paused.

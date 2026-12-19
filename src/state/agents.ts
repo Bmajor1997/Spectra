@@ -247,7 +247,7 @@ export async function decide(a: Assignment, approve: boolean) {
     )
       throw Error('Check source completion, active assignments and unused destination.');
     refreshRelay();
-    const run = await providers.dispatch(a.target, a.repo, a.destination, a.prompt, false, [a.branch, a.head]);
+    const run = await providers.dispatch(a.target, a.repo, a.destination, a.prompt, false, [a.branch, a.head], a.message.runId!);
     relay.started(a, run);
     destination.prompt(run, a.repo, a.target, a.prompt, Date.now(), context(a));
   } catch (error) {

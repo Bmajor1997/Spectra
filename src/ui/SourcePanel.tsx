@@ -122,6 +122,21 @@ function SourceEditor({ path, initial, onClose, onKeep }: { path: string; initia
   const state = useRef({ dirty, base, saving });
   state.current = { dirty, base, saving };
 
+  async function compareCheckpoint() {
+    if (!repoId || dirty || saving) return;
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+      const prior = await invoke<string>('checkpoint', {repoId, path, version:base.version});
+      const current = state.current;
+      if (current.saving || current.dirty || current.base.version !== base.version)
+        throw Error('Editor changed. Review your draft before loading a checkpoint.');
+      setDraft(prior);
+      setCompareDisk(false);
+      setMode('diff');
+      setNote('Previous local save loaded as an unsaved comparison. Inspect before saving.');
+    } catch (reason) { setError(String(reason)); }
+  }
+
   // External change detection.
   useEffect(() => {
     if (!repoId) return;
@@ -276,6 +291,7 @@ function SourceEditor({ path, initial, onClose, onKeep }: { path: string; initia
             </button>
           </>
         )}
+        {bridge.canWrite && canEdit && !dirty && !saving && <button className="icon-btn" onClick={()=>void compareCheckpoint()} aria-label="Compare previous local save" title="Compare previous local save">↶</button>}
         {onKeep && (
           <button className="icon-btn" onClick={onKeep} aria-label="Keep this file open beside the next one" title="Keep open beside the next file">
             ⫽

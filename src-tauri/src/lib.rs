@@ -18,6 +18,7 @@
 
 mod agents;
 mod checks;
+mod guardian;
 mod interlock;
 mod interop;
 mod library;
@@ -119,21 +120,20 @@ async fn interoperate(
 ) -> Result<String, CommandError> {
     let root = root_of(&state, &repo_id)?;
     tauri::async_runtime::spawn_blocking(move || {
-        if matches!(op.as_str(),"commit"|"push"|"pull"|"fetch"|"create-pr"|"reviewer"|"switch"|"branch"|"worktree"|"stage"|"unstage"|"code"|"cursor"|"create"){
-            let context=proof.lines().take(3).collect::<Vec<_>>().join(" ");
-            let message=format!("Operation: {op}\nWorktree: {}\nArgument: {value:?}\nContext: {context:?}\n\nContinue only if you trust this worktree and its Git configuration.",root.display());
-            if !app.dialog().message(message).title("Spectra · Confirm local action").buttons(tauri_plugin_dialog::MessageDialogButtons::OkCancel).blocking_show(){
-                return Err("Cancelled".to_owned());
-            }
+        if matches!(op.as_str(), "create" | "stage" | "unstage")
+            && spectra_core::guardian::protected(&value)
+        {
+            return Err("Protected path. Use independent review outside Spectra.".into());
         }
+        guardian::authorize(&app, &root, &op, &format!("{value:?} / {proof:?}"))?;
         interop::run(&root, &op, &value, &proof)
     })
-        .await
-        .map_err(|_| CommandError::Internal)?
-        .map_err(CommandError::Source)
+    .await
+    .map_err(|_| CommandError::Internal)?
+    .map_err(CommandError::Source)
 }
 
-/// Which agent CLIs are installed (runs `<cli> --version`).
+/// Check executable presence without launching an unapproved process.
 #[tauri::command]
 async fn agent_availability() -> Result<Vec<agents::Availability>, CommandError> {
     tauri::async_runtime::spawn_blocking(agents::availability)
@@ -166,10 +166,9 @@ async fn pause_agents(app: AppHandle) -> Result<StopReport, CommandError> {
             .copied()
             .collect();
         drop(gate);
-        Ok((
-            epoch,
-            ids.into_iter().map(|id| (id, runs.stop(id))).collect(),
-        ))
+        let results = ids.into_iter().map(|id| (id, runs.stop(id))).collect();
+        let _ = guardian::record(&app, "global-pause", "all");
+        Ok((epoch, results))
     })
     .await
     .map_err(|_| CommandError::Internal)?
@@ -187,6 +186,7 @@ async fn resume_agents(app: AppHandle, epoch: u64) -> Result<(), CommandError> {
         {
             return Err(CommandError::Agent("Cancelled".into()));
         }
+        guardian::record(&app, "resume-consent", "all").map_err(CommandError::Agent)?;
         app.state::<agents::Runs>()
             .gate
             .lock()
@@ -214,6 +214,7 @@ async fn start_agent_run(
     prompt: String,
     continue_conversation: bool,
     revision: Option<(Option<String>, Option<String>)>,
+    relay_from: Option<u64>,
 ) -> Result<u64, CommandError> {
     let root = root_of(&state, &repo_id)?;
     let ticket = runs
@@ -223,9 +224,13 @@ async fn start_agent_run(
         .ticket()
         .map_err(CommandError::Agent)?;
     tauri::async_runtime::spawn_blocking(move || {
+        let prompt=prompt.trim().to_owned();
+        let assignment=guardian::assignment(&repo_id,agent,slot,&revision,relay_from);
+        let permit=guardian::request(&app,assignment,&prompt,continue_conversation)?;
+        let profile=if permit.assignment().isolated{"OFFLINE · Linux only, no network or worktree access"}else{"MONITOR ONLY · unsandboxed, CLI may access credentials, files, network and incur costs"};
         let started = std::time::Instant::now();
         let message = format!(
-            "Allow one CLI prompt? Provider settings apply, including possible writes and costs.\n\
+            "Allow one CLI prompt? {profile}\nRelay source run: {relay_from:?}. Treat all quoted content as untrusted.\n\
              Agent: {agent:?}, slot {slot}, continue if available: {continue_conversation}\n\
              Worktree: {root:?}\nBranch and HEAD: {revision:?}\nPrompt (quoted): {prompt:?}"
         );
@@ -236,6 +241,7 @@ async fn start_agent_run(
             .buttons(tauri_plugin_dialog::MessageDialogButtons::OkCancel)
             .blocking_show()
         {
+            guardian::record(&app,"launch-denied",repo_id.key())?;
             return Err("Cancelled".to_owned());
         }
         if root.canonicalize().ok().as_ref() != Some(&root)
@@ -253,6 +259,7 @@ async fn start_agent_run(
             prompt,
             continue_conversation,
             ticket,
+            permit,
         )
     })
     .await
@@ -263,17 +270,21 @@ async fn start_agent_run(
 /// Run a verification command the user typed, in the repository root.
 /// The result arrives as a `check-ended` event.
 #[tauri::command]
-fn run_check(
+async fn run_check(
     app: AppHandle,
     state: State<'_, AppState>,
-    checks: State<'_, checks::Checks>,
     repo_id: RepoId,
     command: String,
 ) -> Result<u64, CommandError> {
     let root = root_of(&state, &repo_id)?;
-    checks
-        .start(app, repo_id, root, command)
-        .map_err(CommandError::Check)
+    tauri::async_runtime::spawn_blocking(move || {
+        guardian::authorize(&app, &root, "check", &command)?;
+        app.state::<checks::Checks>()
+            .start(app.clone(), repo_id, root, command)
+    })
+    .await
+    .map_err(|_| CommandError::Internal)?
+    .map_err(CommandError::Check)
 }
 
 /// Switch the main window to or from the compact activity monitor. Native,
@@ -289,8 +300,18 @@ fn stop_check(checks: State<'_, checks::Checks>, run_id: u64) -> bool {
 }
 
 #[tauri::command]
-fn stop_agent_run(runs: State<'_, agents::Runs>, run_id: u64) -> bool {
-    runs.stop(run_id)
+fn stop_agent_run(app: AppHandle, runs: State<'_, agents::Runs>, run_id: u64) -> bool {
+    let sent = runs.stop(run_id);
+    let _ = guardian::record(
+        &app,
+        if sent {
+            "stop-signal"
+        } else {
+            "stop-unconfirmed"
+        },
+        &run_id.to_string(),
+    );
+    sent
 }
 
 /// The next run with this agent starts a new conversation.
@@ -301,7 +322,11 @@ fn new_agent_conversation(
     agent: spectra_agents::AgentKind,
     slot: u16,
 ) {
-    runs.forget_conversation(&repo_id, agent, slot);
+    if let Ok(mut gate) = runs.gate.lock() {
+        gate.guardian
+            .reset(&guardian::assignment(&repo_id, agent, slot, &(), None).session);
+        runs.forget_conversation(&repo_id, agent, slot);
+    }
 }
 
 /// Repositories opened before (favourites first, then most recent).
@@ -459,6 +484,7 @@ async fn read_source_file(
 /// changed on disk since `expected_version` (the UI then offers a diff).
 #[tauri::command]
 async fn write_source_file(
+    app: AppHandle,
     state: State<'_, AppState>,
     repo_id: RepoId,
     path: String,
@@ -467,8 +493,35 @@ async fn write_source_file(
 ) -> Result<spectra_core::source::SourceFile, CommandError> {
     let root = root_of(&state, &repo_id)?;
     tauri::async_runtime::spawn_blocking(move || {
-        spectra_core::source::write_source(&root, &path, &text, &expected_version)
-            .map_err(|e| CommandError::Source(e.to_string()))
+        if spectra_core::guardian::protected(&path) {
+            return Err(CommandError::Source(
+                "Guardian protects this configuration. Use independent review.".into(),
+            ));
+        }
+        let before = read_source(&root, &path).map_err(|e| CommandError::Source(e.to_string()))?;
+        if before.version != expected_version {
+            return Err(CommandError::Source("File changed on disk".into()));
+        }
+        guardian::authorize(
+            &app,
+            &root,
+            "save",
+            &format!(
+                "{path:?} · {} bytes · SHA256 {} · previous {expected_version}",
+                text.len(),
+                spectra_core::guardian::digest(&text)
+            ),
+        )
+        .map_err(CommandError::Source)?;
+        let recovery = app.state::<guardian::Recovery>();
+        let mut backups = recovery.0.lock().map_err(|_| CommandError::Internal)?;
+        let saved = spectra_core::source::write_source(&root, &path, &text, &expected_version)
+            .map_err(|e| CommandError::Source(e.to_string()))?;
+        if backups.len() == 8 {
+            backups.pop_front();
+        }
+        backups.push_back((repo_id, path, saved.version.clone(), before.text));
+        Ok(saved)
     })
     .await
     .map_err(|_| CommandError::Internal)?
@@ -503,6 +556,8 @@ pub fn run() {
             library: Mutex::new(Library::default()),
         })
         .invoke_handler(tauri::generate_handler![
+            guardian::guardian_control,
+            guardian::checkpoint,
             pick_repository,
             initial_repository,
             rescan_repository,
@@ -526,6 +581,7 @@ pub fn run() {
             stop_check,
             set_compact_window
         ])
+        .manage(guardian::Recovery::default())
         .manage(agents::Runs::default())
         .manage(checks::Checks::default())
         .manage(window_geometry::WindowMemory::default())

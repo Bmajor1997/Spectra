@@ -1,5 +1,9 @@
 # Individual Relay implementation gap matrix
 
+## Native enforcement update
+
+See [Guardian](GUARDIAN.md) before enabling live providers. A handoff references a completed native run. The child reader retains digests of up to 64 responses per eligible run across 64 recent successful direct runs. The native cap is eight deliveries per process. The UI may restrict it further. Reloading the renderer does not clear native controls.
+
 Baseline 5a367fe45fc708e3ffc1c8128c447686132eac92 includes #5, #6 and #7. At inspection #8 was open. Keep its workflow, indexer, scene tests and startup probes separate.
 
 | Requirement | Existing implementation | Evidence | Gap | Change needed | Concurrent overlap |

@@ -1,5 +1,9 @@
 # Local interoperability
 
+## Guardian update
+
+Existing Git proof checks still apply. Guardian adds native approval for remote reads and commands and blocks selected protected paths. Worktree holds cover the registered root, excluding sibling roots. See [Guardian](GUARDIAN.md).
+
 ## How to use the supplemental branch
 
 Open a **trusted Git worktree** in desktop Spectra. The browser bridge has no Git mutation commands.
