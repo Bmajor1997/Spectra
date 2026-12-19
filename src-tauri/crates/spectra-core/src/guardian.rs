@@ -52,6 +52,8 @@ pub fn protected(path: &str) -> bool {
                     | ".codex"
                     | ".spectra"
                     | "guardian-v1.log"
+                    | "guardian-v2.head"
+                    | "controlled.rs"
                     | "security.md"
                     | "codeowners"
                     | ".cargo"
@@ -194,7 +196,7 @@ impl Guardian {
         Ok(())
     }
     pub fn paused(&self, repo: &str) -> bool {
-        self.paused.contains(repo)
+        self.paused.contains(repo) || self.journal.held(repo)
     }
     pub fn epoch(&self) -> u64 {
         self.epoch
@@ -213,6 +215,9 @@ impl Guardian {
         if self.epoch != epoch || !self.active(repo).is_empty() {
             return Err("State changed or processes still active".into());
         }
+        if self.journal.held(repo) {
+            self.journal.append("release-hold", repo)?;
+        }
         self.paused.remove(repo);
         self.incidents.retain(|s, _| s.repo != repo);
         self.completed.retain(|(_, a, _)| a.session.repo != repo);
@@ -226,9 +231,10 @@ impl Guardian {
     }
     pub fn quarantine(&mut self, s: &Session, why: &'static str) {
         self.epoch += 1;
+        self.paused.insert(s.repo.clone());
         self.incidents.insert(s.clone(), why);
         self.seen.insert(s.clone(), String::new());
-        self.completed.retain(|(_, a, _)| a.session != *s);
+        self.completed.retain(|(_, a, _)| a.session.repo != s.repo);
     }
     pub fn report(&self, repo: &str) -> serde_json::Value {
         let incidents: Vec<_> = self

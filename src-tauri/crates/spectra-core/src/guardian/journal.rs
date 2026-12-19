@@ -13,15 +13,49 @@ pub struct Journal {
     head: String,
     length: u64,
     recent: Vec<String>,
+    holds: std::collections::HashSet<String>,
 }
 impl Journal {
+    pub fn held(&self, repo: &str) -> bool {
+        self.holds.contains(&digest(repo))
+    }
+    fn apply(&mut self, receipt: &str) {
+        let mut fields = receipt.split_whitespace().skip(1);
+        match (fields.next(), fields.next()) {
+            (Some("hold-high"), Some(key)) => {
+                self.holds.insert(key.to_owned());
+            }
+            (Some("release-hold"), Some(key)) => {
+                self.holds.remove(key);
+            }
+            _ => {}
+        }
+    }
+    fn checkpoint(dir: &Path, head: &str) -> Result<(), String> {
+        let mut tmp =
+            tempfile::NamedTempFile::new_in(dir).map_err(|_| "Cannot stage audit head")?;
+        tmp.write_all(head.as_bytes())
+            .and_then(|_| tmp.as_file().sync_all())
+            .map_err(|_| "Cannot sync audit head")?;
+        tmp.persist(dir.join("guardian-v2.head"))
+            .map_err(|_| "Cannot commit audit head")?;
+        Ok(())
+    }
     pub fn recent(&self) -> &[String] {
         &self.recent
     }
     pub fn open(&mut self, dir: &Path) -> Result<(), String> {
         fs::create_dir_all(dir).map_err(|_| "Audit directory unavailable")?;
         let path = dir.join("guardian-v1.log");
-        if path.is_symlink() || dir.is_symlink() {
+        let anchor = dir.join("guardian-v2.head");
+        let anchored = anchor
+            .try_exists()
+            .map_err(|_| "Cannot inspect audit anchor")?;
+        if anchor.is_symlink()
+            || (anchored && !path.is_file())
+            || path.is_symlink()
+            || dir.is_symlink()
+        {
             return Err("Unsafe audit location".into());
         }
         if let Some(old) = &self.path {
@@ -59,6 +93,19 @@ impl Journal {
         if self.path.is_some() && (length != self.length || self.head != head) {
             return Err("Audit log changed externally".into());
         }
+        if anchored {
+            if fs::read_to_string(anchor).map_err(|_| "Missing audit head")? != head {
+                return Err("Audit head mismatch. Preserve files for recovery.".into());
+            }
+        } else if self.path.is_some() || text.lines().any(|l| l.contains(" v2-start ")) {
+            return Err("Audit anchor removed".into());
+        }
+        self.holds.clear();
+        for line in text.lines() {
+            if let Some((_, receipt)) = line.split_once(' ') {
+                self.apply(receipt);
+            }
+        }
         self.recent = text
             .lines()
             .rev()
@@ -68,6 +115,9 @@ impl Journal {
         self.path = Some(path);
         self.head = head;
         self.length = length;
+        if !anchored {
+            self.append("v2-start", "local")?;
+        }
         Ok(())
     }
     pub fn append(&mut self, event: &'static str, subject: &str) -> Result<(), String> {
@@ -79,7 +129,14 @@ impl Journal {
             .duration_since(UNIX_EPOCH)
             .map_err(|_| "Invalid clock")?
             .as_millis();
-        let receipt = format!("{now} {event} {}", &digest(subject)[..16]);
+        let receipt = format!("{now} {event} {}", digest(subject));
+        let dir = path.parent().ok_or("Missing audit parent")?;
+        if event != "v2-start"
+            && fs::read_to_string(dir.join("guardian-v2.head")).map_err(|_| "Missing anchor")?
+                != self.head
+        {
+            return Err("Unexpected audit anchor".into());
+        }
         let head = digest(format!("{}:{receipt}", self.head));
         let line = format!("{head} {receipt}\n");
         let mut file = OpenOptions::new()
@@ -97,6 +154,8 @@ impl Journal {
         file.write_all(line.as_bytes())
             .and_then(|_| file.sync_data())
             .map_err(|_| "Audit write failure")?;
+        Self::checkpoint(dir, &head)?;
+        self.apply(&receipt);
         self.head = head;
         self.length += line.len() as u64;
         self.recent.insert(0, receipt);

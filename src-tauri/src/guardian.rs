@@ -97,7 +97,16 @@ pub fn request(
                 &session,
                 "Rejected handoff or sensitive input. Review before release.",
             );
-            g.journal.append("quarantine", &subject)?;
+            let ids = g.active(&session.repo);
+            let saved = g
+                .journal
+                .append("hold-high", &session.repo)
+                .and_then(|_| g.journal.append("quarantine", &subject));
+            drop(gate);
+            for id in ids {
+                runs.stop(id);
+            }
+            saved?;
         } else {
             g.journal.append("blocked", &subject)?
         }

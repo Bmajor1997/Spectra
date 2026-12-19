@@ -510,10 +510,16 @@ fn contain(app: &AppHandle, id: u64, why: &'static str) {
     if let Some(runs) = app_runs(app) {
         if let Ok(mut lock) = runs.gate.lock() {
             if let Some(session) = lock.guardian.incident(id, why) {
+                let affected = lock.guardian.active(&session.repo);
+                let _ = lock.guardian.journal.append("hold-high", &session.repo);
                 let _ = lock
                     .guardian
                     .journal
                     .append("quarantine", &format!("{id}/{session:?}"));
+                drop(lock);
+                for other in affected {
+                    runs.stop(other);
+                }
                 runs.forget_conversation(
                     &RepoId::from_key(session.repo),
                     if session.provider == "codex" {
