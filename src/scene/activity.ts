@@ -54,6 +54,22 @@ export class ActivityField {
     this.version++;
   }
 
+  /** Carry activity over to a rescanned scene; stars that no longer exist are dropped. */
+  remap(to: (node: number) => number | undefined) {
+    const move = <T>(m: Map<number, T>) => {
+      const out = new Map<number, T>();
+      for (const [i, v] of m) {
+        const j = to(i);
+        if (j !== undefined) out.set(j, v);
+      }
+      return out;
+    };
+    this.touches = move(this.touches);
+    this.status = move(this.status);
+    this.below = move(this.below);
+    this.version++;
+  }
+
   /** Stop showing a star's problem state (dismissed: not a resolution). */
   forget(node: number) {
     if (this.status.delete(node)) this.version++;

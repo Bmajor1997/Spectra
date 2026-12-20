@@ -10,6 +10,7 @@ import { gridTemplate, LIMITS, resolveColumns } from './ui/layout';
 import { Splitter } from './ui/Splitter';
 import { Inspector } from './ui/Inspector';
 import { connectAgentEvents, useAgents } from './state/agents';
+import { connectWatcher, useWatch } from './state/watch';
 import { AgentConsole } from './ui/AgentConsole';
 import { Problems } from './ui/Problems';
 import { connectDiagnostics, useDiagnostics } from './state/diagnostics';
@@ -79,6 +80,9 @@ export default function App() {
   useEffect(() => connectAgentEvents(), []);
   // Check results and git conflicts drive the problems list and star states.
   useEffect(() => connectDiagnostics(), []);
+  // Files changed on disk rescan the open repository (desktop only).
+  useEffect(() => connectWatcher(), []);
+  const watch = useWatch((s) => s.state);
   const problemsOpen = useDiagnostics((s) => s.panelOpen);
   const setProblems = useDiagnostics((s) => s.setPanel);
   const problemCounts = useDiagnostics((s) => {
@@ -292,6 +296,11 @@ export default function App() {
               {stats.truncated && ' · truncated'}
             </span>
             {stats.changed > 0 && <span className="status-amber">{stats.changed} uncommitted</span>}
+            {watch === 'failed' && (
+              <span className="status-amber" title="The operating system refused to watch this folder. Git actions still refresh the view.">
+                changes not watched
+              </span>
+            )}
             <span className="muted">
               index {stats.indexMs.toFixed(0)} ms · layout {stats.layoutMs.toFixed(0)} ms
             </span>

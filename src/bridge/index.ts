@@ -4,6 +4,7 @@ import type {
   CheckEnded,
   LibraryItem,
   OpenedRepository,
+  RepositoryChanged,
   RunEnded,
   RunEvent,
   Scene,
@@ -46,6 +47,13 @@ abstract class NoAgents {
     return () => {};
   }
   async setCompactWindow() {}
+  readonly canWatch: boolean = false;
+  async watchRepository() {
+    return false;
+  }
+  onRepositoryChanged() {
+    return () => {};
+  }
 }
 
 const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -126,6 +134,13 @@ class TauriBridge implements SpectraBridge {
   }
   onCheckEnded(onEnded: (e: CheckEnded) => void) {
     return listenAll([['check-ended', onEnded]]);
+  }
+  readonly canWatch = true;
+  watchRepository(repoId: string | null) {
+    return this.invoke<boolean>('watch_repository', { repoId });
+  }
+  onRepositoryChanged(onChanged: (e: RepositoryChanged) => void) {
+    return listenAll([['repository-changed', onChanged]]);
   }
   setCompactWindow(compact: boolean, alwaysOnTop: boolean) {
     return this.invoke<void>('set_compact_window', { compact, alwaysOnTop });

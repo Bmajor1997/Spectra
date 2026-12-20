@@ -29,7 +29,7 @@ this environment.
 | Indexing | Symlink safety, node cap | ✅ | U |
 | Git | Branch, HEAD, worktrees, uncommitted changes, conflicts | ✅ | U, I, E |
 | Layout | Deterministic, repository-specific 3D geometry | ✅ | U, E |
-| Layout | Incremental layout keeping existing stars fixed | ✅ (API) | U; not yet driven by a watcher |
+| Layout | Incremental layout keeping existing stars fixed | ✅ | U (`scene.rs` rescan test), D (watcher rescans) |
 | Layout | Persistent positions across tree changes (SQLite) | ⬜ | — |
 | Visualization | Semantic zoom with hysteresis; Universe / Focus / Full detail; density budget | ✅ | U (`detail.test.ts`), D |
 | Visualization | Activity decay; error / warning / resolved star states | ✅ | U, D |
@@ -57,7 +57,8 @@ this environment.
 | Operating modes | Ambient / Workspace / Focus / Compact, state preserved across switches | ✅ | U (`operating.test.ts`), D |
 | Operating modes | Compact window + user-controlled always-on-top (native, no new webview permission) | ✅ | U (geometry), D (resize/restore) |
 | Accessibility | Reduced motion, glow/size controls, high contrast, accessible navigator, ARIA | ✅ | manual; automated a11y audit pending |
-| Filesystem | Watcher, Genesis | ⬜ | — |
+| Filesystem | Watcher: external changes rescan the open repository; stars, camera, history and activity stay; neutral touch on changed stars | ✅ | U (path filter, coalescing), D (Linux: create, edit, commit, delete) |
+| Filesystem | Genesis | ⬜ | — |
 | Notifications, replay, GitHub | — | ⬜ | — |
 | Teams | See README roadmap | ⬜ | out of scope for this milestone |
 | Performance | FPS meter, index/layout timings, scale benchmark | ✅ | E, benchmark (software GL only) |
@@ -95,3 +96,7 @@ See [Controlled Execution](CONTROLLED.md) for the disabled-by-default cloud exce
 ## Supervised coding tasks
 
 See [isolated coding and Windows verification](EXECUTION.md) for opt-in Claude Code and Codex Python tasks. This path returns an unsaved editor diff. It is separate from cloud excerpt review and uncontained Monitored CLI sessions.
+
+## File watcher
+
+The desktop app watches the open repository with the operating system's file notifications (`notify` crate). Changes are grouped after 400 ms of quiet (at most every 2 s during a continuous burst) and trigger one rescan, never more than one at a time. Existing stars keep their positions; new files and folders are placed around them. The camera, navigation history and current activity carry over. Changed stars get a neutral touch: the watcher cannot tell who changed a file, so it never shows an agent or a person as the author. Dependency and build folders and Git internals other than HEAD, the index and refs are ignored. When the system refuses to watch a folder, the status bar says "changes not watched". Limits: a linked worktree's own HEAD lives outside the folder and is not watched; very large repositories rescan in full on each burst; watching on Windows and macOS is only covered by CI builds, not a live test.

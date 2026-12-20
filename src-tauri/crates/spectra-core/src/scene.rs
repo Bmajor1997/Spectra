@@ -1,8 +1,9 @@
 //! The scene: the serialisable model the spatial renderer consumes.
 
 use crate::git::{ChangeKind, GitState};
+use crate::id::NodeId;
 use crate::index::{IndexOptions, NodeKind, RepoIndex};
-use crate::layout::{bounds, LayoutEngine};
+use crate::layout::{bounds, LayoutEngine, Vec3};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::Path;
@@ -82,10 +83,30 @@ pub fn build_scene(
     opts: &IndexOptions,
     engine: &LayoutEngine,
 ) -> Result<Scene, crate::index::IndexError> {
+    build_scene_with(root, opts, engine, &HashMap::new()).map(|(scene, _)| scene)
+}
+
+/// Positions of a scene's nodes by stable id, to pass back as `known`.
+pub type Positions = HashMap<NodeId, Vec3>;
+
+/// Like [`build_scene`], but every node already in `known` keeps its
+/// position (a rescan after files changed). Also returns the new positions.
+pub fn build_scene_with(
+    root: &Path,
+    opts: &IndexOptions,
+    engine: &LayoutEngine,
+    known: &Positions,
+) -> Result<(Scene, Positions), crate::index::IndexError> {
     let t0 = std::time::Instant::now();
     let index = RepoIndex::build(root, opts)?;
     let t1 = std::time::Instant::now();
-    let pos = engine.layout(&index);
+    let pos = engine.layout_incremental(&index, known);
+    let positions: Positions = index
+        .nodes
+        .iter()
+        .map(|n| n.id)
+        .zip(pos.iter().copied())
+        .collect();
     let t2 = std::time::Instant::now();
     let git = GitState::read(&index.root);
 
@@ -158,7 +179,7 @@ pub fn build_scene(
     let changed = nodes.iter().filter(|n| n.change.is_some()).count() + unindexed_changes.len();
     let (_, _, radius) = bounds(&pos);
 
-    Ok(Scene {
+    let scene = Scene {
         schema: SCENE_SCHEMA,
         repo: RepoInfo {
             name: index.name.clone(),
@@ -180,7 +201,8 @@ pub fn build_scene(
         },
         nodes,
         unindexed_changes,
-    })
+    };
+    Ok((scene, positions))
 }
 
 #[cfg(test)]
@@ -235,5 +257,29 @@ mod tests {
             .unindexed_changes
             .iter()
             .all(|c| c.change == ChangeKind::Deleted && c.anchor as usize == src));
+    }
+
+    #[test]
+    fn rescan_keeps_existing_stars_in_place() {
+        let d = tempfile::tempdir().unwrap();
+        for f in ["src/a.rs", "src/b.rs", "docs/readme.md"] {
+            let p = d.path().join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, "x").unwrap();
+        }
+        let (opts, engine) = (IndexOptions::default(), LayoutEngine::default());
+        let (before, known) =
+            build_scene_with(d.path(), &opts, &engine, &Positions::new()).unwrap();
+        for f in ["src/c.rs", "src/new/d.rs", "zzz/e.rs"] {
+            let p = d.path().join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, "y").unwrap();
+        }
+        let (after, _) = build_scene_with(d.path(), &opts, &engine, &known).unwrap();
+        assert_eq!(after.nodes.len(), before.nodes.len() + 5);
+        for n in &before.nodes {
+            let m = after.nodes.iter().find(|m| m.path == n.path).unwrap();
+            assert_eq!(m.pos, n.pos, "{} moved", n.path);
+        }
     }
 }
