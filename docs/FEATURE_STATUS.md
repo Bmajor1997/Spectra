@@ -95,3 +95,7 @@ See [Controlled Execution](CONTROLLED.md) for the disabled-by-default cloud exce
 ## Supervised coding tasks
 
 See [isolated coding and Windows verification](EXECUTION.md) for opt-in Claude Code and Codex Python tasks. This path returns an unsaved editor diff. It is separate from cloud excerpt review and uncontained Monitored CLI sessions.
+
+## Getting started
+
+On first launch a dismissible card in the corner of the 3D view walks through three steps: exploring the repository, working with agents (with the real Claude Code and Codex availability check) and what Guardian does and does not enforce. Done or × hides it for good; View settings → Show getting started brings it back. Ambient and Compact do not show it. It is guidance only: it starts nothing and changes no settings. Verification: E (Chromium: steps, persistence across reload, reopen; browser smoke 17/17 with the card present). Not shown in the desktop app yet.

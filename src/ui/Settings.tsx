@@ -1,5 +1,6 @@
 import type { Density } from '../scene/detail';
 import { useSpectra } from '../state/store';
+import { useOnboarding } from './Onboarding';
 
 const DENSITIES: { id: Density; label: string }[] = [
   { id: 'sparse', label: 'Sparse' },
@@ -59,6 +60,9 @@ export function Settings({ onClose }: { onClose: () => void }) {
         Apparent star size
         <input type="range" min={0.6} max={1.8} step={0.05} value={prefs.starScale} onChange={(e) => set({ starScale: +e.target.value })} />
       </label>
+      <button className="btn btn--ghost" onClick={() => useOnboarding.getState().show()}>
+        Show getting started
+      </button>
     </div>
   );
 }

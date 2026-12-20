@@ -19,6 +19,7 @@ import { surfaces } from './ui/operating';
 import { Ticker } from './ui/Ticker';
 import { Settings } from './ui/Settings';
 import { TopBar } from './ui/TopBar';
+import { Onboarding } from './ui/Onboarding';
 
 const SourcePanel = lazy(() => import('./ui/SourcePanel'));
 
@@ -238,6 +239,7 @@ export default function App() {
           <ErrorBoundary region="3D view" resetKey={repoId}>
             <Viewport key={repoId} model={model} onFps={setFps} />
           </ErrorBoundary>
+          {surf.overlays && <Onboarding />}
           {loading && <div className="stage__loading">Indexing…</div>}
           {error && <p className="error stage__error" role="alert">{error}</p>}
           <ErrorBoundary region="agent console" onClose={() => setConsole(false)}>
