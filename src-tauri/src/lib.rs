@@ -122,8 +122,10 @@ async fn interoperate(
 ) -> Result<String, CommandError> {
     let root = root_of(&state, &repo_id)?;
     tauri::async_runtime::spawn_blocking(move || {
-        if matches!(op.as_str(), "create" | "stage" | "unstage")
-            && spectra_core::guardian::protected(&value)
+        if matches!(
+            op.as_str(),
+            "create" | "stage" | "unstage" | "hunk-stage" | "hunk-unstage"
+        ) && spectra_core::guardian::protected(&value)
         {
             return Err("Protected path. Use independent review outside Spectra.".into());
         }

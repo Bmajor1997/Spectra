@@ -433,3 +433,7 @@ button.source__path { background: transparent; color: inherit; border: none; cur
 .console summary { cursor: pointer; color: var(--champagne); }
 .console input[type=number] { width: 64px; }
 .statusbar { overflow-x: auto; white-space: nowrap; }
+
+.git-parts { margin: 4px 0 8px 12px; display: grid; gap: 6px; }
+.git-hunk { border: 1px solid var(--line); border-radius: var(--radius); padding: 4px 6px; margin-top: 4px; }
+.git-hunk pre { margin: 0 0 4px; max-height: 200px; overflow: auto; font-family: var(--mono); font-size: 11px; }

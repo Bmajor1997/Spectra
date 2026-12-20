@@ -30,11 +30,11 @@ pub enum Decision {
 pub fn classify(operation: &str) -> Decision {
     match operation {
         "status" | "branches" | "trees" | "history" | "summary" | "review" | "diff" | "cached"
-        | "fetch-target" | "pull-target" | "push-target" => Decision::Allow,
-        "save" | "check" | "stage" | "unstage" | "commit" | "create" | "branch" | "switch"
-        | "worktree" | "fetch" | "pull" | "push" | "rules" | "comments" | "protection" | "prs"
-        | "runs" | "pr" | "patch" | "checks" | "create-pr" | "reviewer" | "code" | "prompt"
-        | "relay" => Decision::Confirm,
+        | "hunks" | "fetch-target" | "pull-target" | "push-target" => Decision::Allow,
+        "save" | "check" | "stage" | "unstage" | "hunk-stage" | "hunk-unstage" | "commit"
+        | "create" | "branch" | "switch" | "worktree" | "fetch" | "pull" | "push" | "rules"
+        | "comments" | "protection" | "prs" | "runs" | "pr" | "patch" | "checks" | "create-pr"
+        | "reviewer" | "code" | "prompt" | "relay" => Decision::Confirm,
         _ => Decision::Deny,
     }
 }
