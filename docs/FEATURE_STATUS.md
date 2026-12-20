@@ -95,3 +95,7 @@ See [Controlled Execution](CONTROLLED.md) for the disabled-by-default cloud exce
 ## Supervised coding tasks
 
 See [isolated coding and Windows verification](EXECUTION.md) for opt-in Claude Code and Codex Python tasks. This path returns an unsaved editor diff. It is separate from cloud excerpt review and uncontained Monitored CLI sessions.
+
+## Notifications
+
+The status bar shows **Notifications** once an agent run or a check finishes during this launch. Each notice comes from a real run or check event (finished, failed, stopped or timed out, with exit code and duration for checks); nothing is synthesized. **Show** opens the matching agent session or the Problems panel. Notices are in-app only, are kept for this launch (at most 100) and are not written to disk; there are no operating-system notifications. Verified in the Linux desktop build with a check run; not yet checked on Windows.
