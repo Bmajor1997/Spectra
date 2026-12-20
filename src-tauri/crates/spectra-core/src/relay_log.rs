@@ -1,0 +1,334 @@
+//! Local Relay decision log: what the developer decided about each Relay
+//! request, kept on this device so Mission Control can show earlier launches.
+//!
+//! Only the decision record is stored: who asked whom, the purpose and the
+//! developer's objective, the outcome and its times. The quoted agent response
+//! and the generated prompt are never written, so a saved entry cannot be
+//! replayed or dispatched again. Credential-like text is withheld before it is
+//! written. Saved entries are read-only evidence.
+//!
+//! Layout: one file per repository, `<dir>/<repo id>.json`, holding a list of
+//! entries, newest first. Files are written atomically and, on Unix, created
+//! readable by the owner only.
+
+use crate::guardian::sensitive;
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+/// Most decisions kept per repository; the oldest are dropped.
+pub const MAX_ENTRIES: usize = 300;
+/// Refuse to read a repository file larger than this.
+pub const MAX_FILE_BYTES: u64 = 1024 * 1024;
+const MAX_REASON: usize = 160;
+const MAX_FAILURE: usize = 300;
+const WITHHELD: &str = "[Withheld from saved Relay history: possible credential]";
+
+const AGENTS: [&str; 2] = ["claude-code", "codex"];
+const PURPOSES: [&str; 5] = [
+    "Independent review",
+    "Clarification",
+    "Diagnostics",
+    "Handoff",
+    "Coordination",
+];
+/// Decided outcomes only: a pending request is never saved.
+const STATUSES: [&str; 5] = ["denied", "expired", "submitted", "blocked", "started"];
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Entry {
+    pub id: String,
+    pub at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decided: Option<u64>,
+    pub from: String,
+    pub slot: u32,
+    pub target: String,
+    pub destination: u32,
+    pub purpose: String,
+    pub reason: String,
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<String>,
+    /// True when some text was replaced because it looked like a credential.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub withheld: bool,
+}
+
+/// Repository ids are opaque `r` + 16 hex digits; anything else could name another file.
+pub fn valid_repo(repo: &str) -> bool {
+    repo.len() == 17 && repo.starts_with('r') && repo[1..].bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
+}
+
+fn truncate(text: &str, max: usize) -> String {
+    match text.char_indices().nth(max) {
+        Some((i, _)) => format!("{}…", &text[..i]),
+        None => text.to_owned(),
+    }
+}
+
+/// Validate one entry; `None` drops it. Credential-like text is replaced.
+fn clean(mut e: Entry) -> Option<Entry> {
+    let known = valid_id(&e.id)
+        && AGENTS.contains(&e.from.as_str())
+        && AGENTS.contains(&e.target.as_str())
+        && PURPOSES.contains(&e.purpose.as_str())
+        && STATUSES.contains(&e.status.as_str())
+        && (1..=999).contains(&e.slot)
+        && (1..=999).contains(&e.destination);
+    if !known {
+        return None;
+    }
+    if sensitive(&e.reason) {
+        e.reason = WITHHELD.to_owned();
+        e.withheld = true;
+    } else {
+        e.reason = truncate(&e.reason, MAX_REASON);
+    }
+    e.failure = e.failure.map(|f| {
+        if sensitive(&f) {
+            e.withheld = true;
+            WITHHELD.to_owned()
+        } else {
+            truncate(&f, MAX_FAILURE)
+        }
+    });
+    Some(e)
+}
+
+/// Validate, de-duplicate by id (the first wins), sort newest first and cap.
+pub fn sanitize(entries: Vec<Entry>) -> Vec<Entry> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out: Vec<Entry> = entries
+        .into_iter()
+        .filter_map(clean)
+        .filter(|e| seen.insert(e.id.clone()))
+        .collect();
+    out.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.id.cmp(&b.id)));
+    out.truncate(MAX_ENTRIES);
+    out
+}
+
+pub struct Store {
+    dir: PathBuf,
+}
+
+impl Store {
+    pub fn new(dir: PathBuf) -> Self {
+        Self { dir }
+    }
+
+    fn file(&self, repo: &str) -> Result<PathBuf, String> {
+        if !valid_repo(repo) {
+            return Err("Unknown repository".into());
+        }
+        Ok(self.dir.join(format!("{repo}.json")))
+    }
+
+    /// Saved decisions of a repository, newest first (empty when none).
+    pub fn load(&self, repo: &str) -> Result<Vec<Entry>, String> {
+        let file = self.file(repo)?;
+        let Ok(meta) = fs::symlink_metadata(&file) else {
+            return Ok(Vec::new());
+        };
+        if !meta.is_file() || meta.len() > MAX_FILE_BYTES {
+            return Err("Saved Relay history is not a regular file or is too large".into());
+        }
+        let bytes = fs::read(&file).map_err(|_| "Cannot read saved Relay history")?;
+        // Re-validate on the way out: the file is outside the app's control.
+        Ok(sanitize(serde_json::from_slice(&bytes).unwrap_or_default()))
+    }
+
+    /// Add or update decisions by id, keeping the rest.
+    pub fn record(&self, repo: &str, entries: Vec<Entry>) -> Result<(), String> {
+        let mut all = sanitize(entries);
+        if all.is_empty() {
+            return Ok(());
+        }
+        all.extend(self.load(repo)?);
+        self.write(repo, &sanitize(all))
+    }
+
+    /// Delete a repository's saved decisions.
+    pub fn clear(&self, repo: &str) -> Result<(), String> {
+        let file = self.file(repo)?;
+        match fs::remove_file(&file) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(_) => Err("Cannot delete saved Relay history".into()),
+        }
+    }
+
+    fn write(&self, repo: &str, all: &[Entry]) -> Result<(), String> {
+        let file = self.file(repo)?;
+        fs::create_dir_all(&self.dir).map_err(|_| "Cannot create Relay history folder")?;
+        if fs::symlink_metadata(&self.dir).map_or(true, |m| m.file_type().is_symlink()) {
+            return Err("Unsafe Relay history location".into());
+        }
+        if fs::symlink_metadata(&file).is_ok_and(|m| !m.is_file()) {
+            return Err("Saved Relay history is not a regular file".into());
+        }
+        let json = serde_json::to_vec(all).map_err(|_| "Cannot encode Relay history")?;
+        let tmp = self.dir.join(format!("{repo}.json.tmp"));
+        let _ = fs::remove_file(&tmp);
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut out = options
+            .open(&tmp)
+            .map_err(|_| "Cannot write saved Relay history")?;
+        out.write_all(&json)
+            .and_then(|_| out.sync_all())
+            .map_err(|_| "Cannot write saved Relay history")?;
+        drop(out);
+        fs::rename(&tmp, &file).map_err(|_| "Cannot write saved Relay history".into())
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const REPO: &str = "r0123456789abcdef";
+
+    fn entry(id: &str, at: u64, status: &str) -> Entry {
+        Entry {
+            id: id.into(),
+            at,
+            decided: Some(at + 1),
+            from: "claude-code".into(),
+            slot: 1,
+            target: "codex".into(),
+            destination: 2,
+            purpose: "Independent review".into(),
+            reason: "Check the parser change".into(),
+            status: status.into(),
+            failure: None,
+            withheld: false,
+        }
+    }
+
+    #[test]
+    fn unknown_or_pending_entries_are_dropped() {
+        let mut bad_agent = entry("a1", 1, "denied");
+        bad_agent.target = "intruder".into();
+        let mut bad_purpose = entry("a2", 2, "denied");
+        bad_purpose.purpose = "Deploy".into();
+        let mut bad_slot = entry("a3", 3, "denied");
+        bad_slot.slot = 0;
+        let out = sanitize(vec![
+            bad_agent,
+            bad_purpose,
+            bad_slot,
+            entry("a4", 4, "pending"),
+            entry("../x", 5, "denied"),
+            entry("a6", 6, "started"),
+        ]);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].id, "a6");
+    }
+
+    #[test]
+    fn credentials_are_withheld_and_text_bounded() {
+        let mut secret = entry("b1", 1, "blocked");
+        secret.reason = "use token: abc123".into();
+        let mut failure = entry("b2", 2, "blocked");
+        failure.failure = Some("ghp_0123456789abcdef in output".into());
+        failure.reason = "r".repeat(MAX_REASON + 20);
+        let out = sanitize(vec![secret, failure]);
+        let by = |id: &str| out.iter().find(|e| e.id == id).unwrap();
+        assert!(by("b1").withheld);
+        assert_eq!(by("b1").reason, WITHHELD);
+        assert!(by("b2").withheld);
+        assert_eq!(by("b2").failure.as_deref(), Some(WITHHELD));
+        assert_eq!(by("b2").reason.chars().count(), MAX_REASON + 1);
+    }
+
+    #[test]
+    fn record_upserts_by_id_and_caps() {
+        let d = tempfile::tempdir().unwrap();
+        let store = Store::new(d.path().join("relay"));
+        assert!(store.load(REPO).unwrap().is_empty());
+        store
+            .record(REPO, vec![entry("c1", 10, "submitted")])
+            .unwrap();
+        // The same request later reached a final state: the newer record wins.
+        store
+            .record(
+                REPO,
+                vec![entry("c1", 10, "started"), entry("c2", 20, "denied")],
+            )
+            .unwrap();
+        let loaded = store.load(REPO).unwrap();
+        assert_eq!(loaded.len(), 2);
+        assert_eq!(loaded[0].id, "c2");
+        assert_eq!(loaded[1].status, "started");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(store.dir().join(format!("{REPO}.json")))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o077, 0, "Relay history must be owner-only");
+        }
+        let many: Vec<Entry> = (0..MAX_ENTRIES as u64 + 5)
+            .map(|i| entry(&format!("{i:x}"), 100 + i, "denied"))
+            .collect();
+        store.record(REPO, many).unwrap();
+        let loaded = store.load(REPO).unwrap();
+        assert_eq!(loaded.len(), MAX_ENTRIES);
+        assert!(loaded.iter().all(|e| e.at >= 100));
+        assert!(store
+            .record("../etc", vec![entry("d1", 1, "denied")])
+            .is_err());
+        store.clear(REPO).unwrap();
+        assert!(store.load(REPO).unwrap().is_empty());
+        store.clear(REPO).unwrap();
+    }
+
+    #[test]
+    fn tampered_file_is_filtered() {
+        let d = tempfile::tempdir().unwrap();
+        let store = Store::new(d.path().to_path_buf());
+        fs::write(
+            d.path().join(format!("{REPO}.json")),
+            r#"[{"id":"e1","at":1,"from":"codex","slot":1,"target":"claude-code","destination":1,"purpose":"Handoff","reason":"password=hunter2","status":"denied"},{"id":"e2","at":2,"from":"codex","slot":1,"target":"claude-code","destination":1,"purpose":"Handoff","reason":"x","status":"pending"}]"#,
+        )
+        .unwrap();
+        let loaded = store.load(REPO).unwrap();
+        assert_eq!(loaded.len(), 1);
+        assert!(loaded[0].withheld);
+        fs::write(d.path().join(format!("{REPO}.json")), "not json").unwrap();
+        assert!(store.load(REPO).unwrap().is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinked_file_is_refused() {
+        let d = tempfile::tempdir().unwrap();
+        let outside = d.path().join("outside.json");
+        fs::write(&outside, "[]").unwrap();
+        let dir = d.path().join("relay");
+        fs::create_dir_all(&dir).unwrap();
+        std::os::unix::fs::symlink(&outside, dir.join(format!("{REPO}.json"))).unwrap();
+        let store = Store::new(dir);
+        assert!(store.load(REPO).is_err());
+        assert!(store.record(REPO, vec![entry("f1", 1, "denied")]).is_err());
+        assert_eq!(fs::read_to_string(&outside).unwrap(), "[]");
+    }
+}

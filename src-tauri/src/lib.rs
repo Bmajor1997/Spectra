@@ -26,6 +26,7 @@ mod interop;
 mod library;
 mod proc;
 mod registry;
+mod relay_log;
 mod window_geometry;
 
 use library::{Library, LibraryItem};
@@ -591,6 +592,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             guardian::guardian_control,
+            relay_log::relay_log,
             controlled::controlled_review,
             execution::execute_task,
             guardian::checkpoint,

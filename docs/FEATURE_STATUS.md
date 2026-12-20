@@ -95,3 +95,7 @@ See [Controlled Execution](CONTROLLED.md) for the disabled-by-default cloud exce
 ## Supervised coding tasks
 
 See [isolated coding and Windows verification](EXECUTION.md) for opt-in Claude Code and Codex Python tasks. This path returns an unsaved editor diff. It is separate from cloud excerpt review and uncontained Monitored CLI sessions.
+
+## Saved Relay decisions
+
+Mission Control keeps a local record of each decided Relay request (denied, expired, blocked, submitted or started) so earlier launches appear under **Earlier launches · saved on this device · read only**. Only the decision is saved: participants, purpose, the developer's objective, outcome, failure text and times. The quoted agent response and the generated prompt are never written, so a saved entry cannot be dispatched again. Credential-like text is withheld, files are owner-only on Unix, at most 300 decisions per repository are kept, and deleting them needs a native confirmation. Verified in the Linux desktop build by loading a synthetic saved file and deleting it (cancel and confirm); saving a decision made through live agents is covered by unit tests only, because no authenticated agent CLIs were available. Not yet checked on Windows.

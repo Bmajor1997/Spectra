@@ -154,6 +154,23 @@ export interface CheckEnded {
   diagnosticsIncomplete?: boolean;
 }
 
+/** One saved Relay decision. The quoted agent response and the prompt are never saved. */
+export interface RelayLogEntry {
+  id: string;
+  at: number;
+  decided?: number;
+  from: AgentKind;
+  slot: number;
+  target: AgentKind;
+  destination: number;
+  purpose: string;
+  reason: string;
+  status: 'denied' | 'expired' | 'submitted' | 'blocked' | 'started';
+  failure?: string;
+  /** Some text was replaced because it looked like a credential. */
+  withheld?: boolean;
+}
+
 export interface AgentAvailability {
   agent: AgentKind;
   found: boolean;
@@ -196,6 +213,14 @@ export interface SpectraBridge {
   runCheck(repoId: string, command: string): Promise<number>;
   stopCheck(runId: number): Promise<boolean>;
   onCheckEnded(onEnded: (e: CheckEnded) => void): () => void;
+  /** Whether Relay decisions can be kept on this device (desktop only). */
+  readonly canSaveRelayLog: boolean;
+  /** Saved Relay decisions of a repository, newest first. */
+  loadRelayLog(repoId: string): Promise<RelayLogEntry[]>;
+  /** Add or update decided Relay requests by id. */
+  recordRelayLog(repoId: string, entries: RelayLogEntry[]): Promise<void>;
+  /** Delete a repository's saved Relay decisions after a native confirmation; rejects when cancelled. */
+  clearRelayLog(repoId: string): Promise<void>;
   /** Resize the window to or from the compact monitor (desktop only; a no-op elsewhere). */
   setCompactWindow(compact: boolean, alwaysOnTop: boolean): Promise<void>;
 }

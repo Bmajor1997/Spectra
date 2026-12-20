@@ -10,6 +10,7 @@ pub mod guardian;
 pub mod id;
 pub mod index;
 pub mod layout;
+pub mod relay_log;
 pub mod rules;
 pub mod scene;
 pub mod security;

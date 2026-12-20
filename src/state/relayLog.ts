@@ -1,0 +1,92 @@
+import { create } from 'zustand';
+import { bridge, type RelayLogEntry } from '../bridge';
+import { relay, type Assignment } from '../agents/relay';
+
+/**
+ * Saved Relay decisions (desktop only). Only the decision record is kept: who
+ * asked whom, purpose, objective, outcome and times. The quoted response and
+ * the generated prompt stay in memory, so saved entries can never be
+ * dispatched again.
+ */
+export function toEntry(a: Assignment): RelayLogEntry | null {
+  if (a.status === 'pending') return null;
+  return {
+    id: a.id,
+    at: a.at,
+    decided: a.decided,
+    from: a.from,
+    slot: a.slot,
+    target: a.target,
+    destination: a.destination,
+    purpose: a.purpose,
+    reason: a.reason,
+    status: a.status,
+    failure: a.failure,
+  };
+}
+
+const signature = (e: RelayLogEntry) => `${e.status}|${e.failure ?? ''}|${e.decided ?? ''}`;
+
+/** Decided records whose saved form changed since the last call, grouped by repository. */
+export function changedEntries(records: readonly Assignment[], sent: Map<string, string>) {
+  const byRepo = new Map<string, RelayLogEntry[]>();
+  for (const record of records) {
+    const entry = toEntry(record);
+    if (!entry || sent.get(entry.id) === signature(entry)) continue;
+    sent.set(entry.id, signature(entry));
+    byRepo.set(record.repo, [...(byRepo.get(record.repo) ?? []), entry]);
+  }
+  return byRepo;
+}
+
+interface RelayLogState {
+  repoId: string | null;
+  /** Saved decisions of the open repository, newest first. */
+  saved: RelayLogEntry[];
+  error: string | null;
+  load(repoId: string | null): Promise<void>;
+  clear(): Promise<void>;
+}
+
+export const useRelayLog = create<RelayLogState>((set, get) => ({
+  repoId: null,
+  saved: [],
+  error: null,
+  async load(repoId) {
+    set({ repoId, saved: [], error: null });
+    if (!repoId || !bridge.canSaveRelayLog) return;
+    try {
+      const saved = await bridge.loadRelayLog(repoId);
+      if (get().repoId === repoId) set({ saved });
+    } catch (error) {
+      if (get().repoId === repoId) set({ error: `Saved Relay history unavailable: ${String(error)}` });
+    }
+  },
+  async clear() {
+    const { repoId } = get();
+    if (!repoId) return;
+    try {
+      await bridge.clearRelayLog(repoId);
+      set({ saved: [], error: null });
+    } catch (error) {
+      if (String(error).includes('Cancelled')) return;
+      set({ error: `Could not delete saved Relay history: ${String(error)}` });
+    }
+  },
+}));
+
+const sent = new Map<string, string>();
+let timer: ReturnType<typeof setTimeout> | null = null;
+
+/** Save decided Relay requests shortly after they change (no-op outside the desktop app). */
+export function persistRelay() {
+  if (!bridge.canSaveRelayLog || timer) return;
+  timer = setTimeout(() => {
+    timer = null;
+    for (const [repo, entries] of changedEntries(relay.records, sent))
+      bridge.recordRelayLog(repo, entries).catch((error) => {
+        for (const e of entries) sent.delete(e.id);
+        if (useRelayLog.getState().repoId === repo) useRelayLog.setState({ error: `Relay history not saved: ${String(error)}` });
+      });
+  }, 300);
+}

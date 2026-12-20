@@ -6,6 +6,7 @@ import { bridge, type AgentAvailability, type AgentKind, type RunEnded, type Run
 import { AGENT_NAME, Conversation } from '../agents/conversation';
 import type { Actor } from '../scene/activity';
 import { useDiagnostics } from './diagnostics';
+import { persistRelay } from './relayLog';
 import { useSpectra } from './store';
 
 /** A comet in flight toward a star. Consumed by render/Comets.tsx. */
@@ -219,6 +220,7 @@ export function scope() {
 }
 export function refreshRelay() {
   useAgents.setState((s) => ({ version: s.version + 1 }));
+  persistRelay();
 }
 
 export async function decide(a: Assignment, approve: boolean) {

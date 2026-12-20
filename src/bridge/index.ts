@@ -4,6 +4,7 @@ import type {
   CheckEnded,
   LibraryItem,
   OpenedRepository,
+  RelayLogEntry,
   RunEnded,
   RunEvent,
   Scene,
@@ -46,6 +47,14 @@ abstract class NoAgents {
     return () => {};
   }
   async setCompactWindow() {}
+  readonly canSaveRelayLog: boolean = false;
+  async loadRelayLog(): Promise<RelayLogEntry[]> {
+    return [];
+  }
+  async recordRelayLog() {}
+  async clearRelayLog() {
+    throw new Error('Saved Relay history needs the Spectra desktop app.');
+  }
 }
 
 const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -126,6 +135,16 @@ class TauriBridge implements SpectraBridge {
   }
   onCheckEnded(onEnded: (e: CheckEnded) => void) {
     return listenAll([['check-ended', onEnded]]);
+  }
+  readonly canSaveRelayLog = true;
+  loadRelayLog(repoId: string) {
+    return this.invoke<RelayLogEntry[]>('relay_log', { repoId, action: 'load' });
+  }
+  async recordRelayLog(repoId: string, entries: RelayLogEntry[]) {
+    await this.invoke('relay_log', { repoId, action: 'record', entries });
+  }
+  async clearRelayLog(repoId: string) {
+    await this.invoke('relay_log', { repoId, action: 'clear' });
   }
   setCompactWindow(compact: boolean, alwaysOnTop: boolean) {
     return this.invoke<void>('set_compact_window', { compact, alwaysOnTop });
