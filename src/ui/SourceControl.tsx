@@ -20,8 +20,9 @@ const writes = new Set([
   'reviewer',
   'code',
 ]);
-export function SourceControl({ repoId }: { repoId: string }) {
-  const [open, toggle] = useState(false);
+export function SourceControl({ repoId, page = false }: { repoId: string; page?: boolean }) {
+  const [shown, toggle] = useState(false);
+  const open = page || shown;
   const [files, list] = useState<string[]>([]);
   const [value, edit] = useState('');
   const [message, compose] = useState('');
@@ -88,29 +89,33 @@ export function SourceControl({ repoId }: { repoId: string }) {
   );
   return (
     <>
-      <button
-        className="btn btn--ghost"
-        aria-expanded={open}
-        onClick={() => {
-          toggle(!open);
-          confirm(null);
-        }}
-      >
-        Git
-      </button>
+      {!page && (
+        <button
+          className="btn btn--ghost"
+          aria-expanded={open}
+          onClick={() => {
+            toggle(!open);
+            confirm(null);
+          }}
+        >
+          Git
+        </button>
+      )}
       {open && (
-        <section className="git-panel" aria-label="Source control">
+        <section className={`git-panel${page ? ' git-panel--page' : ''}`} aria-label="Source control">
           <header>
             <strong>Source control · {repo?.name}</strong>
-            <button
-              className="btn"
-              onClick={() => {
-                toggle(false);
-                confirm(null);
-              }}
-            >
-              Close
-            </button>
+            {!page && (
+              <button
+                className="btn"
+                onClick={() => {
+                  toggle(false);
+                  confirm(null);
+                }}
+              >
+                Close
+              </button>
+            )}
           </header>
           <small>
             {repo?.root} · Only run Git in trusted repositories. Local hooks and configuration apply. Refresh after

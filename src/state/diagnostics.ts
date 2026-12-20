@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { bridge, type AgentKind, type CheckEnded, type Diagnostic } from '../bridge';
 import type { SceneModel } from '../scene/model';
 import { useSpectra } from './store';
+import { useShell } from './shell';
 
 /**
  * Where a problem comes from. Every problem rests on evidence Spectra
@@ -307,6 +308,8 @@ export const useDiagnostics = create<DiagnosticsState>((set, get) => {
       applyToStars(repoId, [p.path]);
     },
     goTo(p) {
+      // Problems are shown in space: leave any workspace page for Live Explorer.
+      if (useShell.getState().workspace !== 'explorer') useShell.getState().go('explorer');
       const spectra = useSpectra.getState();
       const i = spectra.model?.byPath.get(p.path);
       set({ selected: p.id });

@@ -1,0 +1,66 @@
+# Master brief gap matrix
+
+Written on 2026-12-20 against `main` at 426e712 plus the Observatory shell branch.
+It classifies every phase of the master implementation brief using what the code
+and tests show today. It is a planning record, not a claim that anything below
+"implemented" works.
+
+Legend: **Verified**: implemented and tested (the kind of test is named) ·
+**Unverified**: implemented, not yet exercised where it matters (for example on
+Windows) · **Partial**: some of the requirement exists · **Missing**: not built ·
+**Unsupported**: cannot be built honestly with today's provider or OS interfaces.
+
+## Environment readiness
+
+This work ran in a **remote Linux cloud container**, not on the owner's Windows PC.
+
+| Item | State here | Consequence |
+|---|---|---|
+| OS | Linux (4 CPUs, 15 GB RAM) | Desktop runs are Linux under Xvfb with software GL |
+| Node / npm | node 22 | Frontend gates run here |
+| Rust | cargo 1.97 | Native build, clippy (also for `x86_64-pc-windows-msvc`), tests |
+| Docker | Engine binary present | Controlled tasks can be exercised on Linux only |
+| Claude Code CLI | Installed; no authenticated run attempted | No live agent run in this session |
+| Codex CLI | Not installed | No live Codex run |
+| Windows, WebView2, Visual Studio Build Tools, WSL, Docker Desktop | Not available | Cannot be verified here; CI's `windows-latest` job builds, packages and launch-smokes the app |
+
+## Phases
+
+| Phase | Requirement | State | Evidence or gap |
+|---|---|---|---|
+| A | Discovery, environment check, gap matrix | Verified | This document |
+| B | Guardian C1–C7, H1–H7 | Partial | Per-control status and residual risk in [GUARDIAN.md](GUARDIAN.md). C2 containment is Linux offline only; monitored CLI sessions are unsandboxed; no network broker, spend limit or OS sandbox on Windows or macOS |
+| B | Emergency stop | Verified | Native pause epochs; tests in `proc.rs` / `interlock.rs`. Descendant death not asserted |
+| C | Relay, one-hop handoffs, six-question summaries | Verified (unit, integration) | [RELAY.md](RELAY.md). Two live authenticated CLIs together not verified |
+| C | Persistent communication history | Missing | Conversations and Relay history are renderer memory; the Guardian audit journal is the only persisted record |
+| D | Observatory palette, tokens, typography, spacing, motion | Verified (desktop screenshots, browser smoke) | `src/styles.css` `:root` tokens, `src/theme.ts` |
+| D | Orbital emblem in the app | Verified (desktop screenshots) | `src/ui/Emblem.tsx`, sidebar and welcome |
+| D | Orbital emblem as packaged app icon | Missing | `src-tauri/icons` still hold the previous icon set |
+| D | Persistent collapsible sidebar with groups, repository, runtime, Guardian status, emergency stop | Verified (unit, desktop screenshots) | `src/ui/Sidebar.tsx`, `src/state/shell.ts` |
+| D | Overview, Mission Control, Guardian, Source Control, Communication workspaces | Verified (desktop screenshots) | `src/ui/Workspaces.tsx`. All data comes from observed state |
+| D | Navigation never stops or restarts agents | Verified (code path) | Pages overlay the stage; the scene, console and runs stay mounted |
+| E | Live Explorer (spatial view, comets) | Verified | Existing; browser smoke 17/17 |
+| E | Filesystem watcher | Missing | Saved-file polling only |
+| E | Editor Genesis | Missing | Shown as "soon" with an explanation |
+| F | Source Control (stage, commit, branch, worktree, GitHub status) | Partial | [INTEROP.md](INTEROP.md); no hunk staging, worktree removal or remote writes |
+| F | Diagnostics (checks, problem matchers, agent failures) | Verified | FEATURE_STATUS.md |
+| F | LSP, debugger | Missing | — |
+| G | Replay and timeline | Missing | Needs a persisted event journal; shown as "soon" |
+| G | Notifications centre | Missing | Shown as "soon" |
+| G | Command palette | Missing | — |
+| G | Onboarding | Partial | Welcome screen only |
+| H | Entitlements, billing | Missing | Must not be activated without approval |
+| H | Teams / Enterprise | Missing | Roadmap only |
+| H | Packaging | Unverified | CI builds installers on Windows, macOS and Linux; not signed (certificates need purchase approval) |
+| H | Website | Missing | Needs hosting/domain approval |
+| I | Verification and report | Partial | Per pull request |
+
+## Order of work
+
+1. Observatory shell (this branch).
+2. Persistent local history (Communication, Relay decisions), which Replay and Notifications need.
+3. Filesystem watcher feeding the existing incremental layout.
+4. Command palette and onboarding.
+5. Guardian gaps that can be enforced locally; anything else stays labelled "not enforced".
+
+Entitlements, billing, signing, website and Teams wait for the owner's decisions.

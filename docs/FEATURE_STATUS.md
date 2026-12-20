@@ -95,3 +95,7 @@ See [Controlled Execution](CONTROLLED.md) for the disabled-by-default cloud exce
 ## Supervised coding tasks
 
 See [isolated coding and Windows verification](EXECUTION.md) for opt-in Claude Code and Codex Python tasks. This path returns an unsaved editor diff. It is separate from cloud excerpt review and uncontained Monitored CLI sessions.
+
+## Observatory shell
+
+The [gap matrix](GAP_MATRIX.md) tracks the master brief. This milestone adds the Observatory palette and tokens, the orbital emblem and a persistent, collapsible sidebar with Overview, Live Explorer, Communication, Source Control, Mission Control and Guardian workspaces. The sidebar also shows the repository, runtime, Guardian status and Stop all agents. Editor Genesis, Replay and Notifications appear as "soon" and open an explanation, not a mock. Ambient and Compact keep Live Explorer without the sidebar. Verification: U (`shell.test.ts`, `operating.test.ts`), E (browser smoke), D (Linux desktop under Xvfb, each workspace screenshotted). Not verified on Windows.

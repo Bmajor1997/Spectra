@@ -4,6 +4,7 @@ import { decide, refreshRelay, scope, useAgents } from '../state/agents';
 import { relay, endpoints, purposes, summary, type Assignment } from '../agents/relay';
 import { participant } from '../agents/participants';
 import type { Entry } from '../agents/conversation';
+import type { GuardianReport } from '../state/guardian';
 
 const describe = (error: unknown) =>
   error instanceof Error ? error.message : typeof error === 'string' ? error : 'Native request failed or was cancelled';
@@ -226,14 +227,14 @@ function RecordCard({ record: a, show }: { record: Assignment; show: (s: string)
     </article>
   );
 }
-export function MissionControl({ repo, show }: { repo: string; show: (s: string) => void }) {
+export function MissionControl({ repo, show, withGuardian = true }: { repo: string; show: (s: string) => void; withGuardian?: boolean }) {
   const records = relay.records.filter((a) => a.repo === repo);
   const [limit, setLimit] = useState(relay.limit);
   const pending = records.filter((a) => a.status === 'pending');
   const latest = records[0];
   return (
     <div className="mission">
-      <Guardian key={repo} repo={repo} />
+      {withGuardian && <Guardian key={repo} repo={repo} />}
       {pending.map((a) => (
         <RecordCard key={a.id} record={a} show={show} />
       ))}
@@ -291,21 +292,7 @@ export function MissionControl({ repo, show }: { repo: string; show: (s: string)
   );
 }
 
-interface GuardianSession {
-  provider: string;
-  slot: number;
-}
-interface GuardianReport {
-  epoch: number;
-  paused: boolean;
-  monitored: boolean;
-  capacity: number;
-  relayUsed: number;
-  active: [number, { session: GuardianSession; parent: number | null }][];
-  incidents: [GuardianSession, string][];
-  audit: string[];
-}
-function Guardian({ repo }: { repo: string }) {
+export function Guardian({ repo, open = false }: { repo: string; open?: boolean }) {
   const [report, setReport] = useState<GuardianReport>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -351,7 +338,7 @@ function Guardian({ repo }: { repo: string }) {
   }
   return (
     <>
-      <details>
+      <details open={open}>
         <summary>
           Agent Guardian ·{' '}
           {report

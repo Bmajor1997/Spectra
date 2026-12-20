@@ -19,15 +19,21 @@ import { surfaces } from './ui/operating';
 import { Ticker } from './ui/Ticker';
 import { Settings } from './ui/Settings';
 import { TopBar } from './ui/TopBar';
+import { Emblem } from './ui/Emblem';
+import { Sidebar } from './ui/Sidebar';
+import { GuardianPage, MissionPage, Overview, PlannedPage, SourceControlPage } from './ui/Workspaces';
+import { PLANNED, isPage, useShell, type Workspace } from './state/shell';
 
 const SourcePanel = lazy(() => import('./ui/SourcePanel'));
 
 function Welcome({ onOpen, error, library, onChoose }: { onOpen: () => void; error: string | null; library: LibraryItem[]; onChoose: (key: string) => void }) {
   return (
     <main className="welcome">
-      <div className="welcome__mark" aria-hidden="true" />
-      <h1>Spectra</h1>
+      <Emblem size={72} />
+      <h1 className="welcome__word">SPECTRA</h1>
       <p className="welcome__tag">Intelligence in motion.</p>
+      <p className="welcome__position">Your AI development command center.</p>
+      <p className="welcome__support">Communicate. Collaborate. Observe. Control.</p>
       {bridge.canPick && (
         <button className="btn btn--primary" onClick={onOpen}>
           Open repository…
@@ -90,6 +96,18 @@ export default function App() {
   const operating = useSpectra((s) => s.prefs.operating);
   const alwaysOnTop = useSpectra((s) => s.prefs.alwaysOnTop);
   const surf = surfaces(operating);
+  const chosen = useShell((s) => s.workspace);
+  // Ambient and Compact are minimal: they always show Live Explorer, without the sidebar.
+  const workspace: Workspace = surf.navigation ? chosen : 'explorer';
+  const communication = workspace === 'communication';
+  const wasOpen = useRef(consoleOpen);
+  useEffect(() => {
+    // Communication is the agent console at full size: entering it opens the console, and
+    // closing the console there returns to Live Explorer instead of leaving an empty page.
+    if (communication && wasOpen.current && !consoleOpen) useShell.getState().go('explorer');
+    else if (communication && !consoleOpen) setConsole(true);
+    wasOpen.current = consoleOpen;
+  }, [communication, consoleOpen, setConsole]);
   useEffect(() => {
     void bridge.setCompactWindow(operating === 'compact', alwaysOnTop).catch(() => {});
   }, [operating, alwaysOnTop]);
@@ -145,6 +163,8 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       const s = st();
       if (!s.model) return;
+      // Scene keys only act on Live Explorer, never on a workspace drawn over it.
+      if (surfaces(s.prefs.operating).navigation && useShell.getState().workspace !== 'explorer') return;
       const typing = (e.target as HTMLElement)?.closest('input, textarea, select, .monaco-editor');
       if (e.altKey && e.key === 'ArrowLeft') return e.preventDefault(), s.back();
       if (e.altKey && e.key === 'ArrowRight') return e.preventDefault(), s.forward();
@@ -208,8 +228,12 @@ export default function App() {
   const sourcePanels = beside.length + (source ? 1 : 0);
   const columns = resolveColumns(
     workspaceWidth,
-    { ...panels, inspectorCollapsed: panels.inspectorCollapsed || !surf.inspector, sourceWidth: panels.sourceWidth * sourceColumns(sourcePanels) },
-    sourcePanels > 0 && surf.source,
+    {
+      ...panels,
+      inspectorCollapsed: panels.inspectorCollapsed || !surf.inspector || communication,
+      sourceWidth: panels.sourceWidth * sourceColumns(sourcePanels),
+    },
+    sourcePanels > 0 && surf.source && !communication,
   );
   const showSource = sourcePanels > 0 && columns.source > 0;
   const inspectorHidden = columns.inspector === 0;
@@ -225,102 +249,127 @@ export default function App() {
       <Inspector onOpenSource={openSource} />
     </ErrorBoundary>
   );
+  const page = isPage(workspace) ? (
+    <div className="ws-page">
+      <ErrorBoundary region={workspace} resetKey={`${repoId}/${workspace}`}>
+        {workspace === 'overview' && <Overview />}
+        {workspace === 'mission' && <MissionPage />}
+        {workspace === 'guardian' && <GuardianPage />}
+        {workspace === 'source-control' && <SourceControlPage />}
+        {PLANNED.has(workspace) && <PlannedPage workspace={workspace} />}
+      </ErrorBoundary>
+    </div>
+  ) : null;
   return (
-    <div className={`app app--op-${operating}${st().prefs.highContrast ? ' app--hc' : ''}`}>
-      <TopBar
-        tools={surf.topbarTools}
-        onOpenRepository={run}
-        inspectorOpen={!inspectorHidden || inspectorOverlay}
-        onToggleInspector={toggleInspector}
-      />
-      <div ref={workspaceRef} className="workspace" style={{ gridTemplateColumns: gridTemplate(columns) }}>
-        <div className={`stage${surf.overlays ? '' : ' stage--bare'}${consoleOpen && problemsOpen ? ' stage--both' : ''}`}>
-          <ErrorBoundary region="3D view" resetKey={repoId}>
-            <Viewport key={repoId} model={model} onFps={setFps} />
-          </ErrorBoundary>
-          {loading && <div className="stage__loading">Indexing…</div>}
-          {error && <p className="error stage__error" role="alert">{error}</p>}
-          <ErrorBoundary region="agent console" onClose={() => setConsole(false)}>
-            <AgentConsole />
-          </ErrorBoundary>
-          <ErrorBoundary region="problems" onClose={() => setProblems(false)}>
-            <Problems />
-          </ErrorBoundary>
-          {surf.ticker && <Ticker />}
-        </div>
-        {sourcePanels > 0 && (
-          <>
-            {showSource && (
+    <div className={`shell${surf.navigation ? '' : ' shell--bare'}${st().prefs.highContrast ? ' app--hc' : ''}`}>
+      {surf.navigation && <Sidebar onSettings={() => setSettingsOpen((o) => !o)} settingsOpen={settingsOpen} />}
+      <div className={`app app--op-${operating} app--ws-${workspace}${st().prefs.highContrast ? ' app--hc' : ''}`}>
+        <TopBar
+          tools={surf.topbarTools}
+          onOpenRepository={run}
+          inspectorOpen={!inspectorHidden || inspectorOverlay}
+          onToggleInspector={toggleInspector}
+        />
+        <div ref={workspaceRef} className="workspace" style={{ gridTemplateColumns: gridTemplate(columns) }}>
+          <div className={`stage${surf.overlays ? '' : ' stage--bare'}${consoleOpen && problemsOpen ? ' stage--both' : ''}`}>
+            <ErrorBoundary region="3D view" resetKey={repoId}>
+              <Viewport key={repoId} model={model} onFps={setFps} />
+            </ErrorBoundary>
+            {loading && <div className="stage__loading">Indexing…</div>}
+            {error && <p className="error stage__error" role="alert">{error}</p>}
+            <ErrorBoundary region="agent console" onClose={() => setConsole(false)}>
+              <AgentConsole />
+            </ErrorBoundary>
+            <ErrorBoundary region="problems" onClose={() => setProblems(false)}>
+              <Problems />
+            </ErrorBoundary>
+            {surf.ticker && <Ticker />}
+          </div>
+          {sourcePanels > 0 && (
+            <>
+              {showSource && (
+                <Splitter
+                  label="Resize source panel"
+                  value={columns.source}
+                  min={LIMITS.sourceMin}
+                  max={Math.max(LIMITS.sourceMin, workspaceWidth - LIMITS.stageMin - columns.inspector)}
+                  onChange={(w) => setPanels({ sourceWidth: Math.round(w / sourceColumns(sourcePanels)) })}
+                />
+              )}
+              {/* Kept mounted while hidden (other operating modes), so unsaved edits survive. */}
+              <div className="source-col" style={showSource ? undefined : { display: 'none' }}>
+                <ErrorBoundary region="source view" resetKey={source?.path} onClose={() => st().setSource(null)}>
+                  <Suspense fallback={<div className="source" />}>
+                    <SourcePanel />
+                  </Suspense>
+                </ErrorBoundary>
+              </div>
+            </>
+          )}
+          {columns.inspector > 0 && (
+            <>
               <Splitter
-                label="Resize source panel"
-                value={columns.source}
-                min={LIMITS.sourceMin}
-                max={Math.max(LIMITS.sourceMin, workspaceWidth - LIMITS.stageMin - columns.inspector)}
-                onChange={(w) => setPanels({ sourceWidth: Math.round(w / sourceColumns(sourcePanels)) })}
+                label="Resize inspector"
+                value={columns.inspector}
+                min={LIMITS.inspectorMin}
+                max={LIMITS.inspectorMax}
+                onChange={(w) => setPanels({ inspectorWidth: w })}
               />
-            )}
-            {/* Kept mounted while hidden (other operating modes), so unsaved edits survive. */}
-            <div className="source-col" style={showSource ? undefined : { display: 'none' }}>
-              <ErrorBoundary region="source view" resetKey={source?.path} onClose={() => st().setSource(null)}>
-                <Suspense fallback={<div className="source" />}>
-                  <SourcePanel />
-                </Suspense>
-              </ErrorBoundary>
-            </div>
-          </>
-        )}
-        {columns.inspector > 0 && (
-          <>
-            <Splitter
-              label="Resize inspector"
-              value={columns.inspector}
-              min={LIMITS.inspectorMin}
-              max={LIMITS.inspectorMax}
-              onChange={(w) => setPanels({ inspectorWidth: w })}
-            />
-            {inspector}
-          </>
-        )}
-        {inspectorHidden && inspectorOverlay && surf.topbarTools && <div className="inspector-overlay">{inspector}</div>}
+              {inspector}
+            </>
+          )}
+          {inspectorHidden && inspectorOverlay && surf.topbarTools && <div className="inspector-overlay">{inspector}</div>}
+          {page}
+        </div>
+        <footer className="statusbar" aria-label="Status">
+          {bridge.canRunAgents && !surf.navigation && <EmergencyStop />}
+          {surf.statusDetails && (
+            <>
+              <span>
+                {stats.dirs} folders · {stats.files} files · depth {stats.maxDepth}
+                {stats.truncated && ' · truncated'}
+              </span>
+              {stats.changed > 0 && <span className="status-amber">{stats.changed} uncommitted</span>}
+              {!surf.navigation && (
+                <span className="muted">
+                  index {stats.indexMs.toFixed(0)} ms · layout {stats.layoutMs.toFixed(0)} ms
+                </span>
+              )}
+              <span className="muted" aria-live="off">{fps ? `${fps.toFixed(0)} fps` : ''}</span>
+            </>
+          )}
+          <span className="spacer" />
+          <button
+            className={`btn btn--ghost problems-toggle${checking ? ' is-live' : ''}`}
+            onClick={() => {
+              if (isPage(workspace)) useShell.getState().go('explorer');
+              setProblems(isPage(workspace) || !problemsOpen);
+            }}
+            aria-expanded={problemsOpen}
+            title="Problems and checks (F8 next problem)"
+          >
+            <span className="problems-toggle__e">● {problemCounts.split('/')[0]}</span>
+            <span className="problems-toggle__w">▲ {problemCounts.split('/')[1]}</span>
+            {checking ? ' · checking' : ''}
+          </button>
+          {bridge.kind === "tauri" && repoId && !surf.navigation && <SourceControl key={repoId} repoId={repoId} />}
+          <button className={`btn btn--ghost agents-toggle${runningAgents ? ' is-live' : ''}`} onClick={() => {
+            if (isPage(workspace)) useShell.getState().go('explorer');
+            setConsole(isPage(workspace) || !consoleOpen);
+          }} aria-expanded={consoleOpen}>
+            Agents{unread ? ` · ${unread} unread` : ''}{runningAgents ? ` · ${runningAgents} working` : ''}
+          </button>
+          {surf.statusDetails && <ModeSwitch />}
+          <OperatingSwitch />
+          {/* The sidebar shows the runtime and Settings; minimal modes keep them here. */}
+          {!surf.navigation && (
+            <button className="btn btn--ghost" onClick={() => setSettingsOpen((o) => !o)} aria-expanded={settingsOpen}>
+              View
+            </button>
+          )}
+        </footer>
+        {settingsOpen && <Settings onClose={() => setSettingsOpen(false)} />}
       </div>
-      <footer className="statusbar" aria-label="Status">
-        {bridge.canRunAgents && <EmergencyStop />}
-        {surf.statusDetails && (
-          <>
-            <span>
-              {stats.dirs} folders · {stats.files} files · depth {stats.maxDepth}
-              {stats.truncated && ' · truncated'}
-            </span>
-            {stats.changed > 0 && <span className="status-amber">{stats.changed} uncommitted</span>}
-            <span className="muted">
-              index {stats.indexMs.toFixed(0)} ms · layout {stats.layoutMs.toFixed(0)} ms
-            </span>
-            <span className="muted" aria-live="off">{fps ? `${fps.toFixed(0)} fps` : ''}</span>
-          </>
-        )}
-        <span className="spacer" />
-        <button
-          className={`btn btn--ghost problems-toggle${checking ? ' is-live' : ''}`}
-          onClick={() => setProblems(!problemsOpen)}
-          aria-expanded={problemsOpen}
-          title="Problems and checks (F8 next problem)"
-        >
-          <span className="problems-toggle__e">● {problemCounts.split('/')[0]}</span>
-          <span className="problems-toggle__w">▲ {problemCounts.split('/')[1]}</span>
-          {checking ? ' · checking' : ''}
-        </button>
-        {bridge.kind === "tauri" && repoId && <SourceControl key={repoId} repoId={repoId} />}
-        <button className={`btn btn--ghost agents-toggle${runningAgents ? ' is-live' : ''}`} onClick={() => setConsole(!consoleOpen)} aria-expanded={consoleOpen}>
-          Agents{unread ? ` · ${unread} unread` : ''}{runningAgents ? ` · ${runningAgents} working` : ''}
-        </button>
-        {surf.statusDetails && <ModeSwitch />}
-        <OperatingSwitch />
-        {surf.statusDetails && <span className="muted">{bridge.kind === 'dev' ? 'browser dev bridge' : 'desktop'}</span>}
-        <button className="btn btn--ghost" onClick={() => setSettingsOpen((o) => !o)} aria-expanded={settingsOpen}>
-          View
-        </button>
-      </footer>
-      {settingsOpen && <Settings onClose={() => setSettingsOpen(false)} />}
     </div>
   );
 }
