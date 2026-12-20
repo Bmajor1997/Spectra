@@ -10,6 +10,7 @@ import { gridTemplate, LIMITS, resolveColumns } from './ui/layout';
 import { Splitter } from './ui/Splitter';
 import { Inspector } from './ui/Inspector';
 import { connectAgentEvents, useAgents } from './state/agents';
+import { connectHistory, useHistory } from './state/history';
 import { AgentConsole } from './ui/AgentConsole';
 import { Problems } from './ui/Problems';
 import { connectDiagnostics, useDiagnostics } from './state/diagnostics';
@@ -77,6 +78,18 @@ export default function App() {
 
   // Agent run events (desktop only) drive the transcript, activity and comets.
   useEffect(() => connectAgentEvents(), []);
+  // Transcripts are kept on this device (desktop only, can be turned off in the console).
+  useEffect(
+    () =>
+      connectHistory(
+        (changed) => useAgents.subscribe((s, p) => s.version !== p.version && changed()),
+        () => useAgents.getState().conversations,
+      ),
+    [],
+  );
+  useEffect(() => {
+    if (repoId) useHistory.getState().load(repoId).catch(() => {});
+  }, [repoId]);
   // Check results and git conflicts drive the problems list and star states.
   useEffect(() => connectDiagnostics(), []);
   const problemsOpen = useDiagnostics((s) => s.panelOpen);

@@ -2,6 +2,7 @@ import type {
   AgentAvailability,
   AgentKind,
   CheckEnded,
+  HistoryRecord,
   LibraryItem,
   OpenedRepository,
   RunEnded,
@@ -46,6 +47,14 @@ abstract class NoAgents {
     return () => {};
   }
   async setCompactWindow() {}
+  readonly canSaveHistory: boolean = false;
+  async loadHistory(): Promise<Record<string, HistoryRecord[]>> {
+    return {};
+  }
+  async saveHistory() {}
+  async clearHistory() {
+    throw new Error('Saved history needs the Spectra desktop app.');
+  }
 }
 
 const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -126,6 +135,16 @@ class TauriBridge implements SpectraBridge {
   }
   onCheckEnded(onEnded: (e: CheckEnded) => void) {
     return listenAll([['check-ended', onEnded]]);
+  }
+  readonly canSaveHistory = true;
+  loadHistory(repoId: string) {
+    return this.invoke<Record<string, HistoryRecord[]>>('conversation_history', { repoId, action: 'load' });
+  }
+  async saveHistory(repoId: string, key: string, records: HistoryRecord[]) {
+    await this.invoke('conversation_history', { repoId, action: 'save', key, records });
+  }
+  async clearHistory(repoId: string) {
+    await this.invoke('conversation_history', { repoId, action: 'clear' });
   }
   setCompactWindow(compact: boolean, alwaysOnTop: boolean) {
     return this.invoke<void>('set_compact_window', { compact, alwaysOnTop });

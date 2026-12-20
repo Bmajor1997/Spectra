@@ -322,6 +322,9 @@ button { font: inherit; color: inherit; }
 .entry--claude-code .entry__who { color: var(--claude); }
 .entry--codex .entry__who { color: var(--codex); }
 .entry--human .entry__who { color: var(--human); }
+.entry--saved { grid-template-columns: 86px 1fr auto; opacity: 0.72; }
+.entry__when { color: var(--text-3); font-size: 10.5px; padding-top: 2px; white-space: nowrap; }
+.console__earlier { color: var(--text-3); font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; padding: 6px 2px 2px; border-top: 1px solid var(--line-2); list-style: none; }
 .entry__text { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
 .entry--tool .entry__text, .entry--file .entry__text, .entry--command .entry__text { font-family: var(--mono); font-size: 11.5px; color: var(--text-2); }
 .entry--system .entry__text { color: var(--text-3); }

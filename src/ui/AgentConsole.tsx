@@ -5,8 +5,11 @@ import { bridge, type AgentKind } from '../bridge';
 import { AGENT_NAME, type Entry } from '../agents/conversation';
 import { useAgents } from '../state/agents';
 import { useSpectra } from '../state/store';
+import { useHistory } from '../state/history';
+import type { HistoryRecord } from '../bridge';
 
 const AGENTS: AgentKind[] = ['claude-code', 'codex'];
+const NONE: HistoryRecord[] = [];
 const SPEAKER: Record<Entry['speaker'], string> = { human: 'You', 'claude-code': 'Claude Code', codex: 'Codex' };
 
 /**
@@ -37,6 +40,9 @@ export function AgentConsole() {
   const model = useSpectra((s) => s.model);
   const focusNode = useSpectra((s) => s.focusNode);
   const select = useSpectra((s) => s.select);
+  const saved = useHistory((s) => s.saved.get(repoId ?? ''));
+  const keepHistory = useHistory((s) => s.enabled);
+  const historyError = useHistory((s) => s.error);
   const [cont, setCont] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -61,7 +67,7 @@ export function AgentConsole() {
   const store = useAgents.getState();
   const conversation = repoId ? store.conversation(key) : null;
   const people = AGENTS.flatMap((a) => {
-    const ids = [...store.conversations.keys()].filter((k) => k.startsWith(address(repoId ?? '', a, 1).slice(0, -2)));
+    const ids = [...store.conversations.keys(), ...(saved?.keys() ?? [])].filter((k) => k.startsWith(address(repoId ?? '', a, 1).slice(0, -2)));
     const last = Math.max(1, ...ids.map((k) => Number(k.split('-').pop())));
     return Array.from({ length: last }, (_, i) => {
       const id = participant(a, i + 1);
@@ -80,13 +86,14 @@ export function AgentConsole() {
   });
   const beside = pinned && pinned !== key && pinned.startsWith(repoId + '/') ? store.conversations.get(pinned) : null;
   const entries = conversation?.entries ?? [];
+  const earlier = saved?.get(key) ?? NONE;
   const running = conversation?.running() ?? [];
   const status = useMemo(() => new Map(availability?.map((a) => [a.agent, a]) ?? []), [availability]);
   const current = status.get(agent);
 
   useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight });
-  }, [entries.length, open]);
+  }, [entries.length, earlier.length, open]);
 
   if (!open) return null;
 
@@ -220,6 +227,37 @@ export function AgentConsole() {
         )}
       </details>
 
+      {bridge.canSaveHistory && repoId && (
+        <details className="console__integrations">
+          <summary>
+            History · {keepHistory ? 'saved on this device' : 'not saved'}
+            {historyError ? <span className="console__error"> · {historyError}</span> : null}
+          </summary>
+          <ul className="console__facts">
+            <li>
+              Spectra keeps what this console shows (prompts, agent messages, tools, files, commands and results) in
+              its local app data, readable by your account only. Text that looks like a credential is withheld.
+            </li>
+            <li>Earlier lines are read only. They are not sent to agents, cannot be forwarded and do not resume a session.</li>
+          </ul>
+          <label className="field">
+            <input type="checkbox" checked={keepHistory} onChange={(e) => useHistory.getState().setEnabled(e.target.checked)} />{' '}
+            Save conversations on this device
+          </label>{' '}
+          <button
+            className="btn btn--ghost"
+            onClick={() =>
+              void useHistory
+                .getState()
+                .clear(repoId, store.conversations)
+                .then(() => setError(null))
+                .catch((e) => setError(String((e as Error).message ?? e)))
+            }
+          >
+            Delete saved history for this repository
+          </button>
+        </details>
+      )}
       {repoId && bridge.canRunAgents && <MissionControl key={repoId} repo={repoId} show={show}/>}
       <div style={{ display: 'flex', gap: 8, minHeight: 80, overflow: 'hidden', flex: '1 1 auto' }}>
         {beside && pinned && (
@@ -235,7 +273,29 @@ export function AgentConsole() {
           </aside>
         )}
         <ol className="console__log" ref={list} aria-live="polite">
-          {entries.length === 0 && (
+          {earlier.length > 0 && (
+            <>
+              <li className="console__earlier">Earlier · saved on this device · read only</li>
+              {earlier.map((e, i) => (
+                <li
+                  key={`saved-${i}`}
+                  className={`entry entry--saved entry--${e.kind} entry--${e.speaker}${e.ok === false ? ' is-bad' : ''}`}
+                >
+                  <span className="entry__who">{SPEAKER[e.speaker]}</span>
+                  {e.path && model?.byPath.has(e.path) ? (
+                    <button className="entry__text entry__link" onClick={() => show(e.path!)} title="Show in space">
+                      {e.text}
+                    </button>
+                  ) : (
+                    <span className="entry__text">{e.text}</span>
+                  )}
+                  <time className="entry__when">{new Date(e.at).toLocaleString()}</time>
+                </li>
+              ))}
+              {entries.length > 0 && <li className="console__earlier">This launch</li>}
+            </>
+          )}
+          {entries.length === 0 && earlier.length === 0 && (
             <li className="console__empty">
               {bridge.canRunAgents
                 ? 'Ask Claude Code or Codex about this repository. Their activity appears here and in space.'

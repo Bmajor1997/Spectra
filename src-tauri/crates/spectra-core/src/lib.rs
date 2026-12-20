@@ -7,6 +7,7 @@
 pub mod diagnostics;
 pub mod git;
 pub mod guardian;
+pub mod history;
 pub mod id;
 pub mod index;
 pub mod layout;

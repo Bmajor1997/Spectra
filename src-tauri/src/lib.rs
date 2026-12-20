@@ -21,6 +21,7 @@ mod checks;
 mod controlled;
 mod execution;
 mod guardian;
+mod history;
 mod interlock;
 mod interop;
 mod library;
@@ -591,6 +592,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             guardian::guardian_control,
+            history::conversation_history,
             controlled::controlled_review,
             execution::execute_task,
             guardian::checkpoint,

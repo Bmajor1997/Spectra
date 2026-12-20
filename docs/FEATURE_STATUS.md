@@ -95,3 +95,7 @@ See [Controlled Execution](CONTROLLED.md) for the disabled-by-default cloud exce
 ## Supervised coding tasks
 
 See [isolated coding and Windows verification](EXECUTION.md) for opt-in Claude Code and Codex Python tasks. This path returns an unsaved editor diff. It is separate from cloud excerpt review and uncontained Monitored CLI sessions.
+
+## Conversation history
+
+Agent console transcripts are kept on this device (desktop only) and shown read-only under "Earlier" after a restart. One file per repository lives in `history/` under the app's local data folder, written atomically and owner-only on Unix. Only lines the console already shows are stored; reasoning items never reach the transcript. Text that looks like a credential is replaced before writing, using the same pattern check as Guardian (it can miss secrets). Limits: 600 lines per conversation, 48 conversations per repository, 4,000 characters per line and 8 MiB per file. Saved lines are never sent to an agent, cannot be forwarded through Relay and do not resume a provider session. Saving can be turned off in the console. Deleting a repository's history needs a native confirmation. Relay decision history, Replay and notifications are still not persisted. Windows applies no owner-only file mode here; the folder inherits the user profile's permissions. Verification: U (`history.rs`, `history.test.ts`), D (Linux desktop under Xvfb: save, restart and reload, merge, cancel and confirm delete).
