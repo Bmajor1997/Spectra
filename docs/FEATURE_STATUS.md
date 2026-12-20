@@ -95,3 +95,7 @@ See [Controlled Execution](CONTROLLED.md) for the disabled-by-default cloud exce
 ## Supervised coding tasks
 
 See [isolated coding and Windows verification](EXECUTION.md) for opt-in Claude Code and Codex Python tasks. This path returns an unsaved editor diff. It is separate from cloud excerpt review and uncontained Monitored CLI sessions.
+
+## Command palette
+
+Ctrl+K or Ctrl+Shift+P (Cmd on macOS), or the ⌘ button in the top bar, opens a palette of what can run right now: navigation, star modes, labels, motion and contrast, layouts, the agent console, "Ask Claude Code / Codex" drafts, problems and checks, opening another repository, and fuzzy file and folder search. Inside the code editor, Ctrl+K stays with the editor's own chords; Ctrl+Shift+P opens Spectra's palette everywhere. The palette never sends to an agent, writes to Git or stops agents: those keep their confirmations in their own panels. Verification: U (`palette.test.ts`), E (Chromium: open, file search and open, star mode switch, Escape).

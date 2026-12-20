@@ -126,9 +126,10 @@ interface TopBarProps {
   onOpenRepository: (p: Promise<OpenedRepository | null>) => void;
   inspectorOpen: boolean;
   onToggleInspector: () => void;
+  onCommands: () => void;
 }
 
-export function TopBar({ tools, onOpenRepository, inspectorOpen, onToggleInspector }: TopBarProps) {
+export function TopBar({ tools, onOpenRepository, inspectorOpen, onToggleInspector, onCommands }: TopBarProps) {
   const model = useSpectra((s) => s.model)!;
   const history = useSpectra((s) => s.history);
   useSpectra((s) => s.historyVersion);
@@ -148,6 +149,9 @@ export function TopBar({ tools, onOpenRepository, inspectorOpen, onToggleInspect
         </button>
         <button className="icon-btn" onClick={overview} aria-label="Repository overview (Home)" title="Overview (Home)">
           ◎
+        </button>
+        <button className="icon-btn" onClick={onCommands} aria-label="Command palette (Ctrl+K)" title="Commands (Ctrl+K)">
+          ⌘
         </button>
       </div>
       <Breadcrumbs />

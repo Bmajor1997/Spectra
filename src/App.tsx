@@ -19,6 +19,8 @@ import { surfaces } from './ui/operating';
 import { Ticker } from './ui/Ticker';
 import { Settings } from './ui/Settings';
 import { TopBar } from './ui/TopBar';
+import { CommandPalette } from './ui/CommandPalette';
+import { isPaletteShortcut } from './ui/palette';
 
 const SourcePanel = lazy(() => import('./ui/SourcePanel'));
 
@@ -140,11 +142,26 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [camera?.seq]);
 
+  // Ctrl+Shift+P opens the command palette everywhere; Ctrl+K too, except inside the code editor,
+  // where it starts the editor's own chords.
+  const [palette, setPalette] = useState(false);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!isPaletteShortcut(e)) return;
+      if (!e.shiftKey && (e.target as HTMLElement)?.closest?.('.monaco-editor')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setPalette((open) => !open);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
+
   // Global keyboard navigation.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = st();
-      if (!s.model) return;
+      if (!s.model || document.querySelector('.palette')) return;
       const typing = (e.target as HTMLElement)?.closest('input, textarea, select, .monaco-editor');
       if (e.altKey && e.key === 'ArrowLeft') return e.preventDefault(), s.back();
       if (e.altKey && e.key === 'ArrowRight') return e.preventDefault(), s.forward();
@@ -232,6 +249,7 @@ export default function App() {
         onOpenRepository={run}
         inspectorOpen={!inspectorHidden || inspectorOverlay}
         onToggleInspector={toggleInspector}
+        onCommands={() => setPalette(true)}
       />
       <div ref={workspaceRef} className="workspace" style={{ gridTemplateColumns: gridTemplate(columns) }}>
         <div className={`stage${surf.overlays ? '' : ' stage--bare'}${consoleOpen && problemsOpen ? ' stage--both' : ''}`}>
@@ -321,6 +339,7 @@ export default function App() {
         </button>
       </footer>
       {settingsOpen && <Settings onClose={() => setSettingsOpen(false)} />}
+      {palette && <CommandPalette onClose={() => setPalette(false)} openFile={openSource} />}
     </div>
   );
 }

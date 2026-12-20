@@ -433,3 +433,17 @@ button.source__path { background: transparent; color: inherit; border: none; cur
 .console summary { cursor: pointer; color: var(--champagne); }
 .console input[type=number] { width: 64px; }
 .statusbar { overflow-x: auto; white-space: nowrap; }
+
+/* Command palette */
+.palette-backdrop { position: fixed; inset: 0; z-index: 60; background: #0008; display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh; }
+.palette { width: min(640px, calc(100vw - 32px)); max-height: 64vh; display: flex; flex-direction: column; background: var(--surface-2); border: 1px solid var(--line-2); border-radius: 10px; box-shadow: 0 18px 48px #000a; overflow: hidden; }
+.palette__input { font: inherit; font-size: 15px; padding: 14px 16px; background: transparent; color: var(--text); border: 0; border-bottom: 1px solid var(--line-2); outline: none; }
+.palette__list { list-style: none; margin: 0; padding: 4px; overflow: auto; }
+.palette__item { display: grid; grid-template-columns: 92px 1fr auto; gap: 10px; align-items: center; padding: 7px 10px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+.palette__item.is-active { background: var(--line-2); }
+.palette__group { color: var(--text-3); font-size: 11px; letter-spacing: 0.04em; }
+.palette__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.palette__title mark { background: none; color: var(--amber); font-weight: 600; }
+.palette__keys { font: 11px var(--mono); color: var(--text-3); border: 1px solid var(--line-2); border-radius: 4px; padding: 1px 5px; }
+.palette__empty { padding: 12px 10px; color: var(--text-3); font-size: 13px; }
+.palette__foot { padding: 8px 14px; font-size: 11px; color: var(--text-3); border-top: 1px solid var(--line-2); }
