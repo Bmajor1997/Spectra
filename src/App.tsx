@@ -100,6 +100,15 @@ export default function App() {
   // Ambient and Compact are minimal: they always show Live Explorer, without the sidebar.
   const workspace: Workspace = surf.navigation ? chosen : 'explorer';
   const communication = workspace === 'communication';
+  // Source Control keeps its draft commit message, review and pending confirmation (and shows
+  // the result of a running push or pull) after you leave it: once opened for a repository, its
+  // page stays mounted and is only hidden.
+  const [keptSourceControl, keepSourceControl] = useState<string | null>(null);
+  const sourceControlShown = workspace === 'source-control';
+  useEffect(() => {
+    if (sourceControlShown && repoId) keepSourceControl(repoId);
+  }, [sourceControlShown, repoId]);
+  const sourceControlMounted = !!repoId && (sourceControlShown || keptSourceControl === repoId);
   const wasOpen = useRef(consoleOpen);
   useEffect(() => {
     // Communication is the agent console at full size: entering it opens the console, and
@@ -249,14 +258,20 @@ export default function App() {
       <Inspector onOpenSource={openSource} />
     </ErrorBoundary>
   );
-  const page = isPage(workspace) ? (
+  const page = isPage(workspace) && !sourceControlShown ? (
     <div className="ws-page">
       <ErrorBoundary region={workspace} resetKey={`${repoId}/${workspace}`}>
         {workspace === 'overview' && <Overview />}
         {workspace === 'mission' && <MissionPage />}
         {workspace === 'guardian' && <GuardianPage />}
-        {workspace === 'source-control' && <SourceControlPage />}
         {PLANNED.has(workspace) && <PlannedPage workspace={workspace} />}
+      </ErrorBoundary>
+    </div>
+  ) : null;
+  const sourceControlPage = sourceControlMounted ? (
+    <div className="ws-page" style={sourceControlShown ? undefined : { display: 'none' }}>
+      <ErrorBoundary region="source-control" resetKey={repoId}>
+        <SourceControlPage />
       </ErrorBoundary>
     </div>
   ) : null;
@@ -320,6 +335,7 @@ export default function App() {
           )}
           {inspectorHidden && inspectorOverlay && surf.topbarTools && <div className="inspector-overlay">{inspector}</div>}
           {page}
+          {sourceControlPage}
         </div>
         <footer className="statusbar" aria-label="Status">
           {bridge.canRunAgents && !surf.navigation && <EmergencyStop />}

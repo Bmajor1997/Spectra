@@ -86,7 +86,7 @@ export function Overview() {
   const problems = useDiagnostics((s) => s.forRepo(repoId));
   const runs = useDiagnostics((s) => (repoId ? (s.runs.get(repoId) ?? NO_RUNS) : NO_RUNS));
   const guardian = useGuardianReport(repoId);
-  const status = guardianStatus(guardian.report, guardian.available);
+  const status = guardianStatus(guardian.report, guardian.available, guardian.error);
   useEffect(() => {
     if (availability === null) void refresh();
   }, [availability, refresh]);
@@ -184,7 +184,6 @@ export function Overview() {
         <Card title="Guardian" action={{ label: 'Guardian', to: 'guardian' }}>
           <p className={`guardian-line tone-${status.tone}`}>{status.label}</p>
           <p className="muted">{status.detail}</p>
-          {guardian.error && <p className="tone-error">{guardian.error}</p>}
         </Card>
 
         <Card title="Recent conversations" action={{ label: 'Communication', to: 'communication' }}>
@@ -254,7 +253,7 @@ export function MissionPage() {
 export function GuardianPage() {
   const repoId = useSpectra((s) => s.repoId);
   const guardian = useGuardianReport(repoId);
-  const status = guardianStatus(guardian.report, guardian.available);
+  const status = guardianStatus(guardian.report, guardian.available, guardian.error);
   if (!repoId) return null;
   return (
     <Page

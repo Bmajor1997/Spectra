@@ -48,4 +48,11 @@ describe('Guardian status label', () => {
     expect(guardianStatus(report(), false).label).toBe('Unavailable');
     expect(guardianStatus(report(), true)).toMatchObject({ label: 'Offline profile', tone: 'ok' });
   });
+
+  it('shows a failed read as an error, never as the last known state', () => {
+    const s = guardianStatus(report(), true, 'Guardian unavailable');
+    expect(s).toMatchObject({ label: 'Status unknown', tone: 'error' });
+    expect(s.detail).toMatch(/Guardian unavailable/);
+    expect(guardianStatus(null, true, 'Guardian unavailable').label).toBe('Status unknown');
+  });
 });
