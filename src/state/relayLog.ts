@@ -72,7 +72,8 @@ export const useRelayLog = create<RelayLogState>((set, get) => ({
     const { repoId } = get();
     if (!repoId) return;
     try {
-      await bridge.clearRelayLog(repoId);
+      // After any save still being written, so that save cannot bring entries back.
+      await inOrder(repoId, () => bridge.clearRelayLog(repoId));
       // Another repository may be open by now: its saved history was not touched.
       if (get().repoId === repoId) set({ saved: [], error: null, unreadable: false, written: false });
     } catch (error) {
@@ -85,13 +86,29 @@ export const useRelayLog = create<RelayLogState>((set, get) => ({
 const sent = new Map<string, string>();
 let timer: ReturnType<typeof setTimeout> | null = null;
 
-/** Send every unsaved decision now; settles when the writes have finished. */
+const queues = new Map<string, Promise<unknown>>();
+
+/**
+ * Run `job` after every earlier job for the same repository has settled, so an older snapshot
+ * can never be written after a newer one. The returned promise settles with the job.
+ */
+export function inOrder<T>(repo: string, job: () => Promise<T>): Promise<T> {
+  const run = (queues.get(repo) ?? Promise.resolve()).then(job, job);
+  const tail = run.catch(() => {});
+  queues.set(repo, tail);
+  void tail.then(() => {
+    if (queues.get(repo) === tail) queues.delete(repo);
+  });
+  return run;
+}
+
+/** Send every unsaved decision now; settles when the writes (and earlier ones) have finished. */
 function flushRelay(): Promise<unknown> {
   if (timer) clearTimeout(timer);
   timer = null;
   const writes: Promise<unknown>[] = [];
   for (const [repo, entries] of changedEntries(relay.records, sent))
-    writes.push(bridge.recordRelayLog(repo, entries).then(
+    writes.push(inOrder(repo, () => bridge.recordRelayLog(repo, entries)).then(
       () => {
         if (useRelayLog.getState().repoId === repo) useRelayLog.setState({ written: true });
       },

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Assignment } from '../agents/relay';
-import { changedEntries, toEntry } from './relayLog';
+import { changedEntries, inOrder, toEntry } from './relayLog';
 
 function assignment(id: string, status: Assignment['status'], repo = 'r0123456789abcdef'): Assignment {
   return {
@@ -40,6 +40,31 @@ describe('Relay decision log', () => {
     a.status = 'started';
     const second = changedEntries(records, sent);
     expect(second.get('r0123456789abcdef')?.map((e) => e.status)).toEqual(['started']);
+  });
+});
+
+describe('saving in order', () => {
+  it('starts a later save for a repository only after the earlier one settles', async () => {
+    const log: string[] = [];
+    let finishFirst: () => void = () => {};
+    const first = inOrder('r', () => {
+      log.push('first started');
+      return new Promise<void>((done) => (finishFirst = done)).then(() => void log.push('first done'));
+    });
+    const second = inOrder('r', async () => void log.push('second started'));
+    const other = inOrder('other', async () => void log.push('other repository'));
+    await other;
+    expect(log).toEqual(['first started', 'other repository']);
+    finishFirst();
+    await Promise.all([first, second]);
+    expect(log).toEqual(['first started', 'other repository', 'first done', 'second started']);
+  });
+
+  it('keeps going after a failed save', async () => {
+    const failed = inOrder('r', () => Promise.reject(new Error('disk full')));
+    const next = inOrder('r', async () => 'saved');
+    await expect(failed).rejects.toThrow('disk full');
+    await expect(next).resolves.toBe('saved');
   });
 });
 
