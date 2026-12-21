@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Conversation } from '../agents/conversation';
 import { bridge, type HistoryRecord } from '../bridge';
-import { MAX_SAVED, merged, repoOf, toRecords, useHistory } from './history';
+import { MAX_SAVED, appended, repoOf, toRecords, useHistory } from './history';
 
 const saved: HistoryRecord[] = [{ at: 1, speaker: 'human', kind: 'prompt', text: 'earlier', runId: 3 }];
 
@@ -16,22 +16,15 @@ describe('conversation history', () => {
     ]);
   });
 
-  it('appends this launch after saved lines and keeps the newest', () => {
-    const c = new Conversation();
-    c.prompt(1, 'r1', 'codex', 'now', 20);
-    expect(merged(saved, c.entries).map((r) => r.text)).toEqual(['earlier', 'now']);
-    const many = Array.from({ length: MAX_SAVED }, (_, i) => ({ ...saved[0], at: i }));
-    const out = merged(many, c.entries);
-    expect(out).toHaveLength(MAX_SAVED);
-    expect(out.at(-1)?.text).toBe('now');
-  });
-
-  it('skips lines from before a clear', () => {
+  it('adds only entries after the last one looked at', () => {
     const c = new Conversation();
     c.prompt(1, 'r1', 'codex', 'before', 1);
     const cut = c.entries.at(-1)!.id;
     c.prompt(2, 'r1', 'codex', 'after', 2);
-    expect(merged([], c.entries, cut).map((r) => r.text)).toEqual(['after']);
+    const next = appended({ records: [], last: cut }, c.entries);
+    expect(next.records.map((r) => r.text)).toEqual(['after']);
+    expect(next.last).toBe(c.entries.at(-1)!.id);
+    expect(appended(next, c.entries)).toEqual(next);
   });
 
   it('derives the repository from an address', () => {
@@ -48,7 +41,7 @@ describe('saving switched off', () => {
     Object.defineProperty(bridge, 'canSaveHistory', { value: true, configurable: true });
     const load = vi.spyOn(bridge, 'loadHistory').mockResolvedValue({});
     const write = vi.spyOn(bridge, 'saveHistory').mockResolvedValue();
-    useHistory.setState({ enabled: true, off: [], saved: new Map(), since: new Map(), error: null });
+    useHistory.setState({ enabled: true, off: [], saved: new Map(), written: new Map(), error: null });
     return { load, write };
   };
   const at = (t: number) => (vi.setSystemTime(t), t);
@@ -88,6 +81,49 @@ describe('saving switched off', () => {
     c.prompt(3, repo, 'codex', 'C', at(3500));
     expect(await useHistory.getState().save(key, c)).toBe(true);
     expect(texts(write)).toEqual(['A', 'C']);
+  });
+
+  it('appends this launch after saved lines and keeps the newest', async () => {
+    const { load, write } = setup();
+    const other = 'rfedcba9876543210'; // not loaded yet in this file
+    load.mockResolvedValueOnce({ [`${other}/CX-01`]: Array.from({ length: MAX_SAVED }, (_, i) => ({ ...saved[0], at: i })) });
+    const c = new Conversation();
+    c.prompt(1, other, 'codex', 'now', at(1000));
+    expect(await useHistory.getState().save(`${other}/CX-01`, c)).toBe(true);
+    const out = write.mock.calls.at(-1)![2];
+    expect(out).toHaveLength(MAX_SAVED);
+    expect(out[0].text).toBe('earlier');
+    expect(out.at(-1)?.text).toBe('now');
+  });
+
+  it('keeps written lines after the live transcript has dropped them', async () => {
+    const { write } = setup();
+    const c = new Conversation();
+    c.prompt(1, repo, 'codex', 'A', at(1000));
+    expect(await useHistory.getState().save(key, c)).toBe(true);
+    at(2000);
+    useHistory.getState().setEnabled(false);
+    for (let i = 0; i < 700; i++) c.note('codex', 'message', `off ${i}`, undefined, at(2100 + i));
+    at(3000);
+    useHistory.getState().setEnabled(true);
+    c.prompt(2, repo, 'codex', 'C', at(3500));
+    expect(c.entries.some((e) => e.text === 'A')).toBe(false);
+    expect(await useHistory.getState().save(key, c)).toBe(true);
+    expect(texts(write)).toEqual(['A', 'C']);
+  });
+
+  it('a cancelled delete keeps the loaded lines, so nothing is written twice', async () => {
+    const { load, write } = setup();
+    vi.spyOn(bridge, 'clearHistory').mockRejectedValueOnce(new Error('Cancelled'));
+    const c = new Conversation();
+    c.prompt(1, repo, 'codex', 'A', at(1000));
+    expect(await useHistory.getState().save(key, c)).toBe(true);
+    // On disk now: A. A reload would return it as earlier history.
+    load.mockResolvedValue({ [key]: write.mock.calls.at(-1)![2] });
+    await expect(useHistory.getState().clear(repo, new Map([[key, c]]))).rejects.toThrow('Cancelled');
+    c.prompt(2, repo, 'codex', 'B', at(2000));
+    expect(await useHistory.getState().save(key, c)).toBe(true);
+    expect(texts(write)).toEqual(['A', 'B']);
   });
 
   it('a delete during a pending load stops that load and its save from bringing lines back', async () => {

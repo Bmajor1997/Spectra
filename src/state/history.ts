@@ -9,7 +9,8 @@ import type { Conversation, Entry } from '../agents/conversation';
  * read-only above the live transcript. It is kept apart from `Conversation`
  * on purpose: saved lines cannot be forwarded through Relay, cannot resume a
  * provider session and are never sent to an agent. While saving is on, each
- * conversation is written as its saved lines followed by this launch's lines.
+ * conversation is written as its saved lines followed by the lines this launch
+ * has written so far and its new lines.
  */
 export const MAX_SAVED = 600;
 const PREF = 'spectra.history.v1';
@@ -36,17 +37,20 @@ export interface OffPeriod {
 /** Whether a line recorded at `at` falls in a period with saving off. */
 const recordedWhileOff = (at: number, off: readonly OffPeriod[]) => off.some((p) => at >= p.from && (p.to === null || at < p.to));
 
+/** This launch's lines already written for one conversation, and the last entry id looked at. */
+export interface Written {
+  records: HistoryRecord[];
+  last: number;
+}
+
 /**
- * Saved lines, then this launch's lines after `since` (an entry id) that were
- * not recorded while saving was off, newest kept.
+ * The lines written so far plus this launch's entries after `written.last` that were not
+ * recorded while saving was off, newest kept. Lines already written stay even after the
+ * bounded live transcript has dropped them.
  */
-export function merged(
-  saved: readonly HistoryRecord[],
-  entries: readonly Entry[],
-  since = 0,
-  off: readonly OffPeriod[] = [],
-): HistoryRecord[] {
-  return [...saved, ...toRecords(entries.filter((e) => e.id > since && !recordedWhileOff(e.at, off)))].slice(-MAX_SAVED);
+export function appended(written: Written, entries: readonly Entry[], off: readonly OffPeriod[] = []): Written {
+  const fresh = entries.filter((e) => e.id > written.last && !recordedWhileOff(e.at, off));
+  return { records: [...written.records, ...toRecords(fresh)].slice(-MAX_SAVED), last: entries.at(-1)?.id ?? written.last };
 }
 
 export const repoOf = (key: string) => key.slice(0, key.indexOf('/'));
@@ -64,8 +68,8 @@ interface HistoryState {
   enabled: boolean;
   /** Lines saved before this launch, per repository and conversation. */
   saved: Map<string, Map<string, HistoryRecord[]>>;
-  /** Per conversation: only entries after this id are saved (set when history is cleared). */
-  since: Map<string, number>;
+  /** Per conversation: what this launch has written so far (reset when history is deleted). */
+  written: Map<string, Written>;
   /** Periods of this launch with saving off (recorded when the preference changes). */
   off: OffPeriod[];
   error: string | null;
@@ -89,7 +93,7 @@ const initiallyOn = readPref();
 export const useHistory = create<HistoryState>((set, get) => ({
   enabled: initiallyOn,
   saved: new Map(),
-  since: new Map(),
+  written: new Map(),
   // Off at launch: nothing from this launch is saved until it is turned on.
   off: initiallyOn ? [] : [{ from: 0, to: null }],
   error: null,
@@ -143,12 +147,16 @@ export const useHistory = create<HistoryState>((set, get) => ({
     // A delete started or finished while this waited: retried with the new state.
     if (clearing.has(repoId) || gen(repoId) !== started || !get().enabled) return false;
     const saved = get().saved.get(repoId)?.get(key) ?? [];
-    const records = merged(saved, conversation.entries, get().since.get(key), get().off);
+    const next = appended(get().written.get(key) ?? { records: [], last: 0 }, conversation.entries, get().off);
+    const records = [...saved, ...next.records].slice(-MAX_SAVED);
     if (!records.length) return true;
     const write = bridge.saveHistory(repoId, key, records);
     inflight.add(write);
     try {
       await write;
+      // Overlapping saves of one conversation can finish out of order: keep the furthest.
+      const now = get().written.get(key);
+      if (gen(repoId) === started && (!now || now.last <= next.last)) set({ written: new Map(get().written).set(key, next) });
       if (get().error) set({ error: null });
       return true;
     } catch (e) {
@@ -160,21 +168,24 @@ export const useHistory = create<HistoryState>((set, get) => ({
   },
   async clear(repoId, live) {
     clearing.add(repoId);
-    generation.set(repoId, gen(repoId) + 1);
-    loading.delete(repoId);
     try {
       // A save already sent would otherwise land after the delete and bring the lines back.
       await Promise.allSettled([...inflight]);
+      // Rejects when the user cancels the confirmation: the loaded lines are then still right.
       await bridge.clearHistory(repoId);
+      // Deleted: a load or save that started before this must not write old lines back.
+      generation.set(repoId, gen(repoId) + 1);
+      loading.delete(repoId);
     } finally {
       clearing.delete(repoId);
     }
     const saved = new Map(get().saved);
     saved.set(repoId, new Map());
-    // This launch's lines so far were cleared too; keep saving only what comes next.
-    const since = new Map(get().since);
-    for (const [key, c] of live) if (repoOf(key) === repoId) since.set(key, c.entries.at(-1)?.id ?? 0);
-    set({ saved, since, error: null });
+    // This launch's lines so far were deleted too; keep saving only what comes next.
+    const written = new Map(get().written);
+    for (const key of written.keys()) if (repoOf(key) === repoId) written.set(key, { records: [], last: written.get(key)!.last });
+    for (const [key, c] of live) if (repoOf(key) === repoId) written.set(key, { records: [], last: c.entries.at(-1)?.id ?? 0 });
+    set({ saved, written, error: null });
   },
 }));
 
