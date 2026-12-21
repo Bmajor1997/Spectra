@@ -135,7 +135,9 @@ export default function App() {
   // In Ambient and Compact the kept page is the one Source Control: the footer "Git" button shows
   // it instead of mounting a second panel with its own draft and confirmation.
   const [gitOverPage, setGitOverPage] = useState(false);
-  const sourceControlVisible = sourceControlShown || (!surf.navigation && gitOverPage);
+  // Another repository has no kept page to show: the next one starts with it hidden.
+  useEffect(() => setGitOverPage(false), [repoId]);
+  const sourceControlVisible = sourceControlShown || (!surf.navigation && gitOverPage && sourceControlMounted);
   const wasOpen = useRef(consoleOpen);
   useEffect(() => {
     // Communication is the agent console at full size: entering it opens the console, and
