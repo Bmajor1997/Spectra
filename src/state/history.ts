@@ -90,8 +90,8 @@ const generation = new Map<string, number>();
 const gen = (repoId: string) => generation.get(repoId) ?? 0;
 /** Per conversation, the save in progress: the next one waits for it, so writes land in order. */
 const chains = new Map<string, Promise<unknown>>();
-/** Called when a delete finishes or is cancelled, so saves it held back are tried again. */
-const afterClear = new Set<() => void>();
+/** Called when a delete finishes or is cancelled, or saving is turned back on, so saves held back are tried again. */
+const retryHeld = new Set<() => void>();
 
 const initiallyOn = readPref();
 export const useHistory = create<HistoryState>((set, get) => ({
@@ -111,6 +111,8 @@ export const useHistory = create<HistoryState>((set, get) => ({
     const now = Date.now();
     const off = enabled ? get().off.map((p) => (p.to === null ? { ...p, to: now } : p)) : [...get().off, { from: now, to: null }];
     set({ enabled, off });
+    // Lines recorded before it was turned off and not yet written are saved now.
+    if (enabled) for (const retry of retryHeld) retry();
   },
   load(repoId) {
     if (!bridge.canSaveHistory) return Promise.resolve();
@@ -158,7 +160,7 @@ export const useHistory = create<HistoryState>((set, get) => ({
     } finally {
       clearing.delete(repoId);
       // Saves that arrived while the confirmation was open are tried again, deleted or not.
-      for (const retry of afterClear) retry();
+      for (const retry of retryHeld) retry();
     }
     const saved = new Map(get().saved);
     saved.set(repoId, new Map());
@@ -176,8 +178,12 @@ async function saveNow(key: string, conversation: Conversation): Promise<boolean
   const get = useHistory.getState;
   const set = useHistory.setState;
   const repoId = repoOf(key);
-  // Saving is off: nothing is written now. Lines recorded meanwhile stay excluded by `off`.
-  if (!get().enabled) return true;
+  // Saving is off: nothing is written now. Lines recorded meanwhile stay excluded by `off`;
+  // lines from before it was turned off stay owed, and are written once it is back on.
+  if (!get().enabled) {
+    const last = get().written.get(key)?.last ?? 0;
+    return !conversation.entries.some((e) => e.id > last && !recordedWhileOff(e.at, get().off));
+  }
   if (clearing.has(repoId)) return false; // Retried once the delete has finished.
   const started = gen(repoId);
   try {
@@ -229,10 +235,10 @@ export function connectHistory(subscribe: (listener: () => void) => () => void, 
     if (!timer) timer = setTimeout(flush, 1000);
   };
   const stop = subscribe(schedule);
-  afterClear.add(schedule);
+  retryHeld.add(schedule);
   return () => {
     stop();
-    afterClear.delete(schedule);
+    retryHeld.delete(schedule);
     if (timer) clearTimeout(timer);
     flush();
   };
