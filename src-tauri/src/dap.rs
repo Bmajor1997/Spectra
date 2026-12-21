@@ -440,7 +440,7 @@ pub fn start(
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .inspect(|c| crate::proc::guard(c.id()))
+        .inspect(crate::proc::guard)
         .map_err(|e| format!("Could not start debugpy: {e}"))?;
     let stdin = Arc::new(Mutex::new(child.stdin.take().ok_or("No stdin")?));
     let stdout = child.stdout.take().ok_or("No stdout")?;

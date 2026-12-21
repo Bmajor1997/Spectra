@@ -48,3 +48,8 @@ spectra-agents = { path = "crates/spectra-agents" }
 
 tempfile.workspace = true
 tauri-plugin-notification = "2"
+
+# A job object that ends Spectra's child processes if Spectra ends (proc.rs).
+# Already in the dependency tree through Tauri.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }

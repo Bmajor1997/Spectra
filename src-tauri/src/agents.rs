@@ -332,7 +332,7 @@ impl Runs {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .inspect(|c| crate::proc::guard(c.id()))
+            .inspect(crate::proc::guard)
             .map_err(|e| {
                 guard.guardian.finish(run_id, false, vec![]);
                 format!("could not start {}: {e}", program(agent))

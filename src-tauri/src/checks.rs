@@ -188,7 +188,7 @@ impl Checks {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .inspect(|c| crate::proc::guard(c.id()))
+            .inspect(crate::proc::guard)
             .map_err(|e| format!("could not start {}: {e}", words[0]))?;
         let out = read_capped(child.stdout.take().ok_or("no stdout")?);
         let err = read_capped(child.stderr.take().ok_or("no stderr")?);

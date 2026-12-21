@@ -82,7 +82,7 @@ pub fn shutdown(children: &Children) {
 /// group reads group ids from a pipe (`+id` started, `-id` reaped) and, when
 /// the pipe closes because Spectra's process is gone, kills the groups still
 /// listed. Normal exit stops children first, so nothing is left for it.
-/// Not on Windows yet (that needs a job object).
+/// On Windows the same is done by a job object (see `job` below).
 #[cfg(unix)]
 mod watchdog {
     use std::io::Write;
@@ -144,12 +144,69 @@ exit 0
     }
 }
 
-/// Record a process group started with [`command`], so it is ended if Spectra is.
-pub fn guard(pid: u32) {
+/// Windows: one job object for the life of Spectra's process, created with
+/// "kill on job close". Guarded children are assigned to it (their own children
+/// join it when they are created), and when Spectra's process ends its handle
+/// closes and Windows ends every process still in the job. A process that a
+/// child starts in the moment before it is assigned is not included.
+#[cfg(windows)]
+mod job {
+    use windows_sys::Win32::Foundation::HANDLE;
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+        SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    };
+
+    /// A new job that ends its processes when its last handle closes.
+    pub(super) fn kill_on_close() -> Option<HANDLE> {
+        // SAFETY: plain Win32 calls with valid arguments; the handle is checked.
+        unsafe {
+            let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            if job.is_null() {
+                return None;
+            }
+            let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            let set = SetInformationJobObject(
+                job,
+                JobObjectExtendedLimitInformation,
+                std::ptr::from_ref(&info).cast(),
+                std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            );
+            (set != 0).then_some(job)
+        }
+    }
+
+    pub(super) fn assign(job: HANDLE, child: &std::process::Child) -> bool {
+        use std::os::windows::io::AsRawHandle;
+        // SAFETY: both handles are valid for the duration of the call.
+        unsafe { AssignProcessToJobObject(job, child.as_raw_handle() as HANDLE) != 0 }
+    }
+
+    /// The handle is kept open for as long as Spectra's process lives.
+    struct Job(HANDLE);
+    // SAFETY: a job handle can be used from any thread.
+    unsafe impl Send for Job {}
+    unsafe impl Sync for Job {}
+    static JOB: std::sync::OnceLock<Option<Job>> = std::sync::OnceLock::new();
+
+    pub(super) fn guard(child: &std::process::Child) {
+        if let Some(Job(job)) = JOB.get_or_init(|| kill_on_close().map(Job)) {
+            assign(*job, child);
+        }
+    }
+}
+
+/// Record a child started with [`command`] (its process group on Unix, its job
+/// on Windows), so it is ended if Spectra's process ends without stopping it.
+pub fn guard(child: &Child) {
     #[cfg(unix)]
-    watchdog::tell(&format!("+{pid}"));
-    #[cfg(not(unix))]
-    let _ = pid;
+    watchdog::tell(&format!("+{}", child.id()));
+    #[cfg(windows)]
+    job::guard(child);
+    #[cfg(not(any(unix, windows)))]
+    let _ = child;
 }
 
 /// The group's leader was reaped: its id may be reused, so it is no longer guarded.
@@ -202,6 +259,36 @@ pub fn kill_tree(child: &mut Child) -> bool {
     let tree = false;
     // The direct child, in case the tree kill was unavailable.
     child.kill().is_ok() || tree
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn closing_the_job_ends_its_processes() {
+        let job = job::kill_on_close().expect("job object");
+        let mut child = command(std::path::Path::new(r"C:\Windows\System32\PING.EXE"))
+            .args(["-n", "30", "127.0.0.1"])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        assert!(job::assign(job, &child));
+        assert!(child.try_wait().unwrap().is_none());
+        // SAFETY: the handle came from kill_on_close and is closed once.
+        unsafe { windows_sys::Win32::Foundation::CloseHandle(job) };
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while child.try_wait().unwrap().is_none() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let ended = child.try_wait().unwrap().is_some();
+        if !ended {
+            let _ = child.kill();
+        }
+        assert!(ended, "closing the job ended the process");
+    }
 }
 
 #[cfg(all(test, unix))]
