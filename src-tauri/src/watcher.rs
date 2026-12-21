@@ -42,6 +42,9 @@ pub struct RepositoryChanged {
 #[derive(Debug, PartialEq)]
 pub enum Change {
     Path(String),
+    /// A path inside a default-excluded folder (`vendor`, `build`...): it counts
+    /// only if Git tracks it, since then its edits change Git status.
+    Excluded(String),
     Git,
     /// `.git/info/exclude` changed: ignore rules and the scene may differ.
     Rules,
@@ -71,15 +74,14 @@ pub fn classify(root: &Path, path: &Path) -> Option<Change> {
     // Default exclusions apply to folders and what is inside them, as in the
     // index: a file that happens to be named `build` or `target` still counts.
     let (last, dirs) = parts.split_last()?;
-    if dirs
-        .iter()
-        .any(|p| is_default_excluded_dir(p) || p == ".git")
-        || last == ".git"
-    {
+    if dirs.iter().any(|p| p == ".git") || last == ".git" {
         return None;
     }
     if is_default_excluded_dir(last) && path.is_dir() {
         return None;
+    }
+    if dirs.iter().any(|p| is_default_excluded_dir(p)) {
+        return Some(Change::Excluded(parts.join("/")));
     }
     Some(Change::Path(parts.join("/")))
 }
@@ -170,9 +172,9 @@ fn run(
     let mut git = false;
     // Ignored files (logs, caches, build output) are not indexed: no rescan.
     let mut ignores = spectra_core::ignored::IgnoreCache::new(&root);
-    // Tracked files that match ignore rules still count; read when first needed and
-    // again after Git or the rules change.
-    let mut tracked_ignored: Option<std::collections::HashSet<String>> = None;
+    // Tracked files that match ignore rules or sit in a default-excluded folder still
+    // count; read when first needed and again after Git or the rules change.
+    let mut tracked_hidden: Option<std::collections::HashSet<String>> = None;
     let mut first: Option<Instant> = None;
     loop {
         let wait = first.map(|t| QUIET.min(MAX_WAIT.saturating_sub(t.elapsed())));
@@ -203,26 +205,32 @@ fn run(
                             let name = p.rsplit('/').next().unwrap_or(&p);
                             if name == ".gitignore" || name == ".ignore" {
                                 ignores.reset();
-                                tracked_ignored = None;
+                                tracked_hidden = None;
                                 paths.insert(p);
                             } else if !ignores.ignored(&p)
-                                || tracked_ignored
-                                    .get_or_insert_with(|| {
-                                        spectra_core::git::tracked_ignored(&root)
-                                    })
+                                || tracked_hidden
+                                    .get_or_insert_with(|| spectra_core::git::tracked_hidden(&root))
                                     .contains(&p)
+                            {
+                                paths.insert(p);
+                            }
+                        }
+                        Some(Change::Excluded(p)) => {
+                            if tracked_hidden
+                                .get_or_insert_with(|| spectra_core::git::tracked_hidden(&root))
+                                .contains(&p)
                             {
                                 paths.insert(p);
                             }
                         }
                         Some(Change::Git) => {
                             git = true;
-                            tracked_ignored = None;
+                            tracked_hidden = None;
                         }
                         // Exclusions changed: re-read the rules and rescan (files may appear or vanish).
                         Some(Change::Rules) => {
                             ignores.reset();
-                            tracked_ignored = None;
+                            tracked_hidden = None;
                             git = true;
                         }
                         None => {}
@@ -302,8 +310,14 @@ mod tests {
         let c = |p: &str| classify(root, Path::new(p));
         assert_eq!(c("/repo/src/a.ts"), Some(Change::Path("src/a.ts".into())));
         assert_eq!(c("/repo/src"), Some(Change::Path("src".into())));
-        assert_eq!(c("/repo/node_modules/x/index.js"), None);
-        assert_eq!(c("/repo/pkg/target/debug/a"), None);
+        assert_eq!(
+            c("/repo/node_modules/x/index.js"),
+            Some(Change::Excluded("node_modules/x/index.js".into()))
+        );
+        assert_eq!(
+            c("/repo/pkg/target/debug/a"),
+            Some(Change::Excluded("pkg/target/debug/a".into()))
+        );
         assert_eq!(c("/repo/.git/objects/ab/cd"), None);
         assert_eq!(c("/repo/.git/index.lock"), None);
         assert_eq!(c("/repo/.git/index"), Some(Change::Git));
@@ -319,7 +333,10 @@ mod tests {
             c("/repo/scripts/build"),
             Some(Change::Path("scripts/build".into()))
         );
-        assert_eq!(c("/repo/build/out.js"), None);
+        assert_eq!(
+            c("/repo/build/out.js"),
+            Some(Change::Excluded("build/out.js".into()))
+        );
         let verbatim = Path::new(r"\\?\C:\repo");
         assert_eq!(plain(verbatim), Some(PathBuf::from(r"C:\repo")));
         assert_eq!(plain(root), None);

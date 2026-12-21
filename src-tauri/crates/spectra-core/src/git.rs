@@ -193,6 +193,35 @@ pub fn tracked_ignored(root: &Path) -> std::collections::HashSet<String> {
     .unwrap_or_default()
 }
 
+/// Tracked files the index leaves out but whose edits still change Git status:
+/// those covered by ignore rules (see [`tracked_ignored`]) and those inside a
+/// default-excluded folder such as `vendor` or `build`. The file watcher keeps
+/// changes to these so the status shown stays current.
+pub fn tracked_hidden(root: &Path) -> std::collections::HashSet<String> {
+    let mut out = tracked_ignored(root);
+    let mut args = vec![
+        "ls-files".to_string(),
+        "-z".into(),
+        "--cached".into(),
+        "--".into(),
+    ];
+    args.extend(
+        crate::rules::DEFAULT_EXCLUDED_DIRS
+            .iter()
+            .filter(|d| **d != ".git")
+            .map(|d| format!(":(glob)**/{d}/**")),
+    );
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    if let Some(b) = run(root, &args) {
+        out.extend(
+            b.split(|&c| c == 0)
+                .filter(|p| !p.is_empty())
+                .map(|p| String::from_utf8_lossy(p).into_owned()),
+        );
+    }
+    out
+}
+
 impl GitState {
     pub fn read(root: &Path) -> GitState {
         let Some(top) = run(root, &["rev-parse", "--show-toplevel"]).and_then(line) else {
@@ -304,6 +333,14 @@ u UU N... 100644 100644 100644 100644 a b c both.rs\0";
             found.into_iter().collect::<Vec<_>>(),
             vec!["logs/kept.log".to_string()]
         );
+        // Tracked files in a default-excluded folder count too; untracked ones do not.
+        std::fs::create_dir_all(d.path().join("lib/vendor/pkg")).unwrap();
+        std::fs::write(d.path().join("lib/vendor/pkg/a.php"), "x").unwrap();
+        std::fs::write(d.path().join("lib/vendor/pkg/new.php"), "x").unwrap();
+        assert!(g(&["add", "lib/vendor/pkg/a.php"]));
+        let mut hidden = tracked_hidden(d.path()).into_iter().collect::<Vec<_>>();
+        hidden.sort();
+        assert_eq!(hidden, vec!["lib/vendor/pkg/a.php", "logs/kept.log"]);
         // From a folder inside the repository, paths are relative to it.
         let sub = tracked_ignored(&d.path().join("logs"));
         assert_eq!(
