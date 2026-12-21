@@ -30,6 +30,7 @@ This work ran in a **remote Linux cloud container**, not on the owner's Windows 
 |---|---|---|---|
 | A | Discovery, environment check, gap matrix | Verified | This document |
 | B | Guardian C1–C7, H1–H7 | Partial | Per-control status and residual risk in [GUARDIAN.md](GUARDIAN.md). C2 containment is Linux offline only; monitored CLI sessions are unsandboxed; no network broker, spend limit or OS sandbox on Windows or macOS |
+| B | Guardian redesign addendum (§1–§16) | Partial | Per-section status, tests, verification and remaining work in [GUARDIAN_REPORT.md](GUARDIAN_REPORT.md). Security notifications and group conversations are missing |
 | B | Emergency stop | Verified | Native pause epochs; tests in `proc.rs` / `interlock.rs`. Descendant death not asserted |
 | C | Relay, one-hop handoffs, six-question summaries | Verified (unit, integration) | [RELAY.md](RELAY.md). Two live authenticated CLIs together not verified |
 | C | Persistent communication history | Missing | Conversations and Relay history are renderer memory; the Guardian audit journal is the only persisted record |

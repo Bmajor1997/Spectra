@@ -1,5 +1,7 @@
 # Spectra Agent Guardian
 
+For the Guardian redesign's final report (what was built, tested, verified and what remains), see [GUARDIAN_REPORT.md](GUARDIAN_REPORT.md).
+
 ## Inspection and gap matrix
 
 Baseline c33f7102f14c8b2aeaa08ea33c576d1a1949ede7 includes PR #10 at 1d74053683ef6fc65a7f01936f66e6a33b8e0f75. No newer PRs at inspection. The unmerged expanded-assurance branch touches CI. Use the existing workspace test gates and leave workflows intact.
