@@ -166,12 +166,24 @@ pub fn parse_worktrees(raw: &str, current: &Path) -> Vec<Worktree> {
 /// lives in the shared Git directory (also for a linked worktree, where `.git` is
 /// a file, and for a folder opened inside the repository). `None` outside Git.
 pub fn exclude_file(root: &Path) -> Option<(PathBuf, PathBuf)> {
-    let out = run(root, &["rev-parse", "--show-toplevel", "--git-common-dir"])?;
+    // Absolute paths: a relative `../.git` would not be resolved under a Windows
+    // `\\?\` root. Git before 2.31 lacks the option; it then prints a path
+    // relative to the folder it ran in.
+    let out = run(
+        root,
+        &[
+            "rev-parse",
+            "--path-format=absolute",
+            "--show-toplevel",
+            "--git-common-dir",
+        ],
+    )
+    .or_else(|| run(root, &["rev-parse", "--show-toplevel", "--git-common-dir"]))?;
     let text = String::from_utf8_lossy(&out);
     let mut lines = text.lines();
     let top = PathBuf::from(lines.next()?.trim());
-    // Relative to the folder git ran in.
     let common = root.join(lines.next()?.trim());
+    let common = std::fs::canonicalize(&common).unwrap_or(common);
     // In the same form as `root` (canonical, `\\?\` on Windows), which must lie inside it.
     let top = std::fs::canonicalize(&top).unwrap_or(top);
     let top = if root.starts_with(&top) {
