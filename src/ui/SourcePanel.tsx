@@ -459,7 +459,8 @@ function Tabs({ active }: { active: string }) {
   const closeTab = useSpectra((s) => s.closeTab);
   const beside = useSpectra((s) => s.beside);
   const shown = tabs.filter((t) => model?.byPath.has(t) && !beside.some((b) => b.path === t));
-  if (shown.length < 2) return null;
+  // One tab is only worth showing when it is not the file in view (a way back to it).
+  if (shown.length === 0 || (shown.length === 1 && shown[0] === active)) return null;
   const open = (path: string) => {
     const s = useSpectra.getState();
     const i = s.model?.byPath.get(path);
