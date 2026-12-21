@@ -146,7 +146,16 @@ export function CommandPalette({ onClose, openFile }: { onClose: () => void; ope
     ].slice(0, 40);
   }, [commands, query]);
 
-  useEffect(() => input.current?.focus(), []);
+  // Opened over an editor (or any control): dismissing returns the keyboard there, unless the
+  // command that ran moved focus somewhere on purpose.
+  const [opener] = useState(() => document.activeElement);
+  useEffect(() => {
+    input.current?.focus();
+    return () => {
+      const now = document.activeElement;
+      if ((!now || now === document.body) && opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    };
+  }, [opener]);
   useEffect(() => setActive(0), [query]);
   useEffect(() => {
     document.getElementById(`palette-${active}`)?.scrollIntoView({ block: 'nearest' });
@@ -160,7 +169,14 @@ export function CommandPalette({ onClose, openFile }: { onClose: () => void; ope
   };
 
   return (
-    <div className="palette-backdrop" onMouseDown={onClose}>
+    <div
+      className="palette-backdrop"
+      onMouseDown={(e) => {
+        // A click outside dismisses without taking focus, so it returns to where it was.
+        e.preventDefault();
+        onClose();
+      }}
+    >
       <div
         className="palette"
         role="dialog"
