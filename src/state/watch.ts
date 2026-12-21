@@ -25,6 +25,8 @@ export class Coalescer {
   private pending: { paths: Set<string> } | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private failures = 0;
+  /** When the last refresh ended: the next one starts no sooner than `gap` after it. */
+  private ended = -Infinity;
   constructor(
     private readonly refresh: (paths: string[]) => Promise<void>,
     private readonly gap = GAP_MS,
@@ -34,7 +36,17 @@ export class Coalescer {
     this.failures = 0; // A new burst gets its own retries.
     this.pending ??= { paths: new Set() };
     for (const p of paths) this.pending.paths.add(p);
-    if (!this.running && !this.timer) void this.run();
+    if (!this.running && !this.timer) this.later();
+  }
+
+  /** Run the pending refresh once the gap since the last one has passed. */
+  private later() {
+    const wait = this.ended + this.gap - Date.now();
+    if (wait <= 0) return void this.run();
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      void this.run();
+    }, wait);
   }
 
   private keep(paths: Iterable<string>) {
@@ -57,11 +69,8 @@ export class Coalescer {
       else if (++this.failures <= 3) this.keep(next.paths);
     } finally {
       this.running = false;
-      if (this.pending)
-        this.timer = setTimeout(() => {
-          this.timer = null;
-          void this.run();
-        }, this.gap);
+      this.ended = Date.now();
+      if (this.pending) this.later();
     }
   }
 
@@ -105,12 +114,13 @@ export function connectWatcher(): () => void {
     coalescer = repoId ? new Coalescer((paths) => rescan(repoId, paths)) : null;
     // Requests go to the desktop shell one after another, so the last one
     // sent is the one in effect (a stop and a start never swap places).
-    requests = requests
-      .catch(() => false)
-      .then(() => bridge.watchRepository(repoId));
+    requests = requests.catch(() => false).then(() => bridge.watchRepository(repoId));
     requests
       .then((ok) => {
-        if (watched === repoId) useWatch.setState({ state: !repoId ? 'off' : ok ? 'on' : 'failed' });
+        if (watched !== repoId) return;
+        useWatch.setState({ state: !repoId ? 'off' : ok ? 'on' : 'failed' });
+        // Changes made after the repository was indexed but before watching began are caught up.
+        if (repoId && ok) coalescer?.push([]);
       })
       .catch(() => {
         if (watched === repoId) useWatch.setState({ state: 'failed' });
