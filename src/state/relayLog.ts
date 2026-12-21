@@ -78,15 +78,21 @@ export const useRelayLog = create<RelayLogState>((set, get) => ({
 const sent = new Map<string, string>();
 let timer: ReturnType<typeof setTimeout> | null = null;
 
+function flushRelay() {
+  if (timer) clearTimeout(timer);
+  timer = null;
+  for (const [repo, entries] of changedEntries(relay.records, sent))
+    bridge.recordRelayLog(repo, entries).catch((error) => {
+      for (const e of entries) sent.delete(e.id);
+      if (useRelayLog.getState().repoId === repo) useRelayLog.setState({ error: `Relay history not saved: ${String(error)}` });
+    });
+}
+
+// A decision made just before the window closes or reloads is still sent.
+if (typeof window !== 'undefined') window.addEventListener('pagehide', flushRelay);
+
 /** Save decided Relay requests shortly after they change (no-op outside the desktop app). */
 export function persistRelay() {
   if (!bridge.canSaveRelayLog || timer) return;
-  timer = setTimeout(() => {
-    timer = null;
-    for (const [repo, entries] of changedEntries(relay.records, sent))
-      bridge.recordRelayLog(repo, entries).catch((error) => {
-        for (const e of entries) sent.delete(e.id);
-        if (useRelayLog.getState().repoId === repo) useRelayLog.setState({ error: `Relay history not saved: ${String(error)}` });
-      });
-  }, 300);
+  timer = setTimeout(flushRelay, 300);
 }

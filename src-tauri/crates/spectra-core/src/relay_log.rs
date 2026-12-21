@@ -16,6 +16,26 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
+
+/// Writes run one at a time: each reads, merges and rewrites the file.
+static WRITES: Mutex<()> = Mutex::new(());
+static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// Guardian's check plus the stricter patterns the Relay renderer refuses:
+/// an `sk-` key anywhere and a URL carrying user information. Saved text is
+/// evidence, so anything doubtful is withheld.
+fn secret_like(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    sensitive(text)
+        || lower.contains("sk-")
+        || lower.split("://").skip(1).any(|rest| {
+            rest.split(|c: char| c == '/' || c.is_whitespace() || c == '"' || c == '\'')
+                .next()
+                .is_some_and(|authority| authority.contains('@'))
+        })
+}
 
 /// Most decisions kept per repository; the oldest are dropped.
 pub const MAX_ENTRIES: usize = 300;
@@ -85,14 +105,14 @@ fn clean(mut e: Entry) -> Option<Entry> {
     if !known {
         return None;
     }
-    if sensitive(&e.reason) {
+    if secret_like(&e.reason) {
         e.reason = WITHHELD.to_owned();
         e.withheld = true;
     } else {
         e.reason = truncate(&e.reason, MAX_REASON);
     }
     e.failure = e.failure.map(|f| {
-        if sensitive(&f) {
+        if secret_like(&f) {
             e.withheld = true;
             WITHHELD.to_owned()
         } else {
@@ -141,8 +161,17 @@ impl Store {
             return Err("Saved Relay history is not a regular file or is too large".into());
         }
         let bytes = fs::read(&file).map_err(|_| "Cannot read saved Relay history")?;
-        // Re-validate on the way out: the file is outside the app's control.
-        Ok(sanitize(serde_json::from_slice(&bytes).unwrap_or_default()))
+        // A file that is not a JSON list is an error, so a save never replaces
+        // it; single entries that do not parse are skipped. Re-validate on the
+        // way out: the file is outside the app's control.
+        let stored: Vec<serde_json::Value> = serde_json::from_slice(&bytes)
+            .map_err(|_| "Saved Relay history cannot be read. Delete it to start saving again.")?;
+        Ok(sanitize(
+            stored
+                .into_iter()
+                .filter_map(|v| serde_json::from_value(v).ok())
+                .collect(),
+        ))
     }
 
     /// Add or update decisions by id, keeping the rest.
@@ -151,12 +180,14 @@ impl Store {
         if all.is_empty() {
             return Ok(());
         }
+        let _one_at_a_time = WRITES.lock().map_err(|_| "Saved Relay history is busy")?;
         all.extend(self.load(repo)?);
         self.write(repo, &sanitize(all))
     }
 
     /// Delete a repository's saved decisions.
     pub fn clear(&self, repo: &str) -> Result<(), String> {
+        let _one_at_a_time = WRITES.lock().map_err(|_| "Saved Relay history is busy")?;
         let file = self.file(repo)?;
         match fs::remove_file(&file) {
             Ok(()) => Ok(()),
@@ -175,8 +206,12 @@ impl Store {
             return Err("Saved Relay history is not a regular file".into());
         }
         let json = serde_json::to_vec(all).map_err(|_| "Cannot encode Relay history")?;
-        let tmp = self.dir.join(format!("{repo}.json.tmp"));
-        let _ = fs::remove_file(&tmp);
+        // A name of its own per write, so concurrent processes never share one.
+        let tmp = self.dir.join(format!(
+            "{repo}.json.{}.{}.tmp",
+            std::process::id(),
+            TMP_SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
         let mut options = fs::OpenOptions::new();
         options.write(true).create_new(true);
         #[cfg(unix)]
@@ -191,7 +226,10 @@ impl Store {
             .and_then(|_| out.sync_all())
             .map_err(|_| "Cannot write saved Relay history")?;
         drop(out);
-        fs::rename(&tmp, &file).map_err(|_| "Cannot write saved Relay history".into())
+        fs::rename(&tmp, &file).map_err(|_| {
+            let _ = fs::remove_file(&tmp);
+            "Cannot write saved Relay history".into()
+        })
     }
 
     pub fn dir(&self) -> &Path {
@@ -314,7 +352,10 @@ mod tests {
         assert_eq!(loaded.len(), 1);
         assert!(loaded[0].withheld);
         fs::write(d.path().join(format!("{REPO}.json")), "not json").unwrap();
-        assert!(store.load(REPO).unwrap().is_empty());
+        assert!(
+            store.load(REPO).is_err(),
+            "an unreadable file is reported, never read as empty"
+        );
     }
 
     #[cfg(unix)]
@@ -330,5 +371,65 @@ mod tests {
         assert!(store.load(REPO).is_err());
         assert!(store.record(REPO, vec![entry("f1", 1, "denied")]).is_err());
         assert_eq!(fs::read_to_string(&outside).unwrap(), "[]");
+    }
+
+    #[test]
+    fn failure_text_with_any_secret_shape_is_withheld() {
+        for failure in [
+            "dispatch failed: https://user:s3cret@example.com/x",
+            "error (sk-abcdefghijklmnopqrstuv) rejected",
+            "token = abc123",
+        ] {
+            let mut e = entry("f1", 1, "blocked");
+            e.failure = Some(failure.into());
+            let out = sanitize(vec![e]);
+            assert_eq!(out[0].failure.as_deref(), Some(WITHHELD), "{failure}");
+            assert!(out[0].withheld);
+        }
+    }
+
+    #[test]
+    fn unreadable_file_is_kept_and_bad_entries_are_skipped() {
+        let d = tempfile::tempdir().unwrap();
+        let store = Store::new(d.path().to_path_buf());
+        let file = d.path().join(format!("{REPO}.json"));
+        fs::write(&file, b"[ broken").unwrap();
+        assert!(store.record(REPO, vec![entry("a1", 1, "denied")]).is_err());
+        assert_eq!(fs::read(&file).unwrap(), b"[ broken");
+        let good = serde_json::to_value(entry("a2", 2, "denied")).unwrap();
+        let mut bad = good.clone();
+        bad["slot"] = serde_json::json!("one");
+        bad["id"] = serde_json::json!("a3");
+        fs::write(&file, serde_json::to_vec(&vec![good, bad]).unwrap()).unwrap();
+        store
+            .record(REPO, vec![entry("a4", 4, "submitted")])
+            .unwrap();
+        let ids: Vec<_> = store
+            .load(REPO)
+            .unwrap()
+            .into_iter()
+            .map(|e| e.id)
+            .collect();
+        assert_eq!(ids, ["a4", "a2"]);
+    }
+
+    #[test]
+    fn concurrent_records_keep_every_decision() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().to_path_buf();
+        let threads: Vec<_> = (1..=8u64)
+            .map(|i| {
+                let dir = dir.clone();
+                std::thread::spawn(move || {
+                    Store::new(dir)
+                        .record(REPO, vec![entry(&format!("b{i}"), i, "denied")])
+                        .unwrap();
+                })
+            })
+            .collect();
+        for t in threads {
+            t.join().unwrap();
+        }
+        assert_eq!(Store::new(dir).load(REPO).unwrap().len(), 8);
     }
 }
