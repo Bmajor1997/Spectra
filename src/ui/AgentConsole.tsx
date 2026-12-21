@@ -96,7 +96,7 @@ export function AgentConsole() {
 
   useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight });
-  }, [entries.length, earlier.length, open]);
+  }, [entries.length, earlier.length, open, replaying]);
 
   if (!open) return null;
 
@@ -113,6 +113,11 @@ export function AgentConsole() {
     }
   };
 
+  // Replay playback moves the camera without filling Back/Forward with every step.
+  const follow = (path: string) => {
+    const i = model?.byPath.get(path);
+    if (i !== undefined) focusNode(i, { record: false });
+  };
   const show = (path: string) => {
     const i = model?.byPath.get(path);
     if (i === undefined) return;
@@ -292,6 +297,7 @@ export function AgentConsole() {
             title={participant(agent, slot)}
             known={(p) => !!model?.byPath.has(p)}
             show={show}
+            follow={follow}
             onClose={() => setReplaying(null)}
           />
         ) : (

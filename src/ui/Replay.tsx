@@ -9,18 +9,24 @@ const SPEAKER: Record<HistoryRecord['speaker'], string> = { human: 'You', 'claud
  * file point the scene at it. Nothing is re-run or re-sent.
  */
 export function Replay({
-  records,
+  records: given,
   title,
   known,
   show,
+  follow,
   onClose,
 }: {
   records: readonly HistoryRecord[];
   title: string;
   known: (path: string) => boolean;
+  /** A file the user picked: selects and focuses it. */
   show: (path: string) => void;
+  /** A file playback reached: points the camera at it without adding to navigation history. */
+  follow: (path: string) => void;
   onClose: () => void;
 }) {
+  // The lines recorded when replay opened; later lines do not shift the steps underneath.
+  const [records] = useState(() => [...given]);
   const [i, setI] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<number>(SPEEDS[1]);
@@ -45,9 +51,9 @@ export function Replay({
   useEffect(() => {
     if (file && file !== shown.current && known(file)) {
       shown.current = file;
-      show(file);
+      follow(file);
     }
-  }, [file, known, show]);
+  }, [file, known, follow]);
 
   if (!current) return null;
   const files = touched(records, step);
@@ -134,7 +140,7 @@ export function Replay({
       )}
       <p className="muted replay__note">
         Re-shows recorded console lines in order. Agents are not re-run, prompts are not re-sent and file contents are not reconstructed.
-        Files are shown as they are now.
+        Files are shown as they are now. Lines recorded after replay opened are not included.
       </p>
     </section>
   );
