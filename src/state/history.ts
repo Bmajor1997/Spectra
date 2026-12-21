@@ -88,6 +88,10 @@ const inflight = new Set<Promise<unknown>>();
 /** Bumped by each delete: a load or save that started before it must not write old lines back. */
 const generation = new Map<string, number>();
 const gen = (repoId: string) => generation.get(repoId) ?? 0;
+/** Per conversation, the save in progress: the next one waits for it, so writes land in order. */
+const chains = new Map<string, Promise<unknown>>();
+/** Called when a delete finishes or is cancelled, so saves it held back are tried again. */
+const afterClear = new Set<() => void>();
 
 const initiallyOn = readPref();
 export const useHistory = create<HistoryState>((set, get) => ({
@@ -132,39 +136,14 @@ export const useHistory = create<HistoryState>((set, get) => ({
     }
     return pending;
   },
-  async save(key, conversation) {
-    if (!bridge.canSaveHistory) return true;
-    const repoId = repoOf(key);
-    // Saving is off: nothing is written now. Lines recorded meanwhile stay excluded by `off`.
-    if (!get().enabled) return true;
-    if (clearing.has(repoId)) return false; // Retried once the delete has finished.
-    const started = gen(repoId);
-    try {
-      await get().load(repoId);
-    } catch {
-      return false; // reported by load
-    }
-    // A delete started or finished while this waited: retried with the new state.
-    if (clearing.has(repoId) || gen(repoId) !== started || !get().enabled) return false;
-    const saved = get().saved.get(repoId)?.get(key) ?? [];
-    const next = appended(get().written.get(key) ?? { records: [], last: 0 }, conversation.entries, get().off);
-    const records = [...saved, ...next.records].slice(-MAX_SAVED);
-    if (!records.length) return true;
-    const write = bridge.saveHistory(repoId, key, records);
-    inflight.add(write);
-    try {
-      await write;
-      // Overlapping saves of one conversation can finish out of order: keep the furthest.
-      const now = get().written.get(key);
-      if (gen(repoId) === started && (!now || now.last <= next.last)) set({ written: new Map(get().written).set(key, next) });
-      if (get().error) set({ error: null });
-      return true;
-    } catch (e) {
-      set({ error: `Could not save history: ${String((e as Error).message ?? e)}` });
-      return false;
-    } finally {
-      inflight.delete(write);
-    }
+  save(key, conversation) {
+    // One write per conversation at a time: each takes the newest snapshot when it starts.
+    const run = (chains.get(key) ?? Promise.resolve()).then(() => saveNow(key, conversation));
+    chains.set(
+      key,
+      run.catch(() => false),
+    );
+    return run;
   },
   async clear(repoId, live) {
     clearing.add(repoId);
@@ -178,6 +157,8 @@ export const useHistory = create<HistoryState>((set, get) => ({
       loading.delete(repoId);
     } finally {
       clearing.delete(repoId);
+      // Saves that arrived while the confirmation was open are tried again, deleted or not.
+      for (const retry of afterClear) retry();
     }
     const saved = new Map(get().saved);
     saved.set(repoId, new Map());
@@ -188,6 +169,42 @@ export const useHistory = create<HistoryState>((set, get) => ({
     set({ saved, written, error: null });
   },
 }));
+
+/** Write one conversation now (called one at a time per conversation). */
+async function saveNow(key: string, conversation: Conversation): Promise<boolean> {
+  if (!bridge.canSaveHistory) return true;
+  const get = useHistory.getState;
+  const set = useHistory.setState;
+  const repoId = repoOf(key);
+  // Saving is off: nothing is written now. Lines recorded meanwhile stay excluded by `off`.
+  if (!get().enabled) return true;
+  if (clearing.has(repoId)) return false; // Retried once the delete has finished.
+  const started = gen(repoId);
+  try {
+    await get().load(repoId);
+  } catch {
+    return false; // reported by load
+  }
+  // A delete started or finished while this waited: retried with the new state.
+  if (clearing.has(repoId) || gen(repoId) !== started || !get().enabled) return false;
+  const saved = get().saved.get(repoId)?.get(key) ?? [];
+  const next = appended(get().written.get(key) ?? { records: [], last: 0 }, conversation.entries, get().off);
+  const records = [...saved, ...next.records].slice(-MAX_SAVED);
+  if (!records.length) return true;
+  const write = bridge.saveHistory(repoId, key, records);
+  inflight.add(write);
+  try {
+    await write;
+    if (gen(repoId) === started) set({ written: new Map(get().written).set(key, next) });
+    if (get().error) set({ error: null });
+    return true;
+  } catch (e) {
+    set({ error: `Could not save history: ${String((e as Error).message ?? e)}` });
+    return false;
+  } finally {
+    inflight.delete(write);
+  }
+}
 
 /**
  * Save conversations shortly after they change; only conversations with
@@ -208,11 +225,14 @@ export function connectHistory(subscribe: (listener: () => void) => () => void, 
         .then((ok) => ok && written.set(key, last));
     }
   };
-  const stop = subscribe(() => {
+  const schedule = () => {
     if (!timer) timer = setTimeout(flush, 1000);
-  });
+  };
+  const stop = subscribe(schedule);
+  afterClear.add(schedule);
   return () => {
     stop();
+    afterClear.delete(schedule);
     if (timer) clearTimeout(timer);
     flush();
   };
