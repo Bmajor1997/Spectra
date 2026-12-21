@@ -160,6 +160,27 @@ export interface AgentAvailability {
   version: string | null;
 }
 
+/** What Spectra can tell about an agent CLI without running it or reading its credentials. */
+export interface AgentConnection {
+  agent: AgentKind;
+  found: boolean;
+  /** Where it was found on PATH, with the home folder shortened to `~`. */
+  location: string | null;
+  /** Read from the install layout only; null when it could not be determined. */
+  version: string | null;
+  versionSource: 'npm package' | 'install folder' | null;
+  /** Whether Guardian's offline profile would accept this executable. */
+  offlineReady: boolean;
+  offlineReason: string;
+}
+
+export interface AgentConnections {
+  agents: AgentConnection[];
+  /** Guardian's offline profile exists on this computer (Linux with bubblewrap). */
+  offlineAvailable: boolean;
+  os: string;
+}
+
 /** Transport-independent access to the native core. */
 export interface SpectraBridge {
   readonly kind: 'tauri' | 'dev';
@@ -184,6 +205,8 @@ export interface SpectraBridge {
   /** Whether agent runs are possible in this build (desktop only). */
   readonly canRunAgents: boolean;
   agentAvailability(): Promise<AgentAvailability[]>;
+  /** Installation, version and isolation readiness per CLI; null without the desktop runtime. */
+  agentConnections(): Promise<AgentConnections | null>;
   /** Start an agent run with the user's prompt; resolves to the run id. */
   startAgentRun(repoId: string, agent: AgentKind, prompt: string, continueConversation: boolean, slot: number, revision?: [string|null,string|null], relayFrom?: number): Promise<number>;
   stopAgentRun(runId: number): Promise<boolean>;

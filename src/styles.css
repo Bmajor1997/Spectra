@@ -724,3 +724,12 @@ button.source__path { background: transparent; color: inherit; border: none; cur
 .ab-level__name { font-weight: 500; }
 .ab-level__rule { font-size: var(--fs-sm); color: var(--text-2); }
 .ab-level__rule strong { font-weight: 500; color: var(--text); }
+
+/* Agent Connections */
+.conn-bar { display: flex; align-items: center; gap: var(--sp-3); margin: 0 0 var(--sp-3); }
+.conn-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px var(--sp-3); margin: 0 0 var(--sp-3); }
+.conn-facts dt { color: var(--text-3); }
+.conn-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.conn-sub { font-size: 12px; font-weight: 600; color: var(--text-2); margin: var(--sp-3) 0 var(--sp-2); }
+.conn-list { margin: 0 0 var(--sp-2); padding-left: 18px; display: grid; gap: 4px; }
+.conn-list code { font-family: var(--mono); font-size: 11px; overflow-wrap: anywhere; }

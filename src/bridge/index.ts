@@ -1,5 +1,6 @@
 import type {
   AgentAvailability,
+  AgentConnections,
   AgentKind,
   CheckEnded,
   LibraryItem,
@@ -24,6 +25,9 @@ abstract class NoAgents {
   abstract readSource(repoId: string, path: string): Promise<SourceFile>;
   async agentAvailability(): Promise<AgentAvailability[]> {
     return [];
+  }
+  async agentConnections(): Promise<AgentConnections | null> {
+    return null;
   }
   async startAgentRun(): Promise<number> {
     throw new Error('Agent runs need the Spectra desktop app.');
@@ -104,6 +108,9 @@ class TauriBridge implements SpectraBridge {
   readonly canRunAgents = true;
   agentAvailability() {
     return this.invoke<AgentAvailability[]>('agent_availability');
+  }
+  agentConnections() {
+    return this.invoke<AgentConnections>('agent_connections');
   }
   startAgentRun(repoId: string, agent: AgentKind, prompt: string, continueConversation: boolean, slot: number, revision?: [string|null,string|null], relayFrom?: number) {
     return this.invoke<number>('start_agent_run', { repoId, agent, prompt, continueConversation, slot, revision, relayFrom });

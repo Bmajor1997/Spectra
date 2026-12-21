@@ -36,6 +36,38 @@ On Windows, npm-installed `.cmd` shims are found on PATH and run without a
 console window. Authentication stays with each CLI (`claude` / `codex`
 sign-in); Spectra never reads or stores agent credentials.
 
+## Agent connections
+
+The **Agent Connections** workspace (Operations in the sidebar; the Overview
+Agents card links to it) is the setup and troubleshooting page for both CLIs.
+It is filled by the native `agent_connections` command (`src-tauri/src/connections.rs`);
+the rows and guidance are built in `src/agents/connections.ts`.
+
+| Row | Source | What it never does |
+|---|---|---|
+| Installation | The same PATH lookup runs use (`agents::locate`), home folder shown as `~` | Run the program |
+| Version | `package.json` of the npm package the executable resolves into (`@anthropic-ai/claude-code`, `@openai/codex`), the Windows `node_modules` beside a `.cmd` shim, or Claude Code's native `versions/<x.y.z>` file. Otherwise "not determined" | Execute `--version` |
+| Sign-in | Always "not checked" with the CLI's own sign-in command | Read, copy or test credentials |
+| Runtime, active runs | Whether it was found; running sessions in this repository | |
+| Execution profile, isolation | The offline profile needs Linux with `/usr/bin/bwrap` and the CLI resolving under `/usr/bin` (the check Guardian's offline launch makes); otherwise "monitored only" with the reason | Claim containment for monitored runs |
+| What Spectra uses | The arguments Spectra passes (streaming events, resume, read-only) | Claim the installed version accepts them: that shows at the first run |
+
+For a missing CLI the page lists the install command, the PATH requirement and
+the sign-in step for the person to run; Spectra installs nothing. Either CLI
+alone is enough. **Rescan** checks again without restarting.
+
+Verified: `cargo test connections` (npm package, native install folder, semver
+checks, offline readiness; the Windows shim lookup is untested) and `vitest src/agents/connections.test.ts`; on the
+Linux desktop under Xvfb with stand-in CLIs on PATH, the page showed both
+found as monitored only with the reason, and after hiding the Codex stand-in,
+**Rescan** showed it not found with the install steps. Not run on Windows or
+macOS, or with a real npm install (the container's Claude Code has no readable
+version layout).
+
+![Agent Connections with both CLIs found](media/agent-connections.png)
+
+![Agent Connections after the Codex CLI was removed from PATH](media/agent-connections-missing.png)
+
 ## Claude Code
 
 * **Interface:** Claude Code hooks (command hooks receive one JSON object on

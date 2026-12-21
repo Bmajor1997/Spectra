@@ -1,5 +1,6 @@
-import { useEffect, useMemo, type ReactNode } from 'react';
-import { bridge, type AgentKind } from '../bridge';
+import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { bridge, type AgentConnections, type AgentKind } from '../bridge';
+import { LAUNCH, facts, guidance } from '../agents/connections';
 import { AGENT_NAME } from '../agents/conversation';
 import { relay } from '../agents/relay';
 import { useAgents } from '../state/agents';
@@ -163,7 +164,7 @@ export function Overview() {
           )}
         </Card>
 
-        <Card title="Agents" action={{ label: 'Communication', to: 'communication' }}>
+        <Card title="Agents" action={{ label: 'Connections', to: 'agents' }}>
           <ul className="list">
             {AGENTS.map((a) => {
               const found = availability?.find((x) => x.agent === a);
@@ -263,6 +264,111 @@ export function MissionPage() {
           {bridge.canRunAgents ? <MissionControl repo={repoId} show={show} withGuardian={false} /> : <DesktopOnly what="Relay" />}
         </Card>
       </div>
+    </Page>
+  );
+}
+
+export function ConnectionsPage() {
+  const repoId = useSpectra((s) => s.repoId);
+  const sessions = useSessions(repoId);
+  const [state, setState] = useState<{ data: AgentConnections | null; error: string | null; loading: boolean }>({
+    data: null,
+    error: null,
+    loading: bridge.canRunAgents,
+  });
+  const refreshAvailability = useAgents((s) => s.refreshAvailability);
+  const rescan = useCallback(() => {
+    if (!bridge.canRunAgents) return;
+    setState((s) => ({ ...s, loading: true }));
+    bridge
+      .agentConnections()
+      .then((data) => setState({ data, error: null, loading: false }))
+      .catch((e: unknown) => setState({ data: null, error: String(e), loading: false }));
+    void refreshAvailability();
+  }, [refreshAvailability]);
+  useEffect(rescan, [rescan]);
+  const { data, error, loading } = state;
+  return (
+    <Page
+      title="Agent Connections"
+      lead="Setup and troubleshooting for Claude Code and Codex. Spectra finds each CLI on PATH without running it and never reads its credentials, so sign-in is not checked here."
+    >
+      {!bridge.canRunAgents ? (
+        <DesktopOnly what="Agent connections" />
+      ) : (
+        <>
+          <p className="conn-bar">
+            <button className="btn" onClick={rescan} disabled={loading}>
+              {loading ? 'Checking…' : 'Rescan'}
+            </button>
+            {data && (
+              <span className={data.offlineAvailable ? 'tone-ok' : 'muted'}>
+                Offline profile on this computer:{' '}
+                {data.offlineAvailable ? 'available (bubblewrap)' : data.os === 'linux' ? 'not available: bubblewrap is not installed' : 'not available: Linux only'}
+              </span>
+            )}
+          </p>
+          {error && <p className="tone-error">Agent connections could not be read: {error}</p>}
+          <div className="cards cards--wide">
+            {data?.agents.map((c) => {
+              const running = sessions.filter((s) => s.agent === c.agent && s.running).length;
+              const steps = guidance(c, data);
+              const launch = LAUNCH[c.agent];
+              return (
+                <article key={c.agent} className="card" aria-label={AGENT_NAME[c.agent]}>
+                  <header className="card__head">
+                    <h2 className="card__title">
+                      <span className={`who who--${c.agent}`}>{AGENT_NAME[c.agent]}</span>
+                    </h2>
+                    <span className={c.found ? 'tone-ok' : 'tone-warning'}>{c.found ? 'Found' : 'Not found'}</span>
+                  </header>
+                  <dl className="conn-facts">
+                    {facts(c, data.offlineAvailable, running).map((f) => (
+                      <Fragment key={f.label}>
+                        <dt>{f.label}</dt>
+                        <dd className={f.tone === 'neutral' ? 'muted' : `tone-${f.tone}`}>{f.value}</dd>
+                      </Fragment>
+                    ))}
+                  </dl>
+                  {c.found && (
+                    <>
+                      <h3 className="conn-sub">What Spectra uses</h3>
+                      <ul className="conn-list">
+                        <li>
+                          Streaming events: <code>{launch.events}</code>
+                        </li>
+                        <li>
+                          Continuing a conversation: <code>{launch.resume}</code>
+                        </li>
+                        <li>
+                          Read-only runs (Observer level, verification): <code>{launch.readOnly}</code>
+                        </li>
+                      </ul>
+                      <p className="muted">
+                        These are the arguments Spectra passes. Whether this installed version accepts them is not checked until a run starts; a refusal
+                        shows in the run's output.
+                      </p>
+                    </>
+                  )}
+                  {steps.length > 0 && (
+                    <>
+                      <h3 className="conn-sub">{c.found ? 'If something does not work' : 'To connect it'}</h3>
+                      <ol className="conn-list">
+                        {steps.map((s) => (
+                          <li key={s}>{s}</li>
+                        ))}
+                      </ol>
+                    </>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+          {data && data.agents.every((c) => !c.found) && (
+            <p className="muted">You need only one of the two. Spectra works with whichever you install.</p>
+          )}
+        </>
+      )}
     </Page>
   );
 }
