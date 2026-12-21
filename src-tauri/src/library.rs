@@ -51,17 +51,51 @@ fn now() -> u64 {
 }
 
 impl Library {
-    /// Load from `file`; a missing or corrupt file yields an empty library.
+    /// Load from `file`. A missing file is an empty library. A file that
+    /// cannot be parsed is moved aside first, so saving never overwrites it.
+    /// A file that cannot be read at all leaves the library empty and unsaved
+    /// for this session, so its favourites are not replaced.
     pub fn load(file: PathBuf) -> Self {
-        let entries = std::fs::read(&file)
-            .ok()
-            .and_then(|b| serde_json::from_slice::<Vec<Entry>>(&b).ok())
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|e| e.path.is_absolute())
-            .collect();
+        let bytes = match std::fs::read(&file) {
+            Ok(b) => b,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Self {
+                    entries: Vec::new(),
+                    file: Some(file),
+                }
+            }
+            Err(e) => {
+                eprintln!(
+                    "spectra: {} could not be read ({e}); the repository library will not be saved this session",
+                    file.display()
+                );
+                return Self::default();
+            }
+        };
+        let Ok(entries) = serde_json::from_slice::<Vec<Entry>>(&bytes) else {
+            let aside = file.with_extension(format!("unreadable-{}.json", now()));
+            if let Err(e) = std::fs::rename(&file, &aside) {
+                eprintln!(
+                    "spectra: {} is unreadable and could not be moved aside ({e}); the repository library will not be saved this session",
+                    file.display()
+                );
+                return Self::default();
+            }
+            eprintln!(
+                "spectra: {} was unreadable and was moved to {}",
+                file.display(),
+                aside.display()
+            );
+            return Self {
+                entries: Vec::new(),
+                file: Some(file),
+            };
+        };
         Self {
-            entries,
+            entries: entries
+                .into_iter()
+                .filter(|e| e.path.is_absolute())
+                .collect(),
             file: Some(file),
         }
     }
@@ -167,6 +201,40 @@ mod tests {
 
     fn lib(dir: &Path) -> Library {
         Library::load(dir.join("repositories.json"))
+    }
+
+    #[test]
+    fn an_unreadable_file_is_moved_aside_never_overwritten() {
+        let cfg = tempfile::tempdir().unwrap();
+        let file = cfg.path().join("repositories.json");
+        std::fs::write(&file, "{damaged").unwrap();
+        let mut l = lib(cfg.path());
+        assert!(l.items().is_empty());
+        let r = tempfile::tempdir().unwrap();
+        l.touch(&r.path().canonicalize().unwrap(), "fresh");
+        let kept: Vec<_> = std::fs::read_dir(cfg.path())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().contains("unreadable-"))
+            .collect();
+        assert_eq!(kept.len(), 1, "the damaged file is kept beside the new one");
+        assert_eq!(std::fs::read_to_string(kept[0].path()).unwrap(), "{damaged");
+        assert_eq!(lib(cfg.path()).items().len(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_cannot_be_read_is_not_replaced() {
+        // A directory in the file's place fails to read with an error other
+        // than NotFound, as a permissions or sharing error would.
+        let cfg = tempfile::tempdir().unwrap();
+        let file = cfg.path().join("repositories.json");
+        std::fs::create_dir(&file).unwrap();
+        let mut l = lib(cfg.path());
+        let r = tempfile::tempdir().unwrap();
+        l.touch(&r.path().canonicalize().unwrap(), "fresh");
+        assert!(file.is_dir(), "nothing was written over it");
+        assert!(!cfg.path().join("repositories.json.tmp").exists());
     }
 
     #[test]
