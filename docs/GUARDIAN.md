@@ -140,7 +140,7 @@ One small silver sphere sits beside the repository's root star. It is drawn only
 |---|---|---|
 | Idle | No managed agent run, no quarantine, worktree not stopped | Steady, dim silver |
 | Monitoring | Managed agent runs are under Guardian's control | A slow, restrained pulse |
-| Needs attention | A quarantine, or this worktree is stopped | A brief emphasis for a few seconds, then a brighter steady sphere until it is resolved |
+| Needs attention | A quarantine, a held agent conversation, this worktree stopped, or Stop all agents in force | A brief emphasis for a few seconds, then a brighter steady sphere until it is resolved |
 
 - **Clicking it** opens the Guardian workspace at the security center's Overview. Hovering shows the state in words, for example "Guardian · 1 quarantined · needs your review".
 - **Motion.** With reduced motion or paused animation on, there is no pulse or emphasis; only brightness shows the state.
@@ -263,8 +263,62 @@ The Guardian workspace is now the security center. A section list on the left ho
   - Deny left the hold in place;
   - Approve released it (`policy-consent`, `policy-changed`).
 - The feed showed the release as "Recovery · Holds released".
-- **Not shown on the desktop:** a quarantine incident or a held conversation in Threats (the same report data is checked by the tests above), a pending request from an agent, and Windows or macOS.
+- **Not shown on the desktop:** a held conversation in Threats (tested in Rust), a pending request from an agent, and Windows or macOS. A quarantine in Threats was shown later, with security notices (below).
 
 **Limits.**
 - Activity covers events since Spectra started. Earlier sessions appear only in Audit History, as digests.
 - Guardian sees only what Spectra starts. Processes started elsewhere are not monitored, and the center doesn't claim they are.
+
+## Security notices
+
+![A Guardian notice in the notification panel](media/guardian-notification.png)
+
+Guardian incidents now reach the developer while the security center is closed. They use Spectra's existing notifications: the status bar button and panel, and, while Spectra is in the background, an operating-system notification if **Desktop** is on.
+
+**What raises a notice.** A fixed table in `src/guardian/alerts.ts` decides, from the native activity feed:
+
+| Event | Notice | Opens |
+|---|---|---|
+| `quarantine` | "Guardian quarantined CX-01", error tone | Threats and Incidents |
+| `talk-held` (new) | "Guardian held a message from CL-01" | Threats and Incidents |
+| `blocked` | "Guardian refused a request from CX-01" | Live Activity |
+| `sharing-blocked` | "Guardian refused to share an excerpt" | Live Activity |
+| `signal-unconfirmed` | "A stopped run may still be running" | Quarantine and Recovery |
+
+Each notice says what happened and what to do next. **Show** opens the Guardian workspace at that section.
+
+**What does not.** Routine events (approvals, launches, completed runs, delivered messages) and anything you did yourself (Stop all agents, Stop this worktree, approvals) are recorded in the feed but not announced back to you. Pending authorizations get no notice either: their own Guardian window is already the interruption. The worktree hold that accompanies a quarantine is covered by the quarantine notice.
+
+**Grouping.** Repeats of the same event, by the same agent, in the same repository, within ten minutes are folded into one notice with a count ("· 2 times"). A repeat only calls for attention again (an unread count or an OS notification) if it raises the tone, for example from warning to error.
+
+**Privacy.** A notice names only the agent label and the outcome. The affected resource (paths, subjects) stays in the security center, and OS notifications carry only the title and "Open Spectra to review it."
+
+**Other changes.**
+- **Held conversations are journaled.** A held conversation is now recorded as `talk-held`, with the sender and the names of the matched rules but not the message, so it appears in Audit History and the feed. Before this it was visible only in the conversation list.
+- **Activity entries carry their repository** (`repo`, parsed from the subject), so a notice knows which repository it belongs to.
+- **One poller for the launch.** Spectra reads the activity feed every two seconds for the whole launch (`connectGuardianActivity`), so notices work with the center closed. The center uses the same feed.
+- **The sphere and Stop all agents.** The sphere shows "needs attention" while Stop all agents is in force, with the hover text "all agents stopped until you resume dispatch".
+
+**Tests.**
+- Rust:
+  - `a_held_message_is_journaled_for_the_audit_and_notices`, which also checks that the message text is not recorded;
+  - `the_repository_comes_from_the_subject`;
+  - the actor of a held message.
+- Vitest (`alerts.test.ts`):
+  - which events raise a notice and where it opens;
+  - that routine and self-caused events stay quiet;
+  - that the resource never enters a notice;
+  - grouping, counts and when attention is called again.
+- Vitest (`guardian.test.ts`): the sphere's stopped state.
+
+**Linux desktop under Xvfb, a disposable repository:**
+- Sending CX-01 a prompt containing a synthetic token-like string (`ghp_SYNTHETICTEST0000`) was refused and quarantined the slot (`hold-high`, `quarantine`).
+- "Notifications · 1" appeared, with the notice "Guardian quarantined CX-01" and its explanation.
+- Sending it again grouped into one notice, "· 2 times".
+- **Show** opened Threats and Incidents with the quarantine.
+- Releasing the hold raised no notice.
+- With Stop all agents in force, the sphere's hover text read "Guardian · all agents stopped until you resume dispatch".
+
+**Not shown on the desktop:** the OS notification itself (the Xvfb session has no notification service), a held conversation's notice (tested in Rust and Vitest), and Windows or macOS.
+
+**Limits.** Notices last for this launch, like the other notifications. Persistent history is in the separate open PR #15. On narrow windows the status bar can overflow and a horizontal scrollbar can cover the Notifications button; that comes from the shell layout in #14.

@@ -10,6 +10,7 @@ const a = (seq: number, severity: Activity['severity'], category = 'Agent'): Act
   outcome: 'o',
   actor: 'Spectra',
   resource: '',
+  repo: null,
 });
 
 describe('security center', () => {

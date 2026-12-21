@@ -51,26 +51,6 @@ function usePoll<T>(command: string, args: Record<string, unknown> | undefined, 
   return { data, error };
 }
 
-/** Keep the session's activity feed current while the center is open. */
-function useActivityFeed() {
-  const add = useCenter((s) => s.add);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    let live = true;
-    const read = () =>
-      invoke<Activity[]>('guardian_activity', { after: useCenter.getState().feed.at(-1)?.seq ?? 0 })
-        .then((a) => live && (add(a), setError(null)))
-        .catch((e) => live && setError(describe(e)));
-    void read();
-    const t = window.setInterval(read, 2000);
-    return () => {
-      live = false;
-      window.clearInterval(t);
-    };
-  }, [add]);
-  return error;
-}
-
 function Sev({ s }: { s: Severity }) {
   return (
     <span className={`sev sev--${s}`}>
@@ -525,7 +505,7 @@ export function SecurityCenter({ repo }: { repo: string }) {
   const guardian = useGuardianReport(repo);
   const status = guardianStatus(guardian.report, guardian.available, guardian.error);
   const feed = useCenter((s) => s.feed);
-  const feedError = useActivityFeed();
+  const feedError = useCenter((s) => s.error);
   const pending = usePoll<PendingInfo[]>('guardian_pending', undefined, 2000).data ?? [];
   const talks = usePoll<TalkInfo[]>('relay_talks', { repoId: repo }, 3000).data ?? [];
   const policies = usePoll<Policies>('guardian_policies', undefined, 60000).data;

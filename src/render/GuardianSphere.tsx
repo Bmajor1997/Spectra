@@ -27,8 +27,12 @@ function useGuardianReport() {
     if (!repoId || !bridge.canRunAgents) return;
     let live = true;
     const read = () =>
-      invoke<GuardianSnapshot>('guardian_control', { repoId, action: 'status', epoch: 0, capacity: 1 })
-        .then((r) => live && setReport(repoId, r))
+      Promise.all([
+        invoke<GuardianSnapshot>('guardian_control', { repoId, action: 'status', epoch: 0, capacity: 1 }),
+        // The global stop is not part of the worktree report.
+        invoke<number | null>('agent_pause_state'),
+      ])
+        .then(([r, pause]) => live && setReport(repoId, { ...r, stopped: pause !== null }))
         .catch(() => live && setReport(repoId, null));
     void read();
     const t = window.setInterval(read, POLL_MS);

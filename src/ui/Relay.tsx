@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { useGuardian } from '../state/guardian';
 
 import { decide, refreshRelay, scope, useAgents } from '../state/agents';
 import { relay, endpoints, purposes, summary, type Assignment } from '../agents/relay';
@@ -416,10 +415,6 @@ export function Guardian({ repo, open = false }: { repo: string; open?: boolean 
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [capacity, setCapacity] = useState(1);
-  const publish = useGuardian((s) => s.set);
-  useEffect(() => {
-    if (report) publish(repo, report);
-  }, [report, repo, publish]);
   useEffect(() => {
     let live = true;
     async function refresh() {

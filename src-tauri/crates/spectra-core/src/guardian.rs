@@ -704,8 +704,17 @@ impl Guardian {
         let to = talk.peer(from)?.clone();
         let findings = talk::screen(&text, talk.isolated);
         if talk::holds(&findings) {
+            // Journaled so the hold appears in the audit history and as a notice.
+            let rules: Vec<&str> = findings.iter().map(|f| f.rule).collect();
+            let subject = format!(
+                "talk {t} from {} in {}: {}",
+                talk::label(from),
+                from.repo,
+                rules.join(", ")
+            );
             talk.held = findings;
             talk.end(talk::State::Held, "Guardian held a message for your review");
+            let _ = self.journal.append("talk-held", &subject);
             return None;
         }
         let prompt = talk::envelope(

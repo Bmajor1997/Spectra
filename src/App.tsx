@@ -10,6 +10,7 @@ import { Splitter } from './ui/Splitter';
 import { Inspector } from './ui/Inspector';
 import { connectAgentEvents, useAgents } from './state/agents';
 import { connectNotifications } from './state/notifications';
+import { connectGuardianActivity } from './guardian/alerts';
 import { AgentConsole } from './ui/AgentConsole';
 import { Problems } from './ui/Problems';
 import { connectDiagnostics, useDiagnostics } from './state/diagnostics';
@@ -109,6 +110,7 @@ export default function App() {
   useEffect(() => connectDiagnostics(), []);
   // Finished runs and checks become in-app notifications (desktop only).
   useEffect(() => connectNotifications(), []);
+  useEffect(() => connectGuardianActivity(), []);
   const problemsOpen = useDiagnostics((s) => s.panelOpen);
   const setProblems = useDiagnostics((s) => s.setPanel);
   const problemCounts = useDiagnostics((s) => {

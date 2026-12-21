@@ -26,6 +26,8 @@ export interface Activity {
   outcome: string;
   actor: string;
   resource: string;
+  /** Repository key the event names, if any. */
+  repo: string | null;
 }
 export interface PendingInfo {
   title: string;
@@ -61,7 +63,7 @@ export const SECTIONS = [
   'Quarantine and Recovery',
   'Security Policies',
 ] as const;
-type Section = (typeof SECTIONS)[number];
+export type Section = (typeof SECTIONS)[number];
 
 const KEEP = 500;
 
@@ -81,6 +83,8 @@ export function filterActivity(feed: Activity[], category: string, min: Severity
 interface CenterState {
   section: Section;
   feed: Activity[];
+  /** Set while the native feed cannot be read. */
+  error: string | null;
   go(section: Section): void;
   add(incoming: Activity[]): void;
 }
@@ -88,8 +92,9 @@ interface CenterState {
 export const useCenter = create<CenterState>((set) => ({
   section: 'Overview',
   feed: [],
+  error: null,
   go: (section) => set({ section }),
-  add: (incoming) => set((s) => ({ feed: mergeActivity(s.feed, incoming) })),
+  add: (incoming) => set((s) => ({ feed: mergeActivity(s.feed, incoming), error: null })),
 }));
 
 export const clock = (ms: number) =>

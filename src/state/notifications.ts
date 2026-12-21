@@ -3,6 +3,7 @@ import { bridge, type AgentKind, type CheckEnded, type RunEnded } from '../bridg
 import { AGENT_NAME } from '../agents/conversation';
 import { participant } from '../agents/participants';
 import { isSuperseded } from './diagnostics';
+import type { Section } from '../guardian/center';
 
 /**
  * In-app notifications built only from events the desktop shell reported:
@@ -19,7 +20,28 @@ export interface Notice {
   title: string;
   detail?: string;
   /** Where "Show" goes. */
-  target: { kind: 'session'; agent: AgentKind; slot: number } | { kind: 'problems' };
+  target: { kind: 'session'; agent: AgentKind; slot: number } | { kind: 'problems' } | { kind: 'guardian'; section: Section };
+  /** Notices with the same group within GROUP_MS are shown as one, with a count. */
+  group?: string;
+  count?: number;
+}
+
+/** How long repeats of one notice are grouped instead of listed again. */
+export const GROUP_MS = 10 * 60 * 1000;
+const RANK: Record<Notice['tone'], number> = { info: 0, ok: 0, warning: 1, error: 2 };
+
+/**
+ * Add a notice, folding it into a recent one of the same group. Returns the
+ * new list and whether it deserves attention (a new notice, or a repeat that
+ * raised the tone); a plain repeat only updates the count.
+ */
+export function addNotice(items: Notice[], n: Notice): { items: Notice[]; fresh: boolean } {
+  const i = n.group ? items.findIndex((o) => o.group === n.group && n.at - o.at < GROUP_MS) : -1;
+  if (i < 0) return { items: [n, ...items].slice(0, MAX_NOTICES), fresh: true };
+  const old = items[i];
+  const louder = RANK[n.tone] > RANK[old.tone];
+  const merged: Notice = { ...(louder ? n : old), id: old.id, at: n.at, count: (old.count ?? 1) + 1 };
+  return { items: [merged, ...items.filter((_, j) => j !== i)], fresh: louder };
 }
 
 export const MAX_NOTICES = 100;
@@ -68,6 +90,7 @@ const DESKTOP_KEY = 'spectra.desktopNotices';
  */
 export function desktopText(n: Notice): { title: string; body?: string } {
   if (n.target.kind === 'problems') return { title: n.title.split(':')[0], body: n.detail };
+  // Guardian notices name only the agent label; affected resources stay in the app.
   return { title: n.title, body: 'Open Spectra to review it.' };
 }
 
@@ -107,12 +130,15 @@ export const useNotifications = create<NotificationsState>((set, get) => ({
   },
   push(n) {
     if (!n) return;
+    if (!n.id) n = { ...n, id: ++seq };
+    const { items, fresh } = addNotice(get().items, n);
     // The desktop shell decides: only while its window is not focused, rate limited.
-    if (get().desktop) {
+    if (fresh && get().desktop) {
       const d = desktopText(n);
       void bridge.notifyDesktop(d.title, d.body).catch(() => false);
     }
-    set({ items: [n, ...get().items].slice(0, MAX_NOTICES), unread: get().open ? 0 : Math.min(MAX_NOTICES, get().unread + 1) });
+    const { open, unread } = get();
+    set({ items, unread: open ? 0 : fresh ? Math.min(MAX_NOTICES, unread + 1) : unread });
   },
   setOpen: (open) => set(open ? { open, unread: 0 } : { open }),
   clear: () => set({ items: [], unread: 0 }),

@@ -130,7 +130,7 @@ Routine local work (save, stage, commit, branch, fetch, repeated identical check
 | Audit history | Implemented, local | Hash-linked journal, re-verified in the center. Digests only, no prompts or file names. Not externally anchored. A same-account attacker can rewrite it between restarts. Search is by category and severity filter in the live feed only |
 | Emergency stop | Implemented | Stop one run, a worktree or all agents. New dispatch is refused. Resume needs a native window. Detached descendants are not guaranteed to be dead |
 | Quarantine | Implemented | Slot holds after incidents, persistent across restarts. Investigation is in Threats and in Quarantine and Recovery |
-| Notifications | **Missing for security events** | The existing notifications cover finished runs and checks. Guardian incidents, held conversations and pending requests are not sent as notifications. They show in the center (with section badges), on the sidebar Guardian chip and in the sphere's emphasis |
+| Notifications | Implemented (#38) | Quarantines, held conversations, refused requests and unconfirmed stops raise in-app notices and, in the background, OS notifications. Repeats are grouped, self-caused and routine events stay quiet, notices open the relevant section, and history lasts for the launch. See [Security notices](GUARDIAN.md#security-notices) |
 | Enforcement and monitoring | Implemented within limits | Enforcement is native and keeps working with the center closed. Monitoring covers only processes Spectra starts, and the center says so |
 
 ## 9. Spatial integration (§9)
@@ -141,7 +141,7 @@ There is one small silver sphere. It reads the real `guardian_control` report an
 - Clicking it opens the security center's Overview (D).
 - It adds no particles, beams, orbits or second sphere, and it doesn't use the star budget.
 
-**Gap:** the sphere's attention state does not yet include the global emergency stop. It reflects worktree pauses, quarantines and held conversations.
+The sphere's attention state also covers Stop all agents (#38).
 
 ## 10. Subscription tiers and architecture (§11, §12)
 
@@ -204,10 +204,13 @@ Only Claude Code and Codex are supported. No paid service, external AI API or cl
 - `agents/talks.test.ts`: conversation summary.
 - `guardian/center.test.ts`: feed merge, filters and severity order.
 
+**Added with the security notices (#38):**
+- Rust: `a_held_message_is_journaled_for_the_audit_and_notices` and `the_repository_comes_from_the_subject`.
+- Vitest: `guardian/alerts.test.ts` (which events notify, quiet events, no resources in notices, grouping) and the sphere's stopped state.
+
 **Kept and still passing:** the existing enforcement tests, for example `quarantine_isolates_failed_sessions_and_invalidates_pending_requests`, `audit_detects_edits_truncation_and_missing_files_without_storing_subject`, `protected_configuration_and_symlink_aliases_survive_direct_writes`, `stop_invalidates_pending_approvals_and_old_resumes` and the Linux `offline_probe`.
 
 **§14 items without dedicated new tests:**
-- notification prioritization (the feature is missing);
 - subscription independence (there are no tiers in code);
 - automated accessibility;
 - performance;
@@ -279,9 +282,7 @@ All are in `docs/media/`:
 
 Each item lists its security implication and the work needed to resolve it.
 
-1. **Security notifications are missing** (§8).
-   - Implication: an incident while the developer is elsewhere is visible only on the sidebar chip and the sphere.
-   - Work: feed high and critical activity (incidents, held conversations, pending authorizations) into the existing notification store and OS notifier, with grouping by event and subject, and keep the history.
+1. **Security notifications** were added in #38. Their history lasts for the launch only; persistent history depends on #15.
 2. **Monitored CLI sessions are unsandboxed.**
    - Implication: an agent's tools can reach everything the OS account can.
    - Work: a validated sandbox for authenticated CLIs on each OS, and a network destination broker.
@@ -298,13 +299,12 @@ Each item lists its security implication and the work needed to resolve it.
    - Work: external anchoring or signing.
 7. **Teams and Enterprise governance** is not implemented: there are no central policies or organization audit.
 8. **Cross-platform verification is not done.** There is no hand check on Windows or macOS, and no real signed-in agents were used. CI covers Windows and macOS builds and startup only.
-9. **The sphere does not reflect the global emergency stop** (§9 gap above).
 
 ## 17. Pull requests and merge status
 
 The stack is based on `main`. Each PR targets the branch below it:
 
-#29 (language servers) → #30 (debugger) → #31 (child cleanup) → #32 → #33 → #34 → #35 → #36 → this report's PR
+#29 (language servers) → #30 (debugger) → #31 (child cleanup) → #32 → #33 → #34 → #35 → #36 → #37 (this report) → #38 (security notices)
 
 #36 also merges #14 (Observatory shell), which the security center needs.
 
@@ -315,6 +315,8 @@ The stack is based on `main`. Each PR targets the branch below it:
 | #34 | Silver sphere | Pass | Not requested | No |
 | #35 | Scoped agent conversations | Pass | Not requested | No |
 | #36 | Security center | Pass | Not requested | No |
+| #37 | This report | — | Not requested | No |
+| #38 | Security notices, `talk-held` journaling, sphere stop state | See the PR | Not requested | No |
 
 **Required before merging, per the brief:**
 1. An independent Codex review of each PR, with all actionable findings resolved.

@@ -26,6 +26,8 @@ pub struct Activity {
     /// Who it concerns: an agent session label, "You" or "Spectra".
     pub actor: String,
     pub resource: String,
+    /// The repository key (`r` and 16 hex digits) when the subject names one.
+    pub repo: Option<String>,
 }
 
 /// Category, severity and outcome for a journal event. Unknown events are
@@ -54,6 +56,7 @@ pub fn describe(event: &str) -> (&'static str, Severity, &'static str) {
         "talk-turn" => ("Communication", Info, "Message carried"),
         "talk-turn-refused" => ("Communication", Moderate, "Turn refused"),
         "talk-stopped" => ("Communication", Info, "Conversation stopped"),
+        "talk-held" => ("Incident", High, "Conversation held"),
         "blocked" => ("Policy violation", High, "Blocked"),
         "sharing-blocked" => ("Policy violation", High, "Blocked"),
         "hold-high" => ("Incident", High, "Worktree held"),
@@ -123,6 +126,12 @@ pub fn actor(event: &str, subject: &str) -> String {
         return format!("{label}-{s:02}");
     }
     if let Some(rest) = subject.strip_prefix("talk ") {
+        // "talk 3 from CX-01 in …": the sender of a held message.
+        if let Some((_, from)) = rest.split_once(" from ") {
+            if let Some(who) = from.split_whitespace().next() {
+                return who.to_owned();
+            }
+        }
         if let Some((_, to)) = rest.split_once("→ ") {
             return to.trim().to_owned();
         }
@@ -140,6 +149,16 @@ pub fn actor(event: &str, subject: &str) -> String {
         }
         _ => "Spectra".into(),
     }
+}
+
+/// The repository key a subject names, if any (see `RepoId::for_root`).
+pub fn repo(subject: &str) -> Option<String> {
+    subject
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .find(|t| {
+            t.len() == 17 && t.starts_with('r') && t[1..].bytes().all(|b| b.is_ascii_hexdigit())
+        })
+        .map(str::to_owned)
 }
 
 /// A short preview of what the event concerns; withheld when it looks sensitive.
@@ -177,6 +196,7 @@ impl Feed {
             outcome,
             actor: actor(event, subject),
             resource: resource(subject),
+            repo: repo(subject),
         });
     }
     /// Events newer than `after`, oldest first, at most `limit`.
@@ -200,12 +220,32 @@ mod tests {
         assert_eq!(describe("operation-denied").2, "Denied");
         assert_eq!(refine("policy-changed", "r1/release/2").2, "Holds released");
         assert_eq!(actor("policy-changed", "r1/release/2"), "You");
+        assert_eq!(
+            actor(
+                "talk-held",
+                "talk 3 from CX-01 in r0123456789abcdef: Bypass"
+            ),
+            "CX-01"
+        );
+        assert_eq!(describe("talk-held").1, Severity::High);
         assert_eq!(refine("policy-changed", "r1/monitored/1").1, Severity::High);
         assert_eq!(refine("policy-changed", "r1/other/1").2, "Changed");
         assert_eq!(
             describe("something-new"),
             ("Other", Severity::Info, "Recorded")
         );
+    }
+
+    #[test]
+    fn the_repository_comes_from_the_subject() {
+        let s = r#"Session { repo: "r9b30e32fe12d151e", provider: "codex", slot: 2 }"#;
+        assert_eq!(repo(s).as_deref(), Some("r9b30e32fe12d151e"));
+        assert_eq!(
+            repo("r9b30e32fe12d151e/release/1").as_deref(),
+            Some("r9b30e32fe12d151e")
+        );
+        assert_eq!(repo("all"), None);
+        assert_eq!(repo("rxyz0e32fe12d151e/x"), None);
     }
 
     #[test]

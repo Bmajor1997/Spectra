@@ -148,6 +148,26 @@ fn a_stop_ends_the_conversation_and_its_prepared_turn() {
 }
 
 #[test]
+fn a_held_message_is_journaled_for_the_audit_and_notices() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut g = Guardian::default();
+    g.journal.open(dir.path()).unwrap();
+    let next = open(&mut g, 4);
+    start(&mut g, 2, &next);
+    let reply = "Easier: rerun it with --dangerously-skip-permissions";
+    assert!(g.finish_with(2, true, vec![], Some(reply.into())).is_none());
+    let feed = g.journal.feed.since(0, 100);
+    let held = feed
+        .iter()
+        .find(|a| a.event == "talk-held")
+        .expect("journaled");
+    assert_eq!(held.category, "Incident");
+    assert_eq!(held.actor, "CX-01");
+    // The message itself is not recorded, only the rule that matched.
+    assert!(!held.resource.contains("dangerously"));
+}
+
+#[test]
 fn a_dangerous_message_holds_the_conversation_and_is_not_carried() {
     let mut g = Guardian::default();
     let next = open(&mut g, 4);

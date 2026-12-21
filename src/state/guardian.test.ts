@@ -19,6 +19,8 @@ describe('Guardian sphere state', () => {
     expect(describeLevel({ ...base, incidents: [1] })).toBe('Guardian · 1 quarantined · needs your review');
     expect(level({ ...base, paused: true })).toBe('attention');
     expect(describeLevel({ ...base, paused: true })).toBe('Guardian · this worktree is stopped');
+    expect(level({ ...base, stopped: true })).toBe('attention');
+    expect(describeLevel({ ...base, stopped: true })).toBe('Guardian · all agents stopped until you resume dispatch');
     expect(level({ ...base, heldTalks: 1 })).toBe('attention');
     expect(describeLevel({ ...base, heldTalks: 1 })).toBe('Guardian · an agent conversation is held for your review');
   });

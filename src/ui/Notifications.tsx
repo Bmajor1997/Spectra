@@ -1,5 +1,6 @@
 import { bridge } from '../bridge';
 import { useAgents } from '../state/agents';
+import { useCenter } from '../guardian/center';
 import { useDiagnostics } from '../state/diagnostics';
 import { useNotifications, type Notice } from '../state/notifications';
 import { useShell } from '../state/shell';
@@ -18,6 +19,10 @@ function show(n: Notice) {
     const shell = useShell.getState();
     if (surfaces(useSpectra.getState().prefs.operating).navigation && shell.workspace !== 'explorer') shell.go('explorer');
     useDiagnostics.getState().setPanel(true);
+  } else if (n.target.kind === 'guardian') {
+    // Workspace (set above) has navigation, so the Guardian page can show.
+    useCenter.getState().go(n.target.section);
+    useShell.getState().go('guardian');
   } else useAgents.getState().openSession(n.target.agent, n.target.slot);
 }
 
@@ -52,7 +57,7 @@ export function Notifications() {
             {bridge.canRunAgents && (
               <label
                 className="notices__desktop"
-                title="Show finished runs and checks as system notifications while Spectra is in the background"
+                title="Show finished runs, checks and Guardian incidents as system notifications while Spectra is in the background"
               >
                 <input type="checkbox" checked={desktop} onChange={(e) => setDesktop(e.target.checked)} /> Desktop
               </label>
@@ -67,18 +72,22 @@ export function Notifications() {
             </button>
           </header>
           {items.length === 0 ? (
-            <p className="notices__empty">Finished agent runs and checks appear here.</p>
+            <p className="notices__empty">Finished agent runs and checks, and Guardian incidents, appear here.</p>
           ) : (
             <ol className="notices__list">
               {items.map((n) => (
                 <li key={n.id} className={`notice notice--${n.tone}`}>
                   <span className="notice__dot" aria-hidden="true" />
                   <div className="notice__text">
-                    <strong>{n.title}</strong>
+                    <strong>
+                      {n.title}
+                      {(n.count ?? 1) > 1 && <span className="muted"> · {n.count} times</span>}
+                    </strong>
                     {n.detail && <span className="muted">{n.detail}</span>}
                   </div>
                   <time className="muted">{time(n.at)}</time>
-                  {n.repoId === repoId ? (
+                  {/* Guardian notices that name no repository open the security center for the open one. */}
+                  {n.repoId === repoId || (n.target.kind === 'guardian' && !n.repoId) ? (
                     <button className="btn btn--ghost" onClick={() => show(n)}>
                       Show
                     </button>
