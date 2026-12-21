@@ -309,6 +309,11 @@ function onMessage(session: number, m: Message) {
       break;
     case 'terminated':
       set({ status: 'ended', frames: [], scopes: [], frame: undefined });
+      // debugpy's adapter waits for the client to disconnect: end the session so
+      // the repository can be debugged again.
+      void request(session, 'disconnect', {}, 3000)
+        .catch(() => {})
+        .then(() => invoke('debug_stop', { repoId: s.repoId, session }).catch(() => {}));
       break;
   }
 }
