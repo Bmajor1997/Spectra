@@ -85,7 +85,10 @@ function locate(uri: monaco.Uri): { repoId: string; path: string } | null {
 interface Context {
   libs: monaco.IDisposable[];
   text: string;
+  /** When the text was last read from disk. */
   at: number;
+  /** When a loaded file last needed it (least recently used leaves first). */
+  used: number;
 }
 
 let contextRepo: string | null = null;
@@ -96,6 +99,22 @@ const attached = (uri: string) => monaco.editor.getEditors().some((e) => e.getMo
 function dropContext(uri: string): void {
   context.get(uri)?.libs.forEach((l) => l.dispose());
   context.delete(uri);
+}
+
+/** Make room for one more file by dropping the least recently used ones. */
+function evict(): void {
+  const byUse = [...context.entries()].sort((a, b) => a[1].used - b[1].used);
+  for (const [uri] of byUse) {
+    if (context.size < MAX_FILES) return;
+    dropContext(uri);
+  }
+}
+
+function addLibs(uri: string, text: string, at: number): void {
+  if (!context.has(uri)) evict();
+  dropContext(uri);
+  const libs = [ts.typescriptDefaults.addExtraLib(text, uri), ts.javascriptDefaults.addExtraLib(text, uri)];
+  context.set(uri, { libs, text, at, used: Date.now() });
 }
 
 function switchRepo(repoId: string): void {
@@ -114,20 +133,35 @@ function switchRepo(repoId: string): void {
 
 /**
  * Before an editor opens a file: the file becomes an editor model, so remove
- * its read-only context copy and any model left from a definition preview,
- * which may hold older text than the editor is about to show.
+ * its read-only context copy and any model left from a definition preview.
+ * Only one Spectra editor shows a file, so a model already at this URI can only
+ * belong to a preview (peek) and may hold older text or another language.
  */
 export function releaseForEditor(repoId: string, path: string): void {
   const uri = modelPath(repoId, path);
   dropContext(uri);
-  const stale = monaco.editor.getModel(monaco.Uri.parse(uri));
-  if (stale && !attached(uri)) stale.dispose();
+  monaco.editor.getModel(monaco.Uri.parse(uri))?.dispose();
+}
+
+/**
+ * After an editor closes a file, keep its last text visible to the language
+ * service, so other open files that import it still resolve it.
+ */
+export function retainAfterEditor(repoId: string, path: string, text: string): void {
+  if (!isScript(path) || contextRepo !== repoId || text.length > MAX_BYTES) return;
+  const uri = modelPath(repoId, path);
+  // The editor disposes its model as it unmounts; add the copy after that.
+  window.setTimeout(() => {
+    if (contextRepo !== repoId || attached(uri) || monaco.editor.getModel(monaco.Uri.parse(uri))) return;
+    addLibs(uri, text, 0); // Read from disk again the next time it is needed.
+  }, 0);
 }
 
 /**
  * Give the language service the files a script imports, up to MAX_DEPTH
- * levels and MAX_FILES files, read as they are on disk. Files open in an
- * editor are already visible to it, unsaved edits included.
+ * levels and MAX_FILES files (least recently used leave first), read as they
+ * are on disk and re-read when older than FRESH_MS. Files open in an editor are
+ * already visible to it, unsaved edits included.
  */
 export async function loadContext(repoId: string, path: string, text: string): Promise<void> {
   if (!isScript(path)) return;
@@ -140,6 +174,7 @@ export async function loadContext(repoId: string, path: string, text: string): P
     const next: { path: string; text: string }[] = [];
     for (const from of frontier) {
       for (const spec of importSpecifiers(from.text)) {
+        if (seen.size > MAX_FILES) return;
         const target = resolveImport(from.path, spec, (p) => known.has(p));
         if (!target || seen.has(target)) continue;
         seen.add(target);
@@ -156,17 +191,19 @@ async function addContext(repoId: string, path: string): Promise<string | null> 
   const uri = modelPath(repoId, path);
   if (attached(uri)) return monaco.editor.getModel(monaco.Uri.parse(uri))?.getValue() ?? null;
   const have = context.get(uri);
+  if (have) have.used = Date.now();
   if (have && Date.now() - have.at < FRESH_MS) return have.text;
-  if (!have && context.size >= MAX_FILES) return null;
   const file = await bridge.readSource(repoId, path).catch(() => null);
+  // Repository switched, or the file opened in an editor, while it was read.
+  if (contextRepo !== repoId || attached(uri)) return null;
   if (!file || file.binary || file.truncated || file.text.length > MAX_BYTES) return null;
-  if (have && have.text === file.text) {
-    have.at = Date.now();
-    return have.text;
+  const current = context.get(uri);
+  if (current && current.text === file.text) {
+    current.at = Date.now();
+    return current.text;
   }
-  if (attached(uri)) return null; // Opened while it was being read.
-  releaseForEditor(repoId, path); // Also drops a preview model holding the older text.
-  const libs = [ts.typescriptDefaults.addExtraLib(file.text, uri), ts.javascriptDefaults.addExtraLib(file.text, uri)];
-  context.set(uri, { libs, text: file.text, at: Date.now() });
+  // A preview (peek) model would shadow the new text: drop it first.
+  monaco.editor.getModel(monaco.Uri.parse(uri))?.dispose();
+  addLibs(uri, file.text, Date.now());
   return file.text;
 }

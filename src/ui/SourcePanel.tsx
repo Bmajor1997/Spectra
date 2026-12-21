@@ -13,7 +13,7 @@ import { useDiagnostics } from '../state/diagnostics';
 import { clearDraft, draftKey, getDraft, keepDraft } from '../state/drafts';
 import { useSpectra } from '../state/store';
 import { palette } from '../theme';
-import { loadContext, modelPath, releaseForEditor, setupLanguages } from './languageService';
+import { loadContext, modelPath, releaseForEditor, retainAfterEditor, setupLanguages } from './languageService';
 
 // Bundle Monaco locally: no CDN loading (CSP: script-src 'self').
 (self as unknown as { MonacoEnvironment: monaco.Environment }).MonacoEnvironment = {
@@ -65,6 +65,30 @@ function languageFor(path: string): string {
   if (base === 'dockerfile') return 'dockerfile';
   const ext = base.includes('.') ? base.split('.').pop()! : '';
   return LANG[ext] ?? 'plaintext';
+}
+
+/**
+ * Keep the language service's view of a file's imports current: load them at
+ * mount, again shortly after edits (new imports) and every 30 s (files changed
+ * on disk); when the editor closes, keep its last text for files importing it.
+ */
+function watchContext(editor: monaco.editor.IStandaloneCodeEditor, repoId: string, path: string) {
+  let text = editor.getValue();
+  let edit = 0;
+  const load = () => void loadContext(repoId, path, text);
+  load();
+  const changes = editor.onDidChangeModelContent(() => {
+    text = editor.getValue();
+    window.clearTimeout(edit);
+    edit = window.setTimeout(load, 800);
+  });
+  const tick = window.setInterval(load, 30_000);
+  editor.onDidDispose(() => {
+    changes.dispose();
+    window.clearTimeout(edit);
+    window.clearInterval(tick);
+    retainAfterEditor(repoId, path, text);
+  });
 }
 
 const EDITOR_OPTIONS = {
@@ -278,7 +302,7 @@ function SourceEditor({ path, initial, onClose, onKeep }: { path: string; initia
       if (editorRef.current === editor) editorRef.current = null;
     });
     applyReveal();
-    if (repoId) void loadContext(repoId, path, editor.getValue());
+    if (repoId) watchContext(editor, repoId, path);
     editor.addCommand(m.KeyMod.CtrlCmd | m.KeyCode.KeyS, () => {
       const cur = state.current;
       if (cur.dirty && !cur.saving) void saveRef.current(cur.base.version);
