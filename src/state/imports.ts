@@ -13,7 +13,16 @@ export function importSpecifiers(text: string): string[] {
   return out;
 }
 
-const EXTS = ['.ts', '.tsx', '.d.ts', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
+/** Extensions tried for a specifier without one: TypeScript sources (file, then folder index) before JavaScript. */
+const TS_EXTS = ['.ts', '.tsx', '.d.ts'];
+const JS_EXTS = ['.js', '.jsx'];
+/** What TypeScript reads for a specifier written with an emitted extension, in its order. */
+const SUBSTITUTES: Record<string, string[]> = {
+  '.js': ['.ts', '.tsx', '.d.ts', '.js', '.jsx'],
+  '.jsx': ['.tsx', '.ts', '.d.ts', '.jsx', '.js'],
+  '.mjs': ['.mts', '.d.mts', '.mjs'],
+  '.cjs': ['.cts', '.d.cts', '.cjs'],
+};
 
 /** True for files the TypeScript language service can read. */
 export function isScript(path: string): boolean {
@@ -34,19 +43,17 @@ function normalize(parts: string[]): string | null {
 
 /**
  * Resolve a relative specifier from a repository file to a known script path,
- * the way TypeScript's Node resolution would: exact file, `.js` written for a
- * `.ts` source, an added extension, or a folder's index file.
+ * the way the editor's TypeScript service (Node resolution) would: an emitted extension (`.js`,
+ * `.mjs`, …) is read as its source first (`.ts`, `.mts`, …), otherwise the
+ * exact file, an added extension, or a folder's index file.
  */
 export function resolveImport(from: string, spec: string, has: (path: string) => boolean): string | null {
   const dir = from.split('/').slice(0, -1);
   const target = normalize([...dir, ...spec.split('/')]);
   if (!target) return null;
-  const stem = target.replace(/\.(?:[cm]?js|jsx)$/, '');
-  const candidates = [
-    target,
-    ...(stem !== target ? EXTS.map((e) => stem + e) : []),
-    ...EXTS.map((e) => target + e),
-    ...EXTS.map((e) => `${target}/index${e}`),
-  ];
+  const ext = /\.(?:[cm]?js|jsx)$/.exec(target)?.[0];
+  const candidates = ext
+    ? SUBSTITUTES[ext].map((e) => target.slice(0, -ext.length) + e)
+    : [target, ...[TS_EXTS, JS_EXTS].flatMap((exts) => [...exts.map((e) => target + e), ...exts.map((e) => `${target}/index${e}`)])];
   return candidates.find((c) => isScript(c) && has(c)) ?? null;
 }
