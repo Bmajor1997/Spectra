@@ -3,8 +3,9 @@
 //! The webview cannot choose what is watched: it names a repository it opened,
 //! and the root comes from the registry. Changes are reported as
 //! repository-relative paths after a short quiet period, so the webview can
-//! rescan once per burst. Excluded folders (dependencies, build output) and
-//! Git internals other than HEAD, the index and refs are ignored.
+//! rescan once per burst. Changes neither the scene nor Git status can show
+//! (ignored or excluded paths Git ignores too, and untracked) and Git internals
+//! other than HEAD, the index and refs are dropped.
 use crate::{registry::RepoId, root_of, AppState, CommandError};
 use notify::event::{CreateKind, ModifyKind};
 use notify::{EventKind, RecursiveMode, Watcher};
@@ -174,7 +175,8 @@ fn run(
 ) {
     let mut paths = BTreeSet::new();
     let mut git = false;
-    // Ignored files (logs, caches, build output) are not indexed: no rescan.
+    // Ignored files (logs, caches, build output) are not indexed: no rescan, unless
+    // Git status can still show them.
     let mut ignores = spectra_core::ignored::IgnoreCache::new(&root);
     // Tracked files that match ignore rules or sit in a default-excluded folder still
     // count; read when first needed and again after Git or the rules change.
@@ -212,6 +214,7 @@ fn run(
                                 tracked_hidden = None;
                                 paths.insert(p);
                             } else if !ignores.ignored(&p)
+                                || ignores.git_visible(&p)
                                 || tracked_hidden
                                     .get_or_insert_with(|| spectra_core::git::tracked_hidden(&root))
                                     .contains(&p)
@@ -220,9 +223,10 @@ fn run(
                             }
                         }
                         Some(Change::Excluded(p)) => {
-                            if tracked_hidden
-                                .get_or_insert_with(|| spectra_core::git::tracked_hidden(&root))
-                                .contains(&p)
+                            if ignores.git_visible(&p)
+                                || tracked_hidden
+                                    .get_or_insert_with(|| spectra_core::git::tracked_hidden(&root))
+                                    .contains(&p)
                             {
                                 paths.insert(p);
                             }
