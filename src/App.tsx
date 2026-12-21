@@ -121,6 +121,11 @@ export default function App() {
     else if (communication && !consoleOpen) setConsole(true);
     wasOpen.current = consoleOpen;
   }, [communication, consoleOpen, setConsole]);
+  // Lines that arrived while a page or the layout hid the console stay unread until it shows again.
+  useEffect(() => {
+    const agents = useAgents.getState();
+    if (agents.shown()) agents.selectSession(agents.agent, agents.slot);
+  }, [workspace, consoleOpen, operating]);
   useEffect(() => {
     void bridge.setCompactWindow(operating === 'compact', alwaysOnTop).catch(() => {});
   }, [operating, alwaysOnTop]);

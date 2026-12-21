@@ -7,6 +7,8 @@ import { AGENT_NAME, Conversation } from '../agents/conversation';
 import type { Actor } from '../scene/activity';
 import { useDiagnostics } from './diagnostics';
 import { useSpectra } from './store';
+import { isPage, useShell } from './shell';
+import { surfaces } from '../ui/operating';
 
 /** A comet in flight toward a star. Consumed by render/Comets.tsx. */
 export interface Comet {
@@ -29,6 +31,10 @@ interface AgentsState {
   drafts: Map<string, string>;
   unread: Set<string>;
   selectSession(agent: AgentKind, slot: number): void;
+  /** The console is on screen: open, shown by the layout and not covered by a workspace page. */
+  shown(): boolean;
+  /** Select a session and show its transcript (leaving a workspace page for Communication). */
+  openSession(agent: AgentKind, slot: number): void;
   key(): string;
   /** Bumped when the draft is prefilled, so the composer can refocus. */
   draftSeq: number;
@@ -58,6 +64,16 @@ export const useAgents = create<AgentsState>((set, get) => ({
   drafts: new Map(),
   unread: new Set(),
   key: () => address(useSpectra.getState().repoId ?? '', get().agent, get().slot),
+  shown() {
+    const surf = surfaces(useSpectra.getState().prefs.operating);
+    return get().consoleOpen && surf.overlays && !(surf.navigation && isPage(useShell.getState().workspace));
+  },
+  openSession(agent, slot) {
+    // From a workspace page (Mission Control), go where the transcript is visible.
+    if (isPage(useShell.getState().workspace)) useShell.getState().go('communication');
+    get().selectSession(agent, slot);
+    get().setConsole(true);
+  },
   selectSession(agent, slot) {
     const unread = new Set(get().unread);
     unread.delete(address(useSpectra.getState().repoId ?? '', agent, slot));
@@ -135,7 +151,7 @@ export const useAgents = create<AgentsState>((set, get) => ({
   ingest(e) {
     if (!e.slot) return;
     const key = address(e.repoId, e.event.agent, e.slot);
-    if (!get().consoleOpen || get().key() !== key) set({ unread: new Set(get().unread).add(key) });
+    if (!get().shown() || get().key() !== key) set({ unread: new Set(get().unread).add(key) });
     const conversation = get().conversation(key);
     const effects = conversation.apply(e);
     if (
@@ -179,7 +195,7 @@ export const useAgents = create<AgentsState>((set, get) => ({
   ended(e) {
     if (!e.slot) return;
     const key = address(e.repoId, e.agent, e.slot);
-    if (!get().consoleOpen || get().key() !== key) set({ unread: new Set(get().unread).add(key) });
+    if (!get().shown() || get().key() !== key) set({ unread: new Set(get().unread).add(key) });
     get().conversation(key).end(e, e.stopped === true);
     set((s) => ({ version: s.version + 1 }));
   },

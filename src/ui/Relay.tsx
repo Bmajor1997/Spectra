@@ -221,7 +221,7 @@ function RecordCard({ record: a, show }: { record: Assignment; show: (s: string)
         </>
       )}
       {a.run !== undefined && (
-        <button className="btn" onClick={() => store.selectSession(a.target, a.destination)}>
+        <button className="btn" onClick={() => store.openSession(a.target, a.destination)}>
           Open recipient
         </button>
       )}
@@ -246,7 +246,7 @@ export function MissionControl({ repo, show, withGuardian = true }: { repo: stri
           {latest.run !== undefined && (
             <button
               className="btn"
-              onClick={() => useAgents.getState().selectSession(latest.target, latest.destination)}
+              onClick={() => useAgents.getState().openSession(latest.target, latest.destination)}
             >
               Open {participant(latest.target, latest.destination)}
             </button>

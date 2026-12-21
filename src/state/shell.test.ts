@@ -58,3 +58,25 @@ describe('Guardian status label', () => {
     expect(guardianStatus(null, true, 'Guardian unavailable').label).toBe('Status unknown');
   });
 });
+
+describe('agent console visibility', () => {
+  it('counts the console as shown only when no page or minimal layout hides it', async () => {
+    const { useAgents } = await import('./agents');
+    const { useShell } = await import('./shell');
+    const { useSpectra } = await import('./store');
+    const layout = (operating: 'workspace' | 'ambient') => useSpectra.setState({ prefs: { ...useSpectra.getState().prefs, operating } });
+    useAgents.setState({ consoleOpen: true });
+    layout('workspace');
+    useShell.setState({ workspace: 'explorer' });
+    expect(useAgents.getState().shown()).toBe(true);
+    useShell.setState({ workspace: 'guardian' });
+    expect(useAgents.getState().shown()).toBe(false);
+    useShell.setState({ workspace: 'communication' });
+    expect(useAgents.getState().shown()).toBe(true);
+    layout('ambient');
+    expect(useAgents.getState().shown()).toBe(false);
+    useAgents.setState({ consoleOpen: false });
+    layout('workspace');
+    expect(useAgents.getState().shown()).toBe(false);
+  });
+});
