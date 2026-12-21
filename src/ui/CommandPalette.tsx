@@ -4,7 +4,7 @@ import { search } from '../scene/search';
 import { useAgents } from '../state/agents';
 import { useDiagnostics } from '../state/diagnostics';
 import { useSpectra } from '../state/store';
-import { OPERATING } from './operating';
+import { OPERATING, surfaces } from './operating';
 import { rank, type Command } from './palette';
 
 const STAR_MODES = [
@@ -21,8 +21,10 @@ function useCommands(query: string, openFile: (index: number) => void): Command[
   return useMemo(() => {
     const s = useSpectra.getState;
     const out: Command[] = [];
+    // Ambient and Compact hide the agent console, Problems and source panels: commands that only
+    // act there are left out, and files are shown in space instead of opened in a hidden editor.
+    const surf = surfaces(prefs.operating);
     if (model) {
-      const target = selected !== null ? model.nodes[selected] : model.nodes[0];
       out.push(
         { id: 'overview', group: 'Navigate', title: 'Overview of the repository', keys: 'Home', run: () => s().overview() },
         { id: 'back', group: 'Navigate', title: 'Back', keys: 'Alt+←', run: () => s().back() },
@@ -70,6 +72,11 @@ function useCommands(query: string, openFile: (index: number) => void): Command[
             run: () => s().setPrefs({ operating: o.id }),
           }),
         ),
+      );
+    }
+    if (model && surf.overlays) {
+      const target = selected !== null ? model.nodes[selected] : model.nodes[0];
+      out.push(
         { id: 'console', group: 'Agents', title: 'Open agent console', run: () => useAgents.getState().setConsole(true) },
         ...(['claude-code', 'codex'] as const).map(
           (a): Command => ({
@@ -104,7 +111,12 @@ function useCommands(query: string, openFile: (index: number) => void): Command[
       const files = search(model.nodes, query, 8).map((h): Command => {
         const n = model.nodes[h.index];
         return n.kind === 'file'
-          ? { id: `file-${n.id}`, group: 'File', title: n.path, run: () => (s().focusNode(h.index), openFile(h.index)) }
+          ? {
+              id: `file-${n.id}`,
+              group: 'File',
+              title: n.path,
+              run: () => (s().focusNode(h.index), surf.source && openFile(h.index)),
+            }
           : { id: `dir-${n.id}`, group: 'Folder', title: n.path, run: () => s().focusNode(h.index) };
       });
       return [...files, ...out];
@@ -153,7 +165,11 @@ export function CommandPalette({ onClose, openFile }: { onClose: () => void; ope
         className="palette"
         role="dialog"
         aria-label="Command palette"
-        onMouseDown={(e) => e.stopPropagation()}
+        onMouseDown={(e) => {
+          e.stopPropagation();
+          // Keep focus in the input so Escape and the arrow keys keep working after a click.
+          if (e.target !== input.current) e.preventDefault();
+        }}
         onKeyDown={(e) => {
           if (e.key === 'Escape') {
             e.preventDefault();

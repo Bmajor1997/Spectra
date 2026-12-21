@@ -147,7 +147,8 @@ export default function App() {
   const [palette, setPalette] = useState(false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!isPaletteShortcut(e)) return;
+      // Without an open repository there is nothing to run (and it must not open later on its own).
+      if (!isPaletteShortcut(e) || !st().model) return;
       if (!e.shiftKey && (e.target as HTMLElement)?.closest?.('.monaco-editor')) return;
       e.preventDefault();
       e.stopPropagation();
@@ -155,7 +156,10 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, []);
+  }, [st]);
+  useEffect(() => {
+    if (!model) setPalette(false);
+  }, [model]);
 
   // Global keyboard navigation.
   useEffect(() => {
