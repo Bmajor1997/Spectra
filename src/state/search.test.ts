@@ -26,6 +26,12 @@ describe('search within files', () => {
     expect(findInText('anything', '', false)).toEqual([]);
   });
 
+  it('reports columns in the original text when lowercasing changes length', () => {
+    expect(findInText('İ needle', 'NEEDLE', false)).toMatchObject([{ line: 1, column: 3 }]);
+    expect(findInText('İİ x İ', 'i̇ x', false)).toMatchObject([{ column: 2 }]);
+    expect(findInText('😀 Ab ab', 'ab', false).map((m) => m.column)).toEqual([4, 7]);
+  });
+
   it('caps matches per call', () => {
     expect(findInText('x'.repeat(50), 'x', false, 7)).toHaveLength(7);
   });
