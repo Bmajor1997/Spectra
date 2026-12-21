@@ -30,7 +30,7 @@ use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 pub const TTL: Duration = Duration::from_secs(120);
 /// Answers sooner than this after the window opens are refused.
 const SETTLE: Duration = Duration::from_millis(400);
-const PREFIX: &str = "guardian-";
+pub const PREFIX: &str = "guardian-";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
