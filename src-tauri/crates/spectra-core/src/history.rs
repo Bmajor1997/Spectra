@@ -18,6 +18,14 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
+
+/// Saves and deletes run one at a time: each save reads, changes and rewrites
+/// the repository's file, and a delete must not be undone by a save already
+/// in progress.
+static WRITES: Mutex<()> = Mutex::new(());
+static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// Most entries kept per conversation (the console keeps the same number).
 pub const MAX_ENTRIES: usize = 600;
@@ -108,6 +116,26 @@ pub fn sanitize(records: Vec<Record>) -> Vec<Record> {
     out
 }
 
+fn encoded_len(all: &Conversations) -> Result<u64, String> {
+    serde_json::to_vec(all)
+        .map(|j| j.len() as u64)
+        .map_err(|_| "Cannot encode history".into())
+}
+
+/// Remove the least recently active conversation other than `keep`.
+fn drop_oldest(all: &mut Conversations, keep: &str) {
+    if let Some(k) = all
+        .iter()
+        .filter(|(k, _)| k.as_str() != keep)
+        .min_by_key(|(_, v)| v.last().map_or(0, |r| r.at))
+        .map(|(k, _)| k.clone())
+    {
+        all.remove(&k);
+    } else {
+        all.clear();
+    }
+}
+
 pub struct Store {
     dir: PathBuf,
 }
@@ -124,7 +152,9 @@ impl Store {
         Ok(self.dir.join(format!("{repo}.json")))
     }
 
-    /// Every saved conversation of a repository (empty when none, or unreadable).
+    /// Every saved conversation of a repository (empty when there is no file).
+    /// A file that is not valid JSON is an error, so it is never overwritten
+    /// by a save; single records that do not parse are skipped.
     pub fn load(&self, repo: &str) -> Result<Conversations, String> {
         let file = self.file(repo)?;
         let Ok(meta) = fs::symlink_metadata(&file) else {
@@ -134,12 +164,20 @@ impl Store {
             return Err("Saved history is not a regular file or is too large".into());
         }
         let bytes = fs::read(&file).map_err(|_| "Cannot read saved history")?;
-        let stored: Conversations = serde_json::from_slice(&bytes).unwrap_or_default();
+        let stored: BTreeMap<String, Vec<serde_json::Value>> = serde_json::from_slice(&bytes)
+            .map_err(|_| "Saved history cannot be read. Delete it to start saving again.")?;
         // Re-validate on the way out: the file is outside the app's control.
         Ok(stored
             .into_iter()
             .filter(|(k, _)| valid_key(repo, k))
-            .map(|(k, v)| (k, sanitize(v)))
+            .map(|(k, v)| {
+                let records = v
+                    .into_iter()
+                    .filter_map(|r| serde_json::from_value::<Record>(r).ok())
+                    .collect();
+                (k, sanitize(records))
+            })
+            .filter(|(_, v): &(String, Vec<Record>)| !v.is_empty())
             .collect())
     }
 
@@ -148,6 +186,7 @@ impl Store {
         if !valid_key(repo, key) {
             return Err("Unknown conversation".into());
         }
+        let _one_at_a_time = WRITES.lock().map_err(|_| "Saved history is busy")?;
         let mut all = self.load(repo)?;
         let records = sanitize(records);
         if records.is_empty() {
@@ -155,14 +194,17 @@ impl Store {
         } else {
             all.insert(key.to_owned(), records);
         }
-        if all.len() > MAX_CONVERSATIONS {
-            let mut by_age: Vec<(u64, String)> = all
-                .iter()
-                .map(|(k, v)| (v.last().map_or(0, |r| r.at), k.clone()))
-                .collect();
-            by_age.sort();
-            for (_, k) in by_age.into_iter().take(all.len() - MAX_CONVERSATIONS) {
-                all.remove(&k);
+        // Least recent conversations leave first, by count and then by size.
+        while all.len() > MAX_CONVERSATIONS {
+            drop_oldest(&mut all, key);
+        }
+        while encoded_len(&all)? > MAX_FILE_BYTES {
+            if all.len() > 1 {
+                drop_oldest(&mut all, key);
+            } else if let Some(only) = all.values_mut().next().filter(|v| v.len() > 1) {
+                only.drain(..only.len() / 2);
+            } else {
+                return Err("Saved history entry is too large".into());
             }
         }
         self.write(repo, &all)
@@ -170,6 +212,11 @@ impl Store {
 
     /// Delete every saved conversation of a repository.
     pub fn clear(&self, repo: &str) -> Result<(), String> {
+        let _one_at_a_time = WRITES.lock().map_err(|_| "Saved history is busy")?;
+        self.remove(repo)
+    }
+
+    fn remove(&self, repo: &str) -> Result<(), String> {
         let file = self.file(repo)?;
         match fs::remove_file(&file) {
             Ok(()) => Ok(()),
@@ -181,7 +228,7 @@ impl Store {
     fn write(&self, repo: &str, all: &Conversations) -> Result<(), String> {
         let file = self.file(repo)?;
         if all.is_empty() {
-            return self.clear(repo);
+            return self.remove(repo);
         }
         fs::create_dir_all(&self.dir).map_err(|_| "Cannot create history folder")?;
         if fs::symlink_metadata(&self.dir).map_or(true, |m| m.file_type().is_symlink()) {
@@ -191,8 +238,12 @@ impl Store {
         if json.len() as u64 > MAX_FILE_BYTES {
             return Err("Saved history is full. Clear it to keep saving.".into());
         }
-        let tmp = self.dir.join(format!("{repo}.json.tmp"));
-        let _ = fs::remove_file(&tmp);
+        // A name of its own per write, so concurrent processes never share one.
+        let tmp = self.dir.join(format!(
+            "{repo}.json.{}.{}.tmp",
+            std::process::id(),
+            TMP_SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
         let mut options = fs::OpenOptions::new();
         options.write(true).create_new(true);
         #[cfg(unix)]
@@ -207,7 +258,10 @@ impl Store {
             .and_then(|_| out.sync_all())
             .map_err(|_| "Cannot write saved history")?;
         drop(out);
-        fs::rename(&tmp, &file).map_err(|_| "Cannot write saved history".into())
+        fs::rename(&tmp, &file).map_err(|_| {
+            let _ = fs::remove_file(&tmp);
+            "Cannot write saved history".into()
+        })
     }
 
     pub fn dir(&self) -> &Path {
@@ -342,5 +396,93 @@ mod tests {
         std::os::unix::fs::symlink(&outside, dir.join(format!("{REPO}.json"))).unwrap();
         let store = Store::new(dir);
         assert!(store.load(REPO).is_err());
+    }
+
+    #[test]
+    fn unreadable_file_is_never_overwritten_and_bad_records_are_skipped() {
+        let d = tempfile::tempdir().unwrap();
+        let store = Store::new(d.path().to_path_buf());
+        let file = d.path().join(format!("{REPO}.json"));
+        fs::write(&file, b"{ not json").unwrap();
+        assert!(store.load(REPO).is_err());
+        assert!(store
+            .save(
+                REPO,
+                &format!("{REPO}/CL-01"),
+                vec![rec(1, "claude-code", "message", "hi")]
+            )
+            .is_err());
+        assert_eq!(fs::read(&file).unwrap(), b"{ not json");
+        fs::write(
+            &file,
+            format!(
+                r#"{{"{REPO}/human":[{{"at":-1,"speaker":"human","kind":"prompt","text":"bad"}},{{"at":2,"speaker":"human","kind":"prompt","text":"good"}}]}}"#
+            ),
+        )
+        .unwrap();
+        let loaded = store.load(REPO).unwrap();
+        assert_eq!(loaded[&format!("{REPO}/human")].len(), 1);
+        assert_eq!(loaded[&format!("{REPO}/human")][0].text, "good");
+    }
+
+    #[test]
+    fn oversized_history_drops_the_oldest_conversations_instead_of_failing() {
+        let d = tempfile::tempdir().unwrap();
+        let store = Store::new(d.path().to_path_buf());
+        let long = "x".repeat(MAX_TEXT - 10);
+        let big = |at: u64| {
+            (0..600)
+                .map(|i| rec(at + i, "codex", "message", &long))
+                .collect::<Vec<_>>()
+        };
+        for slot in 1..=5u64 {
+            store
+                .save(REPO, &format!("{REPO}/CX-0{slot}"), big(slot * 1000))
+                .unwrap();
+        }
+        let loaded = store.load(REPO).unwrap();
+        assert!(loaded.contains_key(&format!("{REPO}/CX-05")));
+        assert!(!loaded.contains_key(&format!("{REPO}/CX-01")));
+        assert!(
+            fs::metadata(d.path().join(format!("{REPO}.json")))
+                .unwrap()
+                .len()
+                <= MAX_FILE_BYTES
+        );
+    }
+
+    #[test]
+    fn concurrent_saves_keep_every_conversation() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().to_path_buf();
+        let threads: Vec<_> = (1..=8u64)
+            .map(|slot| {
+                let dir = dir.clone();
+                std::thread::spawn(move || {
+                    Store::new(dir)
+                        .save(
+                            REPO,
+                            &format!("{REPO}/CL-0{slot}"),
+                            vec![rec(slot, "claude-code", "message", "m")],
+                        )
+                        .unwrap();
+                })
+            })
+            .collect();
+        for t in threads {
+            t.join().unwrap();
+        }
+        assert_eq!(Store::new(dir.clone()).load(REPO).unwrap().len(), 8);
+        let leftovers = fs::read_dir(&dir)
+            .unwrap()
+            .filter(|e| {
+                e.as_ref()
+                    .unwrap()
+                    .path()
+                    .extension()
+                    .is_some_and(|x| x == "tmp")
+            })
+            .count();
+        assert_eq!(leftovers, 0);
     }
 }
