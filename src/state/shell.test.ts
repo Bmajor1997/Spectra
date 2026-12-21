@@ -1,0 +1,82 @@
+import { describe, expect, it } from 'vitest';
+import { PLANNED, WORKSPACES, isPage, parseShell } from './shell';
+import { guardianStatus, type GuardianReport } from './guardian';
+
+describe('shell navigation', () => {
+  it('restores only known workspaces and falls back to Live Explorer', () => {
+    expect(parseShell(JSON.stringify({ workspace: 'guardian', collapsed: true }))).toEqual({ workspace: 'guardian', collapsed: true });
+    expect(parseShell(JSON.stringify({ workspace: 'teams', collapsed: 'yes' }))).toEqual({ workspace: 'explorer', collapsed: false });
+    expect(parseShell('not json')).toEqual({ workspace: 'explorer', collapsed: false });
+    expect(parseShell(null)).toEqual({ workspace: 'explorer', collapsed: false });
+  });
+
+  it('draws pages over Live Explorer; Communication reuses its stage', () => {
+    expect(WORKSPACES.filter((w) => !isPage(w))).toEqual(['explorer', 'communication']);
+    // Planned workspaces are never presented as working ones.
+    expect([...PLANNED].every((w) => isPage(w))).toBe(true);
+  });
+});
+
+const report = (r: Partial<GuardianReport> = {}): GuardianReport => ({
+  epoch: 1,
+  paused: false,
+  monitored: false,
+  capacity: 1,
+  relayUsed: 0,
+  active: [],
+  incidents: [],
+  audit: [],
+  ...r,
+});
+
+describe('Guardian status label', () => {
+  it('never calls monitored (unsandboxed) launches protected', () => {
+    const s = guardianStatus(report({ monitored: true }), true, null, true);
+    expect(s.label).toBe('Monitoring only');
+    expect(s.tone).toBe('warning');
+    expect(s.detail).toMatch(/unsandboxed/);
+  });
+
+  it('reports quarantine before anything else, then pause', () => {
+    const incident: GuardianReport['incidents'][number] = [{ provider: 'codex', slot: 1 }, 'sensitive prompt'];
+    expect(guardianStatus(report({ monitored: true, paused: true, incidents: [incident] }), true).tone).toBe('error');
+    expect(guardianStatus(report({ paused: true }), true).label).toBe('Worktree paused');
+  });
+
+  it('says when the state is unknown or unavailable instead of guessing', () => {
+    expect(guardianStatus(null, true).label).toBe('Checking');
+    expect(guardianStatus(report(), false).label).toBe('Unavailable');
+    expect(guardianStatus(report(), true, null, true)).toMatchObject({ label: 'Offline profile', tone: 'ok' });
+    // Off Linux there is no OS boundary: managed launches are refused, never shown as protected.
+    expect(guardianStatus(report(), true, null, false)).toMatchObject({ label: 'Offline profile unavailable', tone: 'warning' });
+  });
+
+  it('shows a failed read as an error, never as the last known state', () => {
+    const s = guardianStatus(report(), true, 'Guardian unavailable');
+    expect(s).toMatchObject({ label: 'Status unknown', tone: 'error' });
+    expect(s.detail).toMatch(/Guardian unavailable/);
+    expect(guardianStatus(null, true, 'Guardian unavailable').label).toBe('Status unknown');
+  });
+});
+
+describe('agent console visibility', () => {
+  it('counts the console as shown only when no page or minimal layout hides it', async () => {
+    const { useAgents } = await import('./agents');
+    const { useShell } = await import('./shell');
+    const { useSpectra } = await import('./store');
+    const layout = (operating: 'workspace' | 'ambient') => useSpectra.setState({ prefs: { ...useSpectra.getState().prefs, operating } });
+    useAgents.setState({ consoleOpen: true });
+    layout('workspace');
+    useShell.setState({ workspace: 'explorer' });
+    expect(useAgents.getState().shown()).toBe(true);
+    useShell.setState({ workspace: 'guardian' });
+    expect(useAgents.getState().shown()).toBe(false);
+    useShell.setState({ workspace: 'communication' });
+    expect(useAgents.getState().shown()).toBe(true);
+    layout('ambient');
+    expect(useAgents.getState().shown()).toBe(false);
+    useAgents.setState({ consoleOpen: false });
+    layout('workspace');
+    expect(useAgents.getState().shown()).toBe(false);
+  });
+});

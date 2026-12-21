@@ -2,6 +2,7 @@ import { bridge } from '../bridge';
 import { useAgents } from '../state/agents';
 import { useDiagnostics } from '../state/diagnostics';
 import { useNotifications, type Notice } from '../state/notifications';
+import { useShell } from '../state/shell';
 import { useSpectra } from '../state/store';
 import { surfaces } from './operating';
 
@@ -12,12 +13,12 @@ function show(n: Notice) {
   // Ambient and Compact hide the console and Problems: switch to Workspace so the destination shows.
   const spectra = useSpectra.getState();
   if (!surfaces(spectra.prefs.operating).overlays) spectra.setPrefs({ operating: 'workspace' });
-  if (n.target.kind === 'problems') useDiagnostics.getState().setPanel(true);
-  else {
-    const agents = useAgents.getState();
-    agents.selectSession(n.target.agent, n.target.slot);
-    agents.setConsole(true);
-  }
+  if (n.target.kind === 'problems') {
+    // Problems shows over Live Explorer only: leave a page or Communication first.
+    const shell = useShell.getState();
+    if (surfaces(useSpectra.getState().prefs.operating).navigation && shell.workspace !== 'explorer') shell.go('explorer');
+    useDiagnostics.getState().setPanel(true);
+  } else useAgents.getState().openSession(n.target.agent, n.target.slot);
 }
 
 /** Status bar button and panel listing what finished during this launch (hidden until the first notice). */

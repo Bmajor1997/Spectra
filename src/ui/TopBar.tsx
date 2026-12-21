@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { search } from '../scene/search';
 import type { OpenedRepository } from '../bridge';
 import { useSpectra } from '../state/store';
@@ -46,6 +46,20 @@ function SearchBox() {
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const hits = useMemo(() => search(model.nodes, q, 12), [model, q]);
+  // The top bar clips what overflows it, so the results are placed in the window, under the box.
+  const box = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState<{ top: number; left: number; width: number } | null>(null);
+  const open = hits.length > 0;
+  useLayoutEffect(() => {
+    if (!open) return;
+    const place = () => {
+      const r = box.current?.getBoundingClientRect();
+      if (r) setAt({ top: r.bottom + 6, left: r.left, width: r.width });
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [open]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -66,7 +80,7 @@ function SearchBox() {
   };
 
   return (
-    <div className="search" role="combobox" aria-expanded={hits.length > 0} aria-haspopup="listbox" aria-owns="search-results">
+    <div ref={box} className="search" role="combobox" aria-expanded={hits.length > 0} aria-haspopup="listbox" aria-owns="search-results">
       <input
         ref={input}
         className="search__input"
@@ -95,7 +109,7 @@ function SearchBox() {
         }}
       />
       {hits.length > 0 && (
-        <ul id="search-results" className="search__results" role="listbox">
+        <ul id="search-results" className="search__results" role="listbox" style={at ?? undefined}>
           {hits.map((h, k) => (
             <li
               key={h.index}

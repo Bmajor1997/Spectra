@@ -6,6 +6,7 @@ import { relay, endpoints, purposes, summary, type Assignment } from '../agents/
 import { participant } from '../agents/participants';
 import type { Entry } from '../agents/conversation';
 import { BUDGETS, talkSummary, type TalkInfo } from '../agents/talks';
+import { refreshGuardian, type GuardianReport } from '../state/guardian';
 
 const describe = (error: unknown) =>
   error instanceof Error ? error.message : typeof error === 'string' ? error : 'Native request failed or was cancelled';
@@ -38,12 +39,14 @@ export function EmergencyStop() {
         await invoke('resume_agents', { epoch });
         setEpoch(null);
         setNotice('Dispatch enabled');
+        refreshGuardian();
       } else {
         relay.revoke();
         refreshRelay();
         const [ticket, results] = await invoke<[number, [number, boolean][]]>('pause_agents');
         setEpoch(ticket);
         setNotice(results.some(([, ok]) => !ok) ? 'Some interrupts unconfirmed' : 'Dispatch paused');
+        refreshGuardian();
         interventions.unshift(
           new Date().toISOString() +
             ' · Stop ' +
@@ -63,7 +66,7 @@ export function EmergencyStop() {
   return (
     <>
       <button
-        className="btn"
+        className="btn emergency__stop"
         disabled={busy}
         onClick={() => void control(false)}
         title="Pause dispatch and interrupt managed agents across all worktrees. Changes are not undone."
@@ -71,7 +74,7 @@ export function EmergencyStop() {
         Stop all agents
       </button>
       {epoch !== null && (
-        <button className="btn" disabled={busy} onClick={() => void control(true)}>
+        <button className="btn emergency__resume" disabled={busy} onClick={() => void control(true)}>
           Resume dispatch
         </button>
       )}
@@ -327,7 +330,7 @@ function RecordCard({ record: a, show }: { record: Assignment; show: (s: string)
         </>
       )}
       {a.run !== undefined && (
-        <button className="btn" onClick={() => store.selectSession(a.target, a.destination)}>
+        <button className="btn" onClick={() => store.openSession(a.target, a.destination)}>
           Open recipient
         </button>
       )}
@@ -335,14 +338,14 @@ function RecordCard({ record: a, show }: { record: Assignment; show: (s: string)
     </article>
   );
 }
-export function MissionControl({ repo, show }: { repo: string; show: (s: string) => void }) {
+export function MissionControl({ repo, show, withGuardian = true }: { repo: string; show: (s: string) => void; withGuardian?: boolean }) {
   const records = relay.records.filter((a) => a.repo === repo);
   const [limit, setLimit] = useState(relay.limit);
   const pending = records.filter((a) => a.status === 'pending');
   const latest = records[0];
   return (
     <div className="mission">
-      <Guardian key={repo} repo={repo} />
+      {withGuardian && <Guardian key={repo} repo={repo} />}
       <Talks repo={repo} />
       {pending.map((a) => (
         <RecordCard key={a.id} record={a} show={show} />
@@ -353,7 +356,7 @@ export function MissionControl({ repo, show }: { repo: string; show: (s: string)
           {latest.run !== undefined && (
             <button
               className="btn"
-              onClick={() => useAgents.getState().selectSession(latest.target, latest.destination)}
+              onClick={() => useAgents.getState().openSession(latest.target, latest.destination)}
             >
               Open {participant(latest.target, latest.destination)}
             </button>
@@ -401,23 +404,7 @@ export function MissionControl({ repo, show }: { repo: string; show: (s: string)
   );
 }
 
-interface GuardianSession {
-  provider: string;
-  slot: number;
-}
-interface GuardianReport {
-  epoch: number;
-  paused: boolean;
-  monitored: boolean;
-  capacity: number;
-  relayUsed: number;
-  active: [number, { session: GuardianSession; parent: number | null }][];
-  incidents: [GuardianSession, string][];
-  audit: string[];
-  /** "Approve for this session" decisions still in force for this repository. */
-  grants?: { operation: string; exact: boolean }[];
-}
-function Guardian({ repo }: { repo: string }) {
+export function Guardian({ repo, open = false }: { repo: string; open?: boolean }) {
   const [report, setReport] = useState<GuardianReport>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -470,6 +457,8 @@ function Guardian({ repo }: { repo: string }) {
       setReport(
         await invoke<GuardianReport>('guardian_control', { repoId: repo, action, capacity, epoch: report?.epoch ?? 0 }),
       );
+      // The page headline and sidebar chip poll separately; bring them up to date now.
+      refreshGuardian();
     } catch (e) {
       setError(describe(e));
     } finally {
@@ -478,7 +467,7 @@ function Guardian({ repo }: { repo: string }) {
   }
   return (
     <>
-      <details ref={section}>
+      <details ref={section} open={open}>
         <summary>
           Agent Guardian ·{' '}
           {report

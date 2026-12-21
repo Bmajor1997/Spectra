@@ -26,18 +26,20 @@ export interface Surfaces {
   statusDetails: boolean;
   /** Recent agent activity strip (compact monitor). */
   ticker: boolean;
+  /** The workspace sidebar (Overview, Communication, Mission Control, Guardian, …). */
+  navigation: boolean;
 }
 
 export function surfaces(op: Operating): Surfaces {
   switch (op) {
     case 'ambient':
-      return { inspector: false, source: false, overlays: false, topbarTools: false, statusDetails: false, ticker: false };
+      return { inspector: false, source: false, overlays: false, topbarTools: false, statusDetails: false, ticker: false, navigation: false };
     case 'focus':
-      return { inspector: false, source: true, overlays: true, topbarTools: true, statusDetails: true, ticker: false };
+      return { inspector: false, source: true, overlays: true, topbarTools: true, statusDetails: true, ticker: false, navigation: true };
     case 'compact':
-      return { inspector: false, source: false, overlays: false, topbarTools: false, statusDetails: false, ticker: true };
+      return { inspector: false, source: false, overlays: false, topbarTools: false, statusDetails: false, ticker: true, navigation: false };
     default:
-      return { inspector: true, source: true, overlays: true, topbarTools: true, statusDetails: true, ticker: false };
+      return { inspector: true, source: true, overlays: true, topbarTools: true, statusDetails: true, ticker: false, navigation: true };
   }
 }
 
