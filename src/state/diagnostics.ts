@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { bridge, type AgentKind, type CheckEnded, type Diagnostic } from '../bridge';
 import type { SceneModel } from '../scene/model';
+import { surfaces } from '../ui/operating';
 import { useSpectra } from './store';
 
 /**
@@ -327,6 +328,8 @@ export const useDiagnostics = create<DiagnosticsState>((set, get) => {
       const spectra = useSpectra.getState();
       const i = spectra.model?.byPath.get(path);
       if (i === undefined) return;
+      // Ambient and Compact hide the source column: switch to Workspace so the result shows.
+      if (!surfaces(spectra.prefs.operating).source) spectra.setPrefs({ operating: 'workspace' });
       spectra.select(i);
       void spectra.openSource(i, (repoId, file) => bridge.readSource(repoId, file));
       set({ reveal: { path, line, column, seq: ++revealSeq } });
