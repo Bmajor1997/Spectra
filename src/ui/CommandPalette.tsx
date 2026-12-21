@@ -171,7 +171,14 @@ export function CommandPalette({ onClose, openFile }: { onClose: () => void; ope
           if (e.target !== input.current) e.preventDefault();
         }}
         onKeyDown={(e) => {
-          if (e.key === 'Escape') {
+          // While the palette is open, keys stay here: no background shortcut (such as Ctrl+P
+          // focusing the search) and no Tab out to controls behind the backdrop.
+          e.stopPropagation();
+          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p' && !e.shiftKey) e.preventDefault();
+          if (e.key === 'Tab') {
+            e.preventDefault();
+            input.current?.focus();
+          } else if (e.key === 'Escape') {
             e.preventDefault();
             e.stopPropagation();
             onClose();
