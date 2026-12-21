@@ -72,7 +72,9 @@ export const useRelayLog = create<RelayLogState>((set, get) => ({
     const { repoId } = get();
     if (!repoId) return;
     try {
-      // After any save still being written, so that save cannot bring entries back.
+      // After every save, including decisions still waiting for the save delay, so none of
+      // them can bring entries back once the history is deleted.
+      void flushRelay();
       await inOrder(repoId, () => bridge.clearRelayLog(repoId));
       // Another repository may be open by now: its saved history was not touched.
       if (get().repoId === repoId) set({ saved: [], error: null, unreadable: false, written: false });
