@@ -51,8 +51,8 @@ pub enum Level {
     Delegated,
 }
 
-/// Assignments saved before levels existed load as Supervised, which allows
-/// no more than any earlier communication mode did except conversations.
+/// A new draft without a level is Supervised. Assignments saved before levels
+/// existed keep their mode's limits instead (see `Board::settle`).
 impl Default for Level {
     fn default() -> Self {
         Level::Supervised
@@ -199,6 +199,10 @@ pub struct Assignment {
     /// can verify this work.
     #[serde(default)]
     pub workers: Vec<Participant>,
+    /// The communication mode of files saved before levels existed; read once
+    /// on load and never written back.
+    #[serde(default, rename = "mode", skip_serializing)]
+    legacy_mode: Option<String>,
 }
 
 /// What the developer proposes when creating or editing.
@@ -518,6 +522,7 @@ impl Board {
             runs: vec![],
             history: vec![],
             workers: vec![],
+            legacy_mode: None,
         };
         a.note(now, "Created by you".into());
         self.items.push(a);
@@ -772,6 +777,22 @@ impl Board {
     /// After a restart: runs that never reported an end have an unknown result.
     fn settle(&mut self, now: u64) {
         for a in &mut self.items {
+            // Saved before levels existed: never allow more than the old mode
+            // did. Paused allowed no communication, which only Observer keeps.
+            if let Some(mode) = a.legacy_mode.take() {
+                a.level = match mode.as_str() {
+                    "collaborative" => Level::Collaborative,
+                    "supervised" => Level::Supervised,
+                    _ => Level::Observer,
+                };
+                a.history.push(Change {
+                    at_ms: now,
+                    what: format!(
+                        "Level set to {:?} from the earlier \"{mode}\" communication mode",
+                        a.level
+                    ),
+                });
+            }
             for r in a.runs.iter_mut().filter(|r| r.outcome.is_none()) {
                 r.outcome = Some(Outcome::Interrupted);
                 r.ended_ms = Some(now);
@@ -1090,15 +1111,29 @@ mod tests {
             Some(Outcome::Interrupted),
             "unknown after a restart"
         );
-        // Saved before levels existed: "mode" is ignored and the level is Supervised.
-        let old = fs::read_to_string(dir.path().join(FILE))
-            .unwrap()
-            .replace("\"level\": \"supervised\"", "\"mode\": \"collaborative\"");
-        assert!(old.contains("\"mode\""));
-        fs::write(dir.path().join(FILE), old).unwrap();
-        let (mut migrated, warning) = Store::load(dir.path(), 10);
-        assert!(warning.is_none());
-        assert_eq!(migrated.board("r1").items[0].level, Level::Supervised);
+        // Saved before levels existed: the old mode decides the level, and a
+        // paused assignment never gains communication.
+        let saved = fs::read_to_string(dir.path().join(FILE)).unwrap();
+        for (mode, level) in [
+            ("paused", Level::Observer),
+            ("supervised", Level::Supervised),
+            ("collaborative", Level::Collaborative),
+        ] {
+            let old = saved.replace(
+                "\"level\": \"supervised\"",
+                &format!("\"mode\": \"{mode}\""),
+            );
+            assert!(old.contains("\"mode\"") && !old.contains("\"level\""));
+            fs::write(dir.path().join(FILE), old).unwrap();
+            let (mut migrated, warning) = Store::load(dir.path(), 10);
+            assert!(warning.is_none());
+            let a = &migrated.board("r1").items[0];
+            assert_eq!(a.level, level, "{mode}");
+            assert!(a.history.last().unwrap().what.contains(mode));
+            migrated.save(dir.path()).unwrap();
+            let again = fs::read_to_string(dir.path().join(FILE)).unwrap();
+            assert!(!again.contains("\"mode\""), "never written back");
+        }
         fs::write(dir.path().join(FILE), "{not json").unwrap();
         let (empty, warning) = Store::load(dir.path(), 11);
         assert!(empty.boards.is_empty());

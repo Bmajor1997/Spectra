@@ -651,12 +651,33 @@ fn refuse_relay(app: &AppHandle, id: u64, repo: &str, why: &str) -> String {
 /// A one-off handoff from `from_run` to `to` (approved in its own window).
 /// Refused when the run's assignment allows no handoffs or is not active.
 /// Returns a note for the window when `to` is outside the assignment.
+/// A Relay handoff from a run under an assignment.
+pub struct Relayed {
+    pub id: u64,
+    pub level: Level,
+    /// The target is a participant: the run is linked to the assignment.
+    pub participant: bool,
+}
+
+impl Relayed {
+    /// Shown in Guardian's window when the target is not a participant.
+    pub fn note(&self, to: &Participant) -> Option<String> {
+        (!self.participant).then(|| {
+            format!(
+                "{} is not a participant: this run is outside assignment {}",
+                to.label(),
+                self.id
+            )
+        })
+    }
+}
+
 pub fn handoff_allowed(
     app: &AppHandle,
     repo: &str,
     from_run: u64,
     to: &Participant,
-) -> Result<Option<String>, String> {
+) -> Result<Option<Relayed>, String> {
     let launch = app.state::<Assignments>().launch;
     let found = with(app, false, |s| {
         Ok(s.board(repo)
@@ -674,11 +695,12 @@ pub fn handoff_allowed(
         Some((id, _, status, _)) if status != spectra_core::assignments::Status::Active => {
             Err(refuse_relay(app, id, repo, "the assignment is not active"))
         }
-        Some((id, _, _, false)) => Ok(Some(format!(
-            "{} is not a participant: this run is outside assignment {id}",
-            to.label()
-        ))),
-        Some(_) => Ok(None),
+        // The handed-off run keeps the source assignment's execution rules.
+        Some((id, level, _, participant)) => Ok(Some(Relayed {
+            id,
+            level,
+            participant,
+        })),
     }
 }
 

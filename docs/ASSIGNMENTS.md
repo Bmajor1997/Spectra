@@ -47,7 +47,14 @@ lets an agent start a run on its own.
   working tree. Claude Code's plan mode was checked against the installed CLI's
   help (2.1.353); Codex's `--sandbox read-only` is from its documentation and
   was not run here (Codex is not installed).
-- Assignments saved before levels existed load as Supervised.
+- Assignments saved before levels existed take the nearest level that allows
+  no more than their old communication mode: Paused becomes Observer (the only
+  level with no communication), Supervised and Collaborative keep their names.
+  The change is recorded in the assignment's history.
+- A run started by a handoff from an assignment's run keeps that assignment's
+  level: read-only stays read-only and Controlled stays in the offline profile.
+- A read-only run that reports a write ends as Stopped or Failed, never
+  Succeeded.
 
 ![The autonomy level picker](media/autonomy-levels.png)
 
@@ -97,7 +104,7 @@ notice), `assignments-unreadable`, `assignments-save-failed`.
 - `cargo test -p spectra-core --lib assignments`: validation, scope, dependencies
   and cycles, admission, independent verification, widening, out-of-scope
   recording (writes only), persistence and the unreadable-file path, levels
-  (ordering, widening, Delegated refused, old files load as Supervised).
+  (ordering, widening, Delegated refused, old files map Paused to Observer).
 - `cargo test agents`: read-only runs add only the CLI's own read-only flag.
 - `src/agents/assignments.test.ts`: parsing, ordering, offered actions,
   verification rule, progress, separate execution and communication texts.
