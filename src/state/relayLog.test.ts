@@ -84,3 +84,29 @@ describe('Relay decisions saved during this launch', () => {
     vi.useRealTimers();
   });
 });
+
+describe('deleting while another repository opens', () => {
+  it('leaves the newly opened repository’s saved history alone', async () => {
+    const { bridge } = await import('../bridge');
+    const { useRelayLog } = await import('./relayLog');
+    Object.defineProperty(bridge, 'canSaveRelayLog', { value: true, configurable: true });
+    const entryB = { id: 'b' } as never;
+    const load = vi.spyOn(bridge, 'loadRelayLog').mockImplementation(async (repo) => (repo === 'rb' ? [entryB] : []));
+    let finish: (fail?: unknown) => void = () => {};
+    const clear = vi
+      .spyOn(bridge, 'clearRelayLog')
+      .mockImplementation(() => new Promise<void>((ok, no) => (finish = (fail) => (fail ? no(fail) : ok()))));
+    await useRelayLog.getState().load('ra');
+    const deleting = useRelayLog.getState().clear();
+    await useRelayLog.getState().load('rb');
+    finish();
+    await deleting;
+    expect(useRelayLog.getState()).toMatchObject({ repoId: 'rb', saved: [entryB], error: null });
+    const failing = useRelayLog.getState().clear();
+    await useRelayLog.getState().load('ra');
+    finish(new Error('locked'));
+    await failing;
+    expect(useRelayLog.getState().error).toBeNull();
+    [load, clear].forEach((m) => m.mockRestore());
+  });
+});

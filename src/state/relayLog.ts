@@ -73,9 +73,10 @@ export const useRelayLog = create<RelayLogState>((set, get) => ({
     if (!repoId) return;
     try {
       await bridge.clearRelayLog(repoId);
-      set({ saved: [], error: null, unreadable: false, written: false });
+      // Another repository may be open by now: its saved history was not touched.
+      if (get().repoId === repoId) set({ saved: [], error: null, unreadable: false, written: false });
     } catch (error) {
-      if (String(error).includes('Cancelled')) return;
+      if (String(error).includes('Cancelled') || get().repoId !== repoId) return;
       set({ error: `Could not delete saved Relay history: ${String(error)}` });
     }
   },
