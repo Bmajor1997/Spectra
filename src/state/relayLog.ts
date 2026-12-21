@@ -85,11 +85,13 @@ export const useRelayLog = create<RelayLogState>((set, get) => ({
 const sent = new Map<string, string>();
 let timer: ReturnType<typeof setTimeout> | null = null;
 
-function flushRelay() {
+/** Send every unsaved decision now; settles when the writes have finished. */
+function flushRelay(): Promise<unknown> {
   if (timer) clearTimeout(timer);
   timer = null;
+  const writes: Promise<unknown>[] = [];
   for (const [repo, entries] of changedEntries(relay.records, sent))
-    bridge.recordRelayLog(repo, entries).then(
+    writes.push(bridge.recordRelayLog(repo, entries).then(
       () => {
         if (useRelayLog.getState().repoId === repo) useRelayLog.setState({ written: true });
       },
@@ -97,11 +99,16 @@ function flushRelay() {
         for (const e of entries) sent.delete(e.id);
         if (useRelayLog.getState().repoId === repo) useRelayLog.setState({ error: `Relay history not saved: ${String(error)}` });
       },
-    );
+    ));
+  return Promise.all(writes);
 }
 
-// A decision made just before the window closes or reloads is still sent.
-if (typeof window !== 'undefined') window.addEventListener('pagehide', flushRelay);
+// A decision made just before the window closes is saved before it closes (the desktop shell
+// holds the close until then); one made just before a reload is still sent.
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => void flushRelay());
+  bridge.onClosing(flushRelay);
+}
 
 /** Save decided Relay requests shortly after they change (no-op outside the desktop app). */
 export function persistRelay() {

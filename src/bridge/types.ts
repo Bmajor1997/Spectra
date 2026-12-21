@@ -221,6 +221,11 @@ export interface SpectraBridge {
   recordRelayLog(repoId: string, entries: RelayLogEntry[]): Promise<void>;
   /** Delete a repository's saved Relay decisions after a native confirmation; rejects when cancelled. */
   clearRelayLog(repoId: string): Promise<void>;
+  /**
+   * When the desktop window is asked to close, run `save` and let the close go ahead once it
+   * settles (the shell closes anyway after a few seconds). Returns an unsubscribe function.
+   */
+  onClosing(save: () => Promise<unknown>): () => void;
   /** Show an operating-system notification while Spectra is in the background; resolves to whether one was shown. */
   notifyDesktop(title: string, body?: string): Promise<boolean>;
   /** Resize the window to or from the compact monitor (desktop only; a no-op elsewhere). */
