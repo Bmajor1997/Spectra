@@ -83,6 +83,26 @@ describe('saving switched off', () => {
     expect(texts(write)).toEqual(['A', 'C']);
   });
 
+  it('saves a line recorded just before it was turned off once it is back on', async () => {
+    const { write } = setup();
+    const c = new Conversation();
+    const listeners = new Set<() => void>();
+    const stop = connectHistory(
+      (l) => (listeners.add(l), () => listeners.delete(l)),
+      () => new Map([[key, c]]),
+    );
+    c.prompt(1, repo, 'codex', 'final words', at(1000));
+    listeners.forEach((l) => l());
+    at(1500);
+    useHistory.getState().setEnabled(false); // before the one-second flush
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(write).not.toHaveBeenCalled();
+    useHistory.getState().setEnabled(true); // no further change to the conversation
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(texts(write)).toEqual(['final words']);
+    stop();
+  });
+
   it('appends this launch after saved lines and keeps the newest', async () => {
     const { load, write } = setup();
     const other = 'rfedcba9876543210'; // not loaded yet in this file
