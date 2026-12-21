@@ -217,6 +217,8 @@ export interface SpectraBridge {
   saveHistory(repoId: string, key: string, records: HistoryRecord[]): Promise<void>;
   /** Delete a repository's saved history after a native confirmation; rejects when cancelled. */
   clearHistory(repoId: string): Promise<void>;
+  /** Show an operating-system notification while Spectra is in the background; resolves to whether one was shown. */
+  notifyDesktop(title: string, body?: string): Promise<boolean>;
   /** Resize the window to or from the compact monitor (desktop only; a no-op elsewhere). */
   setCompactWindow(compact: boolean, alwaysOnTop: boolean): Promise<void>;
 }
