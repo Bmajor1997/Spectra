@@ -114,8 +114,10 @@ export function SourceControl({ repoId }: { repoId: string }) {
           ['status', 'switch', 'worktree', 'branch', 'pull', 'commit', 'create', 'stage', 'unstage', 'hunk-stage', 'hunk-unstage'].includes(op)) {
         await state.openRepository(bridge.rescan(repoId).then((scene) => ({ repoId, scene })), true);
       }
-      // Only operations that change the index change the parts.
-      if (parts && ['stage', 'unstage', 'hunk-stage', 'hunk-unstage', 'commit', 'switch', 'pull'].includes(op)) await loadParts(parts.path);
+      // Index changes, and Refresh changes (the files may have changed on disk), reload open parts
+      // so the shown blocks and their staging proofs match the current diff.
+      if (parts && ['status', 'stage', 'unstage', 'hunk-stage', 'hunk-unstage', 'commit', 'switch', 'pull'].includes(op))
+        await loadParts(parts.path);
       if (op === 'status' || writes.has(op)) {
         list((await call('status')).split('\0').filter(Boolean));
       }
