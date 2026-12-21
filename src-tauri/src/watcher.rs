@@ -190,6 +190,16 @@ fn run(
         };
         match next {
             Ok(Ok(event)) => {
+                // The platform lost events (for example an overflowed inotify queue): changes
+                // may be missing, ignore files among them, so drop the cached rules and ask for
+                // a full rescan, as for a watcher error.
+                if event.need_rescan() {
+                    ignores.reset();
+                    tracked_hidden = None;
+                    git = true;
+                    first.get_or_insert_with(Instant::now);
+                    continue;
+                }
                 if matches!(event.kind, EventKind::Access(_)) {
                     continue;
                 }
@@ -254,6 +264,8 @@ fn run(
             }
             // A watcher error (for example an overflowed event queue): ask for a full rescan.
             Ok(Err(_)) => {
+                ignores.reset();
+                tracked_hidden = None;
                 git = true;
                 first.get_or_insert_with(Instant::now);
             }
