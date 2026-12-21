@@ -32,6 +32,13 @@ impl IgnoreCache {
         self.base = None;
     }
 
+    /// Forget cached matchers for a folder and everything in it (it was moved,
+    /// replaced or removed, so its ignore files may now be different ones).
+    pub fn forget_under(&mut self, rel: &str) {
+        let dir = self.root.join(rel);
+        self.dirs.retain(|d, _| !d.starts_with(&dir));
+    }
+
     fn dir(&mut self, dir: &Path) -> Option<&Gitignore> {
         self.dirs
             .entry(dir.to_path_buf())
@@ -118,6 +125,23 @@ mod tests {
         fs::write(root.join(".gitignore"), "").unwrap();
         c.reset();
         assert!(!c.ignored("app/logs/run.log"));
+    }
+
+    #[test]
+    fn a_moved_folder_drops_its_cached_rules() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        std::fs::create_dir_all(root.join("src/deep")).unwrap();
+        std::fs::write(root.join("src/.gitignore"), "*.rs\n").unwrap();
+        let mut cache = IgnoreCache::new(root);
+        assert!(cache.ignored("src/deep/a.rs"));
+        // `src` replaced by a folder without that rule.
+        std::fs::remove_dir_all(root.join("src")).unwrap();
+        std::fs::create_dir_all(root.join("src/deep")).unwrap();
+        assert!(cache.ignored("src/deep/a.rs"), "still cached");
+        cache.forget_under("src");
+        assert!(!cache.ignored("src/deep/a.rs"));
     }
 
     #[test]

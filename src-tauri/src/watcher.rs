@@ -6,6 +6,7 @@
 //! rescan once per burst. Excluded folders (dependencies, build output) and
 //! Git internals other than HEAD, the index and refs are ignored.
 use crate::{registry::RepoId, root_of, AppState, CommandError};
+use notify::event::{CreateKind, ModifyKind};
 use notify::{EventKind, RecursiveMode, Watcher};
 use serde::Serialize;
 use spectra_core::rules::is_default_excluded_dir;
@@ -100,28 +101,35 @@ fn git_change(rest: &[String]) -> Option<Change> {
     }
 }
 
-/// Git directories outside the working tree: a linked worktree's `.git` is a
+/// Git directories outside the watched root. A linked worktree's `.git` is a
 /// file naming its own directory (HEAD, index), which names the shared one
-/// (refs, packed-refs, info/exclude) in `commondir`.
+/// (refs, packed-refs, info/exclude) in `commondir`. A folder opened inside a
+/// repository has its Git directory in a folder above it.
 pub fn external_git_dirs(root: &Path) -> Vec<PathBuf> {
-    let Ok(text) = std::fs::read_to_string(root.join(".git")) else {
-        return Vec::new(); // A directory (or no Git): already inside the watched root.
+    let Some(top) = root.ancestors().find(|a| a.join(".git").exists()) else {
+        return Vec::new(); // Not in a Git repository.
     };
-    let Some(dir) = text
-        .lines()
-        .find_map(|l| l.strip_prefix("gitdir:"))
-        .map(str::trim)
-    else {
-        return Vec::new();
-    };
-    let own = root.join(dir);
-    let mut out = vec![own.clone()];
-    if let Ok(common) = std::fs::read_to_string(own.join("commondir")) {
-        out.push(own.join(common.trim()));
+    let dot = top.join(".git");
+    let mut out = Vec::new();
+    if dot.is_dir() {
+        out.push(dot);
+    } else if let Some(dir) = std::fs::read_to_string(&dot).ok().and_then(|text| {
+        text.lines()
+            .find_map(|l| l.strip_prefix("gitdir:"))
+            .map(|d| d.trim().to_owned())
+    }) {
+        let own = top.join(dir);
+        // Own first: it lies inside the shared directory, and the first match classifies.
+        out.push(own.clone());
+        if let Ok(common) = std::fs::read_to_string(own.join("commondir")) {
+            out.push(own.join(common.trim()));
+        }
     }
+    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     out.into_iter()
         .filter_map(|d| d.canonicalize().ok())
-        .filter(|d| !d.starts_with(root))
+        // Already watched as part of the root.
+        .filter(|d| !d.starts_with(&root))
         .collect()
 }
 
@@ -174,11 +182,21 @@ fn run(
                 if matches!(event.kind, EventKind::Access(_)) {
                     continue;
                 }
+                // A folder moved, replaced or removed: its cached ignore rules may be stale.
+                let moved = matches!(
+                    event.kind,
+                    EventKind::Remove(_)
+                        | EventKind::Create(CreateKind::Folder)
+                        | EventKind::Modify(ModifyKind::Name(_))
+                );
                 for path in &event.paths {
                     let change =
                         classify(&root, path).or_else(|| classify_external(&external, path));
                     match change {
                         Some(Change::Path(p)) => {
+                            if moved {
+                                ignores.forget_under(&p);
+                            }
                             let name = p.rsplit('/').next().unwrap_or(&p);
                             if name == ".gitignore" || name == ".ignore" {
                                 ignores.reset();
@@ -342,5 +360,16 @@ mod tests {
         assert_eq!(classify_external(&dirs, &base.join("elsewhere")), None);
         // An ordinary repository has nothing outside its root.
         assert!(external_git_dirs(&base.join("main")).is_empty());
+        // A folder opened inside a repository watches the repository's Git directory.
+        std::fs::create_dir(base.join("main/src")).unwrap();
+        assert_eq!(
+            external_git_dirs(&base.join("main/src")),
+            vec![common.clone()]
+        );
+        std::fs::create_dir(root.join("sub")).unwrap();
+        assert_eq!(
+            external_git_dirs(&root.join("sub")),
+            vec![own.clone(), common.clone()]
+        );
     }
 }
