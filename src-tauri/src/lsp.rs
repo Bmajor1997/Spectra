@@ -242,12 +242,38 @@ fn prepare(server: &str, map: &UriMap, mut msg: Value) -> Result<Value, String> 
         let rest = uri
             .strip_prefix(&map.model)
             .ok_or("Document is outside this repository")?;
-        if rest.split('/').any(|p| p == ".." || p.is_empty()) {
+        // Checked as decoded, as a URL parser reads it: `%2e%2e` is `..` and `%2f` is `/`.
+        if !rest.split('/').all(|p| {
+            decoded(p).is_some_and(|d| {
+                !d.is_empty()
+                    && d != b"."
+                    && d != b".."
+                    && !d.iter().any(|b| matches!(b, b'/' | b'\\' | b'\0'))
+            })
+        }) {
             return Err("Invalid document path".into());
         }
     }
     map.outgoing(&mut msg);
     Ok(msg)
+}
+
+/// A percent-encoded URI path segment as bytes; None when an escape is malformed.
+fn decoded(segment: &str) -> Option<Vec<u8>> {
+    let bytes = segment.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hex = std::str::from_utf8(bytes.get(i + 1..i + 3)?).ok()?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    Some(out)
 }
 
 /// Answer a request the server sent. None: it is a response or notification for the editor.
@@ -504,10 +530,20 @@ mod tests {
             "file:///r2/a.py",
             "file:///r1/../x.py",
             "file:///r1//x.py",
+            "file:///r1/%2e%2e/private.py",
+            "file:///r1/%2E./private.py",
+            "file:///r1/src/%2e/x.py",
+            "file:///r1/a%2f..%2f..%2fx.py",
+            "file:///r1/a%5c..%5cx.py",
+            "file:///r1/a%00.py",
+            "file:///r1/a%zz.py",
+            "file:///r1/a%2",
         ] {
             let msg = json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"languageId":"python","version":1,"text":""}}});
             assert!(prepare("pyright", &m, msg).is_err(), "{uri}");
         }
+        let ok = json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///r1/my%20dir/a%2Bb.py","languageId":"python","version":1,"text":""}}});
+        assert!(prepare("pyright", &m, ok).is_ok());
     }
 
     #[test]

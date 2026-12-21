@@ -117,7 +117,15 @@ export const useLsp = create<LspState>((set, get) => {
         patch(k, { status: 'running' });
         for (const model of monaco.editor.getModels()) attach(model);
       } catch (e) {
-        patch(k, { status: 'failed', error: e instanceof Error ? e.message : String(e) });
+        // Started but did not initialize (timed out or refused): stop it, so a retry starts a
+        // fresh process instead of reusing this one.
+        const id = get().sessions.get(k)?.id;
+        if (id) {
+          await invoke('lsp_stop', { repoId, session: id }).catch(() => {});
+          clearMarkers(id);
+          opened.delete(id);
+        }
+        patch(k, { id: 0, status: 'failed', error: e instanceof Error ? e.message : String(e) });
       }
     },
     async stop(repoId, server) {
