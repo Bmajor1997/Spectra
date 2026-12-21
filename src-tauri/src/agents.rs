@@ -98,7 +98,7 @@ struct RunEnded {
     detail: Option<String>,
 }
 
-fn program(agent: AgentKind) -> &'static str {
+pub fn program(agent: AgentKind) -> &'static str {
     match agent {
         AgentKind::ClaudeCode => "claude",
         AgentKind::Codex => "codex",

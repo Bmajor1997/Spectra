@@ -129,17 +129,12 @@ pub fn assignments_list(app: AppHandle, repo_id: RepoId) -> Result<BoardView, Co
     .map_err(CommandError::Agent)
 }
 
-/// Guardian's offline profile can run on this computer (Linux with bubblewrap).
-fn offline_available() -> bool {
-    cfg!(target_os = "linux") && std::path::Path::new("/usr/bin/bwrap").is_file()
-}
-
 /// Why a level cannot be used on this computer, if it cannot.
 fn unavailable(level: Level) -> Option<&'static str> {
     let rules = level.rules();
     if !rules.supported {
         Some("Not offered by Spectra.")
-    } else if rules.isolated_only && !offline_available() {
+    } else if rules.isolated_only && !crate::connections::offline_available() {
         Some("Needs Guardian's offline profile, which runs only on Linux with bubblewrap.")
     } else {
         None

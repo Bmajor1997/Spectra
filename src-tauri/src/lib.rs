@@ -21,6 +21,7 @@ mod assignments;
 mod authorization;
 mod center;
 mod checks;
+mod connections;
 mod controlled;
 mod dap;
 mod desktop_notify;
@@ -819,6 +820,7 @@ pub fn run() {
             library: Mutex::new(Library::default()),
         })
         .invoke_handler(tauri::generate_handler![
+            connections::agent_connections,
             desktop_notify::desktop_notify,
             guardian::guardian_control,
             lsp_servers,
