@@ -53,7 +53,8 @@ this environment.
 | Diagnostics | Agent tool failures and git conflicts as problems | ✅ | U |
 | Diagnostics | Spatial navigation: star states, folder aggregation, fly-to + line highlight, F8 | ✅ | U, D |
 | Diagnostics | Verified resolution on re-run; resolution actions (fix, ask original agent, independent review, re-run) | ✅ | U, D |
-| Diagnostics | Debugger (DAP), CI/CD status, security scanners | ⬜ | — |
+| Diagnostics | Python debugger over DAP (debugpy already installed; breakpoints, stepping, call stack, variables, output) | ✅ | U (allowlist, launch, path confinement, routing), D (Linux) |
+| Diagnostics | Debuggers for other languages, CI/CD status, security scanners | ⬜ | — |
 | Operating modes | Ambient / Workspace / Focus / Compact, state preserved across switches | ✅ | U (`operating.test.ts`), D |
 | Operating modes | Compact window + user-controlled always-on-top (native, no new webview permission) | ✅ | U (geometry), D (resize/restore) |
 | Accessibility | Reduced motion, glow/size controls, high contrast, accessible navigator, ARIA | ✅ | manual; automated a11y audit pending |
@@ -115,7 +116,7 @@ See [isolated coding and Windows verification](EXECUTION.md) for opt-in Claude C
   - Type errors are not shown in the editor, because they would be guesses. Syntax errors are still shown. The repository's own checks remain the source of truth for types.
   - Rename is turned off, because it would change files that are not open and leave them unsaved.
   - Python, Rust, Go and C/C++ can use a language server already on PATH, started with approval (next section). Other languages get syntax highlighting only. Spectra does not install language servers.
-- **Debugger.** Not implemented. The brief asks Spectra to avoid recreating a full IDE.
+- **Debugger.** Python only, through debugpy's Debug Adapter Protocol adapter (next sections).
 - **Verification.** Unit tests cover import discovery and resolution. In Chromium through the dev bridge and in the Linux desktop app under Xvfb:
   - hover on an imported function showed its signature and doc comment from the other file;
   - F12 opened that file at line 40 in a new tab;
@@ -128,6 +129,35 @@ See [isolated coding and Windows verification](EXECUTION.md) for opt-in Claude C
 - **What works.** For Python, Rust, Go and C/C++ files, the source panel offers to start a language server that is already on PATH: Pyright (`pyright-langserver`), rust-analyzer, gopls or clangd. Spectra installs nothing; if the server is missing the header says "not found". Starting one asks for Guardian's native approval (operation `language-server`), which shows the server's path and what it may do. Once running, the editor shows the server's hover, go to definition (F12 opens the target file in Spectra), find references and the server's diagnostics as squiggles, also in Review mode. The same button stops it; all servers stop when Spectra exits. If a server exits or crashes on its own, the button offers to start it again.
 - **Limits that keep it read-only.** The native side relays only document sync and read-only queries (hover, definition, type definition, references, highlights, symbols, signature help, completion). Requests from the server are answered natively: edits (`workspace/applyEdit`) are refused, documents are not opened on its behalf and configuration comes from Spectra. Rename, formatting, code actions and commands are not available. Model URIs are rewritten to the repository's real location natively, so the web view never handles host paths, and documents outside the repository are refused. rust-analyzer starts with build scripts, procedural macros and check-on-save turned off, so project code is not run; it still runs `cargo metadata`, and gopls runs `go`, which can download dependencies. Definitions in installed packages (outside the repository) are not shown. On Windows only `.exe` servers are started (no `.cmd` shims). Guardian's Stop all agents does not stop language servers; their own button does.
 - **Verification.** Rust unit tests cover the method allowlist, URI confinement, native root and settings at initialize, native answers to server requests and framing. Linux desktop build with Pyright on a disposable repository: the approval dialog appeared, hover showed a function's signature and docstring from another file, a type error showed as a squiggle in Review mode, F12 opened the definition's file in Spectra, Stop ended the server process, and after the server was killed from outside it could be started again; no server remained after Spectra exited. rust-analyzer, gopls and clangd were not exercised (not installed here). Not yet checked on Windows or macOS.
+
+## Python debugger (debugpy, Debug Adapter Protocol)
+
+- **What works.** In the desktop app, a Python file's header has **Debug** when Python is on PATH.
+  - Click the gutter left of the line numbers to set or remove a breakpoint.
+  - **Debug** runs the saved file with `python -m debugpy.adapter` and stops at breakpoints and at uncaught exceptions.
+  - The panel under the editor has Continue / Pause (F5), Step over (F10), Step into (F11), Step out (Shift+F11) and Stop.
+  - It shows the call stack (clicking a frame opens its file at that line), variables by scope (expanded on demand), and the program's output.
+  - The paused line is highlighted in the editor.
+- **Requirements.** Spectra installs nothing: debugpy must be importable by the Python on PATH (for example `pip install debugpy` in an activated virtual environment). If it is not, starting says so. Starting asks for Guardian's native approval (operation `debugger`). The dialog names the file and the interpreter, and says that the program runs unsandboxed with the user's privileges, as it would from a terminal.
+- **Limits that keep it controlled.**
+  - The launch configuration is built natively. The program is a `.py` file inside the repository (symbolic links out of it are refused), it runs in the repository root, and output goes to the panel. No arguments, environment or interpreter come from the web view.
+  - Only stepping and inspection requests are relayed. Expressions are not evaluated: there is no watch, debug console input or setting of variables, and breakpoint conditions and log messages are not sent.
+  - Requests from the adapter (`runInTerminal`, `startDebugging`) are refused, and child processes are not debugged.
+  - Paths are repository-relative in the web view. Breakpoint files must be inside the repository. Frames in the standard library or installed packages show their file name only and cannot be opened.
+  - Breakpoints are kept for this launch only and do not follow edits made while debugging.
+  - The interpreter is started with `-P` (Python 3.11+) or `-I`, so the repository's folder is not on its import path while debugpy loads. With `-I`, user site-packages are not used either.
+  - Stop, closing Spectra and the adapter exiting all end the program: Spectra asks debugpy to end it, then kills the adapter and the program's process if it is still running.
+- **Verification.**
+  - Rust unit tests cover the request allowlist, the native launch configuration, breakpoint path confinement (including `..`, absolute paths and a symbolic link out of the repository), exception filters, refusal of adapter requests, and path rewriting.
+  - Linux desktop app under Xvfb, with debugpy 1.8.23 installed only in a scratch virtual environment, on Python 3.13:
+    - a breakpoint stopped on line 8 and showed locals and output;
+    - Step into stopped in the called function;
+    - Continue ended with exit code 0;
+    - Pause on an endless loop showed the loop counter;
+    - Globals expanded;
+    - Stop and closing the window left no debugpy or program process;
+    - cancelling the approval showed "Cancelled".
+  - Not tested on Windows or macOS.
 
 ## Notifications
 

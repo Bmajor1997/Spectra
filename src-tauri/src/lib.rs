@@ -19,6 +19,7 @@
 mod agents;
 mod checks;
 mod controlled;
+mod dap;
 mod desktop_notify;
 mod execution;
 mod guardian;
@@ -320,6 +321,49 @@ fn lsp_stop(
     session: Option<u64>,
 ) -> Result<(), CommandError> {
     lsp::stop(&sessions, repo_id.key(), session).map_err(CommandError::Source)
+}
+
+/// A Python interpreter on PATH for the debugger (looked up, never executed).
+#[tauri::command]
+fn debug_available() -> dap::DebuggerInfo {
+    dap::available()
+}
+
+/// Debug a Python file of a repository with debugpy after native approval.
+/// Adapter output arrives as `dap-message` events; `dap-exit` when it stops.
+#[tauri::command]
+async fn debug_start(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    repo_id: RepoId,
+    program: String,
+) -> Result<u64, CommandError> {
+    let root = root_of(&state, &repo_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let sessions = app.state::<dap::Sessions>();
+        dap::start(&app, &sessions, repo_id.key(), &root, &program)
+    })
+    .await
+    .map_err(|_| CommandError::Internal)?
+    .map_err(CommandError::Source)
+}
+
+#[tauri::command]
+fn debug_send(
+    sessions: State<'_, dap::Sessions>,
+    session: u64,
+    message: serde_json::Value,
+) -> Result<(), CommandError> {
+    dap::send(&sessions, session, message).map_err(CommandError::Source)
+}
+
+#[tauri::command]
+fn debug_stop(
+    sessions: State<'_, dap::Sessions>,
+    repo_id: RepoId,
+    session: Option<u64>,
+) -> Result<(), CommandError> {
+    dap::stop(&sessions, repo_id.key(), session).map_err(CommandError::Source)
 }
 
 /// The result arrives as a `check-ended` event.
@@ -643,6 +687,10 @@ pub fn run() {
             lsp_start,
             lsp_send,
             lsp_stop,
+            debug_available,
+            debug_start,
+            debug_send,
+            debug_stop,
             controlled::controlled_review,
             execution::execute_task,
             guardian::checkpoint,
@@ -673,6 +721,7 @@ pub fn run() {
         .manage(agents::Runs::default())
         .manage(checks::Checks::default())
         .manage(lsp::Sessions::default())
+        .manage(dap::Sessions::default())
         .manage(window_geometry::WindowMemory::default())
         .on_window_event(window_geometry::on_event)
         .setup(|app| {
@@ -705,6 +754,7 @@ pub fn run() {
                 let _ = app.state::<agents::Runs>().shutdown();
                 proc::shutdown(&app.state::<checks::Checks>().children);
                 app.state::<lsp::Sessions>().shutdown();
+                app.state::<dap::Sessions>().shutdown();
             }
         });
 }

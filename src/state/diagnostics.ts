@@ -111,7 +111,8 @@ interface DiagnosticsState {
   panelOpen: boolean;
   selected: string | null;
   /** Ask the source panel to show a location (consumed by SourcePanel). */
-  reveal: { path: string; line: number; column: number; seq: number } | null;
+  /** `mark: false` moves to the line without the highlight (the debugger marks its own line). */
+  reveal: { path: string; line: number; column: number; seq: number; mark?: boolean } | null;
 
   setPanel(open: boolean): void;
   forRepo(repoId: string | null): Problem[];
@@ -127,7 +128,7 @@ interface DiagnosticsState {
   /** Fly to the problem's star, open the file and highlight the location. */
   goTo(p: Problem): void;
   /** Open a file and reveal a line (search results and other jumps). */
-  showAt(path: string, line: number, column: number): void;
+  showAt(path: string, line: number, column: number, mark?: boolean): void;
   /** Move through problems in order (F8 / Shift+F8). */
   step(dir: 1 | -1): void;
 }
@@ -324,7 +325,7 @@ export const useDiagnostics = create<DiagnosticsState>((set, get) => {
       void spectra.openSource(i, (repoId, path) => bridge.readSource(repoId, path));
       if (p.line) set({ reveal: { path: p.path, line: p.line, column: p.column ?? 1, seq: ++revealSeq } });
     },
-    showAt(path, line, column) {
+    showAt(path, line, column, mark = true) {
       const spectra = useSpectra.getState();
       const i = spectra.model?.byPath.get(path);
       if (i === undefined) return;
@@ -332,7 +333,7 @@ export const useDiagnostics = create<DiagnosticsState>((set, get) => {
       if (!surfaces(spectra.prefs.operating).source) spectra.setPrefs({ operating: 'workspace' });
       spectra.select(i);
       void spectra.openSource(i, (repoId, file) => bridge.readSource(repoId, file));
-      set({ reveal: { path, line, column, seq: ++revealSeq } });
+      set({ reveal: { path, line, column, seq: ++revealSeq, mark } });
     },
     step(dir) {
       const list = get().forRepo(useSpectra.getState().repoId);

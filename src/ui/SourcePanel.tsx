@@ -14,6 +14,8 @@ import { clearDraft, draftKey, getDraft, keepDraft, useDraftsVersion } from '../
 import { useSpectra } from '../state/store';
 import { palette } from '../theme';
 import { loadContext, modelPath, releaseForEditor, retainAfterEditor, setupLanguages } from './languageService';
+import DebugPanel, { DebugButton } from './DebugPanel';
+import { bpKey, currentLine, useDebug } from './debugClient';
 import { useLsp } from './lspClient';
 
 // Bundle Monaco locally: no CDN loading (CSP: script-src 'self').
@@ -326,6 +328,7 @@ function SourceEditor({ path, initial, onClose, onKeep }: { path: string; initia
     ed.revealLineInCenter(r.line);
     ed.setPosition({ lineNumber: r.line, column: r.column });
     highlight.current?.clear();
+    if (r.mark === false) return;
     highlight.current = ed.createDecorationsCollection([
       {
         range: new monaco.Range(r.line, 1, r.line, 1),
@@ -335,8 +338,39 @@ function SourceEditor({ path, initial, onClose, onKeep }: { path: string; initia
   }, [path]);
   useEffect(applyReveal, [reveal, applyReveal]);
 
+  // Breakpoints (gutter) and the paused line, for Python files in the desktop app.
+  const debuggable = bridge.kind === 'tauri' && !!repoId && path.endsWith('.py');
+  const lines = useDebug((s) => (repoId ? s.breakpoints.get(bpKey(repoId, path)) : undefined));
+  const here = useDebug((s) => {
+    const c = currentLine(s.session);
+    return c && c.repoId === repoId && c.path === path ? c.line : null;
+  });
+  const [mounted, setMounted] = useState(0);
+  const debugMarks = useRef<monaco.editor.IEditorDecorationsCollection | null>(null);
+  useEffect(() => {
+    const ed = editorRef.current;
+    if (!ed || !debuggable) return;
+    debugMarks.current?.clear();
+    debugMarks.current = ed.createDecorationsCollection([
+      ...(lines ?? []).map((line) => ({
+        range: new monaco.Range(line, 1, line, 1),
+        options: { glyphMarginClassName: 'debug-breakpoint', glyphMarginHoverMessage: { value: 'Breakpoint (click to remove)' }, stickiness: 1 },
+      })),
+      ...(here
+        ? [{ range: new monaco.Range(here, 1, here, 1), options: { isWholeLine: true, className: 'debug-current-line', glyphMarginClassName: 'debug-current-glyph' } }]
+        : []),
+    ]);
+    if (here) ed.revealLineInCenterIfOutsideViewport(here);
+  }, [lines, here, debuggable, mounted]);
+
   const onMount: OnMount = (editor, m) => {
     editorRef.current = editor;
+    setMounted((n) => n + 1);
+    if (debuggable)
+      editor.onMouseDown((e) => {
+        if (e.target.type !== m.editor.MouseTargetType.GUTTER_GLYPH_MARGIN || !e.target.position) return;
+        useDebug.getState().toggle(repoId!, path, e.target.position.lineNumber);
+      });
     editor.onDidDispose(() => {
       if (editorRef.current === editor) editorRef.current = null;
     });
@@ -372,6 +406,7 @@ function SourceEditor({ path, initial, onClose, onKeep }: { path: string; initia
         <button className="icon-btn" aria-label={zoom ? 'Restore grid' : 'Expand file'} onClick={() => setZoom(!zoom)}>{zoom ? '−' : '⤢'}</button>
         {base.truncated && <span className="badge badge--modified">truncated at 2 MB</span>}
         {bridge.kind === 'tauri' && repoId && <LanguageServer repoId={repoId} language={languageFor(path)} />}
+        {debuggable && <DebugButton repoId={repoId!} path={path} disabled={dirty || saving} />}
         {mode === 'review' ? (
           <button className="btn btn--ghost" onClick={() => setMode('edit')} disabled={!canEdit} title={editReason}>
             Edit
@@ -478,7 +513,7 @@ function SourceEditor({ path, initial, onClose, onKeep }: { path: string; initia
             theme="spectra-obsidian"
             onMount={onMount}
             onChange={(v) => mode === 'edit' && setDraft(v ?? '')}
-            options={{ ...EDITOR_OPTIONS, readOnly: mode !== 'edit', domReadOnly: mode !== 'edit' }}
+            options={{ ...EDITOR_OPTIONS, glyphMargin: debuggable, readOnly: mode !== 'edit', domReadOnly: mode !== 'edit' }}
           />
         )}
       </div>
@@ -545,9 +580,10 @@ export default function SourcePanel() {
   const setSource = useSpectra((s) => s.setSource);
   const keepBeside = useSpectra((s) => s.keepBeside);
   const closeBeside = useSpectra((s) => s.closeBeside);
+  const debugging = useDebug((s) => !!s.session);
   const count = beside.length + Number(!!source);
   if (!count) return null;
-  return (
+  const grid = (
     <div className="source-grid" style={{ gridTemplateColumns: `repeat(${sourceColumns(count)}, minmax(${count===1?0:420}px, 1fr))` }}>
       {beside.map((b) => (
         <SourceEditor key={`${b.repoId}:${b.path}`} path={b.path} initial={b.file!} onClose={() => closeBeside(b.path)} />
@@ -568,6 +604,13 @@ export default function SourcePanel() {
           )}
         </div>
       )}
+    </div>
+  );
+  if (!debugging) return grid;
+  return (
+    <div className="source-stack">
+      {grid}
+      <DebugPanel />
     </div>
   );
 }

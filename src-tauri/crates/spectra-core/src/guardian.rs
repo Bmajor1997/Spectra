@@ -34,7 +34,7 @@ pub fn classify(operation: &str) -> Decision {
         "save" | "check" | "stage" | "unstage" | "commit" | "create" | "branch" | "switch"
         | "worktree" | "fetch" | "pull" | "push" | "rules" | "comments" | "protection" | "prs"
         | "runs" | "pr" | "patch" | "checks" | "create-pr" | "reviewer" | "code" | "prompt"
-        | "relay" | "language-server" => Decision::Confirm,
+        | "relay" | "language-server" | "debugger" => Decision::Confirm,
         _ => Decision::Deny,
     }
 }

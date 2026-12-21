@@ -1,0 +1,333 @@
+/**
+ * Debugging a repository's Python file with debugpy, over the Debug Adapter
+ * Protocol. Nothing is installed: the user needs Python on PATH with debugpy
+ * importable, and starting needs Guardian's native approval for the program.
+ * The native side (src-tauri/src/dap.rs) builds the launch configuration,
+ * relays only stepping and inspection requests (no expression evaluation) and
+ * keeps source paths repository-relative.
+ */
+import { create } from 'zustand';
+import { bridge } from '../bridge';
+import { useDiagnostics } from '../state/diagnostics';
+
+interface Frame {
+  id: number;
+  name: string;
+  line: number;
+  column: number;
+  /** Repository-relative; null for frames outside the repository. */
+  path: string | null;
+  source: string;
+}
+export interface Variable {
+  name: string;
+  value: string;
+  type?: string;
+  /** Non-zero when it has children. */
+  ref: number;
+}
+interface Scope {
+  name: string;
+  ref: number;
+  expensive: boolean;
+}
+
+type Status = 'starting' | 'running' | 'paused' | 'ended' | 'failed';
+export interface DebugSession {
+  id: number;
+  repoId: string;
+  program: string;
+  status: Status;
+  error?: string;
+  exitCode?: number;
+  threadId?: number;
+  reason?: string;
+  frames: Frame[];
+  frame?: number;
+  scopes: Scope[];
+}
+
+interface DebugState {
+  /** The Python interpreter found on PATH, if any; undefined until loaded. */
+  python: string | null | undefined;
+  /** Breakpoint lines by `${repoId}/${path}`. */
+  breakpoints: Map<string, number[]>;
+  session: DebugSession | null;
+  /** Loaded children by variables reference. */
+  variables: Map<number, Variable[]>;
+  output: { category: string; text: string }[];
+  load(): Promise<void>;
+  toggle(repoId: string, path: string, line: number): void;
+  start(repoId: string, program: string): Promise<void>;
+  control(command: 'continue' | 'next' | 'stepIn' | 'stepOut' | 'pause'): void;
+  stop(): Promise<void>;
+  dismiss(): void;
+  selectFrame(id: number): void;
+  expand(ref: number): void;
+}
+
+const REQUEST_MS = 15_000;
+const MAX_OUTPUT = 2000;
+export const bpKey = (repoId: string, path: string) => `${repoId}/${path}`;
+
+async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  const core = await import('@tauri-apps/api/core');
+  return core.invoke<T>(cmd, args);
+}
+
+let seq = 0;
+const pending = new Map<string, { resolve(v: unknown): void; reject(e: Error): void }>();
+let initialized: (() => void) | null = null;
+
+function request<T>(session: number, command: string, args: unknown = {}, ms = REQUEST_MS): Promise<T> {
+  const id = ++seq;
+  const slot = `${session}:${id}`;
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      pending.delete(slot);
+      reject(Error(`${command} timed out`));
+    }, ms);
+    pending.set(slot, {
+      resolve: (v) => (window.clearTimeout(timer), resolve(v as T)),
+      reject: (e) => (window.clearTimeout(timer), reject(e)),
+    });
+    invoke('debug_send', { session, message: { seq: id, type: 'request', command, arguments: args } }).catch((e) => {
+      pending.delete(slot);
+      window.clearTimeout(timer);
+      reject(e instanceof Error ? e : Error(String(e)));
+    });
+  });
+}
+
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+export const useDebug = create<DebugState>((set, get) => {
+  const patch = (s: Partial<DebugSession>) => {
+    const cur = get().session;
+    if (cur) set({ session: { ...cur, ...s } });
+  };
+  const live = () => {
+    const s = get().session;
+    return s && (s.status === 'running' || s.status === 'paused' || s.status === 'starting') ? s : null;
+  };
+  const sendBreakpoints = (s: DebugSession, path: string) =>
+    request(s.id, 'setBreakpoints', {
+      source: { path },
+      breakpoints: (get().breakpoints.get(bpKey(s.repoId, path)) ?? []).map((line) => ({ line })),
+    }).catch(() => {});
+  return {
+    python: undefined,
+    breakpoints: new Map(),
+    session: null,
+    variables: new Map(),
+    output: [],
+    async load() {
+      if (bridge.kind !== 'tauri' || get().python !== undefined) return;
+      const info = await invoke<{ python: string | null }>('debug_available').catch(() => ({ python: null }));
+      set({ python: info.python });
+    },
+    toggle(repoId, path, line) {
+      const k = bpKey(repoId, path);
+      const lines = new Set(get().breakpoints.get(k) ?? []);
+      if (!lines.delete(line)) lines.add(line);
+      const breakpoints = new Map(get().breakpoints);
+      if (lines.size) breakpoints.set(k, [...lines].sort((a, b) => a - b));
+      else breakpoints.delete(k);
+      set({ breakpoints });
+      const s = live();
+      if (s && s.repoId === repoId && s.status !== 'starting') void sendBreakpoints(s, path);
+    },
+    async start(repoId, program) {
+      if (live()) return;
+      await listen();
+      set({
+        session: { id: 0, repoId, program, status: 'starting', frames: [], scopes: [] },
+        variables: new Map(),
+        output: [],
+      });
+      let id = 0;
+      try {
+        id = await invoke<number>('debug_start', { repoId, program });
+        patch({ id });
+        await request(id, 'initialize', {
+          clientName: 'Spectra',
+          linesStartAt1: true,
+          columnsStartAt1: true,
+          supportsVariableType: true,
+        });
+        const ready = new Promise<void>((resolve) => (initialized = resolve));
+        // debugpy answers launch only after configurationDone.
+        const launched = request(id, 'launch', {}, 60_000);
+        launched.catch(() => {});
+        await Promise.race([ready, launched.then(() => {})]);
+        const s = get().session!;
+        for (const [k] of get().breakpoints) {
+          if (k.startsWith(`${repoId}/`)) await sendBreakpoints(s, k.slice(repoId.length + 1));
+        }
+        await request(id, 'setExceptionBreakpoints', { filters: ['uncaught'] });
+        await request(id, 'configurationDone');
+        await launched;
+        if (get().session?.status === 'starting') patch({ status: 'running' });
+      } catch (e) {
+        if (id) await invoke('debug_stop', { repoId, session: id }).catch(() => {});
+        patch({ status: 'failed', error: message(e) });
+      } finally {
+        initialized = null;
+      }
+    },
+    control(command) {
+      const s = live();
+      if (!s?.id || s.status === 'starting') return;
+      if (command !== 'pause' && s.status !== 'paused') return;
+      if (command === 'pause' && s.status !== 'running') return;
+      // DAP: continue and the steps take the thread; pause takes any thread (0 is not one).
+      void request(s.id, command, { threadId: s.threadId ?? 1 }).catch((e) => patch({ error: message(e) }));
+    },
+    async stop() {
+      const s = live();
+      if (!s) return;
+      if (s.id) {
+        await request(s.id, 'disconnect', { terminateDebuggee: true }, 3000).catch(() => {});
+        await invoke('debug_stop', { repoId: s.repoId, session: s.id }).catch(() => {});
+      }
+      patch({ status: 'ended', frames: [], scopes: [], frame: undefined });
+    },
+    dismiss() {
+      if (!live()) set({ session: null, variables: new Map(), output: [] });
+    },
+    selectFrame(frameId) {
+      const s = get().session;
+      const f = s?.frames.find((x) => x.id === frameId);
+      if (!s || !f) return;
+      patch({ frame: frameId, scopes: [] });
+      set({ variables: new Map() });
+      if (f.path) useDiagnostics.getState().showAt(f.path, f.line, f.column, false);
+      void request<{ scopes: { name: string; variablesReference: number; expensive?: boolean }[] }>(s.id, 'scopes', {
+        frameId,
+      })
+        .then((r) => {
+          if (get().session?.frame !== frameId) return;
+          const scopes = r.scopes.map((x) => ({ name: x.name, ref: x.variablesReference, expensive: !!x.expensive }));
+          patch({ scopes });
+          // The first scope (locals) opens by default.
+          if (scopes[0] && !scopes[0].expensive) get().expand(scopes[0].ref);
+        })
+        .catch(() => {});
+    },
+    expand(ref) {
+      const s = get().session;
+      if (!s?.id || !ref || get().variables.has(ref)) return;
+      void request<{ variables: { name: string; value: string; type?: string; variablesReference: number }[] }>(
+        s.id,
+        'variables',
+        { variablesReference: ref },
+      )
+        .then((r) => {
+          if (get().session !== s && get().session?.id !== s.id) return;
+          const variables = new Map(get().variables);
+          variables.set(
+            ref,
+            r.variables.slice(0, 500).map((v) => ({ name: v.name, value: v.value, type: v.type, ref: v.variablesReference })),
+          );
+          set({ variables });
+        })
+        .catch(() => {});
+    },
+  };
+});
+
+/** The selected frame's location inside the repository, for the editor's current-line marker. */
+export function currentLine(s: DebugSession | null): { repoId: string; path: string; line: number } | null {
+  if (!s || s.status !== 'paused') return null;
+  const f = s.frames.find((x) => x.id === s.frame);
+  return f?.path ? { repoId: s.repoId, path: f.path, line: f.line } : null;
+}
+
+interface Message {
+  type: 'response' | 'event';
+  request_seq?: number;
+  success?: boolean;
+  message?: string;
+  body?: Record<string, unknown>;
+  event?: string;
+}
+
+function onMessage(session: number, m: Message) {
+  const state = useDebug.getState();
+  if (m.type === 'response') {
+    const slot = `${session}:${m.request_seq}`;
+    const p = pending.get(slot);
+    pending.delete(slot);
+    if (m.success === false) p?.reject(Error(m.message || 'Request failed'));
+    else p?.resolve(m.body ?? null);
+    return;
+  }
+  const s = state.session;
+  if (!s || s.id !== session) return;
+  const set = (x: Partial<DebugSession>) => useDebug.setState({ session: { ...useDebug.getState().session!, ...x } });
+  const body = m.body ?? {};
+  switch (m.event) {
+    case 'initialized':
+      initialized?.();
+      break;
+    case 'output': {
+      const category = String(body.category ?? 'console');
+      const text = String(body.output ?? '');
+      const output = [...state.output, { category, text }];
+      useDebug.setState({ output: output.length > MAX_OUTPUT ? output.slice(-MAX_OUTPUT) : output });
+      break;
+    }
+    case 'stopped': {
+      const threadId = Number(body.threadId ?? s.threadId ?? 1);
+      set({ status: 'paused', threadId, reason: String(body.reason ?? ''), frames: [], scopes: [], frame: undefined });
+      useDebug.setState({ variables: new Map() });
+      void request<{
+        stackFrames: { id: number; name: string; line: number; column: number; source?: { name?: string; path?: string | null } }[];
+      }>(session, 'stackTrace', { threadId, startFrame: 0, levels: 64 })
+        .then((r) => {
+          const frames: Frame[] = r.stackFrames.map((f) => ({
+            id: f.id,
+            name: f.name,
+            line: f.line,
+            column: f.column || 1,
+            path: f.source?.path ?? null,
+            source: f.source?.name ?? '',
+          }));
+          set({ frames });
+          const top = frames.find((f) => f.path) ?? frames[0];
+          if (top) useDebug.getState().selectFrame(top.id);
+        })
+        .catch(() => {});
+      break;
+    }
+    case 'continued':
+      set({ status: 'running', frames: [], scopes: [], frame: undefined });
+      useDebug.setState({ variables: new Map() });
+      break;
+    case 'exited':
+      set({ exitCode: Number(body.exitCode) });
+      break;
+    case 'terminated':
+      set({ status: 'ended', frames: [], scopes: [], frame: undefined });
+      break;
+  }
+}
+
+let listening: Promise<void> | null = null;
+function listen(): Promise<void> {
+  listening ??= (async () => {
+    const { listen: on } = await import('@tauri-apps/api/event');
+    await on<{ session: number; message: Message }>('dap-message', (e) => onMessage(e.payload.session, e.payload.message));
+    await on<number>('dap-exit', (e) => {
+      for (const [slot, p] of pending)
+        if (slot.startsWith(`${e.payload}:`)) {
+          pending.delete(slot);
+          p.reject(Error('Debug session stopped'));
+        }
+      const s = useDebug.getState().session;
+      if (s?.id === e.payload && s.status !== 'failed')
+        useDebug.setState({ session: { ...s, status: 'ended', frames: [], scopes: [], frame: undefined } });
+    });
+  })();
+  return listening;
+}

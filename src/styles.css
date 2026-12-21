@@ -466,3 +466,35 @@ button.source__path { background: transparent; color: inherit; border: none; cur
 .notice--ok .notice__dot { background: var(--verified); }
 .notice--warning .notice__dot { background: var(--warning); }
 .notice--error .notice__dot { background: var(--error); }
+
+/* Debugger (ui/DebugPanel.tsx): breakpoints in the gutter, the paused line, and a panel under the editors. */
+.debug-breakpoint { background: var(--error); border-radius: 50%; width: 10px !important; height: 10px !important; margin: 5px 0 0 5px; cursor: pointer; }
+.debug-current-line { background: #ffb54a1f; }
+.debug-current-glyph { border-left: 3px solid var(--amber); margin-left: 2px; }
+.source-stack { display: grid; grid-template-rows: minmax(0, 1fr) minmax(160px, 36%); min-height: 0; min-width: 0; background: var(--line); gap: 1px; }
+.debug { display: flex; flex-direction: column; min-height: 0; background: var(--surface); font-size: 12px; }
+.debug__head { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 8px 0 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.debug__head .btn { height: 24px; padding: 0 8px; font-size: 12px; }
+.debug__status { font-weight: 600; }
+.debug__status--paused { color: var(--amber); }
+.debug__status--running { color: var(--verified); }
+.debug__status--failed, .debug__error { color: var(--error); }
+.debug__error { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.debug__program { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.debug__spacer { flex: 1; }
+.debug__body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(160px, 1fr) minmax(200px, 1.3fr) minmax(200px, 1.3fr); gap: 1px; background: var(--line); }
+.debug__col, .debug__output { min-height: 0; overflow: auto; background: var(--surface); }
+.debug__title { position: sticky; top: 0; padding: 4px 10px; color: var(--text-3); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; background: var(--surface); }
+.debug__empty { padding: 4px 10px; }
+.debug__frame, .debug__scope { display: flex; justify-content: space-between; gap: 8px; width: 100%; padding: 3px 10px; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.debug__frame:hover, .debug__scope:hover { background: var(--surface-2); }
+.debug__frame.is-active { background: #ffb54a14; }
+.debug__frame.is-outside { color: var(--text-3); }
+.debug__frame > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.debug__scope { justify-content: flex-start; color: var(--text-2); }
+.debug__var { display: flex; gap: 6px; align-items: baseline; padding-top: 2px; padding-bottom: 2px; padding-right: 10px; font-family: var(--mono); white-space: nowrap; }
+.debug__twisty { width: 14px; flex: none; border: 0; padding: 0; background: none; color: var(--text-3); cursor: pointer; font: inherit; }
+.debug__name { color: var(--champagne); }
+.debug__value { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.debug__output { margin: 0; padding: 6px 10px; white-space: pre-wrap; word-break: break-word; color: var(--text-2); }
+.debug__stderr { color: var(--error); }

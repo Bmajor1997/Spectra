@@ -320,7 +320,7 @@ fn answer(server: &str, msg: &Value) -> Option<Value> {
     Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
 }
 
-fn write_frame(out: &mut impl Write, msg: &Value) -> std::io::Result<()> {
+pub(crate) fn write_frame(out: &mut impl Write, msg: &Value) -> std::io::Result<()> {
     let body = serde_json::to_vec(msg)?;
     write!(out, "Content-Length: {}\r\n\r\n", body.len())?;
     out.write_all(&body)?;
@@ -328,7 +328,7 @@ fn write_frame(out: &mut impl Write, msg: &Value) -> std::io::Result<()> {
 }
 
 /// Read one framed message. Ok(None) at end of stream.
-fn read_frame(input: &mut impl BufRead) -> std::io::Result<Option<Value>> {
+pub(crate) fn read_frame(input: &mut impl BufRead) -> std::io::Result<Option<Value>> {
     let mut len: Option<usize> = None;
     loop {
         let mut line = String::new();
