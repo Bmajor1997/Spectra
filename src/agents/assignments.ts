@@ -44,6 +44,8 @@ export interface Card {
   completedMs: number | null;
   runs: RunRecord[];
   history: { atMs: number; what: string }[];
+  /** Every session that ever ran a work run here (kept after its records are dropped). */
+  workers?: Participant[];
   column: Column;
   blockedBy: number[];
   verifiedBy: number | null;
@@ -95,7 +97,7 @@ export const MODES: Record<Mode, { label: string; detail: string }> = {
 };
 
 export const label = (p: Participant) => `${p.provider === 'codex' ? 'CX' : 'CL'}-${String(p.slot).padStart(2, '0')}`;
-export const same = (a: Participant, b: Participant) => a.provider === b.provider && a.slot === b.slot;
+const same = (a: Participant, b: Participant) => a.provider === b.provider && a.slot === b.slot;
 
 /** Cards of one column, most urgent first, then most recently changed. */
 export function inColumn(items: readonly Card[], column: Column) {
@@ -164,19 +166,22 @@ export function actions(c: Card): { action: Action; label: string }[] {
   return out;
 }
 
-/** Mirrors the native rule: a successful verify run, after completion, by a non-participant. */
+/** Mirrors `Assignment::did_work`: a participant now, or any session that ran work here. */
+export function didWork(c: Card, who: Participant) {
+  return (
+    c.participants.some((p) => same(p, who)) ||
+    (c.workers ?? []).some((p) => same(p, who)) ||
+    c.runs.some((r) => r.role === 'work' && same(r.who, who))
+  );
+}
+
+/** Mirrors the native rule: a successful verify run, after completion, by a session that did no work. */
 export function verification(c: Card) {
   if (c.completedMs === null) return undefined;
   const done = c.completedMs;
   return [...c.runs]
     .reverse()
-    .find(
-      (r) =>
-        r.role === 'verify' &&
-        r.outcome === 'succeeded' &&
-        r.startedMs >= done &&
-        !c.participants.some((p) => same(p, r.who)),
-    );
+    .find((r) => r.role === 'verify' && r.outcome === 'succeeded' && r.startedMs >= done && !didWork(c, r.who));
 }
 
 /** Who may start a run of this role now, or why nobody can. */

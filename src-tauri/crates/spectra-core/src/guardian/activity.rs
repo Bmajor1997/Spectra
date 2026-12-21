@@ -85,7 +85,8 @@ pub fn describe(event: &str) -> (&'static str, Severity, &'static str) {
         "assignment-run-refused" => ("Assignment", Low, "Run refused"),
         "assignment-relay-refused" => ("Communication", Low, "Refused by the assignment"),
         "assignment-out-of-scope" => ("Policy violation", High, "Out of scope (observed)"),
-        "assignments-unreadable" => ("Audit", Moderate, "Assignment file set aside"),
+        "assignments-unreadable" => ("Audit", Moderate, "Assignment file unreadable"),
+        "assignments-save-failed" => ("Audit", Moderate, "Assignment board could not be saved"),
         _ => ("Other", Info, "Recorded"),
     }
 }

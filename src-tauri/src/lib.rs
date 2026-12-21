@@ -382,6 +382,7 @@ pub(crate) fn launch(
                     slot,
                 },
                 t.role,
+                Some(&t.terms),
                 start,
             ),
         }

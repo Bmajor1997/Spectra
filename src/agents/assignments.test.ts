@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { actions, inColumn, parseParticipants, parseScope, progress, verification, type Card } from './assignments';
+import {
+  didWork,
+  actions,
+  inColumn,
+  parseParticipants,
+  parseScope,
+  progress,
+  verification,
+  type Card,
+} from './assignments';
 
 const card = (over: Partial<Card> = {}): Card => ({
   id: 1,
@@ -91,6 +100,12 @@ describe('assignment board', () => {
     const ok = run({ run: 5, role: 'verify', who: other, startedMs: 11 });
     expect(verification({ ...done, runs: [ok] })?.run).toBe(5);
     expect(actions({ ...done, runs: [ok] }).map((a) => a.action)).toContain('verify');
+    // A session removed from the participants after doing the work still cannot verify it.
+    const exWorker = { provider: 'codex' as const, slot: 2 };
+    const removed = { ...done, workers: [exWorker], runs: [run({ role: 'verify', who: exWorker, startedMs: 11 })] };
+    expect(verification(removed)).toBeUndefined();
+    expect(didWork(removed, exWorker)).toBe(true);
+    expect(didWork(removed, other)).toBe(false);
   });
 
   it('summarizes progress and out-of-scope files', () => {

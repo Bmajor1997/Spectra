@@ -59,19 +59,37 @@ fn with<R>(
 ) -> Result<R, String> {
     let state = app.state::<Assignments>();
     let mut lock = state.store.lock().map_err(|_| "Assignments unavailable")?;
-    if lock.is_none() {
+    // Load once; a file that could not be read is tried again (nothing was
+    // saved over it meanwhile).
+    if lock.as_ref().is_none_or(|s| s.unreadable.is_some()) {
+        let first = lock.is_none();
         let (store, warning) = Store::load(&dir(app)?, now());
         *lock = Some(store);
-        if let Some(w) = warning {
+        if let (true, Some(w)) = (first, warning) {
             let _ = guardian::record(app, "assignments-unreadable", &w);
         }
     }
     let store = lock.as_mut().ok_or("Assignments unavailable")?;
-    let out = f(store)?;
-    if save {
-        store.save(&dir(app)?)?;
+    if !save {
+        return f(store);
     }
-    Ok(out)
+    // A change that cannot be saved is undone, so the board never shows what
+    // the file does not hold.
+    let before = store.clone();
+    let out = f(store).and_then(|out| store.save(&dir(app)?).map(|()| out));
+    if out.is_err() {
+        *store = before;
+    }
+    out
+}
+
+/// Save after recording something that already happened (a run ended, a
+/// file was touched). The record stays in memory even if the save fails;
+/// the failure is journaled.
+fn keep_saved(app: &AppHandle, store: &Store) {
+    if let Err(e) = dir(app).and_then(|d| store.save(&d)) {
+        let _ = guardian::record(app, "assignments-save-failed", &e);
+    }
 }
 
 fn changed(app: &AppHandle, repo: &str) {
@@ -221,7 +239,13 @@ pub async fn assignment_update(
                 .ok_or("No such assignment")?;
             Ok((old, d))
         })?;
-        let wider = spectra_core::assignments::widens(&old, &d);
+        let wider = with(&app, false, |s| {
+            Ok(spectra_core::assignments::widens(
+                &old,
+                &d,
+                &s.board(repo_id.key()).items,
+            ))
+        })?;
         if !wider.is_empty() {
             let ask = draft_ask(
                 "Assignment change authorization required",
@@ -332,6 +356,8 @@ pub struct Task {
     pub title: String,
     pub role: Role,
     pub scope: Vec<String>,
+    /// The assignment's terms when the run was asked for (`Assignment::terms`).
+    pub terms: String,
 }
 
 impl Task {
@@ -429,9 +455,10 @@ pub async fn assignment_run(
                 prompt(a, request.role, &request.instructions),
                 a.title.clone(),
                 a.scope.clone(),
+                a.terms(),
             ))
         });
-        let (text, title, scope) = match admitted {
+        let (text, title, scope, terms) = match admitted {
             Ok(v) => v,
             Err(e) => {
                 let _ = guardian::record(
@@ -451,6 +478,7 @@ pub async fn assignment_run(
             title,
             role: request.role,
             scope,
+            terms,
         };
         crate::launch(
             &app,
@@ -483,14 +511,28 @@ pub fn linked_start(
     id: u64,
     who: Participant,
     role: Role,
+    terms: Option<&str>,
     start: impl FnOnce() -> Result<u64, String>,
 ) -> Result<u64, String> {
     let launch = app.state::<Assignments>().launch;
-    let run = with(app, true, |s| {
+    let data = dir(app)?;
+    let run = with(app, false, |s| {
         let b = s.board(repo);
-        b.admits(id, &who, role)?;
+        let a = b.admits(id, &who, role)?;
+        // Approved under other terms: the prompt and the checks before the
+        // window no longer describe this assignment.
+        if terms.is_some_and(|t| t != a.terms()) {
+            return Err(format!(
+                "Assignment {id} changed while Guardian's window was open. Start the run again."
+            ));
+        }
+        // Check the board can be saved before anything starts: after the
+        // process is running, a failed save must not hide it.
+        s.save(&data)?;
+        let b = s.board(repo);
         let run = start()?;
         b.started(id, run, launch, who, role, now())?;
+        keep_saved(app, s);
         Ok(run)
     })?;
     changed(app, repo);
@@ -500,8 +542,12 @@ pub fn linked_start(
 /// From the run reader thread when a run ends. Not called while Guardian's lock is held.
 pub fn run_ended(app: &AppHandle, repo: &str, run: u64, outcome: Outcome) {
     let launch = app.state::<Assignments>().launch;
-    if let Ok(true) = with(app, true, |s| {
-        Ok(s.board(repo).ended(run, launch, outcome, now()))
+    if let Ok(true) = with(app, false, |s| {
+        let hit = s.board(repo).ended(run, launch, outcome, now());
+        if hit {
+            keep_saved(app, s);
+        }
+        Ok(hit)
     }) {
         changed(app, repo);
     }
@@ -510,7 +556,13 @@ pub fn run_ended(app: &AppHandle, repo: &str, run: u64, outcome: Outcome) {
 /// From the run reader thread for each file the agent reported touching.
 pub fn touched(app: &AppHandle, repo: &str, run: u64, path: Option<&str>) {
     let launch = app.state::<Assignments>().launch;
-    let hit = with(app, true, |s| Ok(s.board(repo).touched(run, launch, path)));
+    let hit = with(app, false, |s| {
+        let hit = s.board(repo).touched(run, launch, path);
+        if hit.is_some() {
+            keep_saved(app, s);
+        }
+        Ok(hit)
+    });
     if let Ok(Some((id, who))) = hit {
         let _ = guardian::record(
             app,

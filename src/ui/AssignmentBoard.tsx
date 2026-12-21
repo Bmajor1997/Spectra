@@ -17,8 +17,8 @@ import {
   parseScope,
   progress,
   runnable,
-  same,
   verification,
+  didWork,
   type Action,
   type BoardView,
   type Card,
@@ -224,7 +224,7 @@ function RunForm({ repo, card, role, done }: { repo: string; card: Card; role: R
     const parsed = parseParticipants(who);
     if (typeof parsed === 'string') return setError(parsed);
     const [p] = parsed;
-    if (role === 'verify' && card.participants.some((q) => same(p, q)))
+    if (role === 'verify' && didWork(card, p))
       return setError('Independent verification needs a session that did not do the work.');
     let revision: [string | null, string | null];
     try {
