@@ -128,4 +128,26 @@ Guardian decides from a fixed table in `spectra-core` (`guardian::scope`), not a
   - after **Stop all agents**, debugging app.py asked again.
 - **Not checked on the desktop:** **Ask every time again** (covered by `revoking_ends_a_repository_s_grants`), and Windows or macOS.
 
-**Not yet done from the Guardian redesign brief.** The security center sections, scoped Relay conversations without per-message approval, and the Guardian sphere in the spatial view are separate work.
+## Guardian in the spatial view
+
+![Guardian sphere beside the root star](media/guardian-sphere.png)
+
+One small silver sphere sits beside the repository's root star. It is drawn only when Spectra has Guardian's real report for the open repository (`guardian_control` status, read every five seconds), so the web build shows no sphere.
+
+| State | When | How it looks |
+|---|---|---|
+| Idle | No managed agent run, no quarantine, worktree not stopped | Steady, dim silver |
+| Monitoring | Managed agent runs are under Guardian's control | A slow, restrained pulse |
+| Needs attention | A quarantine, or this worktree is stopped | A brief emphasis for a few seconds, then a brighter steady sphere until it is resolved |
+
+- **Clicking it** opens the Agents panel, expands the Guardian section and focuses its heading. Hovering shows the state in words, for example "Guardian · 1 quarantined · needs your review".
+- **Motion.** With reduced motion or paused animation on, there is no pulse or emphasis; only brightness shows the state.
+- **What it does not add.** It adds no particles, beams, orbits or second sphere. It is a single object that doesn't depend on the star budget, so semantic zoom and density settings are unaffected.
+- **Tests.** Vitest covers how the report maps to a state and its wording.
+- **Linux desktop under Xvfb:**
+  - the sphere showed idle;
+  - clicking it opened Guardian;
+  - **Stop this worktree** gave the brief emphasis and then the brighter steady state.
+- **Not shown on the desktop:** the monitoring pulse, because no agent CLI is signed in here.
+
+**Not yet done from the Guardian redesign brief.** The security center sections and scoped Relay conversations without per-message approval are separate work.

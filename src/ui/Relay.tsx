@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useGuardian } from '../state/guardian';
 
 import { decide, refreshRelay, scope, useAgents } from '../state/agents';
 import { relay, endpoints, purposes, summary, type Assignment } from '../agents/relay';
@@ -312,6 +313,21 @@ function Guardian({ repo }: { repo: string }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [capacity, setCapacity] = useState(1);
+  const section = useRef<HTMLDetailsElement>(null);
+  const reveal = useGuardian((s) => s.reveal);
+  const publish = useGuardian((s) => s.set);
+  const revealed = useGuardian((s) => s.revealed);
+  useEffect(() => {
+    // Opened from the Guardian sphere in the spatial view.
+    if (!reveal || !section.current) return;
+    revealed();
+    section.current.open = true;
+    section.current.scrollIntoView({ block: 'nearest' });
+    section.current.querySelector('summary')?.focus();
+  }, [reveal, revealed]);
+  useEffect(() => {
+    if (report) publish(repo, report);
+  }, [report, repo, publish]);
   useEffect(() => {
     let live = true;
     async function refresh() {
@@ -353,7 +369,7 @@ function Guardian({ repo }: { repo: string }) {
   }
   return (
     <>
-      <details>
+      <details ref={section}>
         <summary>
           Agent Guardian ·{' '}
           {report

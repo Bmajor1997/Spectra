@@ -6,6 +6,7 @@ import { idUnit } from '../scene/model';
 import { useSpectra } from '../state/store';
 import { palette } from '../theme';
 import { CameraRig } from './CameraRig';
+import { GuardianSphere } from './GuardianSphere';
 import { Comets } from './Comets';
 import { LabelOverlay, LabelProjector } from './Labels';
 import { SpatialScene } from './SpatialScene';
@@ -64,6 +65,7 @@ export function Viewport({ model, onFps }: { model: SceneModel; onFps: (fps: num
       <Dust radius={Math.max(20, model.scene.stats.radius)} />
       <SpatialScene model={model} />
       <Comets model={model} />
+      <GuardianSphere model={model} />
       <LabelProjector model={model} />
       <CameraRig model={model} />
       <FrameMeter onSample={onFps} />
