@@ -10,7 +10,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { bridge, type SourceFile } from '../bridge';
 import { useAgents } from '../state/agents';
 import { useDiagnostics } from '../state/diagnostics';
-import { clearDraft, draftKey, getDraft, keepDraft } from '../state/drafts';
+import { clearDraft, draftKey, getDraft, keepDraft, useDraftsVersion } from '../state/drafts';
 import { useSpectra } from '../state/store';
 import { palette } from '../theme';
 import { loadContext, modelPath, releaseForEditor, retainAfterEditor, setupLanguages } from './languageService';
@@ -492,6 +492,7 @@ function SourceEditor({ path, initial, onClose, onKeep }: { path: string; initia
  * removed from here: open it, then save or discard.
  */
 function Tabs({ active }: { active: string }) {
+  useDraftsVersion(); // Unsaved markers and the × follow edits, saves and discards.
   const tabs = useSpectra((s) => s.tabs);
   const repoId = useSpectra((s) => s.repoId);
   const model = useSpectra((s) => s.model);

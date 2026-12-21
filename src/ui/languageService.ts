@@ -9,6 +9,7 @@
 import * as monaco from 'monaco-editor';
 import { bridge } from '../bridge';
 import { useDiagnostics } from '../state/diagnostics';
+import { draftKey, getDraft } from '../state/drafts';
 import { importSpecifiers, isScript, resolveImport } from '../state/imports';
 import { useSpectra } from '../state/store';
 
@@ -193,6 +194,16 @@ async function addContext(repoId: string, path: string): Promise<string | null> 
   if (attached(uri)) return monaco.editor.getModel(monaco.Uri.parse(uri))?.getValue() ?? null;
   const have = context.get(uri);
   if (have) have.used = Date.now();
+  // Unsaved edits in a closed tab are what the user is working with: prefer them to the disk.
+  // Kept with time 0, so the draft is checked again next time (it may be saved or discarded).
+  const draft = getDraft(draftKey(repoId, path));
+  if (draft) {
+    if (have?.text !== draft.text) {
+      monaco.editor.getModel(monaco.Uri.parse(uri))?.dispose();
+      addLibs(uri, draft.text, 0);
+    }
+    return draft.text;
+  }
   if (have && Date.now() - have.at < FRESH_MS) return have.text;
   const file = await bridge.readSource(repoId, path).catch(() => null);
   // Repository switched, or the file opened in an editor, while it was read.

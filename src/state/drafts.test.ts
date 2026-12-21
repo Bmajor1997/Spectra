@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SourceFile } from '../bridge/types';
-import { clearDraft, draftKey, getDraft, keepDraft } from './drafts';
+import { clearDraft, draftKey, draftsVersion, getDraft, keepDraft } from './drafts';
 
 const file = (text: string): SourceFile => ({
   path: 'a.ts',
@@ -24,5 +24,22 @@ describe('unsaved drafts', () => {
     keepDraft(k, base, 'again');
     clearDraft(k);
     expect(getDraft(k)).toBeUndefined();
+  });
+
+  it('signals when a file gains or loses unsaved edits, not on every keystroke', () => {
+    const key = draftKey('r', 'v.ts');
+    const base = file('one');
+    const v0 = draftsVersion();
+    keepDraft(key, base, 'one!');
+    expect(draftsVersion()).toBe(v0 + 1); // became unsaved
+    keepDraft(key, base, 'one!!');
+    expect(draftsVersion()).toBe(v0 + 1); // still unsaved: no change
+    keepDraft(key, base, 'one');
+    expect(draftsVersion()).toBe(v0 + 2); // back to the saved text
+    keepDraft(key, base, 'two');
+    clearDraft(key);
+    expect(draftsVersion()).toBe(v0 + 4);
+    clearDraft(key);
+    expect(draftsVersion()).toBe(v0 + 4); // nothing to clear
   });
 });
