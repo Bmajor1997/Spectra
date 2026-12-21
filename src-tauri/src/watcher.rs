@@ -42,6 +42,8 @@ pub struct RepositoryChanged {
 pub enum Change {
     Path(String),
     Git,
+    /// `.git/info/exclude` changed: ignore rules and the scene may differ.
+    Rules,
 }
 
 /// Windows canonical roots carry a `\\?\` prefix that watcher paths may lack.
@@ -63,18 +65,76 @@ pub fn classify(root: &Path, path: &Path) -> Option<Change> {
         .collect::<Option<_>>()?;
     let first = parts.first()?;
     if first == ".git" {
-        let rest = parts.get(1).map(String::as_str);
-        let lock = parts.last().is_some_and(|p| p.ends_with(".lock"));
-        return (!lock && matches!(rest, Some("HEAD" | "index" | "refs" | "packed-refs")))
-            .then_some(Change::Git);
+        return git_change(&parts[1..]);
     }
-    if parts
+    // Default exclusions apply to folders and what is inside them, as in the
+    // index: a file that happens to be named `build` or `target` still counts.
+    let (last, dirs) = parts.split_last()?;
+    if dirs
         .iter()
         .any(|p| is_default_excluded_dir(p) || p == ".git")
+        || last == ".git"
     {
         return None;
     }
+    if is_default_excluded_dir(last) && path.is_dir() {
+        return None;
+    }
     Some(Change::Path(parts.join("/")))
+}
+
+/// A change inside a Git directory, by its path relative to that directory.
+fn git_change(rest: &[String]) -> Option<Change> {
+    if rest.last().is_some_and(|p| p.ends_with(".lock")) {
+        return None;
+    }
+    match rest
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .as_slice()
+    {
+        ["info", "exclude"] => Some(Change::Rules),
+        ["HEAD" | "index" | "packed-refs", ..] | ["refs", ..] => Some(Change::Git),
+        _ => None,
+    }
+}
+
+/// Git directories outside the working tree: a linked worktree's `.git` is a
+/// file naming its own directory (HEAD, index), which names the shared one
+/// (refs, packed-refs, info/exclude) in `commondir`.
+pub fn external_git_dirs(root: &Path) -> Vec<PathBuf> {
+    let Ok(text) = std::fs::read_to_string(root.join(".git")) else {
+        return Vec::new(); // A directory (or no Git): already inside the watched root.
+    };
+    let Some(dir) = text
+        .lines()
+        .find_map(|l| l.strip_prefix("gitdir:"))
+        .map(str::trim)
+    else {
+        return Vec::new();
+    };
+    let own = root.join(dir);
+    let mut out = vec![own.clone()];
+    if let Ok(common) = std::fs::read_to_string(own.join("commondir")) {
+        out.push(own.join(common.trim()));
+    }
+    out.into_iter()
+        .filter_map(|d| d.canonicalize().ok())
+        .filter(|d| !d.starts_with(root))
+        .collect()
+}
+
+/// Classify a path inside one of the external Git directories.
+fn classify_external(dirs: &[PathBuf], path: &Path) -> Option<Change> {
+    let dir = dirs.iter().find(|d| path.starts_with(d))?;
+    let rest: Vec<String> = path
+        .strip_prefix(dir)
+        .ok()?
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    git_change(&rest)
 }
 
 fn report(app: &AppHandle, repo: &RepoId, paths: &mut BTreeSet<String>, git: &mut bool) {
@@ -95,6 +155,7 @@ fn run(
     app: AppHandle,
     repo: RepoId,
     root: PathBuf,
+    external: Vec<PathBuf>,
     rx: mpsc::Receiver<notify::Result<notify::Event>>,
 ) {
     let mut paths = BTreeSet::new();
@@ -114,7 +175,9 @@ fn run(
                     continue;
                 }
                 for path in &event.paths {
-                    match classify(&root, path) {
+                    let change =
+                        classify(&root, path).or_else(|| classify_external(&external, path));
+                    match change {
                         Some(Change::Path(p)) => {
                             let name = p.rsplit('/').next().unwrap_or(&p);
                             if name == ".gitignore" || name == ".ignore" {
@@ -125,6 +188,11 @@ fn run(
                             }
                         }
                         Some(Change::Git) => git = true,
+                        // Exclusions changed: re-read the rules and rescan (files may appear or vanish).
+                        Some(Change::Rules) => {
+                            ignores.reset();
+                            git = true;
+                        }
                         None => {}
                     }
                 }
@@ -177,10 +245,16 @@ pub async fn watch_repository(
     if watcher.watch(&root, RecursiveMode::Recursive).is_err() {
         return Ok(false);
     }
+    // A linked worktree keeps HEAD, the index and refs outside the working tree.
+    let external = external_git_dirs(&root);
+    for dir in &external {
+        // Best effort: without it, Git changes made elsewhere show on the next rescan.
+        let _ = watcher.watch(dir, RecursiveMode::Recursive);
+    }
     let (thread_app, thread_repo) = (app.clone(), repo_id.clone());
     std::thread::Builder::new()
         .name("spectra-watch".into())
-        .spawn(move || run(thread_app, thread_repo, root, rx))
+        .spawn(move || run(thread_app, thread_repo, root, external, rx))
         .map_err(|_| CommandError::Internal)?;
     *current = Some((repo_id, watcher));
     Ok(true)
@@ -206,8 +280,67 @@ mod tests {
         assert_eq!(c("/repo/sub/.git/HEAD"), None);
         assert_eq!(c("/elsewhere/a.ts"), None);
         assert_eq!(c("/repo"), None);
+        assert_eq!(c("/repo/.git/info/exclude"), Some(Change::Rules));
+        assert_eq!(c("/repo/.git/info/exclude.lock"), None);
+        // A file named like an excluded folder still counts (it does not exist here, so it is not a folder).
+        assert_eq!(
+            c("/repo/scripts/build"),
+            Some(Change::Path("scripts/build".into()))
+        );
+        assert_eq!(c("/repo/build/out.js"), None);
         let verbatim = Path::new(r"\\?\C:\repo");
         assert_eq!(plain(verbatim), Some(PathBuf::from(r"C:\repo")));
         assert_eq!(plain(root), None);
+    }
+
+    #[test]
+    fn excluded_names_skip_folders_but_not_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::create_dir(root.join("target")).unwrap();
+        std::fs::write(root.join("build"), "#!/bin/sh").unwrap();
+        assert_eq!(classify(&root, &root.join("target")), None);
+        assert_eq!(
+            classify(&root, &root.join("build")),
+            Some(Change::Path("build".into()))
+        );
+    }
+
+    #[test]
+    fn linked_worktrees_watch_their_git_directories() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().canonicalize().unwrap();
+        let common = base.join("main/.git");
+        let own = common.join("worktrees/wt");
+        std::fs::create_dir_all(&own).unwrap();
+        std::fs::write(own.join("commondir"), "../..\n").unwrap();
+        let root = base.join("wt");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(root.join(".git"), format!("gitdir: {}\n", own.display())).unwrap();
+        let dirs = external_git_dirs(&root);
+        assert_eq!(dirs, vec![own.clone(), common.clone()]);
+        assert_eq!(
+            classify_external(&dirs, &own.join("HEAD")),
+            Some(Change::Git)
+        );
+        assert_eq!(
+            classify_external(&dirs, &own.join("index")),
+            Some(Change::Git)
+        );
+        assert_eq!(
+            classify_external(&dirs, &common.join("refs/heads/main")),
+            Some(Change::Git)
+        );
+        assert_eq!(
+            classify_external(&dirs, &common.join("info/exclude")),
+            Some(Change::Rules)
+        );
+        assert_eq!(
+            classify_external(&dirs, &common.join("objects/ab/cd")),
+            None
+        );
+        assert_eq!(classify_external(&dirs, &base.join("elsewhere")), None);
+        // An ordinary repository has nothing outside its root.
+        assert!(external_git_dirs(&base.join("main")).is_empty());
     }
 }

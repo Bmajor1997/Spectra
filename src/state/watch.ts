@@ -79,11 +79,14 @@ async function rescan(repoId: string, paths: string[]) {
   const state = useSpectra.getState();
   if (state.repoId !== repoId) return;
   if (state.loading) throw new Busy('busy');
+  const before = state.model;
   // A background refresh: an error is retried, never shown as a banner.
   const scene = await bridge.rescan(repoId);
   const now = useSpectra.getState();
   if (now.repoId !== repoId) return;
-  if (now.loading) throw new Busy('busy'); // A newer load started meanwhile.
+  // Another load started, or even finished (for example after a Git action), meanwhile: this
+  // result may be older than what is shown, so scan again instead of applying it.
+  if (now.loading || now.model !== before) throw new Busy('busy');
   now.setRepository({ repoId, scene }, true);
   const after = useSpectra.getState();
   for (const p of paths) if (after.model?.byPath.has(p)) after.recordActivity(p, 'touch', 'system');
