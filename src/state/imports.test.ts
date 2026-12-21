@@ -29,7 +29,10 @@ describe('resolveImport', () => {
   });
 
   it('prefers the source TypeScript reads for an emitted extension', () => {
-    const in_ = (...files: string[]) => (p: string) => files.includes(p);
+    const in_ =
+      (...files: string[]) =>
+      (p: string) =>
+        files.includes(p);
     expect(resolveImport('main.ts', './dep.js', in_('dep.ts', 'dep.js'))).toBe('dep.ts');
     expect(resolveImport('main.ts', './dep.mjs', in_('dep.ts', 'dep.mts', 'dep.mjs'))).toBe('dep.mts');
     expect(resolveImport('main.ts', './dep.mjs', in_('dep.ts', 'dep.mjs'))).toBe('dep.mjs');
