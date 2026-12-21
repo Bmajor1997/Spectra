@@ -129,7 +129,17 @@ async fn interoperate(
         {
             return Err("Protected path. Use independent review outside Spectra.".into());
         }
-        guardian::authorize(&app, &root, &op, &format!("{value:?} / {proof:?}"))?;
+        // For a single change, show its text in the native dialog so the
+        // person approves what will be applied, not only an opaque proof.
+        let details = if matches!(op.as_str(), "hunk-stage" | "hunk-unstage") {
+            format!(
+                "{value:?} / {proof:?}\nChange:\n{}",
+                interop::hunk_preview(&root, &op, &value, &proof)?
+            )
+        } else {
+            format!("{value:?} / {proof:?}")
+        };
+        guardian::authorize(&app, &root, &op, &details)?;
         interop::run(&root, &op, &value, &proof)
     })
     .await

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { bridge } from '../bridge';
 
 import { useSpectra } from '../state/store';
@@ -53,15 +53,26 @@ export function SourceControl({ repoId }: { repoId: string }) {
     import('@tauri-apps/api/core').then(({ invoke }) =>
       invoke<string>('interoperate', { repoId, op, value: arg, proof }),
     );
+  // Parts belong to one repository and one listed file.
+  useEffect(() => setParts(null), [repoId]);
+  useEffect(() => {
+    if (parts && !files.some((row) => row.slice(3) === parts.path)) setParts(null);
+  }, [files, parts]);
   async function loadParts(path: string) {
-    try {
-      const [worktree, staged] = await Promise.all(
-        ['worktree', 'staged'].map((side) => call('hunks', path, side).then((json) => JSON.parse(json) as Hunk[])),
-      );
-      setParts({ path, worktree, staged });
-    } catch (e) {
-      setParts({ path, worktree: [], staged: [], error: String(e) });
-    }
+    // Each side stands alone: one that cannot be split still shows the other.
+    const [worktree, staged] = await Promise.allSettled(
+      ['worktree', 'staged'].map((side) => call('hunks', path, side).then((json) => JSON.parse(json) as Hunk[])),
+    );
+    const errors = [
+      worktree.status === 'rejected' && `Not staged: ${String(worktree.reason)}`,
+      staged.status === 'rejected' && `Staged: ${String(staged.reason)}`,
+    ].filter(Boolean);
+    setParts({
+      path,
+      worktree: worktree.status === 'fulfilled' ? worktree.value : [],
+      staged: staged.status === 'fulfilled' ? staged.value : [],
+      ...(errors.length ? { error: errors.join(' · ') } : {}),
+    });
   }
   async function act(op: string, arg = '', authorized = false, proof = '') {
     if (busy) return;
@@ -103,7 +114,8 @@ export function SourceControl({ repoId }: { repoId: string }) {
           ['status', 'switch', 'worktree', 'branch', 'pull', 'commit', 'create', 'stage', 'unstage', 'hunk-stage', 'hunk-unstage'].includes(op)) {
         await state.openRepository(bridge.rescan(repoId).then((scene) => ({ repoId, scene })), true);
       }
-      if (parts && writes.has(op)) await loadParts(parts.path);
+      // Only operations that change the index change the parts.
+      if (parts && ['stage', 'unstage', 'hunk-stage', 'hunk-unstage', 'commit', 'switch', 'pull'].includes(op)) await loadParts(parts.path);
       if (op === 'status' || writes.has(op)) {
         list((await call('status')).split('\0').filter(Boolean));
       }

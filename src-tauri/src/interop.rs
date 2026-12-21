@@ -136,12 +136,56 @@ fn split_hunks(diff: &str) -> Result<(String, Vec<String>), String> {
     if hunks.is_empty() {
         return Ok((header, hunks));
     }
+    if lines
+        .first()
+        .is_some_and(|l| l.starts_with("diff --git \""))
+    {
+        return Err("Spectra cannot stage parts of a file whose name has quotes, backslashes or control characters. Stage the whole file.".into());
+    }
     if !plain || hunks.iter().any(|h| h.contains("GIT binary patch")) {
         return Err(
             "Only text edits to tracked files can be staged in parts. Stage the whole file.".into(),
         );
     }
     Ok((header, hunks))
+}
+
+/// The text of the change a hunk write would apply, for the native
+/// confirmation: computed here, not taken from the webview's preview.
+pub fn hunk_preview(root: &Path, op: &str, path: &str, proof: &str) -> Result<String, String> {
+    let side = if op == "hunk-unstage" {
+        "staged"
+    } else {
+        "worktree"
+    };
+    let listed: Vec<serde_json::Value> =
+        serde_json::from_str(&run(root, "hunks", path, side)?).map_err(|e| e.to_string())?;
+    let (index, hash) = proof.split_once(':').ok_or("Choose a change first")?;
+    let text = listed
+        .iter()
+        .find(|h| {
+            h["index"].as_u64().map(|i| i.to_string()).as_deref() == Some(index)
+                && h["hash"].as_str() == Some(hash)
+        })
+        .and_then(|h| h["text"].as_str())
+        .ok_or("The change moved. Refresh the diff and choose again.")?;
+    const MAX_LINES: usize = 40;
+    let mut shown: Vec<&str> = text.lines().take(MAX_LINES).collect();
+    let more = text.lines().count().saturating_sub(MAX_LINES);
+    let tail = format!("… {more} more lines");
+    if more > 0 {
+        shown.push(&tail);
+    }
+    let mut preview = shown.join("\n");
+    if preview.len() > 6000 {
+        let cut = preview
+            .char_indices()
+            .nth(6000)
+            .map_or(preview.len(), |(i, _)| i);
+        preview.truncate(cut);
+        preview.push('…');
+    }
+    Ok(preview)
 }
 
 fn hunk_hash(text: &str) -> String {
@@ -210,7 +254,11 @@ pub fn run(root: &Path, op: &str, value: &str, proof: &str) -> Result<String, St
                 },
                 _ => op == "hunk-unstage",
             };
+            // Names stay unquoted (non-ASCII is common); the header check
+            // below still refuses names git must quote.
             let mut args = vec![
+                "-c",
+                "core.quotePath=false",
                 "diff",
                 "--no-ext-diff",
                 "--no-textconv",
@@ -220,7 +268,7 @@ pub fn run(root: &Path, op: &str, value: &str, proof: &str) -> Result<String, St
                 "-U3",
             ];
             if staged_side {
-                args.insert(1, "--cached");
+                args.insert(3, "--cached");
             }
             args.extend(["--", value]);
             let diff = git(&args)?;
@@ -673,6 +721,10 @@ mod tests {
         assert!(call("hunk-stage", "9:abc").is_err());
         assert!(call("hunk-stage", "").is_err());
         assert!(git(&["diff", "--cached"]).is_empty());
+        // The native confirmation shows the change itself, computed natively.
+        let preview = hunk_preview(&root, "hunk-stage", "a.txt", &proof(&work[1])).unwrap();
+        assert!(preview.contains("+line 28 changed") && !preview.contains("line 2 changed"));
+        assert!(hunk_preview(&root, "hunk-stage", "a.txt", "1:0000000000000000").is_err());
         // Stage only the second change.
         call("hunk-stage", &proof(&work[1])).unwrap();
         let cached = git(&["diff", "--cached", "--no-color"]);
@@ -692,6 +744,14 @@ mod tests {
         call("hunk-unstage", &proof(&staged[0])).unwrap();
         assert!(git(&["diff", "--cached"]).is_empty());
         assert_eq!(list("worktree").len(), 2);
+        // Non-ASCII names are split like any other file.
+        fs::write(root.join("café.txt"), lines.join("\n") + "\n").unwrap();
+        git(&["add", "café.txt"]);
+        git(&["commit", "-m", "accent"]);
+        fs::write(root.join("café.txt"), edited.join("\n") + "\n").unwrap();
+        let accent: Vec<serde_json::Value> =
+            serde_json::from_str(&run(&root, "hunks", "café.txt", "worktree").unwrap()).unwrap();
+        assert_eq!(accent.len(), 2);
         // New and mode-changed files are not split.
         fs::write(root.join("b.txt"), "new\n").unwrap();
         git(&["add", "-N", "b.txt"]);
