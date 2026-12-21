@@ -12,6 +12,7 @@ import { Inspector } from './ui/Inspector';
 import { connectAgentEvents, useAgents } from './state/agents';
 import { connectWatcher, useWatch } from './state/watch';
 import { Genesis } from './ui/Genesis';
+import { connectNotifications } from './state/notifications';
 import { AgentConsole } from './ui/AgentConsole';
 import { Problems } from './ui/Problems';
 import { connectDiagnostics, useDiagnostics } from './state/diagnostics';
@@ -21,6 +22,7 @@ import { surfaces } from './ui/operating';
 import { Ticker } from './ui/Ticker';
 import { Settings } from './ui/Settings';
 import { TopBar } from './ui/TopBar';
+import { Notifications } from './ui/Notifications';
 
 const SourcePanel = lazy(() => import('./ui/SourcePanel'));
 
@@ -84,6 +86,8 @@ export default function App() {
   // Files changed on disk rescan the open repository (desktop only).
   useEffect(() => connectWatcher(), []);
   const watch = useWatch((s) => s.state);
+  // Finished runs and checks become in-app notifications (desktop only).
+  useEffect(() => connectNotifications(), []);
   const problemsOpen = useDiagnostics((s) => s.panelOpen);
   const setProblems = useDiagnostics((s) => s.setPanel);
   const problemCounts = useDiagnostics((s) => {
@@ -321,6 +325,7 @@ export default function App() {
         </button>
         {bridge.canWatch && repoId && <Genesis />}
         {bridge.kind === "tauri" && repoId && <SourceControl key={repoId} repoId={repoId} />}
+        {(bridge.canRunAgents || bridge.canRunChecks) && <Notifications />}
         <button className={`btn btn--ghost agents-toggle${runningAgents ? ' is-live' : ''}`} onClick={() => setConsole(!consoleOpen)} aria-expanded={consoleOpen}>
           Agents{unread ? ` · ${unread} unread` : ''}{runningAgents ? ` · ${runningAgents} working` : ''}
         </button>
