@@ -139,6 +139,7 @@ async fn interoperate(
         None
     };
     let app_for_run = app.clone();
+    let held = removed.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let app = app_for_run;
         if matches!(op.as_str(), "create" | "stage" | "unstage")
@@ -147,7 +148,21 @@ async fn interoperate(
             return Err("Protected path. Use independent review outside Spectra.".into());
         }
         guardian::authorize(&app, &root, &op, &format!("{value:?} / {proof:?}"))?;
-        interop::run(&root, &op, &value, &proof)
+        let Some(key) = held else {
+            return interop::run(&root, &op, &value, &proof);
+        };
+        // The state may have changed while the dialog was open: check again, and keep
+        // Guardian's admission lock until the removal is done so no agent starts there.
+        let runs = app.state::<agents::Runs>();
+        let gate = runs.gate.lock().map_err(|_| "Guardian state unavailable")?;
+        if gate.guardian.paused(key.key()) || !gate.guardian.active(key.key()).is_empty() {
+            return Err(
+                "Guardian holds this worktree or agents are running in it. Release it in Guardian first.".into(),
+            );
+        }
+        let result = interop::run(&root, &op, &value, &proof);
+        drop(gate);
+        result
     })
     .await
     .map_err(|_| CommandError::Internal)?
