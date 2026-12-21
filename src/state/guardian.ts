@@ -28,9 +28,12 @@ export type GuardianTone = 'neutral' | 'ok' | 'warning' | 'error';
 export function guardianStatus(
   report: GuardianReport | null | undefined,
   available: boolean,
+  error?: string | null,
   linux = isLinux(),
 ): { label: string; detail: string; tone: GuardianTone } {
   if (!available) return { label: 'Unavailable', detail: 'Guardian runs in the desktop app only.', tone: 'neutral' };
+  // A failed read never falls back to an older report: the state is unknown.
+  if (error) return { label: 'Status unknown', detail: `Guardian status could not be read: ${error}`, tone: 'error' };
   if (!report) return { label: 'Checking', detail: 'Reading the native Guardian state.', tone: 'neutral' };
   if (report.incidents.length)
     return {
@@ -77,6 +80,7 @@ export function useGuardianReport(repoId: string | null, everyMs = 5000) {
   const available = bridge.kind === 'tauri';
   useEffect(() => {
     setReport(null);
+    setError(null);
     if (!available || !repoId) return;
     let live = true;
     // Only the newest request may update the view, so a slow reply never overwrites a fresher one.
@@ -90,7 +94,12 @@ export function useGuardianReport(repoId: string | null, everyMs = 5000) {
             setError(null);
           }
         })
-        .catch((e) => live && id === latest && setError(e instanceof Error ? e.message : String(e)));
+        .catch((e) => {
+          if (!live || id !== latest) return;
+          // Drop the last report so a stale status is never shown as current.
+          setReport(null);
+          setError(e instanceof Error ? e.message : String(e));
+        });
     };
     refresh();
     listeners.add(refresh);

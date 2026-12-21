@@ -92,7 +92,7 @@ export function Sidebar({ onSettings, settingsOpen }: { onSettings: () => void; 
   );
   const errors = useDiagnostics((s) => s.forRepo(repoId).filter((p) => p.severity === 'error').length);
   const guardian = useGuardianReport(repoId);
-  const status = guardianStatus(guardian.report, guardian.available);
+  const status = guardianStatus(guardian.report, guardian.available, guardian.error);
   const badge: Partial<Record<Workspace, string>> = {
     communication: running ? `${running} working` : unread ? `${unread} unread` : '',
     'source-control': changed ? String(changed) : '',

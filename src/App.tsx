@@ -100,6 +100,19 @@ export default function App() {
   // Ambient and Compact are minimal: they always show Live Explorer, without the sidebar.
   const workspace: Workspace = surf.navigation ? chosen : 'explorer';
   const communication = workspace === 'communication';
+  // Source Control keeps its draft commit message, review and pending confirmation (and shows
+  // the result of a running push or pull) after you leave it: once opened for a repository, its
+  // page stays mounted and is only hidden.
+  const [keptSourceControl, keepSourceControl] = useState<string | null>(null);
+  const sourceControlShown = workspace === 'source-control';
+  useEffect(() => {
+    if (sourceControlShown && repoId) keepSourceControl(repoId);
+  }, [sourceControlShown, repoId]);
+  const sourceControlMounted = !!repoId && (sourceControlShown || keptSourceControl === repoId);
+  // In Ambient and Compact the kept page is the one Source Control: the footer "Git" button shows
+  // it instead of mounting a second panel with its own draft and confirmation.
+  const [gitOverPage, setGitOverPage] = useState(false);
+  const sourceControlVisible = sourceControlShown || (!surf.navigation && gitOverPage);
   const wasOpen = useRef(consoleOpen);
   useEffect(() => {
     // Communication is the agent console at full size: entering it opens the console, and
@@ -262,14 +275,20 @@ export default function App() {
       <Inspector onOpenSource={openSource} />
     </ErrorBoundary>
   );
-  const page = isPage(workspace) ? (
+  const page = isPage(workspace) && !sourceControlShown ? (
     <div className="ws-page">
       <ErrorBoundary region={workspace} resetKey={`${repoId}/${workspace}`}>
         {workspace === 'overview' && <Overview />}
         {workspace === 'mission' && <MissionPage />}
         {workspace === 'guardian' && <GuardianPage />}
-        {workspace === 'source-control' && <SourceControlPage />}
         {PLANNED.has(workspace) && <PlannedPage workspace={workspace} />}
+      </ErrorBoundary>
+    </div>
+  ) : null;
+  const sourceControlPage = sourceControlMounted ? (
+    <div className="ws-page" style={sourceControlVisible ? undefined : { display: 'none' }}>
+      <ErrorBoundary region="source-control" resetKey={repoId}>
+        <SourceControlPage />
       </ErrorBoundary>
     </div>
   ) : null;
@@ -333,6 +352,7 @@ export default function App() {
           )}
           {inspectorHidden && inspectorOverlay && surf.topbarTools && <div className="inspector-overlay">{inspector}</div>}
           {page}
+          {sourceControlPage}
         </div>
         <footer className="statusbar" aria-label="Status">
           {bridge.canRunAgents && !surf.navigation && <EmergencyStop />}
@@ -367,7 +387,12 @@ export default function App() {
             <span className="problems-toggle__w">▲ {problemCounts.split('/')[1]}</span>
             {checking ? ' · checking' : ''}
           </button>
-          {bridge.kind === "tauri" && repoId && !surf.navigation && <SourceControl key={repoId} repoId={repoId} />}
+          {bridge.kind === 'tauri' && repoId && !surf.navigation && !sourceControlMounted && <SourceControl key={repoId} repoId={repoId} />}
+          {bridge.kind === 'tauri' && !surf.navigation && sourceControlMounted && (
+            <button className="btn btn--ghost" aria-expanded={gitOverPage} onClick={() => setGitOverPage((v) => !v)}>
+              Git
+            </button>
+          )}
           <button className={`btn btn--ghost agents-toggle${runningAgents ? ' is-live' : ''}`} onClick={() => {
             if (isPage(workspace)) useShell.getState().go('explorer');
             setConsole(isPage(workspace) || !consoleOpen);

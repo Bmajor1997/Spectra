@@ -31,7 +31,7 @@ const report = (r: Partial<GuardianReport> = {}): GuardianReport => ({
 
 describe('Guardian status label', () => {
   it('never calls monitored (unsandboxed) launches protected', () => {
-    const s = guardianStatus(report({ monitored: true }), true, true);
+    const s = guardianStatus(report({ monitored: true }), true, null, true);
     expect(s.label).toBe('Monitoring only');
     expect(s.tone).toBe('warning');
     expect(s.detail).toMatch(/unsandboxed/);
@@ -46,8 +46,15 @@ describe('Guardian status label', () => {
   it('says when the state is unknown or unavailable instead of guessing', () => {
     expect(guardianStatus(null, true).label).toBe('Checking');
     expect(guardianStatus(report(), false).label).toBe('Unavailable');
-    expect(guardianStatus(report(), true, true)).toMatchObject({ label: 'Offline profile', tone: 'ok' });
+    expect(guardianStatus(report(), true, null, true)).toMatchObject({ label: 'Offline profile', tone: 'ok' });
     // Off Linux there is no OS boundary: managed launches are refused, never shown as protected.
-    expect(guardianStatus(report(), true, false)).toMatchObject({ label: 'Offline profile unavailable', tone: 'warning' });
+    expect(guardianStatus(report(), true, null, false)).toMatchObject({ label: 'Offline profile unavailable', tone: 'warning' });
+  });
+
+  it('shows a failed read as an error, never as the last known state', () => {
+    const s = guardianStatus(report(), true, 'Guardian unavailable');
+    expect(s).toMatchObject({ label: 'Status unknown', tone: 'error' });
+    expect(s.detail).toMatch(/Guardian unavailable/);
+    expect(guardianStatus(null, true, 'Guardian unavailable').label).toBe('Status unknown');
   });
 });
