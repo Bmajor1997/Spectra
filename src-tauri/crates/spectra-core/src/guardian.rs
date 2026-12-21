@@ -39,6 +39,94 @@ pub fn classify(operation: &str) -> Decision {
     }
 }
 
+/// How far an approval may reach beyond one use (Guardian's risk policy).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Scope {
+    /// Every use is asked: remote writes, worktree changes, agent prompts and anything unknown.
+    Once,
+    /// Routine local work: any use of the operation in the repository.
+    Operation,
+    /// A repeated action: only the identical operation and argument (the same check command,
+    /// debugger program or language server).
+    Exact,
+}
+
+/// The deterministic table behind "Approve for this session". No model decides it.
+pub fn scope(operation: &str) -> Scope {
+    match operation {
+        "save" | "stage" | "unstage" | "commit" | "create" | "branch" | "switch" | "fetch"
+        | "rules" | "protection" | "comments" | "prs" | "pr" | "runs" | "checks" | "patch"
+        | "code" => Scope::Operation,
+        "check" | "debugger" | "language-server" => Scope::Exact,
+        _ => Scope::Once,
+    }
+}
+
+type GrantKey = (String, String, Option<String>);
+
+/// Session approvals. Each is tied to the Guardian and stop epochs current when it was
+/// given, so any emergency stop, pause, quarantine, release or policy change ends it.
+/// Kept in memory only: nothing survives a restart.
+#[derive(Default)]
+pub struct Grants {
+    map: HashMap<GrantKey, (u64, u64)>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct GrantInfo {
+    pub operation: String,
+    /// True when it covers only one exact argument.
+    pub exact: bool,
+}
+
+impl Grants {
+    fn key(root: &str, operation: &str, argument: &str) -> Option<GrantKey> {
+        match scope(operation) {
+            Scope::Once => None,
+            Scope::Operation => Some((root.into(), operation.into(), None)),
+            Scope::Exact => Some((root.into(), operation.into(), Some(digest(argument)))),
+        }
+    }
+    /// Record a session approval; false when the operation may not have one.
+    pub fn grant(
+        &mut self,
+        root: &str,
+        operation: &str,
+        argument: &str,
+        epochs: (u64, u64),
+    ) -> bool {
+        match Self::key(root, operation, argument) {
+            Some(k) => {
+                self.map.insert(k, epochs);
+                true
+            }
+            None => false,
+        }
+    }
+    pub fn covers(&self, root: &str, operation: &str, argument: &str, epochs: (u64, u64)) -> bool {
+        Self::key(root, operation, argument).is_some_and(|k| self.map.get(&k) == Some(&epochs))
+    }
+    pub fn list(&self, root: &str, epochs: (u64, u64)) -> Vec<GrantInfo> {
+        let mut v: Vec<GrantInfo> = self
+            .map
+            .iter()
+            .filter(|((r, _, _), e)| r == root && **e == epochs)
+            .map(|((_, op, arg), _)| GrantInfo {
+                operation: op.clone(),
+                exact: arg.is_some(),
+            })
+            .collect();
+        v.sort_by(|a, b| a.operation.cmp(&b.operation));
+        v
+    }
+    pub fn revoke(&mut self, root: &str) -> usize {
+        let before = self.map.len();
+        self.map.retain(|(r, _, _), _| r != root);
+        before - self.map.len()
+    }
+}
+
 pub fn protected(path: &str) -> bool {
     path.split(['/', '\\']).any(|part| {
         let p = part.trim_end_matches([' ', '.']).to_ascii_lowercase();
@@ -163,6 +251,8 @@ pub struct Guardian {
     generations: HashMap<Session, u64>,
     monitored: HashSet<String>,
     capacity: Option<usize>,
+    /// Session approvals (see [`Grants`]); valid only for the epoch they were given in.
+    pub grants: Grants,
     shares: VecDeque<Instant>,
     pub journal: journal::Journal,
 }
@@ -454,5 +544,86 @@ impl Guardian {
                 self.completed.push_back((id, a, receipts))
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod grant_tests {
+    use super::*;
+
+    #[test]
+    fn remote_writes_and_agent_prompts_are_never_granted_for_a_session() {
+        let mut g = Grants::default();
+        for op in [
+            "push",
+            "pull",
+            "create-pr",
+            "reviewer",
+            "worktree",
+            "prompt",
+            "relay",
+            "unknown",
+        ] {
+            assert_eq!(scope(op), Scope::Once, "{op}");
+            assert!(!g.grant("/r", op, "x", (0, 0)), "{op}");
+            assert!(!g.covers("/r", op, "x", (0, 0)), "{op}");
+        }
+    }
+
+    #[test]
+    fn routine_work_is_covered_across_arguments_but_repeated_actions_only_exactly() {
+        let mut g = Grants::default();
+        assert!(g.grant("/r", "save", "a.rs", (1, 1)));
+        assert!(g.covers("/r", "save", "b.rs", (1, 1)));
+        assert!(
+            !g.covers("/other", "save", "b.rs", (1, 1)),
+            "another repository"
+        );
+        assert!(!g.covers("/r", "commit", "m", (1, 1)), "another operation");
+        assert!(g.grant("/r", "check", "npm test", (1, 1)));
+        assert!(g.covers("/r", "check", "npm test", (1, 1)));
+        assert!(!g.covers("/r", "check", "npm test -- --x", (1, 1)));
+        assert!(!g.covers("/r", "debugger", "npm test", (1, 1)));
+    }
+
+    #[test]
+    fn any_stop_pause_or_quarantine_ends_session_grants() {
+        let mut guardian = Guardian::default();
+        let e = (guardian.epoch(), 0);
+        assert!(guardian.grants.grant("/r", "save", "a", e));
+        assert!(guardian
+            .grants
+            .covers("/r", "save", "a", (guardian.epoch(), 0)));
+        // A global emergency stop changes the human epoch.
+        assert!(!guardian
+            .grants
+            .covers("/r", "save", "a", (guardian.epoch(), 1)));
+        guardian.pause("repo".into());
+        assert!(!guardian
+            .grants
+            .covers("/r", "save", "a", (guardian.epoch(), 0)));
+        assert!(guardian.grants.list("/r", (guardian.epoch(), 0)).is_empty());
+        let e = (guardian.epoch(), 0);
+        guardian.grants.grant("/r", "save", "a", e);
+        let session = Session {
+            repo: "repo".into(),
+            provider: "codex".into(),
+            slot: 1,
+        };
+        guardian.quarantine(&session, "test");
+        assert!(!guardian
+            .grants
+            .covers("/r", "save", "a", (guardian.epoch(), 0)));
+    }
+
+    #[test]
+    fn revoking_ends_a_repository_s_grants() {
+        let mut g = Grants::default();
+        g.grant("/r", "save", "a", (0, 0));
+        g.grant("/s", "save", "a", (0, 0));
+        assert_eq!(g.list("/r", (0, 0)).len(), 1);
+        assert_eq!(g.revoke("/r"), 1);
+        assert!(!g.covers("/r", "save", "a", (0, 0)));
+        assert!(g.covers("/s", "save", "a", (0, 0)));
     }
 }

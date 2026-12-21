@@ -281,6 +281,7 @@ async fn start_agent_run(
             deny: "Nothing is sent.".into(),
             policy: "Guardian C1/C3: agent prompts need explicit authorization; quoted content is untrusted.".into(),
             quote: Some(prompt.clone()),
+            session: None,
             technical: vec![
                 ("Profile".into(), profile.into()),
                 ("Worktree".into(), format!("{}", root.display())),
@@ -649,7 +650,12 @@ async fn write_source_file(
         let provenance = assignment
             .as_deref()
             .unwrap_or("No exact controlled draft match");
-        guardian::authorize(
+        let authorize = if assignment.is_some() {
+            guardian::authorize_each_time
+        } else {
+            guardian::authorize
+        };
+        authorize(
             &app,
             &root,
             "save",

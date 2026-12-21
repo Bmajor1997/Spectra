@@ -83,7 +83,7 @@ Guardian asks in its own window, not in a generic operating-system message box. 
 
 ![Debugger authorization](media/guardian-debugger-authorization.png)
 
-**What it shows.** Plain language first: who asked, the action, why approval is needed, what it affects, whether it runs inside or outside a sandbox, the privileges it has, a risk level, and what approving or denying does. Risk is shown in words and with a glyph, not only by colour. Prompts and excerpts are quoted and labelled untrusted. Paths, revisions, executables and raw arguments are under **Technical details**; the rule that requires the decision is under **Security policy**. Deny has focus first; the only actions are **Approve once** and **Deny**.
+**What it shows.** Plain language first: who asked, the action, why approval is needed, what it affects, whether it runs inside or outside a sandbox, the privileges it has, a risk level, and what approving or denying does. Risk is shown in words and with a glyph, not only by colour. Prompts and excerpts are quoted and labelled untrusted. Paths, revisions, executables and raw arguments are under **Technical details**; the rule that requires the decision is under **Security policy**. Deny has focus first. The actions are **Approve once**, **Deny** and, only where the risk policy below allows it, **Approve for this session**.
 
 **Why the main window cannot approve.** The request is built in Rust (`authorization.rs`) and shown in a separate window labelled `guardian-<id>`, which loads Spectra's own `guardian.html`.
 - `guardian_decide` accepts an answer only from the window whose label matches the request. Tauri sets the calling webview's label, so page script cannot claim another one.
@@ -105,4 +105,27 @@ All existing enforcement around the decision is unchanged: the pause epoch, repo
   - the debug panel showed "Awaiting Guardian approval…" with no controls until approval.
 - Not tested on Windows or macOS, where the window has its own title bar.
 
-**Not yet done from the Guardian redesign brief.** Risk-based policy (routine work without prompts), the security center sections, scoped Relay conversations without per-message approval, and the Guardian sphere in the spatial view are separate work. Until then, every operation that asked before still asks.
+## Risk-based session approvals
+
+Guardian decides from a fixed table in `spectra-core` (`guardian::scope`), not a model, whether a request may be approved for the rest of the session.
+
+| Scope | Operations | What a session approval covers |
+|---|---|---|
+| Ask every time | push, pull, pull requests and reviewers, worktree changes, agent runs and Relay handoffs, paid API requests, policy changes, resuming dispatch, anything unknown | Nothing. Only **Approve once** is offered. |
+| Routine local work | save, create file, stage, unstage, local commit, create or switch branch, fetch, GitHub reads | Any use of that operation in the same repository. |
+| Repeated action | verification command, debugger, language server | Only the identical command, program or server in the same repository. Anything different asks again. |
+
+- **When it ends.** A grant is bound to Guardian's epoch and the stop epoch current when it was given. Any emergency stop, worktree pause, quarantine, release or policy change ends every grant. Grants are held in memory only, so closing Spectra ends them. **Ask every time again** in the Guardian section removes this repository's grants at once; it only reduces what is allowed, so it needs no confirmation.
+- **Agent content.** Saving a draft that came from an agent always asks, and never offers a session approval. Receiving a message or draft never stands in for approving its execution.
+- **Still checked.** A covered use still verifies the repository path and is journaled as `operation-granted-use`. A session approval is journaled as `operation-session-grant`, after the same pause-epoch and revision checks as **Approve once**. Protected paths stay refused whatever is approved.
+![Approve for this session](media/guardian-session-approval.png)
+
+- **Tests.** Rust: `remote_writes_and_agent_prompts_are_never_granted_for_a_session`, `routine_work_is_covered_across_arguments_but_repeated_actions_only_exactly`, `any_stop_pause_or_quarantine_ends_session_grants`, `revoking_ends_a_repository_s_grants` and `a_session_approval_needs_an_offer`.
+- **Linux desktop under Xvfb**, with the debugger:
+  - **Approve for this session** ran app.py and recorded `operation-approved` and `operation-session-grant`;
+  - debugging app.py again opened no window and recorded `operation-granted-use`;
+  - loop.py, a different program, asked again; Deny recorded `operation-denied`;
+  - after **Stop all agents**, debugging app.py asked again.
+- **Not checked on the desktop:** **Ask every time again** (covered by `revoking_ends_a_repository_s_grants`), and Windows or macOS.
+
+**Not yet done from the Guardian redesign brief.** The security center sections, scoped Relay conversations without per-message approval, and the Guardian sphere in the spatial view are separate work.

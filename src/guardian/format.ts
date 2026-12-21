@@ -13,6 +13,8 @@ export interface Ask {
   deny: string;
   policy: string;
   quote: string | null;
+  /** What "Approve for this session" covers; null when Guardian's policy asks every time. */
+  session: string | null;
   technical: [string, string][];
 }
 

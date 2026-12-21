@@ -62,12 +62,25 @@ pub struct Ask {
     pub policy: String,
     /// Untrusted text quoted for review (a prompt, an excerpt), if any.
     pub quote: Option<String>,
+    /// What "Approve for this session" would cover, when Guardian's policy offers it.
+    pub session: Option<String>,
     pub technical: Vec<(String, String)>,
+}
+
+/// The person's answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Choice {
+    Deny,
+    Once,
+    Session,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
     Approved,
+    /// Approved, and for the scope in `Ask::session` until Spectra closes or a stop.
+    ApprovedForSession,
     Denied,
     Expired,
     /// The window could not be shown; nothing was approved.
@@ -76,7 +89,7 @@ pub enum Outcome {
 
 struct Slot {
     ask: Ask,
-    answer: mpsc::Sender<bool>,
+    answer: mpsc::Sender<Choice>,
     opened: Instant,
     expires: Instant,
 }
@@ -92,7 +105,7 @@ fn id_of(label: &str) -> Option<u64> {
 }
 
 impl Pending {
-    fn open(&self, ask: Ask) -> (u64, mpsc::Receiver<bool>) {
+    fn open(&self, ask: Ask) -> (u64, mpsc::Receiver<Choice>) {
         let id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
         let (answer, rx) = mpsc::channel();
         let now = Instant::now();
@@ -126,10 +139,14 @@ impl Pending {
     }
 
     /// An answer from the window with this label.
-    fn decide(&self, label: &str, approve: bool, at: Instant) -> Result<(), String> {
+    fn decide(&self, label: &str, choice: Choice, at: Instant) -> Result<(), String> {
         let id = id_of(label).ok_or("Not a Guardian window")?;
         let m = self.map.lock().map_err(|_| "Guardian unavailable")?;
         let s = m.get(&id).ok_or("Request is no longer open")?;
+        let approve = choice != Choice::Deny;
+        if choice == Choice::Session && s.ask.session.is_none() {
+            return Err("This request can only be approved once".into());
+        }
         if approve && at.duration_since(s.opened) < SETTLE {
             return Err("Too soon".into());
         }
@@ -137,22 +154,23 @@ impl Pending {
             return Err("Request expired".into());
         }
         s.answer
-            .send(approve)
+            .send(choice)
             .map_err(|_| "Request is no longer open".into())
     }
 
     /// Closing the window denies (no-op once answered).
     fn dismissed(&self, label: &str) {
         if let Some(s) = id_of(label).and_then(|id| self.map.lock().ok()?.remove(&id)) {
-            let _ = s.answer.send(false);
+            let _ = s.answer.send(Choice::Deny);
         }
     }
 }
 
-fn wait(rx: &mpsc::Receiver<bool>) -> Outcome {
+fn wait(rx: &mpsc::Receiver<Choice>) -> Outcome {
     match rx.recv_timeout(TTL) {
-        Ok(true) => Outcome::Approved,
-        Ok(false) | Err(mpsc::RecvTimeoutError::Disconnected) => Outcome::Denied,
+        Ok(Choice::Once) => Outcome::Approved,
+        Ok(Choice::Session) => Outcome::ApprovedForSession,
+        Ok(Choice::Deny) | Err(mpsc::RecvTimeoutError::Disconnected) => Outcome::Denied,
         Err(mpsc::RecvTimeoutError::Timeout) => Outcome::Expired,
     }
 }
@@ -219,6 +237,7 @@ pub fn notice(title: &str, summary: &str, risk: Risk, details: String) -> Ask {
         deny: "Nothing changes.".into(),
         policy: "Guardian C1: centralized native authorization for sensitive operations.".into(),
         quote: None,
+        session: None,
         technical: vec![("Details".into(), details)],
     }
 }
@@ -245,9 +264,9 @@ pub fn guardian_request(
 pub fn guardian_decide(
     window: WebviewWindow,
     pending: tauri::State<'_, Pending>,
-    approve: bool,
+    choice: Choice,
 ) -> Result<(), String> {
-    pending.decide(window.label(), approve, Instant::now())
+    pending.decide(window.label(), choice, Instant::now())
 }
 
 #[cfg(test)]
@@ -270,13 +289,13 @@ mod tests {
             "guardian-999",
             "xguardian-1",
         ] {
-            assert!(p.decide(label, true, later).is_err(), "{label}");
+            assert!(p.decide(label, Choice::Once, later).is_err(), "{label}");
             assert!(p.request(label).is_err(), "{label}");
         }
         assert!(rx.try_recv().is_err());
         let label = format!("{PREFIX}{id}");
         assert_eq!(p.request(&label).unwrap().0.title, "Test");
-        p.decide(&label, true, later).unwrap();
+        p.decide(&label, Choice::Once, later).unwrap();
         assert_eq!(wait(&rx), Outcome::Approved);
     }
 
@@ -285,8 +304,8 @@ mod tests {
         let p = Pending::default();
         let (id, rx) = p.open(sample());
         let label = format!("{PREFIX}{id}");
-        assert!(p.decide(&label, true, Instant::now()).is_err());
-        p.decide(&label, false, Instant::now()).unwrap();
+        assert!(p.decide(&label, Choice::Once, Instant::now()).is_err());
+        p.decide(&label, Choice::Deny, Instant::now()).unwrap();
         assert_eq!(wait(&rx), Outcome::Denied);
     }
 
@@ -297,11 +316,15 @@ mod tests {
         let label = format!("{PREFIX}{id}");
         p.dismissed(&label);
         assert_eq!(wait(&rx), Outcome::Denied);
-        assert!(p.decide(&label, true, Instant::now() + SETTLE).is_err());
+        assert!(p
+            .decide(&label, Choice::Once, Instant::now() + SETTLE)
+            .is_err());
 
         let (id, _rx) = p.open(sample());
         let label = format!("{PREFIX}{id}");
-        assert!(p.decide(&label, true, Instant::now() + TTL).is_err());
+        assert!(p
+            .decide(&label, Choice::Once, Instant::now() + TTL)
+            .is_err());
     }
 
     #[test]
@@ -311,5 +334,26 @@ mod tests {
         p.close(id);
         assert!(p.request(&format!("{PREFIX}{id}")).is_err());
         assert_eq!(wait(&rx), Outcome::Denied);
+    }
+
+    #[test]
+    fn a_session_approval_needs_an_offer() {
+        let p = Pending::default();
+        let (id, _rx) = p.open(sample());
+        let label = format!("{PREFIX}{id}");
+        assert!(p
+            .decide(&label, Choice::Session, Instant::now() + SETTLE)
+            .is_err());
+        let mut offered = sample();
+        offered.session = Some("Saving files in this repository".into());
+        let (id, rx) = p.open(offered);
+        let label = format!("{PREFIX}{id}");
+        assert!(
+            p.decide(&label, Choice::Session, Instant::now()).is_err(),
+            "too soon"
+        );
+        p.decide(&label, Choice::Session, Instant::now() + SETTLE)
+            .unwrap();
+        assert_eq!(wait(&rx), Outcome::ApprovedForSession);
     }
 }

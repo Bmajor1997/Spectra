@@ -399,6 +399,7 @@ pub fn start(
         deny: "Nothing starts.".into(),
         policy: "Guardian C1: starting programs needs explicit authorization.".into(),
         quote: None,
+        session: None,
         technical: vec![("Executable".into(), exe.display().to_string())],
     };
     crate::guardian::authorize_ask(app, root, "language-server", s.id, ask)?;

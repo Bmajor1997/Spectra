@@ -36,6 +36,7 @@ pub(crate) fn describe(op: &str, argument: &str) -> Ask {
         deny: "Nothing is changed.".into(),
         policy: "Guardian C1: Git operations need explicit authorization.".into(),
         quote: None,
+        session: None,
         technical: vec![],
     }
     };
@@ -55,6 +56,7 @@ pub(crate) fn describe(op: &str, argument: &str) -> Ask {
             deny: "The file is left as it is; your edits stay in the editor.".into(),
             policy: "Guardian C1: repository writes need explicit authorization.".into(),
             quote: None,
+            session: None,
             technical: vec![],
         },
         "check" => Ask {
@@ -71,6 +73,7 @@ pub(crate) fn describe(op: &str, argument: &str) -> Ask {
             deny: "Nothing runs.".into(),
             policy: "Guardian C1: running programs needs explicit authorization.".into(),
             quote: None,
+            session: None,
             technical: vec![],
         },
         "stage" => git("Stage authorization required", "stage a change", Risk::Moderate, false),
@@ -104,6 +107,7 @@ pub(crate) fn describe(op: &str, argument: &str) -> Ask {
             deny: "Nothing opens.".into(),
             policy: "Guardian C1: starting programs needs explicit authorization.".into(),
             quote: None,
+            session: None,
             technical: vec![],
         },
         _ => Ask {
@@ -120,6 +124,7 @@ pub(crate) fn describe(op: &str, argument: &str) -> Ask {
             deny: "Nothing happens.".into(),
             policy: "Guardian C1: centralized native authorization.".into(),
             quote: None,
+            session: None,
             technical: vec![],
         },
     };
@@ -142,13 +147,71 @@ pub fn authorize(app: &AppHandle, root: &Path, op: &str, argument: &str) -> Resu
     authorize_ask(app, root, op, argument, describe(op, argument))
 }
 
+/// [`authorize`], always asked: no session approval covers it or is offered. Used when
+/// the content came from an agent, so receiving it never stands in for approving it.
+pub fn authorize_each_time(
+    app: &AppHandle,
+    root: &Path,
+    op: &str,
+    argument: &str,
+) -> Result<(), String> {
+    authorize_scoped(app, root, op, argument, describe(op, argument), false)
+}
+
 /// [`authorize`] with a request the caller describes itself.
+/// What "Approve for this session" would cover, from Guardian's fixed scope table.
+fn session_offer(op: &str, argument: &str) -> Option<String> {
+    let what = match op {
+        "save" => "Saving files",
+        "stage" => "Staging changes",
+        "unstage" => "Unstaging changes",
+        "commit" => "Local commits",
+        "create" => "Creating files",
+        "branch" => "Creating local branches",
+        "switch" => "Switching branches",
+        "fetch" => "Fetching from the remote",
+        "code" => "Reading code from GitHub",
+        "rules" | "protection" | "comments" | "prs" | "pr" | "runs" | "checks" | "patch" => {
+            "Reading this kind of GitHub information"
+        }
+        _ => "",
+    };
+    match spectra_core::guardian::scope(op) {
+        spectra_core::guardian::Scope::Once => None,
+        spectra_core::guardian::Scope::Operation => Some(format!(
+            "{what} in this repository, without asking again until Spectra closes or Guardian stops, pauses or quarantines anything."
+        )),
+        spectra_core::guardian::Scope::Exact => {
+            let short: String = argument.chars().take(160).collect();
+            Some(format!(
+                "Exactly this {} ({short}) in this repository, until Spectra closes or Guardian stops, pauses or quarantines anything. Anything different asks again.",
+                match op {
+                    "check" => "check command",
+                    "debugger" => "debugger program",
+                    _ => "language server",
+                }
+            ))
+        }
+    }
+}
+
 pub fn authorize_ask(
     app: &AppHandle,
     root: &Path,
     op: &str,
     argument: &str,
+    ask: Ask,
+) -> Result<(), String> {
+    authorize_scoped(app, root, op, argument, ask, true)
+}
+
+fn authorize_scoped(
+    app: &AppHandle,
+    root: &Path,
+    op: &str,
+    argument: &str,
     mut ask: Ask,
+    sessions: bool,
 ) -> Result<(), String> {
     let decision = classify(op);
     let subject = format!("{root:?} {op} {argument}");
@@ -163,11 +226,26 @@ pub fn authorize_ask(
     }
     let gate = app.state::<Runs>();
     // Human recovery remains available during a pause. A new stop invalidates pending confirmations.
-    let ticket = gate
-        .gate
-        .lock()
-        .map_err(|_| "Lock unavailable")?
-        .human_epoch();
+    let root_key = root.display().to_string();
+    let ticket = {
+        let g = gate.gate.lock().map_err(|_| "Lock unavailable")?;
+        // An earlier "Approve for this session" covers this use if nothing has been
+        // stopped, paused or quarantined since. Every use is still journaled.
+        if sessions
+            && g.guardian
+                .grants
+                .covers(&root_key, op, argument, g.epochs())
+        {
+            drop(g);
+            if root.canonicalize().ok().as_deref() != Some(root) {
+                return Err("Workspace changed. Confirm again.".into());
+            }
+            record(app, "operation-granted-use", &subject)?;
+            return Ok(());
+        }
+        g.human_epoch()
+    };
+    ask.session = sessions.then(|| session_offer(op, argument)).flatten();
     let revision = spectra_core::git::revision(root);
     let started = Instant::now();
     record(app, "operation-request", &subject)?;
@@ -175,8 +253,10 @@ pub fn authorize_ask(
         .push(("Repository root".into(), format!("{}", root.display())));
     ask.technical
         .push(("Revision".into(), format!("{revision:?}")));
-    match authorization::ask(app, ask) {
-        Outcome::Approved => {}
+    let offered = ask.session.is_some();
+    let outcome = authorization::ask(app, ask);
+    match outcome {
+        Outcome::Approved | Outcome::ApprovedForSession => {}
         Outcome::Expired => {
             record(app, "operation-expired", &subject)?;
             return Err("Authorization expired".into());
@@ -193,14 +273,16 @@ pub fn authorize_ask(
         return Err("Workspace changed or approval expired".into());
     }
     record(app, "operation-approved", &subject)?;
-    if gate
-        .gate
-        .lock()
-        .map_err(|_| "Lock unavailable")?
-        .human_epoch()
-        != ticket
-    {
+    let mut g = gate.gate.lock().map_err(|_| "Lock unavailable")?;
+    if g.human_epoch() != ticket {
         return Err("Stop state changed. Confirm again.".into());
+    }
+    if outcome == Outcome::ApprovedForSession && offered {
+        let epochs = g.epochs();
+        if g.guardian.grants.grant(&root_key, op, argument, epochs) {
+            drop(g);
+            record(app, "operation-session-grant", &subject)?;
+        }
     }
     Ok(())
 }
@@ -297,6 +379,16 @@ fn apply_control(
             );
         }
         let _ = record(app, "worktree-paused", repo);
+    } else if action == "revoke-grants" {
+        // Only reduces what is allowed, so it needs no confirmation.
+        let n = runs
+            .gate
+            .lock()
+            .map_err(|_| "Guardian unavailable")?
+            .guardian
+            .grants
+            .revoke(&root.display().to_string());
+        record(app, "session-grants-revoked", &format!("{repo}/{n}"))?;
     } else if action != "status" {
         let description=match action{
  "release"=>"Release this worktree and its quarantined slots after manually verifying processes and changes. No restarts.",
@@ -342,13 +434,22 @@ fn apply_control(
             .append("policy-changed", &format!("{repo}/{action}/{capacity}"))?;
     }
     let mut gate = runs.gate.lock().map_err(|_| "Guardian unavailable")?;
+    let epochs = gate.epochs();
     let g = &mut gate.guardian;
     g.journal.open(
         &app.path()
             .app_local_data_dir()
             .map_err(|_| "No local audit directory")?,
     )?;
-    Ok(g.report(repo))
+    let mut report = g.report(repo);
+    if let Some(o) = report.as_object_mut() {
+        o.insert(
+            "grants".into(),
+            serde_json::to_value(g.grants.list(&root.display().to_string(), epochs))
+                .unwrap_or_default(),
+        );
+    }
+    Ok(report)
 }
 
 pub fn assignment(

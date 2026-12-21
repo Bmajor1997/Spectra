@@ -25,7 +25,7 @@ export function DebugButton({ repoId, path, disabled }: { repoId: string; path: 
           ? `Debugging ${session!.program}. Stop it to debug another file.`
           : disabled
             ? 'Save your changes first: the debugger runs the file on disk'
-            : `Run ${path} under debugpy (${python}) with your breakpoints. Asks for approval; the program runs with your account's privileges.`
+            : `Run ${path} under debugpy (${python}) with your breakpoints. Guardian asks first unless you approved this program for the session; the program runs with your account's privileges.`
       }
       onClick={() => void useDebug.getState().start(repoId, path)}
     >

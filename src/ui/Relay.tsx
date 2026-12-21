@@ -304,6 +304,8 @@ interface GuardianReport {
   active: [number, { session: GuardianSession; parent: number | null }][];
   incidents: [GuardianSession, string][];
   audit: string[];
+  /** "Approve for this session" decisions still in force for this repository. */
+  grants?: { operation: string; exact: boolean }[];
 }
 function Guardian({ repo }: { repo: string }) {
   const [report, setReport] = useState<GuardianReport>();
@@ -390,6 +392,15 @@ function Guardian({ repo }: { repo: string }) {
               {report.active.length} running here · global ceiling {report.capacity} · {report.relayUsed}/8 native Relay
               uses · 15 min per run · 8 MiB stdout · 2 MiB stderr
             </p>
+            {report.grants && report.grants.length > 0 && (
+              <p>
+                Approved for this session:{' '}
+                {report.grants.map((g) => `${g.operation}${g.exact ? ' (exact)' : ''}`).join(', ')}{' '}
+                <button className="btn" disabled={busy} onClick={() => void act('revoke-grants')}>
+                  Ask every time again
+                </button>
+              </p>
+            )}
             <label>
               Global limit{' '}
               <select value={capacity} onChange={(e) => setCapacity(Number(e.target.value))}>

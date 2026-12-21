@@ -9,6 +9,10 @@ impl Interlock {
     pub fn human_epoch(&self) -> u64 {
         self.epoch
     }
+    /// The Guardian and stop epochs a session approval is bound to.
+    pub fn epochs(&self) -> (u64, u64) {
+        (self.guardian.epoch(), self.epoch)
+    }
     pub fn ticket(&self) -> Result<u64, String> {
         if self.paused {
             Err("Managed agents are paused".into())

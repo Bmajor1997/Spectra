@@ -436,6 +436,7 @@ pub fn start(
         deny: "Nothing runs.".into(),
         policy: "Guardian C1: running repository code needs explicit authorization. The debugger cannot evaluate expressions from Spectra.".into(),
         quote: None,
+        session: None,
         technical: vec![
             ("Interpreter".into(), python.display().to_string()),
             ("Adapter".into(), "python -m debugpy.adapter".into()),

@@ -44,17 +44,17 @@ export default function Authorization() {
     return () => window.clearInterval(t);
   }, [ask]);
 
-  const decide = (approve: boolean) => {
+  const decide = (choice: 'deny' | 'once' | 'session') => {
     if (sent) return;
     setSent(true);
-    invoke('guardian_decide', { approve }).catch((e) => {
+    invoke('guardian_decide', { choice }).catch((e) => {
       setSent(false);
       setError(String(e));
     });
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') decide(false);
+      if (e.key === 'Escape') decide('deny');
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -118,6 +118,11 @@ export default function Authorization() {
         <p>
           <strong>Approve once:</strong> {ask.approve}
         </p>
+        {ask.session !== null && (
+          <p>
+            <strong>Approve for this session:</strong> {ask.session}
+          </p>
+        )}
         <p>
           <strong>Deny:</strong> {ask.deny}
         </p>
@@ -146,10 +151,15 @@ export default function Authorization() {
         <span className="g-expiry" aria-live="off">
           {expired ? 'Expired' : `Expires in ${countdown(left)}`}
         </span>
-        <button ref={deny} className="g-btn" onClick={() => decide(false)} disabled={sent}>
+        <button ref={deny} className="g-btn" onClick={() => decide('deny')} disabled={sent}>
           Deny
         </button>
-        <button className="g-btn g-btn--approve" onClick={() => decide(true)} disabled={sent || expired}>
+        {ask.session !== null && (
+          <button className="g-btn" onClick={() => decide('session')} disabled={sent || expired}>
+            Approve for this session
+          </button>
+        )}
+        <button className="g-btn g-btn--approve" onClick={() => decide('once')} disabled={sent || expired}>
           Approve once
         </button>
       </footer>
