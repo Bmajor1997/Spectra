@@ -6,7 +6,8 @@ import { participant } from '../agents/participants';
 /**
  * In-app notifications built only from events the desktop shell reported:
  * agent runs that ended and verification checks that finished. Nothing is
- * inferred or invented, and nothing is sent outside the app. They are kept
+ * inferred or invented. While Spectra is in the background a short summary is
+ * also shown as an operating-system notification (see desktopText). They are kept
  * for this launch only.
  */
 export interface Notice {
@@ -59,6 +60,16 @@ export function fromCheck(e: CheckEnded, at = Date.now()): Notice {
 
 const DESKTOP_KEY = 'spectra.desktopNotices';
 
+/**
+ * What an operating-system notification shows. The OS may keep it in its own
+ * history, so check commands (which can hold tokens) and agent exit reports
+ * stay in the app: only the outcome and, for checks, exit code and duration.
+ */
+export function desktopText(n: Notice): { title: string; body?: string } {
+  if (n.target.kind === 'problems') return { title: n.title.split(':')[0], body: n.detail };
+  return { title: n.title, body: 'Open Spectra to review it.' };
+}
+
 function loadDesktop(): boolean {
   try {
     return localStorage.getItem(DESKTOP_KEY) !== 'off';
@@ -96,7 +107,10 @@ export const useNotifications = create<NotificationsState>((set, get) => ({
   push(n) {
     if (!n) return;
     // The desktop shell decides: only while its window is not focused, rate limited.
-    if (get().desktop) void bridge.notifyDesktop(n.title, n.detail).catch(() => false);
+    if (get().desktop) {
+      const d = desktopText(n);
+      void bridge.notifyDesktop(d.title, d.body).catch(() => false);
+    }
     set({ items: [n, ...get().items].slice(0, MAX_NOTICES), unread: get().open ? 0 : Math.min(MAX_NOTICES, get().unread + 1) });
   },
   setOpen: (open) => set(open ? { open, unread: 0 } : { open }),

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { bridge, type CheckEnded, type RunEnded } from '../bridge';
-import { MAX_NOTICES, fromCheck, fromRun, useNotifications } from './notifications';
+import { MAX_NOTICES, desktopText, fromCheck, fromRun, useNotifications } from './notifications';
 
 const run = (over: Partial<RunEnded> = {}): RunEnded => ({
   runId: 1,
@@ -73,5 +73,15 @@ describe('desktop notifications', () => {
     expect(spy).toHaveBeenCalledTimes(1);
     expect(useNotifications.getState().items.length).toBeGreaterThanOrEqual(2);
     spy.mockRestore();
+  });
+});
+
+describe('desktopText', () => {
+  it('keeps check commands and agent reports out of OS notifications', () => {
+    const c = desktopText(fromCheck(check({ command: 'curl -H "Authorization: Bearer sk-secret" x', exitCode: 1 })));
+    expect(c.title).toBe('Check failed');
+    expect(JSON.stringify(c)).not.toContain('sk-secret');
+    const r = desktopText(fromRun(run({ ok: false, detail: 'token=abc leaked' }))!);
+    expect(JSON.stringify(r)).not.toContain('token=abc');
   });
 });
