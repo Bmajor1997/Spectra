@@ -43,6 +43,9 @@ abstract class NoAgents {
   async stopCheck() {
     return false;
   }
+  async notifyDesktop() {
+    return false;
+  }
   onCheckEnded() {
     return () => {};
   }
@@ -145,6 +148,9 @@ class TauriBridge implements SpectraBridge {
   }
   async clearRelayLog(repoId: string) {
     await this.invoke('relay_log', { repoId, action: 'clear' });
+  }
+  notifyDesktop(title: string, body?: string) {
+    return this.invoke<boolean>('desktop_notify', { title, body: body ?? null });
   }
   setCompactWindow(compact: boolean, alwaysOnTop: boolean) {
     return this.invoke<void>('set_compact_window', { compact, alwaysOnTop });
