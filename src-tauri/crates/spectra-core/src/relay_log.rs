@@ -18,35 +18,38 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
-/// A lock file held while one process reads, merges and rewrites a history file.
-struct FileLock(PathBuf);
+/// An operating-system lock on `<repo id>.json.lock`, held while one process
+/// reads, merges and rewrites a history file. The system releases it when the
+/// holder closes the file or exits, even after a crash, so a lock is never
+/// judged stale and removed (which two processes could otherwise both do, one
+/// removing the other's new lock). The lock file itself stays, empty.
+struct FileLock {
+    _held: fs::File,
+}
 
 impl FileLock {
     fn acquire(path: PathBuf) -> Result<Self, String> {
+        let mut options = fs::OpenOptions::new();
+        options.read(true).write(true).create(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+        }
+        let file = options
+            .open(&path)
+            .map_err(|_| "Cannot lock saved Relay history")?;
         let start = Instant::now();
         loop {
-            match fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&path)
-            {
-                Ok(_) => return Ok(Self(path)),
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                    let stale = fs::symlink_metadata(&path)
-                        .and_then(|m| m.modified())
-                        .ok()
-                        .and_then(|t| SystemTime::now().duration_since(t).ok())
-                        .is_some_and(|age| age > LOCK_STALE);
-                    if stale {
-                        let _ = fs::remove_file(&path);
-                        continue;
-                    }
-                    if start.elapsed() > LOCK_WAIT {
-                        return Err("Saved Relay history is busy in another Spectra window".into());
-                    }
-                    std::thread::sleep(Duration::from_millis(20));
+            match try_lock(&file) {
+                Ok(true) => return Ok(Self { _held: file }),
+                Ok(false) if start.elapsed() < LOCK_WAIT => {
+                    std::thread::sleep(Duration::from_millis(20))
+                }
+                Ok(false) => {
+                    return Err("Saved Relay history is busy in another Spectra window".into())
                 }
                 Err(_) => return Err("Cannot lock saved Relay history".into()),
             }
@@ -54,9 +57,52 @@ impl FileLock {
     }
 }
 
-impl Drop for FileLock {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
+/// Take an exclusive lock on the whole file without waiting: false while another holds it.
+#[cfg(unix)]
+fn try_lock(file: &fs::File) -> std::io::Result<bool> {
+    use std::os::unix::io::AsRawFd;
+    // SAFETY: `flock` only reads the descriptor, which `file` keeps open for the call.
+    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+        return Ok(true);
+    }
+    let e = std::io::Error::last_os_error();
+    if e.raw_os_error() == Some(libc::EWOULDBLOCK) {
+        Ok(false)
+    } else {
+        Err(e)
+    }
+}
+
+/// Take an exclusive lock on the whole file without waiting: false while another holds it.
+#[cfg(windows)]
+fn try_lock(file: &fs::File) -> std::io::Result<bool> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::ERROR_LOCK_VIOLATION;
+    use windows_sys::Win32::Storage::FileSystem::{
+        LockFileEx, LOCKFILE_EXCLUSIVE_LOCK, LOCKFILE_FAIL_IMMEDIATELY,
+    };
+    use windows_sys::Win32::System::IO::OVERLAPPED;
+    // SAFETY: an all-zero OVERLAPPED is valid (offset 0, no event), and the
+    // handle stays open for the call; the lock covers the whole file.
+    let ok = unsafe {
+        let mut overlapped: OVERLAPPED = std::mem::zeroed();
+        LockFileEx(
+            file.as_raw_handle(),
+            LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
+            0,
+            u32::MAX,
+            u32::MAX,
+            &mut overlapped,
+        )
+    };
+    if ok != 0 {
+        return Ok(true);
+    }
+    let e = std::io::Error::last_os_error();
+    if e.raw_os_error() == Some(ERROR_LOCK_VIOLATION as i32) {
+        Ok(false)
+    } else {
+        Err(e)
     }
 }
 
@@ -65,8 +111,6 @@ impl Drop for FileLock {
 static WRITES: Mutex<()> = Mutex::new(());
 /// How long to wait for another Spectra process to finish its write.
 const LOCK_WAIT: Duration = Duration::from_secs(5);
-/// A lock file older than this was left by a process that ended mid-write.
-const LOCK_STALE: Duration = Duration::from_secs(30);
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// Guardian's check plus the stricter patterns the Relay renderer refuses:
@@ -495,32 +539,33 @@ mod tests {
     }
 
     #[test]
-    fn waits_for_another_process_and_recovers_a_stale_lock() {
+    fn waits_for_another_holder_and_needs_no_stale_lock_recovery() {
         let d = tempfile::tempdir().unwrap();
         let store = Store::new(d.path().to_path_buf());
         let lock = d.path().join(format!("{REPO}.json.lock"));
-        // Another process holds the lock briefly.
-        fs::write(&lock, b"").unwrap();
-        let release = {
-            let lock = lock.clone();
-            std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_millis(200));
-                fs::remove_file(lock).unwrap();
-            })
-        };
+        // Another process holds the lock briefly (a separate open file, as another process has).
+        let held = FileLock::acquire(lock.clone()).unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            drop(held);
+        });
         let start = Instant::now();
         store.record(REPO, vec![entry("e1", 1, "denied")]).unwrap();
         assert!(start.elapsed() >= Duration::from_millis(150));
         release.join().unwrap();
-        assert!(!lock.exists(), "released after the write");
-        // A process that ended mid-write left its lock behind.
-        let left = fs::File::create(&lock).unwrap();
-        left.set_modified(SystemTime::now() - Duration::from_secs(120))
-            .unwrap();
-        drop(left);
+        // A holder that ended without cleaning up leaves only the empty file: the
+        // system released its lock, so the next write proceeds at once.
+        assert!(lock.exists());
+        let start = Instant::now();
         store.record(REPO, vec![entry("e2", 2, "denied")]).unwrap();
+        assert!(start.elapsed() < Duration::from_secs(1));
         assert_eq!(store.load(REPO).unwrap().len(), 2);
+        // While another holds it, a write waits and then reports it as busy.
+        let _held = FileLock::acquire(lock.clone()).unwrap();
+        let busy = store.record(REPO, vec![entry("e3", 3, "denied")]);
+        assert!(busy.unwrap_err().contains("busy"));
+        drop(_held);
         store.clear(REPO).unwrap();
-        assert!(store.load(REPO).unwrap().is_empty() && !lock.exists());
+        assert!(store.load(REPO).unwrap().is_empty());
     }
 }
