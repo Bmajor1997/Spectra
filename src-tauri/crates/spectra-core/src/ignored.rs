@@ -9,6 +9,13 @@ use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+/// The user's global git excludes, rooted at the working tree. Not
+/// `Gitignore::global()`: that roots the matcher at the process's current
+/// folder, and matching a path outside its root panics.
+fn global_excludes(top: &Path) -> Gitignore {
+    GitignoreBuilder::new(top).build_global().0
+}
+
 pub struct IgnoreCache {
     root: PathBuf,
     /// Whether the folder is in a git repository, where Git status can show
@@ -76,8 +83,7 @@ impl IgnoreCache {
                     out.push(g);
                 }
             }
-            let (global, _) = Gitignore::global();
-            out.push(global);
+            out.push(global_excludes(&top));
             out
         })
     }
@@ -240,6 +246,17 @@ mod tests {
         assert!(cache.ignored("src/deep/a.rs"), "still cached");
         cache.forget_under("src");
         assert!(!cache.ignored("src/deep/a.rs"));
+    }
+
+    #[test]
+    fn global_excludes_are_rooted_at_the_working_tree() {
+        let dir = tempfile::tempdir().unwrap();
+        // Empty when the user has no global excludes file (as on this test machine).
+        let g = global_excludes(dir.path());
+        assert!(g.is_empty() || g.path() == dir.path());
+        // A repository outside the current folder is matched without panicking.
+        let mut cache = IgnoreCache::new(dir.path());
+        assert!(!cache.ignored("src/a.rs"));
     }
 
     #[test]

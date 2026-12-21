@@ -129,6 +129,10 @@ export function connectWatcher(): () => void {
   follow(useSpectra.getState().repoId);
   const unsubscribe = useSpectra.subscribe((s) => follow(s.repoId));
   const unlisten = bridge.onRepositoryChanged((e: RepositoryChanged) => {
+    if (e.stopped) {
+      if (e.repoId === watched) useWatch.setState({ state: 'failed' });
+      return;
+    }
     if (e.repoId === watched && (e.paths.length || e.more || e.git)) coalescer?.push(e.paths);
   });
   return () => {

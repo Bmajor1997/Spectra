@@ -163,6 +163,8 @@ export interface RepositoryChanged {
   more: number;
   /** Branch, index or refs changed. */
   git: boolean;
+  /** The watch ended unexpectedly; no further changes are reported. */
+  stopped?: boolean;
 }
 
 export interface AgentAvailability {
