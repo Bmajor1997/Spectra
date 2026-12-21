@@ -30,7 +30,7 @@ use std::{
 
 use serde::Serialize;
 use serde_json::{json, Value};
-use tauri::{AppHandle, Emitter, Url};
+use tauri::{AppHandle, Emitter, Manager, Url};
 
 /// A language server Spectra knows how to configure safely.
 pub struct Server {
@@ -374,6 +374,17 @@ pub fn start(
     let stdout = child.stdout.take().ok_or("No stdout")?;
     let sid = sessions.next.fetch_add(1, Ordering::Relaxed) + 1;
     let child = Arc::new(Mutex::new(child));
+    // Registered before the reader starts, so a server that exits at once is removed too.
+    sessions.map.lock().map_err(|_| "Lock unavailable")?.insert(
+        sid,
+        Session {
+            repo_id: repo_id.to_owned(),
+            server: s.id,
+            stdin: stdin.clone(),
+            child,
+            map: uris.clone(),
+        },
+    );
     let (reply, app2, server_id, map2) = (stdin.clone(), app.clone(), s.id, uris.clone());
     std::thread::spawn(move || {
         let mut input = BufReader::new(stdout);
@@ -394,18 +405,16 @@ pub fn start(
                 },
             );
         }
+        // The server ended (stopped, crashed or exited): forget it so it can be started again.
+        let ended = app2
+            .state::<Sessions>()
+            .map
+            .lock()
+            .ok()
+            .and_then(|mut m| m.remove(&sid));
+        drop(ended); // Reaps the process.
         let _ = app2.emit("lsp-exit", sid);
     });
-    sessions.map.lock().map_err(|_| "Lock unavailable")?.insert(
-        sid,
-        Session {
-            repo_id: repo_id.to_owned(),
-            server: s.id,
-            stdin,
-            child,
-            map: uris,
-        },
-    );
     Ok(sid)
 }
 
