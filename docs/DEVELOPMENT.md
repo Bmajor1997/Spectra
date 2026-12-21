@@ -52,3 +52,14 @@ src-tauri/target/release/spectra-index scene <repo>   # scene JSON
 `main` is the protected integration branch. Work happens on dedicated
 branches in separate worktrees (e.g. `git worktree add -b feature/x ../Spectra-wt-x`).
 Never merge unreviewed or failing changes; never bypass CI gates.
+
+## App icon
+
+`src-tauri/icons/emblem.svg` is the source of the app icon: the orbital emblem on an Obsidian tile. After changing it, render a 1024 px PNG (any SVG renderer; a headless browser screenshot works), then:
+
+```sh
+convert icon1024.png -resize 512x512 src-tauri/icons/icon.png
+convert icon1024.png -define icon:auto-resize=256,128,64,48,32,24,16 src-tauri/icons/icon.ico
+```
+
+`icon.ico` holds every Windows size, so the taskbar and Explorer do not scale one bitmap.

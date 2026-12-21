@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Spectra orbital emblem, app icon variant: two intersecting orbits, a central
+     star and one satellite on an Obsidian tile. Source for icon.png and icon.ico
+     (see docs/DEVELOPMENT.md, "App icon"). -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="1024" height="1024">
+  <defs>
+    <radialGradient id="core" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#C6A16B" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#C6A16B" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="13" fill="#101214"/>
+  <rect x="2.5" y="2.5" width="59" height="59" rx="12.5" fill="none" stroke="#202326" stroke-width="1"/>
+  <g transform="translate(32 32) scale(0.8) translate(-32 -32)">
+    <circle cx="32" cy="32" r="16" fill="url(#core)"/>
+    <ellipse cx="32" cy="32" rx="27" ry="11" fill="none" stroke="#C6A16B" stroke-width="3" transform="rotate(-28 32 32)"/>
+    <ellipse cx="32" cy="32" rx="27" ry="11" fill="none" stroke="#C6A16B" stroke-width="3" stroke-opacity="0.62" transform="rotate(28 32 32)"/>
+    <circle cx="32" cy="32" r="7" fill="#F0E6D2"/>
+    <circle cx="55.5" cy="20" r="3.6" fill="#C6A16B"/>
+  </g>
+</svg>
