@@ -28,6 +28,7 @@ describe('Guardian notices', () => {
     expect(fromActivity(act('assignment-out-of-scope', 'CX-01'))!.title).toBe(
       'CX-01 touched a file outside its assignment',
     );
+    expect(fromActivity(act('read-only-write', 'CL-02'))!.tone).toBe('error');
   });
 
   it('stay quiet for routine events and for what the developer did', () => {

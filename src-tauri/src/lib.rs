@@ -279,9 +279,18 @@ pub(crate) fn launch(
 ) -> Result<u64, String> {
     let app = app.clone();
     {
-        if let Some(from) = relay_from {
-            assignments::handoff_allowed(&app, repo_id.key(), from)?;
-        }
+        let this = spectra_core::assignments::Participant {
+            provider: match agent {
+                spectra_agents::AgentKind::Codex => "codex".into(),
+                spectra_agents::AgentKind::ClaudeCode => "claude-code".into(),
+            },
+            slot,
+        };
+        let outside = match relay_from {
+            Some(from) => assignments::handoff_allowed(&app, repo_id.key(), from, &this)?,
+            None => None,
+        };
+        let read_only = task.as_ref().is_some_and(assignments::Task::read_only);
         let prompt = prompt.trim().to_owned();
         let assignment = guardian::assignment(&repo_id, agent, slot, &revision, relay_from);
         let permit = guardian::request(&app, assignment, &prompt, continue_conversation)?;
@@ -292,13 +301,31 @@ pub(crate) fn launch(
         };
         let started = std::time::Instant::now();
         let isolated = permit.assignment().isolated;
+        if let Some(t) = task.as_ref().filter(|t| t.isolated_only() && !isolated) {
+            let _ = guardian::record(
+                &app,
+                "assignment-run-refused",
+                &format!(
+                    "assignment {} in {}: Controlled needs the offline profile",
+                    t.id,
+                    repo_id.key()
+                ),
+            );
+            return Err(format!(
+                "Assignment {} is Controlled: its runs need Guardian's offline profile, and this worktree is in monitored mode.",
+                t.id
+            ));
+        }
         let name = match agent {
             spectra_agents::AgentKind::ClaudeCode => "Claude Code",
             spectra_agents::AgentKind::Codex => "Codex",
         };
         let ask = authorization::Ask {
             title: "Agent run authorization required".into(),
-            summary: format!("Spectra is requesting permission to send this prompt to {name} (slot {slot})."),
+            summary: format!(
+                "Spectra is requesting permission to send this prompt to {name} (slot {slot}).{}",
+                outside.as_deref().map(|o| format!(" {o}.")).unwrap_or_default()
+            ),
             initiator: match (relay_from, &task) {
                 (Some(run), _) => format!("Relay handoff from agent run #{run}"),
                 (None, Some(t)) => format!(
@@ -319,11 +346,19 @@ pub(crate) fn launch(
                 "This worktree and anything the agent's tools can reach".into()
             }],
             risk: if isolated { authorization::Risk::High } else { authorization::Risk::Critical },
-            execution: if isolated {
-                "Isolated: offline, Linux only, no access to your worktree.".into()
-            } else {
-                "Not sandboxed: Guardian monitors the run but does not contain it.".into()
-            },
+            execution: format!(
+                "{}{}",
+                if isolated {
+                    "Isolated: offline, Linux only, no access to your worktree."
+                } else {
+                    "Not sandboxed: Guardian monitors the run but does not contain it."
+                },
+                if read_only {
+                    " Read-only: launched with the CLI's own read-only setting (Claude Code --permission-mode plan, Codex --sandbox read-only), and stopped if it reports changing a file."
+                } else {
+                    ""
+                }
+            ),
             privileges: if isolated {
                 "Limited to the container.".into()
             } else {
@@ -339,6 +374,7 @@ pub(crate) fn launch(
                 ("Worktree".into(), format!("{}", root.display())),
                 ("Branch and HEAD".into(), format!("{revision:?}")),
                 ("Relay source run".into(), format!("{relay_from:?}")),
+                ("Read-only launch".into(), read_only.to_string()),
             ]
             .into_iter()
             .chain(task.as_ref().map(assignments::Task::technical))
@@ -366,24 +402,12 @@ pub(crate) fn launch(
                 continue_conversation,
                 ticket,
                 permit,
+                read_only,
             )
         };
         match task {
             None => start(),
-            Some(t) => assignments::linked_start(
-                &app,
-                &key,
-                t.id,
-                spectra_core::assignments::Participant {
-                    provider: match agent {
-                        spectra_agents::AgentKind::Codex => "codex".into(),
-                        spectra_agents::AgentKind::ClaudeCode => "claude-code".into(),
-                    },
-                    slot,
-                },
-                t.role,
-                start,
-            ),
+            Some(t) => assignments::linked_start(&app, &key, t.id, this, t.role, start),
         }
     }
 }
@@ -812,6 +836,7 @@ pub fn run() {
             assignments::assignment_update,
             assignments::assignment_transition,
             assignments::assignment_run,
+            assignments::assignment_levels,
             center::guardian_pending,
             center::guardian_audit,
             center::guardian_policies,

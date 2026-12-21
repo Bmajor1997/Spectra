@@ -47,6 +47,12 @@ const RULES: Record<string, Rule> = {
     title: (who) => `${who} touched a file outside its assignment`,
     detail: 'Observed, not prevented: monitored agent CLIs are not contained. Review it on the Assignment Board.',
   },
+  'read-only-write': {
+    tone: 'error',
+    section: 'Live Activity',
+    title: (who) => `${who} reported a write during a read-only run`,
+    detail: 'Spectra stopped the run. The write may already have happened: check the working tree.',
+  },
   'signal-unconfirmed': {
     tone: 'warning',
     section: 'Quarantine and Recovery',

@@ -38,16 +38,75 @@ pub enum Status {
     Cancelled,
 }
 
-/// Agent-to-agent communication allowed inside the assignment (§14).
+/// Autonomy level (brief §25), ordered from least to most permissive. Each
+/// level is a fixed set of [`Rules`] that Spectra itself applies; agents cannot
+/// change an assignment, so they cannot raise their own level.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum Mode {
-    /// No agent-to-agent communication.
-    Paused,
-    /// Each handoff needs the developer's approval.
+pub enum Level {
+    Observer,
+    Controlled,
     Supervised,
-    /// Approved conversations between participants run without per-message approval.
     Collaborative,
+    Delegated,
+}
+
+/// Assignments saved before levels existed load as Supervised, which allows
+/// no more than any earlier communication mode did except conversations.
+impl Default for Level {
+    fn default() -> Self {
+        Level::Supervised
+    }
+}
+
+pub const LEVELS: [Level; 5] = [
+    Level::Observer,
+    Level::Controlled,
+    Level::Supervised,
+    Level::Collaborative,
+    Level::Delegated,
+];
+
+/// What a level allows. Execution and communication are authorized separately:
+/// every run is approved in Guardian's window, and every handoff or
+/// conversation needs its own approval as well.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Rules {
+    pub level: Level,
+    /// Offered by Spectra. An unsupported level cannot be chosen.
+    pub supported: bool,
+    pub summary: &'static str,
+    /// Work runs are launched with the CLI's own read-only permission setting,
+    /// and a run that reports changing a file is stopped.
+    pub read_only: bool,
+    /// Work runs must use Guardian's offline profile (no worktree, no network).
+    pub isolated_only: bool,
+    /// One-hop Relay handoffs from the assignment's runs, each approved.
+    pub handoffs: bool,
+    /// Agent conversations between participants, approved once.
+    pub conversations: bool,
+}
+
+impl Level {
+    pub fn rules(self) -> Rules {
+        let r = |supported, summary, read_only, isolated_only, handoffs, conversations| Rules {
+            level: self,
+            supported,
+            summary,
+            read_only,
+            isolated_only,
+            handoffs,
+            conversations,
+        };
+        match self {
+            Level::Observer => r(true, "Agents read and report. Runs are read-only and no agent-to-agent communication is allowed.", true, false, false, false),
+            Level::Controlled => r(true, "Agents work only in Guardian's offline profile: a copy of the repository with no network and no access to your worktree. Handoffs are approved one at a time.", false, true, true, false),
+            Level::Supervised => r(true, "Agents work in your worktree, each run approved by you. Handoffs are approved one at a time.", false, false, true, false),
+            Level::Collaborative => r(true, "As Supervised, and participants may hold conversations you approve once.", false, false, true, true),
+            Level::Delegated => r(false, "Not offered: it would let agents start runs without your approval for each one, and Spectra has no enforced spend or time budget and cannot contain unsandboxed CLIs.", false, false, true, true),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -123,7 +182,8 @@ pub struct Assignment {
     pub objective: String,
     pub participants: Vec<Participant>,
     pub scope: Vec<String>,
-    pub mode: Mode,
+    #[serde(default)]
+    pub level: Level,
     pub depends_on: Vec<u64>,
     pub priority: Priority,
     pub status: Status,
@@ -144,7 +204,8 @@ pub struct Draft {
     pub objective: String,
     pub participants: Vec<Participant>,
     pub scope: Vec<String>,
-    pub mode: Mode,
+    #[serde(default)]
+    pub level: Level,
     pub depends_on: Vec<u64>,
     pub priority: Priority,
 }
@@ -264,8 +325,8 @@ pub fn widens(old: &Assignment, new: &Draft) -> Vec<&'static str> {
     }) {
         why.push("widens the scope");
     }
-    if new.mode > old.mode {
-        why.push("allows more communication");
+    if new.level > old.level {
+        why.push("raises the autonomy level");
     }
     if new.objective.trim() != old.objective {
         why.push("changes the objective");
@@ -320,6 +381,9 @@ impl Board {
                 "Choose 1 to {MAX_PARTICIPANTS} participating agents"
             ));
         }
+        if !d.level.rules().supported {
+            return Err(format!("The {:?} level is not offered", d.level));
+        }
         let mut seen = HashSet::new();
         for p in &d.participants {
             if !matches!(p.provider.as_str(), "codex" | "claude-code")
@@ -370,7 +434,7 @@ impl Board {
                 p
             },
             scope,
-            mode: d.mode,
+            level: d.level,
             depends_on: deps,
             priority: d.priority,
         })
@@ -406,7 +470,7 @@ impl Board {
             objective: d.objective,
             participants: d.participants,
             scope: d.scope,
-            mode: d.mode,
+            level: d.level,
             depends_on: d.depends_on,
             priority: d.priority,
             status: Status::Planned,
@@ -445,8 +509,8 @@ impl Board {
         if a.scope != d.scope {
             what.push("scope");
         }
-        if a.mode != d.mode {
-            what.push("communication");
+        if a.level != d.level {
+            what.push("autonomy level");
         }
         if a.depends_on != d.depends_on {
             what.push("dependencies");
@@ -461,7 +525,7 @@ impl Board {
         a.objective = d.objective;
         a.participants = d.participants;
         a.scope = d.scope;
-        a.mode = d.mode;
+        a.level = d.level;
         a.depends_on = d.depends_on;
         a.priority = d.priority;
         let changed = format!("You changed the {}", what.join(", "));
@@ -753,7 +817,7 @@ mod tests {
             objective: "Fix the parser".into(),
             participants: vec![p("codex", 1)],
             scope: vec!["src/parser".into()],
-            mode: Mode::Supervised,
+            level: Level::Supervised,
             depends_on: vec![],
             priority: Priority::Normal,
         }
@@ -781,6 +845,20 @@ mod tests {
         assert!(!in_scope(&s, "src/parser2/x.rs"));
         assert!(!in_scope(&s, "README.md"));
         assert!(in_scope(&[EVERYTHING.into()], "anything/at/all"));
+    }
+
+    #[test]
+    fn levels_only_widen_upwards_and_delegated_is_not_offered() {
+        let rules: Vec<_> = LEVELS.iter().map(|l| l.rules()).collect();
+        assert!(rules[0].read_only && !rules[0].handoffs && !rules[0].conversations);
+        assert!(rules[1].isolated_only && !rules[1].conversations);
+        assert!(rules[3].conversations);
+        assert!(!rules[4].supported);
+        assert!(LEVELS.windows(2).all(|w| w[0] < w[1]));
+        let b = Board::default();
+        let mut d = draft("x");
+        d.level = Level::Delegated;
+        assert!(b.check(&d, None).unwrap_err().contains("not offered"));
     }
 
     #[test]
@@ -887,10 +965,16 @@ mod tests {
         assert_eq!(widens(&a, &d), vec!["widens the scope"]);
         d = draft("x");
         d.participants.push(p("claude-code", 2));
-        d.mode = Mode::Collaborative;
+        d.level = Level::Collaborative;
         assert_eq!(
             widens(&a, &d),
-            vec!["adds participants", "allows more communication"]
+            vec!["adds participants", "raises the autonomy level"]
+        );
+        d = draft("x");
+        d.level = Level::Controlled;
+        assert!(
+            widens(&a, &d).is_empty(),
+            "Controlled is narrower than Supervised"
         );
     }
 
@@ -936,6 +1020,15 @@ mod tests {
             Some(Outcome::Interrupted),
             "unknown after a restart"
         );
+        // Saved before levels existed: "mode" is ignored and the level is Supervised.
+        let old = fs::read_to_string(dir.path().join(FILE))
+            .unwrap()
+            .replace("\"level\": \"supervised\"", "\"mode\": \"collaborative\"");
+        assert!(old.contains("\"mode\""));
+        fs::write(dir.path().join(FILE), old).unwrap();
+        let (mut migrated, warning) = Store::load(dir.path(), 10);
+        assert!(warning.is_none());
+        assert_eq!(migrated.board("r1").items[0].level, Level::Supervised);
         fs::write(dir.path().join(FILE), "{not json").unwrap();
         let (empty, warning) = Store::load(dir.path(), 11);
         assert!(empty.boards.is_empty());

@@ -716,3 +716,11 @@ button.source__path { background: transparent; color: inherit; border: none; cur
 .ab-form .ab-check { display: flex; align-items: center; gap: 6px; color: var(--text); }
 .ab-form .btn { justify-self: start; }
 .ab-form p { margin: 0; }
+.ab-levels { display: grid; gap: 6px; }
+.ab-form .ab-level { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 8px; color: var(--text); padding: 4px 0; }
+.ab-form .ab-level input { margin-top: 3px; }
+.ab-level.is-disabled { opacity: 0.6; }
+.ab-level__body { display: grid; gap: 2px; min-width: 0; }
+.ab-level__name { font-weight: 500; }
+.ab-level__rule { font-size: var(--fs-sm); color: var(--text-2); }
+.ab-level__rule strong { font-weight: 500; color: var(--text); }

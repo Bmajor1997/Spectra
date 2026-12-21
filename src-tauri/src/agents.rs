@@ -144,7 +144,11 @@ pub fn safe_id(id: &str) -> bool {
 }
 
 /// Arguments for a run. Never contains the prompt.
-pub fn args(agent: AgentKind, root: &Path, resume: Option<&str>) -> Vec<String> {
+/// Command-line arguments for one run. `read_only` adds the CLI's own documented
+/// read-only setting (Claude Code `--permission-mode plan`, Codex
+/// `--sandbox read-only`); it only ever narrows what the CLI may do. Spectra
+/// also stops a read-only run that reports changing a file.
+pub fn args(agent: AgentKind, root: &Path, resume: Option<&str>, read_only: bool) -> Vec<String> {
     let resume = resume.filter(|r| safe_id(r));
     let mut a: Vec<String> = match agent {
         AgentKind::ClaudeCode => ["-p", "--output-format", "stream-json", "--verbose"]
@@ -157,6 +161,12 @@ pub fn args(agent: AgentKind, root: &Path, resume: Option<&str>) -> Vec<String> 
             root.to_string_lossy().into_owned(),
         ],
     };
+    if read_only {
+        match agent {
+            AgentKind::ClaudeCode => a.extend(["--permission-mode".into(), "plan".into()]),
+            AgentKind::Codex => a.extend(["--sandbox".into(), "read-only".into()]),
+        }
+    }
     if let Some(r) = resume {
         match agent {
             AgentKind::ClaudeCode => a.extend(["--resume".into(), r.into()]),
@@ -260,6 +270,7 @@ impl Runs {
         continue_conversation: bool,
         ticket: u64,
         permit: spectra_core::guardian::Permit,
+        read_only: bool,
     ) -> Result<u64, String> {
         if !(1..=999).contains(&slot) {
             return Err("invalid session".into());
@@ -327,6 +338,7 @@ impl Runs {
                 agent,
                 if isolated { Path::new("/work") } else { &root },
                 resume.as_deref(),
+                read_only,
             ))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -404,6 +416,7 @@ impl Runs {
                 AgentKind::Codex => Parser::Codex(CodexStreamParser::new(provisional)),
             };
             let mut failed = false;
+            let mut stopped_for_write = false;
             let mut receipts = Vec::new();
             // The last reply, carried to the other agent if this run is a conversation turn.
             let mut last: Option<String> = None;
@@ -446,7 +459,8 @@ impl Runs {
                         EventKind::FileTouched { path, .. } => rel_path(&reported_root, path),
                         _ => None,
                     };
-                    if matches!(event.kind, EventKind::FileTouched { .. }) {
+                    if matches!(&event.kind, EventKind::FileTouched { op, .. } if op.is_mutation())
+                    {
                         // Assignment scope: recorded and journaled, not prevented.
                         crate::assignments::touched(
                             &app,
@@ -454,6 +468,24 @@ impl Runs {
                             run_id,
                             rel_path.as_deref(),
                         );
+                        if read_only && !stopped_for_write {
+                            // The CLI was launched read-only; stop it on the first reported write.
+                            stopped_for_write = true;
+                            if let Some(runs) = app_runs(&app) {
+                                if let Ok(mut gate) = runs.gate.lock() {
+                                    let _ = gate.guardian.journal.append(
+                                        "read-only-write",
+                                        &format!(
+                                            "{subject} wrote {}",
+                                            rel_path
+                                                .as_deref()
+                                                .unwrap_or("(outside the repository)")
+                                        ),
+                                    );
+                                }
+                                runs.stop(run_id);
+                            }
+                        }
                     }
                     let _ = app.emit(
                         "agent-event",
@@ -616,9 +648,9 @@ mod tests {
     #[test]
     fn arguments_never_carry_the_prompt_or_overrides() {
         let root = Path::new("/repo");
-        let c = args(AgentKind::ClaudeCode, root, None);
+        let c = args(AgentKind::ClaudeCode, root, None, false);
         assert_eq!(c, ["-p", "--output-format", "stream-json", "--verbose"]);
-        let x = args(AgentKind::Codex, root, Some("th_1"));
+        let x = args(AgentKind::Codex, root, Some("th_1"), false);
         assert_eq!(
             x,
             [
@@ -647,6 +679,36 @@ mod tests {
     }
 
     #[test]
+    fn read_only_runs_add_only_the_clis_own_read_only_setting() {
+        let root = Path::new("/repo");
+        assert_eq!(
+            args(AgentKind::ClaudeCode, root, None, true),
+            [
+                "-p",
+                "--output-format",
+                "stream-json",
+                "--verbose",
+                "--permission-mode",
+                "plan"
+            ]
+        );
+        assert_eq!(
+            args(AgentKind::Codex, root, Some("th_1"), true),
+            [
+                "exec",
+                "--experimental-json",
+                "--cd",
+                "/repo",
+                "--sandbox",
+                "read-only",
+                "resume",
+                "th_1",
+                "-"
+            ]
+        );
+    }
+
+    #[test]
     fn a_reset_conversation_is_not_restored_by_a_run_still_going() {
         let mut r = Resume::default();
         let before = r.generation;
@@ -665,10 +727,13 @@ mod tests {
     fn unsafe_resume_ids_are_dropped() {
         let root = Path::new("/repo");
         assert_eq!(
-            args(AgentKind::ClaudeCode, root, Some("x; rm -rf /")).len(),
+            args(AgentKind::ClaudeCode, root, Some("x; rm -rf /"), false).len(),
             4
         );
-        assert_eq!(args(AgentKind::Codex, root, Some("--sandbox")).len(), 4);
+        assert_eq!(
+            args(AgentKind::Codex, root, Some("--sandbox"), false).len(),
+            4
+        );
         assert!(safe_id("0f3c-ab_9"));
         assert!(!safe_id(""));
         assert!(!safe_id(&"a".repeat(129)));

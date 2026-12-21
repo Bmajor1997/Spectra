@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { actions, inColumn, parseParticipants, parseScope, progress, verification, type Card } from './assignments';
+import {
+  actions,
+  levelFacts,
+  inColumn,
+  parseParticipants,
+  parseScope,
+  progress,
+  verification,
+  type Card,
+} from './assignments';
 
 const card = (over: Partial<Card> = {}): Card => ({
   id: 1,
@@ -7,7 +16,7 @@ const card = (over: Partial<Card> = {}): Card => ({
   objective: 'x',
   participants: [{ provider: 'codex', slot: 1 }],
   scope: ['src'],
-  mode: 'supervised',
+  level: 'supervised',
   dependsOn: [],
   priority: 'normal',
   status: 'planned',
@@ -107,5 +116,24 @@ describe('assignment board', () => {
       failed: 1,
       outside: ['README.md'],
     });
+  });
+
+  it('states execution and communication rules separately', () => {
+    const base = {
+      supported: true,
+      summary: '',
+      readOnly: false,
+      isolatedOnly: false,
+      handoffs: true,
+      conversations: false,
+      unavailable: null,
+    };
+    const observer = levelFacts({ ...base, level: 'observer', readOnly: true, handoffs: false });
+    expect(observer.execution).toMatch(/Read-only/);
+    expect(observer.communication).toBe('No agent-to-agent communication.');
+    expect(levelFacts({ ...base, level: 'controlled', isolatedOnly: true }).execution).toMatch(/offline profile/);
+    expect(levelFacts({ ...base, level: 'collaborative', conversations: true }).communication).toMatch(
+      /conversations between participants/,
+    );
   });
 });

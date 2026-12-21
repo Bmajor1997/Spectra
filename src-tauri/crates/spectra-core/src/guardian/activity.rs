@@ -85,6 +85,11 @@ pub fn describe(event: &str) -> (&'static str, Severity, &'static str) {
         "assignment-run-refused" => ("Assignment", Low, "Run refused"),
         "assignment-relay-refused" => ("Communication", Low, "Refused by the assignment"),
         "assignment-out-of-scope" => ("Policy violation", High, "Out of scope (observed)"),
+        "read-only-write" => (
+            "Policy violation",
+            High,
+            "Read-only run reported a write; run stopped",
+        ),
         "assignments-unreadable" => ("Audit", Moderate, "Assignment file set aside"),
         _ => ("Other", Info, "Recorded"),
     }

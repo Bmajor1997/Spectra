@@ -8,7 +8,7 @@ import type { AgentKind } from '../bridge/types';
 
 type Status = 'planned' | 'active' | 'paused' | 'completed' | 'verified' | 'cancelled';
 export type Column = 'planned' | 'active' | 'blocked' | 'completed' | 'verified' | 'paused' | 'cancelled';
-export type Mode = 'paused' | 'supervised' | 'collaborative';
+export type Level = 'observer' | 'controlled' | 'supervised' | 'collaborative' | 'delegated';
 export type Priority = 'low' | 'normal' | 'high' | 'urgent';
 export type Role = 'work' | 'verify';
 type Outcome = 'succeeded' | 'failed' | 'stopped' | 'interrupted';
@@ -34,7 +34,7 @@ export interface Card {
   objective: string;
   participants: Participant[];
   scope: string[];
-  mode: Mode;
+  level: Level;
   dependsOn: number[];
   priority: Priority;
   status: Status;
@@ -58,7 +58,7 @@ export interface Draft {
   objective: string;
   participants: Participant[];
   scope: string[];
-  mode: Mode;
+  level: Level;
   dependsOn: number[];
   priority: Priority;
 }
@@ -79,20 +79,40 @@ export const PRIORITY: Record<Priority, { label: string; glyph: string; rank: nu
   normal: { label: 'Normal', glyph: '■', rank: 2 },
   low: { label: 'Low', glyph: '▽', rank: 3 },
 };
-export const MODES: Record<Mode, { label: string; detail: string }> = {
-  paused: {
-    label: 'Paused',
-    detail: 'No agent-to-agent communication from this assignment’s runs.',
-  },
-  supervised: {
-    label: 'Supervised',
-    detail: 'Each Relay handoff is approved by you.',
-  },
-  collaborative: {
-    label: 'Collaborative',
-    detail: 'Conversations you approve between participants run without per-message approval.',
-  },
+/** A level's rules as the native side defines and enforces them (`Level::rules`). */
+export interface LevelInfo {
+  level: Level;
+  supported: boolean;
+  summary: string;
+  readOnly: boolean;
+  isolatedOnly: boolean;
+  handoffs: boolean;
+  conversations: boolean;
+  /** Why it cannot be chosen on this computer, if it cannot. */
+  unavailable: string | null;
+}
+export const LEVEL_LABEL: Record<Level, string> = {
+  observer: 'Observer',
+  controlled: 'Controlled',
+  supervised: 'Supervised',
+  collaborative: 'Collaborative',
+  delegated: 'Delegated',
 };
+
+/** Execution and communication rules, stated separately (they are authorized separately). */
+export function levelFacts(l: LevelInfo): { execution: string; communication: string } {
+  const execution = l.readOnly
+    ? 'Read-only runs: launched with the CLI’s own read-only setting and stopped if one reports changing a file.'
+    : l.isolatedOnly
+      ? 'Runs only in Guardian’s offline profile: a copy of the repository, no network, no access to your worktree.'
+      : 'Runs in your worktree, unsandboxed: agents’ own permission settings apply.';
+  const communication = !l.handoffs
+    ? 'No agent-to-agent communication.'
+    : l.conversations
+      ? 'Handoffs approved one at a time; conversations between participants approved once.'
+      : 'Handoffs approved one at a time; no agent conversations.';
+  return { execution: `${execution} Each run is approved by you.`, communication };
+}
 
 export const label = (p: Participant) => `${p.provider === 'codex' ? 'CX' : 'CL'}-${String(p.slot).padStart(2, '0')}`;
 export const same = (a: Participant, b: Participant) => a.provider === b.provider && a.slot === b.slot;

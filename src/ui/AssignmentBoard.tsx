@@ -8,7 +8,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   COLUMNS,
-  MODES,
+  LEVEL_LABEL,
+  levelFacts,
   PRIORITY,
   actions,
   inColumn,
@@ -23,7 +24,8 @@ import {
   type BoardView,
   type Card,
   type Draft,
-  type Mode,
+  type Level,
+  type LevelInfo,
   type Priority,
   type Role,
 } from '../agents/assignments';
@@ -62,12 +64,41 @@ function useBoard(repo: string) {
   return { board, error, read };
 }
 
+/** The levels and their rules, from the native side (they do not change while Spectra runs). */
+function useLevels() {
+  const [levels, setLevels] = useState<LevelInfo[]>([]);
+  useEffect(() => {
+    let live = true;
+    void invoke<LevelInfo[]>('assignment_levels')
+      .then((l) => live && setLevels(l))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
+  return levels;
+}
+
+function LevelRules({ info }: { info: LevelInfo }) {
+  const f = levelFacts(info);
+  return (
+    <>
+      <span className="ab-level__rule">
+        <strong>Execution:</strong> {f.execution}
+      </span>
+      <span className="ab-level__rule">
+        <strong>Communication:</strong> {f.communication}
+      </span>
+    </>
+  );
+}
+
 interface FormState {
   title: string;
   objective: string;
   participants: string;
   scope: string;
-  mode: Mode;
+  level: Level;
   dependsOn: number[];
   priority: Priority;
 }
@@ -76,7 +107,7 @@ const blank: FormState = {
   objective: '',
   participants: '',
   scope: '.',
-  mode: 'supervised',
+  level: 'supervised',
   dependsOn: [],
   priority: 'normal',
 };
@@ -85,7 +116,7 @@ const fromCard = (c: Card): FormState => ({
   objective: c.objective,
   participants: c.participants.map(label).join(', '),
   scope: c.scope.join('\n'),
-  mode: c.mode,
+  level: c.level,
   dependsOn: c.dependsOn,
   priority: c.priority,
 });
@@ -102,6 +133,7 @@ function AssignmentForm({
   done: () => void;
 }) {
   const [f, setF] = useState<FormState>(editing ? fromCard(editing) : blank);
+  const levels = useLevels();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) => setF((o) => ({ ...o, [k]: v }));
@@ -157,16 +189,6 @@ function AssignmentForm({
       </label>
       <div className="ab-form__row">
         <label>
-          Agent communication
-          <select value={f.mode} onChange={(e) => set('mode', e.target.value as Mode)}>
-            {(Object.keys(MODES) as Mode[]).map((m) => (
-              <option key={m} value={m}>
-                {MODES[m].label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
           Priority
           <select value={f.priority} onChange={(e) => set('priority', e.target.value as Priority)}>
             {(Object.keys(PRIORITY) as Priority[]).map((p) => (
@@ -177,7 +199,28 @@ function AssignmentForm({
           </select>
         </label>
       </div>
-      <p className="muted">{MODES[f.mode].detail}</p>
+      <fieldset className="ab-levels">
+        <legend>Autonomy level</legend>
+        {levels.map((l) => (
+          <label key={l.level} className={`ab-level${l.unavailable ? ' is-disabled' : ''}`}>
+            <input
+              type="radio"
+              name="level"
+              value={l.level}
+              checked={f.level === l.level}
+              disabled={l.unavailable !== null}
+              onChange={() => set('level', l.level)}
+            />
+            <span className="ab-level__body">
+              <span className="ab-level__name">
+                {LEVEL_LABEL[l.level]}
+                {l.unavailable && l.supported && <span className="muted"> · unavailable: {l.unavailable}</span>}
+              </span>
+              {l.supported ? <LevelRules info={l} /> : <span className="muted">{l.summary}</span>}
+            </span>
+          </label>
+        ))}
+      </fieldset>
       {others.length > 0 && (
         <fieldset>
           <legend>Depends on</legend>
@@ -198,7 +241,7 @@ function AssignmentForm({
       {error && <p role="alert">{error}</p>}
       <p className="muted">
         {editing
-          ? 'Adding sessions, widening the scope, allowing more communication or changing the objective is confirmed in Guardian’s window.'
+          ? 'Adding sessions, widening the scope, raising the autonomy level or changing the objective is confirmed in Guardian’s window.'
           : 'Guardian asks you to confirm the assignment. Nothing runs until you start a run, and each run is approved separately.'}
       </p>
       <div className="ab-actions">
@@ -307,8 +350,10 @@ function RunForm({ repo, card, role, done }: { repo: string; card: Card; role: R
 
 function Details({ repo, card, items, launch }: { repo: string; card: Card; items: Card[]; launch: number }) {
   const [panel, setPanel] = useState<'' | 'edit' | Role>('');
+  const [confirmCancel, setConfirmCancel] = useState(false);
   const [error, setError] = useState('');
   const open = useAgents((s) => s.openSession);
+  const info = useLevels().find((l) => l.level === card.level);
   const p = progress(card);
   const act = (action: Action) =>
     void invoke('assignment_transition', {
@@ -341,9 +386,10 @@ function Details({ repo, card, items, launch }: { repo: string; card: Card; item
           <dd>{card.scope.join(', ')}</dd>
         </div>
         <div className="sc-fact">
-          <dt>Agent communication</dt>
-          <dd>
-            {MODES[card.mode].label}: {MODES[card.mode].detail}
+          <dt>Autonomy level</dt>
+          <dd className="ab-level__body">
+            <span className="ab-level__name">{LEVEL_LABEL[card.level]}</span>
+            {info && <LevelRules info={info} />}
           </dd>
         </div>
         <div className="sc-fact">
@@ -391,11 +437,27 @@ function Details({ repo, card, items, launch }: { repo: string; card: Card; item
             Request verification…
           </button>
         )}
-        {actions(card).map((a) => (
-          <button key={a.action} className="btn" onClick={() => act(a.action)}>
-            {a.label}
-          </button>
-        ))}
+        {actions(card).map((a) =>
+          a.action === 'cancel' && confirmCancel ? (
+            <span key="cancel" role="group" aria-label="Confirm cancelling">
+              <span className="muted">Cancel for good? It cannot be reopened. </span>
+              <button className="btn" onClick={() => (setConfirmCancel(false), act('cancel'))}>
+                Yes, cancel it
+              </button>
+              <button className="btn" onClick={() => setConfirmCancel(false)}>
+                Keep it
+              </button>
+            </span>
+          ) : (
+            <button
+              key={a.action}
+              className="btn"
+              onClick={() => (a.action === 'cancel' ? setConfirmCancel(true) : act(a.action))}
+            >
+              {a.action === 'cancel' ? 'Cancel assignment…' : a.label}
+            </button>
+          ),
+        )}
         {card.status !== 'cancelled' && card.status !== 'verified' && (
           <button className="btn" onClick={() => setPanel(panel === 'edit' ? '' : 'edit')}>
             Edit…
@@ -487,7 +549,7 @@ function Tile({ card, selected, pick }: { card: Card; selected: boolean; pick: (
           #{card.id} {card.title}
         </span>
         <span className="ab-card__meta">
-          {card.participants.map(label).join(' ')} · {MODES[card.mode].label}
+          {card.participants.map(label).join(' ')} · {LEVEL_LABEL[card.level]}
         </span>
         <span className="ab-card__meta">
           {p.running > 0 && `${p.running} running · `}

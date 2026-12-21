@@ -3,18 +3,18 @@
 //! The web page proposes; this module validates with `spectra_core::assignments`,
 //! asks Guardian before anything that widens what agents may do, saves the
 //! board in Spectra's local data and links agent runs to assignments. It also
-//! applies each assignment's communication mode to Relay: a conversation from
-//! an assignment's run needs Collaborative mode and a participant on the other
-//! side, and Paused refuses handoffs. Files touched outside the scope are
-//! recorded and journaled as observed: monitored CLIs are not contained, so
-//! nothing here claims they were prevented.
+//! applies each assignment's autonomy level: to Relay (Observer refuses
+//! handoffs; conversations need Collaborative and a participant on the other
+//! side) and to launches (read-only runs, offline-only runs). Files changed
+//! outside the scope are recorded and journaled as observed: monitored CLIs
+//! are not contained, so nothing here claims they were prevented.
 use std::path::PathBuf;
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use spectra_agents::AgentKind;
 use spectra_core::assignments::{
-    Action, Assignment, Column, Draft, Mode, Outcome, Participant, Role, Store,
+    Action, Assignment, Column, Draft, Level, Outcome, Participant, Role, Store,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -129,6 +129,53 @@ pub fn assignments_list(app: AppHandle, repo_id: RepoId) -> Result<BoardView, Co
     .map_err(CommandError::Agent)
 }
 
+/// Guardian's offline profile can run on this computer (Linux with bubblewrap).
+fn offline_available() -> bool {
+    cfg!(target_os = "linux") && std::path::Path::new("/usr/bin/bwrap").is_file()
+}
+
+/// Why a level cannot be used on this computer, if it cannot.
+fn unavailable(level: Level) -> Option<&'static str> {
+    let rules = level.rules();
+    if !rules.supported {
+        Some("Not offered by Spectra.")
+    } else if rules.isolated_only && !offline_available() {
+        Some("Needs Guardian's offline profile, which runs only on Linux with bubblewrap.")
+    } else {
+        None
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LevelInfo {
+    #[serde(flatten)]
+    rules: spectra_core::assignments::Rules,
+    unavailable: Option<&'static str>,
+}
+
+/// The autonomy levels, their rules and whether each can be used here.
+#[tauri::command]
+pub fn assignment_levels() -> Vec<LevelInfo> {
+    spectra_core::assignments::LEVELS
+        .iter()
+        .map(|&l| LevelInfo {
+            rules: l.rules(),
+            unavailable: unavailable(l),
+        })
+        .collect()
+}
+
+fn usable(d: &Draft) -> Result<(), String> {
+    match unavailable(d.level) {
+        Some(why) => Err(format!(
+            "The {:?} level cannot be used here. {why}",
+            d.level
+        )),
+        None => Ok(()),
+    }
+}
+
 fn describe(d: &Draft) -> Vec<String> {
     vec![
         format!(
@@ -140,14 +187,7 @@ fn describe(d: &Draft) -> Vec<String> {
                 .join(", ")
         ),
         format!("Paths in scope: {}", d.scope.join(", ")),
-        format!(
-            "Agent communication: {}",
-            match d.mode {
-                Mode::Paused => "none",
-                Mode::Supervised => "each handoff approved",
-                Mode::Collaborative => "approved conversations between participants",
-            }
-        ),
+        format!("Autonomy level: {:?}. {}", d.level, d.level.rules().summary),
     ]
 }
 
@@ -180,6 +220,7 @@ pub async fn assignment_create(
 ) -> Result<u64, CommandError> {
     tauri::async_runtime::spawn_blocking(move || {
         let d = with(&app, false, |s| s.board(repo_id.key()).check(&draft, None))?;
+        usable(&d)?;
         let ask = draft_ask(
             "Assignment authorization required",
             format!("Create assignment \"{}\" for this repository.", d.title),
@@ -221,6 +262,9 @@ pub async fn assignment_update(
                 .ok_or("No such assignment")?;
             Ok((old, d))
         })?;
+        if d.level != old.level {
+            usable(&d)?;
+        }
         let wider = spectra_core::assignments::widens(&old, &d);
         if !wider.is_empty() {
             let ask = draft_ask(
@@ -332,6 +376,17 @@ pub struct Task {
     pub title: String,
     pub role: Role,
     pub scope: Vec<String>,
+    pub level: Level,
+}
+
+impl Task {
+    /// Launched with the CLI's own read-only setting and stopped on a reported write.
+    pub fn read_only(&self) -> bool {
+        self.role == Role::Verify || self.level.rules().read_only
+    }
+    pub fn isolated_only(&self) -> bool {
+        self.level.rules().isolated_only
+    }
 }
 
 impl Task {
@@ -339,9 +394,10 @@ impl Task {
         (
             "Assignment".into(),
             format!(
-                "#{} {} · {} · scope {}",
+                "#{} {} · {:?} level · {} · scope {}",
                 self.id,
                 self.title,
+                self.level,
                 if self.role == Role::Verify {
                     "verification"
                 } else {
@@ -359,13 +415,17 @@ fn prompt(a: &Assignment, role: Role, instructions: &str) -> String {
         Role::Work => "You are a participant doing this work.",
         Role::Verify => "You are an independent reviewer who did not do this work. Review only: do not change files. Report whether the objective is met, what you checked and anything that is wrong or missing.",
     };
-    let mode = match a.mode {
-        Mode::Paused => "No agent-to-agent communication.",
-        Mode::Supervised => "Handoffs to other agents are approved by the developer one at a time.",
-        Mode::Collaborative => {
-            "You may be in a conversation with other participants that the developer approved."
+    let rules = a.level.rules();
+    let mode = format!(
+        "Autonomy level: {:?}. {}{}",
+        a.level,
+        rules.summary,
+        if role == Role::Verify || rules.read_only {
+            " This run is read-only."
+        } else {
+            ""
         }
-    };
+    );
     let mut p = format!(
         "Spectra assignment #{} \"{}\".\n{role_text}\n\nObjective (written by the developer):\n{}\n\nStay within these repository paths: {}.\n{mode}",
         a.id,
@@ -429,9 +489,10 @@ pub async fn assignment_run(
                 prompt(a, request.role, &request.instructions),
                 a.title.clone(),
                 a.scope.clone(),
+                a.level,
             ))
         });
-        let (text, title, scope) = match admitted {
+        let (text, title, scope, level) = match admitted {
             Ok(v) => v,
             Err(e) => {
                 let _ = guardian::record(
@@ -451,6 +512,7 @@ pub async fn assignment_run(
             title,
             role: request.role,
             scope,
+            level,
         };
         crate::launch(
             &app,
@@ -534,27 +596,43 @@ fn refuse_relay(app: &AppHandle, id: u64, repo: &str, why: &str) -> String {
     format!("Assignment {id}: {why}")
 }
 
-/// A one-off handoff from `from_run` (approved in its own window). Refused
-/// when the run's assignment allows no communication or is not active.
-pub fn handoff_allowed(app: &AppHandle, repo: &str, from_run: u64) -> Result<(), String> {
+/// A one-off handoff from `from_run` to `to` (approved in its own window).
+/// Refused when the run's assignment allows no handoffs or is not active.
+/// Returns a note for the window when `to` is outside the assignment.
+pub fn handoff_allowed(
+    app: &AppHandle,
+    repo: &str,
+    from_run: u64,
+    to: &Participant,
+) -> Result<Option<String>, String> {
     let launch = app.state::<Assignments>().launch;
     let found = with(app, false, |s| {
         Ok(s.board(repo)
             .of_run(from_run, launch)
-            .map(|a| (a.id, a.mode, a.status)))
+            .map(|a| (a.id, a.level, a.status, a.participants.contains(to))))
     })?;
     match found {
-        Some((id, Mode::Paused, _)) => Err(refuse_relay(app, id, repo, "communication is paused")),
-        Some((id, _, status)) if status != spectra_core::assignments::Status::Active => {
+        None => Ok(None),
+        Some((id, level, ..)) if !level.rules().handoffs => Err(refuse_relay(
+            app,
+            id,
+            repo,
+            &format!("the {level:?} level allows no handoffs"),
+        )),
+        Some((id, _, status, _)) if status != spectra_core::assignments::Status::Active => {
             Err(refuse_relay(app, id, repo, "the assignment is not active"))
         }
-        _ => Ok(()),
+        Some((id, _, _, false)) => Ok(Some(format!(
+            "{} is not a participant: this run is outside assignment {id}",
+            to.label()
+        ))),
+        Some(_) => Ok(None),
     }
 }
 
 /// A conversation turn from `from_run` to `to`. Returns the assignment the
 /// next turn belongs to, if any. Conversations from an assignment's runs need
-/// Collaborative mode, an active assignment and a participant on the other side.
+/// the Collaborative level, an active assignment and a participant on the other side.
 pub fn talk_allowed(
     app: &AppHandle,
     repo: &str,
@@ -565,15 +643,15 @@ pub fn talk_allowed(
     let found = with(app, false, |s| {
         Ok(s.board(repo)
             .of_run(from_run, launch)
-            .map(|a| (a.id, a.mode, a.status, a.participants.contains(to))))
+            .map(|a| (a.id, a.level, a.status, a.participants.contains(to))))
     })?;
     match found {
         None => Ok(None),
-        Some((id, mode, _, _)) if mode != Mode::Collaborative => Err(refuse_relay(
+        Some((id, level, _, _)) if !level.rules().conversations => Err(refuse_relay(
             app,
             id,
             repo,
-            "conversations need Collaborative communication",
+            &format!("the {level:?} level allows no agent conversations"),
         )),
         Some((id, _, status, _)) if status != spectra_core::assignments::Status::Active => {
             Err(refuse_relay(app, id, repo, "the assignment is not active"))

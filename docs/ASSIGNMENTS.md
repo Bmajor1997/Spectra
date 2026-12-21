@@ -1,9 +1,9 @@
 # Assignment Board
 
-The Assignment Board is in **Mission Control** (master brief §18, §19; §25 in part).
+The Assignment Board is in **Mission Control** (master brief §18, §19, §25).
 An assignment is your authorization for one piece of work: which agent sessions
-take part, the objective, the repository paths in scope, how the agents may
-communicate, what it depends on and its priority. Spectra keeps the board on this
+take part, the objective, the repository paths in scope, its autonomy level,
+what it depends on and its priority. Spectra keeps the board on this
 computer and applies it natively. The web page proposes changes; the native side
 (`src-tauri/src/assignments.rs`, `spectra-core/src/assignments.rs`) decides.
 
@@ -13,15 +13,47 @@ computer and applies it natively. The web page proposes changes; the native side
 
 | Part | Behaviour | Enforced by |
 |---|---|---|
-| Create | You fill in title, objective, sessions (`CX-01`, `CL-02`), paths in scope, communication mode, dependencies and priority. Guardian's window confirms it before it is saved | Native validation and `guardian::confirm` |
-| Edit | Title, priority, fewer sessions, a narrower scope or less communication apply directly. Adding sessions, widening the scope, allowing more communication or changing the objective is confirmed in Guardian's window. An edit is refused while a run is in progress or if the assignment changed while the window was open | `assignments::widens`, `assignment_update` |
+| Create | You fill in title, objective, sessions (`CX-01`, `CL-02`), paths in scope, autonomy level, dependencies and priority. Guardian's window confirms it before it is saved | Native validation and `guardian::confirm` |
+| Edit | Title, priority, fewer sessions, a narrower scope or a lower autonomy level apply directly. Adding sessions, widening the scope, raising the autonomy level or changing the objective is confirmed in Guardian's window. An edit is refused while a run is in progress or if the assignment changed while the window was open | `assignments::widens`, `assignment_update` |
 | Columns | Planned, Active, Blocked, Completed, Verified, plus Paused and Cancelled when used. Blocked means a dependency is not Completed or Verified. Dependencies must exist and cannot form a cycle | `Assignment::column`, `Board::check` |
-| Work runs | **Start work…** starts a run for a participant. Spectra builds the prompt from the assignment (objective, scope, communication mode, your instructions) and Guardian shows the whole prompt before anything is sent. Only participants of an Active, unblocked assignment can start a work run, one at a time per session | `Board::admits`, `crate::launch` |
-| Verification | Marking work completed is your decision. **Request verification…** starts a review-only run by a session that is **not** a participant. **Accept verification** appears only after such a run started after completion and its CLI exited successfully, and Guardian's window confirms it. A participant's report of success never counts. Reopening clears completion, so an earlier verification no longer counts | `Assignment::independent_verification`, `Action::Verify` |
-| Communication | **Paused**: Relay handoffs from the assignment's runs are refused. **Supervised**: each handoff is approved in its own window. **Collaborative**: an agent conversation (Relay "Let them talk…") from the assignment's run is allowed only between participants of an Active assignment; each turn is checked again and linked to the assignment, and the conversation stops if the assignment is paused, cancelled or changed to another mode. Conversations from an assignment's runs in any other mode are refused | `assignments::handoff_allowed`, `assignments::talk_allowed` |
-| Scope | Files a run reports touching outside the scope (or outside the repository) are recorded on the run, shown on the card and journaled as **"Out of scope (observed)"**, with a notice. This is monitoring, not prevention: a monitored agent CLI is not contained, so Spectra cannot stop it writing elsewhere. Offline runs report paths in their container copy, which are mapped back to the repository | `Board::touched`, `agents.rs` reader |
+| Work runs | **Start work…** starts a run for a participant. Spectra builds the prompt from the assignment (objective, scope, autonomy level, your instructions) and Guardian shows the whole prompt before anything is sent. Only participants of an Active, unblocked assignment can start a work run, one at a time per session | `Board::admits`, `crate::launch` |
+| Verification | Marking work completed is your decision. **Request verification…** starts a read-only run (see Observer below) by a session that is **not** a participant. **Accept verification** appears only after such a run started after completion and its CLI exited successfully, and Guardian's window confirms it. A participant's report of success never counts. Reopening clears completion, so an earlier verification no longer counts | `Assignment::independent_verification`, `Action::Verify` |
+| Communication | Set by the autonomy level (below). Handoffs, where allowed, are approved one at a time in Guardian's window; a handoff to a session that is not a participant says so in that window. An agent conversation (Relay "Let them talk…") from an assignment's run needs the Collaborative level, an Active assignment and a participant on the other side; each turn is checked again, and the conversation stops if the assignment is paused, cancelled or lowered | `assignments::handoff_allowed`, `assignments::talk_allowed` |
+| Scope | Files a run reports changing outside the scope (or outside the repository) are recorded on the run, shown on the card and journaled as **"Out of scope (observed)"**, with a notice. This is monitoring, not prevention: a monitored agent CLI is not contained, so Spectra cannot stop it writing elsewhere. Offline runs report paths in their container copy, which are mapped back to the repository | `Board::touched`, `agents.rs` reader |
 | Runs | Each run's session, role, start time and result. "CLI finished successfully" means the process exited 0, not that the work is right. A run that was still going when Spectra closed shows "Unknown: Spectra closed during the run". **Transcript** opens the session's conversation for runs from this launch | `Board::started` / `ended` |
 | History | Every change with its time. Status changes, creation, widening, denials, refusals and verification are also in Guardian's audit journal | `Assignment::history`, `guardian::record` |
+
+## Autonomy levels (§25)
+
+Each assignment has one level. Execution rules (what a run may do) and
+communication rules (what may pass between agents) are set and shown separately.
+At every level each run is still approved by you in Guardian's window; no level
+lets an agent start a run on its own.
+
+| Level | Execution | Communication | Enforced by |
+|---|---|---|---|
+| Observer | Read-only runs: Claude Code is launched with `--permission-mode plan`, Codex with `--sandbox read-only` (the CLIs' own documented settings). If a run still reports changing a file, Spectra stops it and journals **"Read-only run reported a write; run stopped"** (High) with a notice | None: handoffs and conversations are refused | `agents::args`, the run reader, `handoff_allowed`, `talk_allowed` |
+| Controlled | Runs only in Guardian's offline profile (a copy of the repository, no network, no access to your worktree). A start in monitored mode is refused before any window opens. Offered only on Linux with bubblewrap | Handoffs, one approval each; no conversations | `crate::launch` |
+| Supervised (default) | Runs in your worktree, unsandboxed: agents' own permission settings apply | Handoffs, one approval each; no conversations | Per-run approval |
+| Collaborative | As Supervised | Handoffs, one approval each; conversations between participants, approved once per conversation | `talk_allowed` |
+| Delegated | **Not offered.** It would let agents start runs without your approval for each one, and Spectra has no enforced spend or time budget and cannot contain unsandboxed CLIs. Shown disabled, with that reason; the native side refuses it | | `Board::check` |
+
+- Raising the level is a widening edit and is confirmed in Guardian's window;
+  lowering it applies directly. Only the board's commands change a level, and
+  agents have no channel to them, so an agent cannot raise its own.
+- Verification runs are read-only at every level.
+- The read-only stop acts on what the CLI reports. A write the CLI does not
+  report, or one made before the report arrives, is not prevented: check the
+  working tree. Claude Code's plan mode was checked against the installed CLI's
+  help (2.1.353); Codex's `--sandbox read-only` is from its documentation and
+  was not run here (Codex is not installed).
+- Assignments saved before levels existed load as Supervised.
+
+![The autonomy level picker](media/autonomy-levels.png)
+
+![Guardian's window for an Observer run, stating the read-only launch](media/observer-run-authorization.png)
+
+![Live Activity after an Observer run reported a write](media/read-only-stop.png)
 
 ![Guardian's window for a run under an assignment](media/assignment-run-authorization.png)
 
@@ -40,16 +72,16 @@ launch it belongs to.
 `assignment-created`, `assignment-changed`, `assignment-widened`,
 `assignment-denied`, `assignment-state`, `assignment-verified`,
 `assignment-run-refused`, `assignment-relay-refused`,
-`assignment-out-of-scope` (notice in Live Activity), `assignments-unreadable`.
+`assignment-out-of-scope` (notice in Live Activity), `read-only-write` (High,
+notice), `assignments-unreadable`.
 
 ## Limits
 
 - Scope is observed, not enforced, for monitored CLIs. Offline (isolated) runs
   cannot touch the worktree at all, but the scope inside the copy is still only
   observed.
-- Autonomy levels (§25) are not offered as a separate setting. What exists is the
-  per-assignment communication mode and the participant restriction above;
-  agents' own permission settings are unchanged.
+- Delegated autonomy is not offered (see above). Supervised and Collaborative
+  runs are not contained; Spectra controls only whether and how they start.
 - Resource usage, cost and progress estimates (§18) are not shown: Spectra has no
   reliable source for them.
 - Assignments are per worktree and per computer; they are not shared or synced.
@@ -59,9 +91,11 @@ launch it belongs to.
 
 - `cargo test -p spectra-core --lib assignments`: validation, scope, dependencies
   and cycles, admission, independent verification, widening, out-of-scope
-  recording, persistence and the unreadable-file path.
+  recording (writes only), persistence and the unreadable-file path, levels
+  (ordering, widening, Delegated refused, old files load as Supervised).
+- `cargo test agents`: read-only runs add only the CLI's own read-only flag.
 - `src/agents/assignments.test.ts`: parsing, ordering, offered actions,
-  verification rule, progress.
+  verification rule, progress, separate execution and communication texts.
 - Desktop (Linux, Xvfb, synthetic CLI stand-ins, a disposable repository):
   created two assignments with a dependency (Blocked shown); started a work run
   (Guardian window showed the built prompt; offline profile refused a CLI outside
@@ -71,5 +105,14 @@ launch it belongs to.
   opened; the participant was refused as verifier; a non-participant verification
   run succeeded and was accepted through Guardian; a priority-only edit applied
   without a window; a communication widening asked and, denied, changed nothing.
-- Not verified: Windows and macOS, live signed-in CLIs, a Collaborative
+- Desktop, autonomy levels (same setup): the picker showed all five levels with
+  Delegated disabled; an Observer assignment's creation window listed the level;
+  its run's window stated the read-only launch, the stand-in received
+  `--permission-mode plan`, reported an Edit, and was stopped within
+  milliseconds (`read-only-write` journaled, run result Stopped, High entry in
+  Live Activity); lowering an assignment to Controlled applied without a window,
+  and its run in monitored mode was refused with no window and nothing launched;
+  assignments saved before levels loaded as Supervised.
+- Not verified: Observer handoff and conversation refusals on the desktop (the
+  code paths are the same checks used for Supervised); Windows and macOS, live signed-in CLIs, a Collaborative
   conversation running to completion under an assignment.
