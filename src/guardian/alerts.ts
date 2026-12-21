@@ -41,6 +41,12 @@ const RULES: Record<string, Rule> = {
     title: () => 'Guardian refused to share an excerpt',
     detail: 'The excerpt looked sensitive or invalid; nothing was sent.',
   },
+  'assignment-out-of-scope': {
+    tone: 'warning',
+    section: 'Live Activity',
+    title: (who) => `${who} touched a file outside its assignment`,
+    detail: 'Observed, not prevented: monitored agent CLIs are not contained. Review it on the Assignment Board.',
+  },
   'signal-unconfirmed': {
     tone: 'warning',
     section: 'Quarantine and Recovery',

@@ -4,6 +4,7 @@
 //! Everything in this crate is pure Rust with no GUI dependency so it can be
 //! unit-tested and reused by the desktop shell, the CLI and future platforms.
 
+pub mod assignments;
 pub mod diagnostics;
 pub mod git;
 pub mod guardian;

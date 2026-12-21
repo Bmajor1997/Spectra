@@ -1,0 +1,589 @@
+//! The Assignment Board's native side (master brief §18, §19, §25).
+//!
+//! The web page proposes; this module validates with `spectra_core::assignments`,
+//! asks Guardian before anything that widens what agents may do, saves the
+//! board in Spectra's local data and links agent runs to assignments. It also
+//! applies each assignment's communication mode to Relay: a conversation from
+//! an assignment's run needs Collaborative mode and a participant on the other
+//! side, and Paused refuses handoffs. Files touched outside the scope are
+//! recorded and journaled as observed: monitored CLIs are not contained, so
+//! nothing here claims they were prevented.
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+use serde::{Deserialize, Serialize};
+use spectra_agents::AgentKind;
+use spectra_core::assignments::{
+    Action, Assignment, Column, Draft, Mode, Outcome, Participant, Role, Store,
+};
+use tauri::{AppHandle, Emitter, Manager, State};
+
+use crate::authorization::{Ask, Risk};
+use crate::registry::RepoId;
+use crate::{guardian, root_of, AppState, CommandError};
+
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or_default()
+}
+
+pub struct Assignments {
+    store: Mutex<Option<Store>>,
+    /// Identifies this launch of Spectra: run numbers restart with it.
+    launch: u64,
+}
+
+impl Default for Assignments {
+    fn default() -> Self {
+        Self {
+            store: Mutex::new(None),
+            launch: now(),
+        }
+    }
+}
+
+fn dir(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .app_local_data_dir()
+        .map_err(|_| "No local data directory".into())
+}
+
+/// Run `f` on the loaded store; save afterwards when `save` is set. The store
+/// lock is taken before Guardian's and never while holding it.
+fn with<R>(
+    app: &AppHandle,
+    save: bool,
+    f: impl FnOnce(&mut Store) -> Result<R, String>,
+) -> Result<R, String> {
+    let state = app.state::<Assignments>();
+    let mut lock = state.store.lock().map_err(|_| "Assignments unavailable")?;
+    if lock.is_none() {
+        let (store, warning) = Store::load(&dir(app)?, now());
+        *lock = Some(store);
+        if let Some(w) = warning {
+            let _ = guardian::record(app, "assignments-unreadable", &w);
+        }
+    }
+    let store = lock.as_mut().ok_or("Assignments unavailable")?;
+    let out = f(store)?;
+    if save {
+        store.save(&dir(app)?)?;
+    }
+    Ok(out)
+}
+
+fn changed(app: &AppHandle, repo: &str) {
+    let _ = app.emit("assignments-changed", repo.to_owned());
+}
+
+fn provider(agent: AgentKind) -> &'static str {
+    match agent {
+        AgentKind::Codex => "codex",
+        AgentKind::ClaudeCode => "claude-code",
+    }
+}
+
+fn subject(id: u64, repo: &str) -> String {
+    format!("assignment {id} in {repo}")
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Card {
+    #[serde(flatten)]
+    assignment: Assignment,
+    column: Column,
+    blocked_by: Vec<u64>,
+    /// The run that justifies "verified", if any.
+    verified_by: Option<u64>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BoardView {
+    items: Vec<Card>,
+    launch: u64,
+}
+
+#[tauri::command]
+pub fn assignments_list(app: AppHandle, repo_id: RepoId) -> Result<BoardView, CommandError> {
+    let launch = app.state::<Assignments>().launch;
+    with(&app, false, |s| {
+        let board = s.board(repo_id.key());
+        let items = board
+            .items
+            .iter()
+            .map(|a| Card {
+                column: a.column(&board.items),
+                blocked_by: a.blocked_by(&board.items).iter().map(|b| b.id).collect(),
+                verified_by: (a.status == spectra_core::assignments::Status::Verified)
+                    .then(|| a.independent_verification().map(|r| r.run))
+                    .flatten(),
+                assignment: a.clone(),
+            })
+            .collect();
+        Ok(BoardView { items, launch })
+    })
+    .map_err(CommandError::Agent)
+}
+
+fn describe(d: &Draft) -> Vec<String> {
+    vec![
+        format!(
+            "Participants: {}",
+            d.participants
+                .iter()
+                .map(Participant::label)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        format!("Paths in scope: {}", d.scope.join(", ")),
+        format!(
+            "Agent communication: {}",
+            match d.mode {
+                Mode::Paused => "none",
+                Mode::Supervised => "each handoff approved",
+                Mode::Collaborative => "approved conversations between participants",
+            }
+        ),
+    ]
+}
+
+fn draft_ask(title: &str, summary: String, d: &Draft, why: String) -> Ask {
+    Ask {
+        title: title.into(),
+        summary,
+        initiator: "You, from the Assignment Board".into(),
+        action: format!("Authorize assignment \"{}\"", d.title),
+        why,
+        resources: describe(d),
+        risk: Risk::Moderate,
+        execution: "Nothing runs now. Each agent run under the assignment is still approved separately.".into(),
+        privileges: "No new privileges: an assignment limits which sessions may work on it and how they may communicate. Agents' own permission settings still apply.".into(),
+        approve: "The assignment is saved on the board.".into(),
+        deny: "Nothing changes.".into(),
+        policy: "Brief §19 and §25: only you create or widen assignments; communication is authorized separately from execution.".into(),
+        quote: Some(d.objective.clone()),
+        session: None,
+        technical: vec![("Dependencies".into(), format!("{:?}", d.depends_on))],
+    }
+}
+
+/// Create an assignment after Guardian's window confirms it.
+#[tauri::command]
+pub async fn assignment_create(
+    app: AppHandle,
+    repo_id: RepoId,
+    draft: Draft,
+) -> Result<u64, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let d = with(&app, false, |s| s.board(repo_id.key()).check(&draft, None))?;
+        let ask = draft_ask(
+            "Assignment authorization required",
+            format!("Create assignment \"{}\" for this repository.", d.title),
+            &d,
+            "Assignments decide which agent sessions may work on what.".into(),
+        );
+        if !guardian::confirm(&app, ask) {
+            guardian::record(&app, "assignment-denied", repo_id.key())?;
+            return Err("Cancelled".to_owned());
+        }
+        let id = with(&app, true, |s| s.board(repo_id.key()).create(d, now()))?;
+        guardian::record(&app, "assignment-created", &subject(id, repo_id.key()))?;
+        changed(&app, repo_id.key());
+        Ok(id)
+    })
+    .await
+    .map_err(|_| CommandError::Internal)?
+    .map_err(CommandError::Agent)
+}
+
+/// Edit an assignment. Narrowing edits apply directly; anything that lets
+/// agents do more is confirmed in Guardian's window first.
+#[tauri::command]
+pub async fn assignment_update(
+    app: AppHandle,
+    repo_id: RepoId,
+    id: u64,
+    draft: Draft,
+) -> Result<(), CommandError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (old, d) = with(&app, false, |s| {
+            let b = s.board(repo_id.key());
+            let d = b.check(&draft, Some(id))?;
+            let old = b
+                .items
+                .iter()
+                .find(|a| a.id == id)
+                .cloned()
+                .ok_or("No such assignment")?;
+            Ok((old, d))
+        })?;
+        let wider = spectra_core::assignments::widens(&old, &d);
+        if !wider.is_empty() {
+            let ask = draft_ask(
+                "Assignment change authorization required",
+                format!("This change to assignment {id} {}.", wider.join(", ")),
+                &d,
+                "Changes that let agents do more need your approval.".into(),
+            );
+            if !guardian::confirm(&app, ask) {
+                guardian::record(&app, "assignment-denied", &subject(id, repo_id.key()))?;
+                return Err("Cancelled".to_owned());
+            }
+        }
+        with(&app, true, |s| {
+            let b = s.board(repo_id.key());
+            // The assignment may have changed while the window was open.
+            let now_old = b
+                .items
+                .iter()
+                .find(|a| a.id == id)
+                .ok_or("No such assignment")?;
+            if now_old.updated_ms != old.updated_ms {
+                return Err("The assignment changed meanwhile. Review again.".into());
+            }
+            b.edit(id, d, now())
+        })?;
+        guardian::record(
+            &app,
+            if wider.is_empty() {
+                "assignment-changed"
+            } else {
+                "assignment-widened"
+            },
+            &subject(id, repo_id.key()),
+        )?;
+        changed(&app, repo_id.key());
+        Ok(())
+    })
+    .await
+    .map_err(|_| CommandError::Internal)?
+    .map_err(CommandError::Agent)
+}
+
+/// Change an assignment's status. Accepting a verification is confirmed in
+/// Guardian's window and needs an independent verification run.
+#[tauri::command]
+pub async fn assignment_transition(
+    app: AppHandle,
+    repo_id: RepoId,
+    id: u64,
+    action: Action,
+) -> Result<(), CommandError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if action == Action::Verify {
+            let (title, who, run) = with(&app, false, |s| {
+                let a = s
+                    .board(repo_id.key())
+                    .items
+                    .iter()
+                    .find(|a| a.id == id)
+                    .ok_or("No such assignment")?;
+                let v = a.independent_verification().ok_or(
+                    "Verification needs a successful verification run by a session that did not do the work",
+                )?;
+                Ok((a.title.clone(), v.who.label(), v.run))
+            })?;
+            let ask = Ask {
+                title: "Accept verification".into(),
+                summary: format!("Mark assignment {id} \"{title}\" verified."),
+                initiator: "You, from the Assignment Board".into(),
+                action: format!("Accept the verification run #{run} by {who}"),
+                why: "An agent's own report of success is not verification. Spectra checked that this run is by a session that did not do the work, ran after completion and exited successfully; whether its findings are right is your judgement.".into(),
+                resources: vec![],
+                risk: Risk::Moderate,
+                execution: "Nothing runs.".into(),
+                privileges: "None.".into(),
+                approve: "The assignment moves to Verified.".into(),
+                deny: "It stays Completed.".into(),
+                policy: "Brief §19: self-reported completion is not independently verified success.".into(),
+                quote: None,
+                session: None,
+                technical: vec![],
+            };
+            if !guardian::confirm(&app, ask) {
+                return Err("Cancelled".to_owned());
+            }
+        }
+        with(&app, true, |s| s.board(repo_id.key()).act(id, action, now()))?;
+        guardian::record(
+            &app,
+            if action == Action::Verify {
+                "assignment-verified"
+            } else {
+                "assignment-state"
+            },
+            &format!("{}: {action:?}", subject(id, repo_id.key())),
+        )?;
+        changed(&app, repo_id.key());
+        Ok(())
+    })
+    .await
+    .map_err(|_| CommandError::Internal)?
+    .map_err(CommandError::Agent)
+}
+
+/// What a launch under an assignment carries into the authorization window.
+pub struct Task {
+    pub id: u64,
+    pub title: String,
+    pub role: Role,
+    pub scope: Vec<String>,
+}
+
+impl Task {
+    pub fn technical(&self) -> (String, String) {
+        (
+            "Assignment".into(),
+            format!(
+                "#{} {} · {} · scope {}",
+                self.id,
+                self.title,
+                if self.role == Role::Verify {
+                    "verification"
+                } else {
+                    "work"
+                },
+                self.scope.join(", ")
+            ),
+        )
+    }
+}
+
+/// The prompt for a run under an assignment, built natively from the board.
+fn prompt(a: &Assignment, role: Role, instructions: &str) -> String {
+    let role_text = match role {
+        Role::Work => "You are a participant doing this work.",
+        Role::Verify => "You are an independent reviewer who did not do this work. Review only: do not change files. Report whether the objective is met, what you checked and anything that is wrong or missing.",
+    };
+    let mode = match a.mode {
+        Mode::Paused => "No agent-to-agent communication.",
+        Mode::Supervised => "Handoffs to other agents are approved by the developer one at a time.",
+        Mode::Collaborative => {
+            "You may be in a conversation with other participants that the developer approved."
+        }
+    };
+    let mut p = format!(
+        "Spectra assignment #{} \"{}\".\n{role_text}\n\nObjective (written by the developer):\n{}\n\nStay within these repository paths: {}.\n{mode}",
+        a.id,
+        a.title,
+        a.objective,
+        a.scope.join(", ")
+    );
+    if !instructions.trim().is_empty() {
+        p.push_str("\n\nInstructions:\n");
+        p.push_str(instructions.trim());
+    }
+    p
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunRequest {
+    id: u64,
+    agent: AgentKind,
+    slot: u16,
+    role: Role,
+    instructions: String,
+    revision: Option<(Option<String>, Option<String>)>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Started {
+    run_id: u64,
+    /// The prompt Spectra built and sent, for the session's transcript.
+    prompt: String,
+}
+
+/// Start a work or verification run under an assignment. The run is
+/// authorized like any agent run, in Guardian's window.
+#[tauri::command]
+pub async fn assignment_run(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    runs: State<'_, crate::agents::Runs>,
+    repo_id: RepoId,
+    request: RunRequest,
+) -> Result<Started, CommandError> {
+    let root = root_of(&state, &repo_id)?;
+    let ticket = runs
+        .gate
+        .lock()
+        .map_err(|_| CommandError::Internal)?
+        .ticket()
+        .map_err(CommandError::Agent)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let who = Participant {
+            provider: provider(request.agent).into(),
+            slot: request.slot,
+        };
+        let admitted = with(&app, false, |s| {
+            let a = s
+                .board(repo_id.key())
+                .admits(request.id, &who, request.role)?;
+            Ok((
+                prompt(a, request.role, &request.instructions),
+                a.title.clone(),
+                a.scope.clone(),
+            ))
+        });
+        let (text, title, scope) = match admitted {
+            Ok(v) => v,
+            Err(e) => {
+                let _ = guardian::record(
+                    &app,
+                    "assignment-run-refused",
+                    &format!(
+                        "{}: {} {e}",
+                        subject(request.id, repo_id.key()),
+                        who.label()
+                    ),
+                );
+                return Err(e);
+            }
+        };
+        let task = Task {
+            id: request.id,
+            title,
+            role: request.role,
+            scope,
+        };
+        crate::launch(
+            &app,
+            root,
+            repo_id,
+            request.agent,
+            request.slot,
+            text.clone(),
+            false,
+            request.revision,
+            None,
+            ticket,
+            Some(task),
+        )
+        .map(|run_id| Started {
+            run_id,
+            prompt: text,
+        })
+    })
+    .await
+    .map_err(|_| CommandError::Internal)?
+    .map_err(CommandError::Agent)
+}
+
+/// Start a run linked to an assignment. The board is locked across the start,
+/// so the run's end (recorded from its reader thread) always finds it.
+pub fn linked_start(
+    app: &AppHandle,
+    repo: &str,
+    id: u64,
+    who: Participant,
+    role: Role,
+    start: impl FnOnce() -> Result<u64, String>,
+) -> Result<u64, String> {
+    let launch = app.state::<Assignments>().launch;
+    let run = with(app, true, |s| {
+        let b = s.board(repo);
+        b.admits(id, &who, role)?;
+        let run = start()?;
+        b.started(id, run, launch, who, role, now())?;
+        Ok(run)
+    })?;
+    changed(app, repo);
+    Ok(run)
+}
+
+/// From the run reader thread when a run ends. Not called while Guardian's lock is held.
+pub fn run_ended(app: &AppHandle, repo: &str, run: u64, outcome: Outcome) {
+    let launch = app.state::<Assignments>().launch;
+    if let Ok(true) = with(app, true, |s| {
+        Ok(s.board(repo).ended(run, launch, outcome, now()))
+    }) {
+        changed(app, repo);
+    }
+}
+
+/// From the run reader thread for each file the agent reported touching.
+pub fn touched(app: &AppHandle, repo: &str, run: u64, path: Option<&str>) {
+    let launch = app.state::<Assignments>().launch;
+    let hit = with(app, true, |s| Ok(s.board(repo).touched(run, launch, path)));
+    if let Ok(Some((id, who))) = hit {
+        let _ = guardian::record(
+            app,
+            "assignment-out-of-scope",
+            &format!(
+                "{}: {who} run #{run} touched {}",
+                subject(id, repo),
+                path.unwrap_or(spectra_core::assignments::OUTSIDE_REPOSITORY)
+            ),
+        );
+        changed(app, repo);
+    }
+}
+
+fn refuse_relay(app: &AppHandle, id: u64, repo: &str, why: &str) -> String {
+    let _ = guardian::record(
+        app,
+        "assignment-relay-refused",
+        &format!("{}: {why}", subject(id, repo)),
+    );
+    format!("Assignment {id}: {why}")
+}
+
+/// A one-off handoff from `from_run` (approved in its own window). Refused
+/// when the run's assignment allows no communication or is not active.
+pub fn handoff_allowed(app: &AppHandle, repo: &str, from_run: u64) -> Result<(), String> {
+    let launch = app.state::<Assignments>().launch;
+    let found = with(app, false, |s| {
+        Ok(s.board(repo)
+            .of_run(from_run, launch)
+            .map(|a| (a.id, a.mode, a.status)))
+    })?;
+    match found {
+        Some((id, Mode::Paused, _)) => Err(refuse_relay(app, id, repo, "communication is paused")),
+        Some((id, _, status)) if status != spectra_core::assignments::Status::Active => {
+            Err(refuse_relay(app, id, repo, "the assignment is not active"))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// A conversation turn from `from_run` to `to`. Returns the assignment the
+/// next turn belongs to, if any. Conversations from an assignment's runs need
+/// Collaborative mode, an active assignment and a participant on the other side.
+pub fn talk_allowed(
+    app: &AppHandle,
+    repo: &str,
+    from_run: u64,
+    to: &Participant,
+) -> Result<Option<u64>, String> {
+    let launch = app.state::<Assignments>().launch;
+    let found = with(app, false, |s| {
+        Ok(s.board(repo)
+            .of_run(from_run, launch)
+            .map(|a| (a.id, a.mode, a.status, a.participants.contains(to))))
+    })?;
+    match found {
+        None => Ok(None),
+        Some((id, mode, _, _)) if mode != Mode::Collaborative => Err(refuse_relay(
+            app,
+            id,
+            repo,
+            "conversations need Collaborative communication",
+        )),
+        Some((id, _, status, _)) if status != spectra_core::assignments::Status::Active => {
+            Err(refuse_relay(app, id, repo, "the assignment is not active"))
+        }
+        Some((id, _, _, false)) => Err(refuse_relay(
+            app,
+            id,
+            repo,
+            &format!("{} is not a participant", to.label()),
+        )),
+        Some((id, ..)) => Ok(Some(id)),
+    }
+}

@@ -76,6 +76,16 @@ pub fn describe(event: &str) -> (&'static str, Severity, &'static str) {
         "cell-invalidated" => ("Agent", Moderate, "Task invalidated"),
         "cell-checkpoint-intent" => ("Recovery", Info, "Checkpoint"),
         "v2-start" => ("Audit", Info, "Audit log started"),
+        "assignment-created" => ("Assignment", Low, "Created"),
+        "assignment-changed" => ("Assignment", Low, "Changed"),
+        "assignment-widened" => ("Assignment", Moderate, "Widened with approval"),
+        "assignment-denied" => ("Assignment", Low, "Change denied"),
+        "assignment-state" => ("Assignment", Info, "Status changed"),
+        "assignment-verified" => ("Assignment", Low, "Verification accepted"),
+        "assignment-run-refused" => ("Assignment", Low, "Run refused"),
+        "assignment-relay-refused" => ("Communication", Low, "Refused by the assignment"),
+        "assignment-out-of-scope" => ("Policy violation", High, "Out of scope (observed)"),
+        "assignments-unreadable" => ("Audit", Moderate, "Assignment file set aside"),
         _ => ("Other", Info, "Recorded"),
     }
 }
@@ -136,8 +146,19 @@ pub fn actor(event: &str, subject: &str) -> String {
             return to.trim().to_owned();
         }
     }
+    if event == "assignment-out-of-scope" {
+        // "assignment 2 in r…: CX-01 run #4 touched path"
+        if let Some(who) = subject
+            .split_once(": ")
+            .and_then(|(_, r)| r.split_whitespace().next())
+        {
+            return who.to_owned();
+        }
+    }
     match event {
         e if e.starts_with("operation-")
+            || (e.starts_with("assignment-")
+                && !matches!(e, "assignment-out-of-scope" | "assignment-run-refused" | "assignment-relay-refused"))
             || e.ends_with("-consent")
             || e == "global-pause"
             || e == "worktree-paused"
@@ -256,6 +277,16 @@ mod tests {
         assert_eq!(actor("talk-turn", "talk 3 → CL-01"), "CL-01");
         assert_eq!(actor("operation-approved", "\"/r\" save x"), "You");
         assert_eq!(actor("v2-start", "local"), "Spectra");
+        let a = "assignment 2 in r0123456789abcdef";
+        assert_eq!(actor("assignment-created", a), "You");
+        assert_eq!(
+            actor(
+                "assignment-out-of-scope",
+                &format!("{a}: CX-01 run #4 touched README.md")
+            ),
+            "CX-01"
+        );
+        assert_eq!(repo(a).as_deref(), Some("r0123456789abcdef"));
     }
 
     #[test]

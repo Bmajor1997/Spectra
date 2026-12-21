@@ -391,6 +391,12 @@ impl Runs {
         drop(stdin);
         let resume_map = self.resume.clone();
         let (turn_repo, turn_root) = (repo_id.clone(), root.clone());
+        // Isolated runs see the repository copy at /work and report paths there.
+        let reported_root = if isolated {
+            PathBuf::from("/work")
+        } else {
+            root.clone()
+        };
         std::thread::spawn(move || {
             let provisional = format!("spectra-run-{run_id}");
             let mut parser = match agent {
@@ -437,9 +443,18 @@ impl Runs {
                     }
                     failed |= matches!(event.kind, EventKind::TurnFailed { .. });
                     let rel_path = match &event.kind {
-                        EventKind::FileTouched { path, .. } => rel_path(&root, path),
+                        EventKind::FileTouched { path, .. } => rel_path(&reported_root, path),
                         _ => None,
                     };
+                    if matches!(event.kind, EventKind::FileTouched { .. }) {
+                        // Assignment scope: recorded and journaled, not prevented.
+                        crate::assignments::touched(
+                            &app,
+                            repo_id.key(),
+                            run_id,
+                            rel_path.as_deref(),
+                        );
+                    }
                     let _ = app.emit(
                         "agent-event",
                         RunEvent {
@@ -477,6 +492,18 @@ impl Runs {
                     );
                 }
             }
+            crate::assignments::run_ended(
+                &app,
+                repo_id.key(),
+                run_id,
+                if stopped {
+                    spectra_core::assignments::Outcome::Stopped
+                } else if ok {
+                    spectra_core::assignments::Outcome::Succeeded
+                } else {
+                    spectra_core::assignments::Outcome::Failed
+                },
+            );
             let _ = app.emit(
                 "agent-run-ended",
                 RunEnded {

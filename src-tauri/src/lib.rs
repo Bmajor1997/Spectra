@@ -17,6 +17,7 @@
 //!   only when the user presses Run (see `checks.rs`).
 
 mod agents;
+mod assignments;
 mod authorization;
 mod center;
 mod checks;
@@ -241,10 +242,54 @@ async fn start_agent_run(
         .ticket()
         .map_err(CommandError::Agent)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let prompt=prompt.trim().to_owned();
-        let assignment=guardian::assignment(&repo_id,agent,slot,&revision,relay_from);
-        let permit=guardian::request(&app,assignment,&prompt,continue_conversation)?;
-        let profile=if permit.assignment().isolated{"OFFLINE · Linux only, no network or worktree access"}else{"MONITOR ONLY · unsandboxed, CLI may access credentials, files, network and incur costs"};
+        launch(
+            &app,
+            root,
+            repo_id,
+            agent,
+            slot,
+            prompt,
+            continue_conversation,
+            revision,
+            relay_from,
+            ticket,
+            None,
+        )
+    })
+    .await
+    .map_err(|_| CommandError::Internal)?
+    .map_err(CommandError::Agent)
+}
+
+/// Authorize and start one agent run: from the console, a Relay handoff or an
+/// assignment on the board (`task`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn launch(
+    app: &AppHandle,
+    root: std::path::PathBuf,
+    repo_id: RepoId,
+    agent: spectra_agents::AgentKind,
+    slot: u16,
+    prompt: String,
+    continue_conversation: bool,
+    revision: Option<(Option<String>, Option<String>)>,
+    relay_from: Option<u64>,
+    ticket: u64,
+    task: Option<assignments::Task>,
+) -> Result<u64, String> {
+    let app = app.clone();
+    {
+        if let Some(from) = relay_from {
+            assignments::handoff_allowed(&app, repo_id.key(), from)?;
+        }
+        let prompt = prompt.trim().to_owned();
+        let assignment = guardian::assignment(&repo_id, agent, slot, &revision, relay_from);
+        let permit = guardian::request(&app, assignment, &prompt, continue_conversation)?;
+        let profile = if permit.assignment().isolated {
+            "OFFLINE · Linux only, no network or worktree access"
+        } else {
+            "MONITOR ONLY · unsandboxed, CLI may access credentials, files, network and incur costs"
+        };
         let started = std::time::Instant::now();
         let isolated = permit.assignment().isolated;
         let name = match agent {
@@ -254,9 +299,14 @@ async fn start_agent_run(
         let ask = authorization::Ask {
             title: "Agent run authorization required".into(),
             summary: format!("Spectra is requesting permission to send this prompt to {name} (slot {slot})."),
-            initiator: match relay_from {
-                Some(run) => format!("Relay handoff from agent run #{run}"),
-                None => "You, from the agent console".into(),
+            initiator: match (relay_from, &task) {
+                (Some(run), _) => format!("Relay handoff from agent run #{run}"),
+                (None, Some(t)) => format!(
+                    "You, from the Assignment Board ({} for assignment {})",
+                    if t.role == spectra_core::assignments::Role::Verify { "verification" } else { "work" },
+                    t.id
+                ),
+                (None, None) => "You, from the agent console".into(),
             },
             action: format!(
                 "Start one {name} run{}",
@@ -284,15 +334,18 @@ async fn start_agent_run(
             policy: "Guardian C1/C3: agent prompts need explicit authorization; quoted content is untrusted.".into(),
             quote: Some(prompt.clone()),
             session: None,
-            technical: vec![
+            technical: [
                 ("Profile".into(), profile.into()),
                 ("Worktree".into(), format!("{}", root.display())),
                 ("Branch and HEAD".into(), format!("{revision:?}")),
                 ("Relay source run".into(), format!("{relay_from:?}")),
-            ],
+            ]
+            .into_iter()
+            .chain(task.as_ref().map(assignments::Task::technical))
+            .collect(),
         };
         if !guardian::confirm(&app, ask) {
-            guardian::record(&app,"launch-denied",repo_id.key())?;
+            guardian::record(&app, "launch-denied", repo_id.key())?;
             return Err("Cancelled".to_owned());
         }
         if root.canonicalize().ok().as_ref() != Some(&root)
@@ -301,21 +354,38 @@ async fn start_agent_run(
         {
             return Err("Approval expired or workspace changed. Refresh and review again.".into());
         }
-        app.state::<agents::Runs>().start(
-            app.clone(),
-            repo_id,
-            slot,
-            root,
-            agent,
-            prompt,
-            continue_conversation,
-            ticket,
-            permit,
-        )
-    })
-    .await
-    .map_err(|_| CommandError::Internal)?
-    .map_err(CommandError::Agent)
+        let key = repo_id.key().to_owned();
+        let start = || {
+            app.state::<agents::Runs>().start(
+                app.clone(),
+                repo_id,
+                slot,
+                root,
+                agent,
+                prompt,
+                continue_conversation,
+                ticket,
+                permit,
+            )
+        };
+        match task {
+            None => start(),
+            Some(t) => assignments::linked_start(
+                &app,
+                &key,
+                t.id,
+                spectra_core::assignments::Participant {
+                    provider: match agent {
+                        spectra_agents::AgentKind::Codex => "codex".into(),
+                        spectra_agents::AgentKind::ClaudeCode => "claude-code".into(),
+                    },
+                    slot,
+                },
+                t.role,
+                start,
+            ),
+        }
+    }
 }
 
 /// Run a verification command the user typed, in the repository root.
@@ -737,6 +807,11 @@ pub fn run() {
             talks::relay_talks,
             talks::relay_talk_stop,
             center::guardian_activity,
+            assignments::assignments_list,
+            assignments::assignment_create,
+            assignments::assignment_update,
+            assignments::assignment_transition,
+            assignments::assignment_run,
             center::guardian_pending,
             center::guardian_audit,
             center::guardian_policies,
@@ -772,6 +847,7 @@ pub fn run() {
         ])
         .manage(guardian::Recovery::default())
         .manage(agents::Runs::default())
+        .manage(assignments::Assignments::default())
         .manage(checks::Checks::default())
         .manage(lsp::Sessions::default())
         .manage(dap::Sessions::default())

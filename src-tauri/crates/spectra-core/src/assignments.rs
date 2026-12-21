@@ -1,0 +1,948 @@
+//! Assignments for the Mission Control board (master brief §18, §19, §25).
+//!
+//! An assignment is the developer's authorization for a piece of work: who
+//! takes part, the objective, the repository paths in scope, how the agents
+//! may communicate, what it depends on and its priority. Everything here is
+//! deterministic and owned by the native side: the web page proposes, this
+//! module validates, and the app asks Guardian before anything that widens
+//! what agents may do.
+//!
+//! Status is never inferred from agent output. A run's process exit is
+//! recorded as an outcome, the developer marks work completed, and "verified"
+//! needs a successful verification run by a session that did not do the work,
+//! started after completion.
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashSet};
+use std::fs;
+use std::path::Path;
+
+pub const MAX_TITLE: usize = 120;
+pub const MAX_OBJECTIVE: usize = 4000;
+pub const MAX_PARTICIPANTS: usize = 6;
+pub const MAX_SCOPE: usize = 32;
+pub const MAX_ASSIGNMENTS: usize = 200;
+const MAX_HISTORY: usize = 100;
+const MAX_RUNS: usize = 100;
+/// The whole repository.
+pub const EVERYTHING: &str = ".";
+pub const OUTSIDE_REPOSITORY: &str = "(outside the repository)";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Status {
+    Planned,
+    Active,
+    Paused,
+    Completed,
+    Verified,
+    Cancelled,
+}
+
+/// Agent-to-agent communication allowed inside the assignment (§14).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    /// No agent-to-agent communication.
+    Paused,
+    /// Each handoff needs the developer's approval.
+    Supervised,
+    /// Approved conversations between participants run without per-message approval.
+    Collaborative,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Priority {
+    Low,
+    Normal,
+    High,
+    Urgent,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    Work,
+    Verify,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Outcome {
+    Succeeded,
+    Failed,
+    Stopped,
+    /// Spectra closed before the run ended; the result is unknown.
+    Interrupted,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct Participant {
+    pub provider: String,
+    pub slot: u16,
+}
+
+impl Participant {
+    pub fn label(&self) -> String {
+        format!(
+            "{}-{:02}",
+            if self.provider == "codex" { "CX" } else { "CL" },
+            self.slot
+        )
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunRecord {
+    pub run: u64,
+    /// Identifies the Spectra launch, since run numbers restart.
+    pub launch: u64,
+    pub who: Participant,
+    pub role: Role,
+    pub started_ms: u64,
+    pub ended_ms: Option<u64>,
+    pub outcome: Option<Outcome>,
+    /// Repository paths the run touched outside the assignment's scope (observed, not prevented).
+    #[serde(default)]
+    pub outside_scope: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Change {
+    pub at_ms: u64,
+    pub what: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Assignment {
+    pub id: u64,
+    pub title: String,
+    pub objective: String,
+    pub participants: Vec<Participant>,
+    pub scope: Vec<String>,
+    pub mode: Mode,
+    pub depends_on: Vec<u64>,
+    pub priority: Priority,
+    pub status: Status,
+    /// Who authorized it. Only the developer can create assignments.
+    pub owner: String,
+    pub created_ms: u64,
+    pub updated_ms: u64,
+    pub completed_ms: Option<u64>,
+    pub runs: Vec<RunRecord>,
+    pub history: Vec<Change>,
+}
+
+/// What the developer proposes when creating or editing.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Draft {
+    pub title: String,
+    pub objective: String,
+    pub participants: Vec<Participant>,
+    pub scope: Vec<String>,
+    pub mode: Mode,
+    pub depends_on: Vec<u64>,
+    pub priority: Priority,
+}
+
+/// Where an assignment belongs on the board.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Column {
+    Planned,
+    Active,
+    Blocked,
+    Completed,
+    Verified,
+    Paused,
+    Cancelled,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Action {
+    Start,
+    Pause,
+    Resume,
+    Cancel,
+    Complete,
+    Reopen,
+    Verify,
+}
+
+/// A repository path in canonical scope form, or an error.
+pub fn scope_entry(raw: &str) -> Result<String, String> {
+    let s = raw.trim().replace('\\', "/");
+    if s.is_empty() {
+        return Err("Empty scope entry".into());
+    }
+    if s == EVERYTHING || s == "./" {
+        return Ok(EVERYTHING.into());
+    }
+    let s = s.trim_start_matches("./").trim_end_matches('/');
+    if s.starts_with('/')
+        || s.contains(':')
+        || s.split('/').any(|p| p.is_empty() || p == "." || p == "..")
+    {
+        return Err(format!("Not a path inside the repository: {raw}"));
+    }
+    if crate::guardian::protected(s) {
+        return Err(format!("Protected path cannot be in scope: {raw}"));
+    }
+    Ok(s.to_owned())
+}
+
+/// Whether a repository-relative path is inside the scope.
+pub fn in_scope(scope: &[String], path: &str) -> bool {
+    let p = path.replace('\\', "/");
+    let p = p.trim_start_matches("./");
+    scope
+        .iter()
+        .any(|s| s == EVERYTHING || p == s || p.starts_with(&format!("{s}/")))
+}
+
+impl Assignment {
+    pub fn blocked_by<'a>(&self, all: &'a [Assignment]) -> Vec<&'a Assignment> {
+        self.depends_on
+            .iter()
+            .filter_map(|d| all.iter().find(|a| a.id == *d))
+            .filter(|a| !matches!(a.status, Status::Completed | Status::Verified))
+            .collect()
+    }
+    pub fn column(&self, all: &[Assignment]) -> Column {
+        match self.status {
+            Status::Planned | Status::Active if !self.blocked_by(all).is_empty() => Column::Blocked,
+            Status::Planned => Column::Planned,
+            Status::Active => Column::Active,
+            Status::Paused => Column::Paused,
+            Status::Completed => Column::Completed,
+            Status::Verified => Column::Verified,
+            Status::Cancelled => Column::Cancelled,
+        }
+    }
+    fn running(&self) -> bool {
+        self.runs.iter().any(|r| r.outcome.is_none())
+    }
+    /// The verification that justifies "verified": a successful run in the
+    /// verify role, by a session that is not a participant, after completion.
+    pub fn independent_verification(&self) -> Option<&RunRecord> {
+        let done = self.completed_ms?;
+        self.runs.iter().rev().find(|r| {
+            r.role == Role::Verify
+                && r.outcome == Some(Outcome::Succeeded)
+                && r.started_ms >= done
+                && !self.participants.contains(&r.who)
+        })
+    }
+    fn note(&mut self, now: u64, what: String) {
+        self.updated_ms = now;
+        if self.history.len() == MAX_HISTORY {
+            self.history.remove(0);
+        }
+        self.history.push(Change { at_ms: now, what });
+    }
+}
+
+/// Does `new` let agents do more than `old`? Such edits need Guardian's approval.
+pub fn widens(old: &Assignment, new: &Draft) -> Vec<&'static str> {
+    let mut why = vec![];
+    if new
+        .participants
+        .iter()
+        .any(|p| !old.participants.contains(p))
+    {
+        why.push("adds participants");
+    }
+    if new.scope.iter().any(|s| {
+        !old.scope
+            .iter()
+            .any(|o| in_scope(std::slice::from_ref(o), s) || o == s)
+    }) {
+        why.push("widens the scope");
+    }
+    if new.mode > old.mode {
+        why.push("allows more communication");
+    }
+    if new.objective.trim() != old.objective {
+        why.push("changes the objective");
+    }
+    why
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Board {
+    pub next_id: u64,
+    pub items: Vec<Assignment>,
+}
+
+impl Board {
+    fn get(&self, id: u64) -> Result<&Assignment, String> {
+        self.items
+            .iter()
+            .find(|a| a.id == id)
+            .ok_or_else(|| "No such assignment".into())
+    }
+    fn get_mut(&mut self, id: u64) -> Result<&mut Assignment, String> {
+        self.items
+            .iter_mut()
+            .find(|a| a.id == id)
+            .ok_or_else(|| "No such assignment".into())
+    }
+
+    /// Validate and normalize a draft. `editing` is the assignment being changed.
+    pub fn check(&self, d: &Draft, editing: Option<u64>) -> Result<Draft, String> {
+        let title = d.title.trim();
+        let objective = d.objective.trim();
+        if title.is_empty() || title.chars().count() > MAX_TITLE {
+            return Err(format!(
+                "A title of 1 to {MAX_TITLE} characters is required"
+            ));
+        }
+        if objective.is_empty() || objective.chars().count() > MAX_OBJECTIVE {
+            return Err(format!(
+                "An objective of 1 to {MAX_OBJECTIVE} characters is required"
+            ));
+        }
+        if title
+            .chars()
+            .chain(objective.chars())
+            .any(|c| c.is_control() && c != '\n' && c != '\t')
+        {
+            return Err("Control characters are not allowed".into());
+        }
+        if d.participants.is_empty() || d.participants.len() > MAX_PARTICIPANTS {
+            return Err(format!(
+                "Choose 1 to {MAX_PARTICIPANTS} participating agents"
+            ));
+        }
+        let mut seen = HashSet::new();
+        for p in &d.participants {
+            if !matches!(p.provider.as_str(), "codex" | "claude-code")
+                || !(1..=999).contains(&p.slot)
+            {
+                return Err("Only Claude Code and Codex sessions can take part".into());
+            }
+            if !seen.insert(p) {
+                return Err("A participant is listed twice".into());
+            }
+        }
+        if d.scope.is_empty() || d.scope.len() > MAX_SCOPE {
+            return Err(format!("Give 1 to {MAX_SCOPE} paths in scope"));
+        }
+        let mut scope: Vec<String> = d
+            .scope
+            .iter()
+            .map(|s| scope_entry(s))
+            .collect::<Result<_, _>>()?;
+        scope.sort();
+        scope.dedup();
+        let mut deps = d.depends_on.clone();
+        deps.sort_unstable();
+        deps.dedup();
+        for dep in &deps {
+            if Some(*dep) == editing {
+                return Err("An assignment cannot depend on itself".into());
+            }
+            let other = self
+                .get(*dep)
+                .map_err(|_| format!("Dependency {dep} does not exist"))?;
+            if other.status == Status::Cancelled {
+                return Err(format!("Dependency {dep} is cancelled"));
+            }
+            // A dependency that (transitively) depends on this one would be a cycle.
+            if let Some(me) = editing {
+                if self.reaches(*dep, me) {
+                    return Err(format!("Depending on {dep} would create a cycle"));
+                }
+            }
+        }
+        Ok(Draft {
+            title: title.into(),
+            objective: objective.into(),
+            participants: {
+                let mut p = d.participants.clone();
+                p.sort();
+                p
+            },
+            scope,
+            mode: d.mode,
+            depends_on: deps,
+            priority: d.priority,
+        })
+    }
+
+    fn reaches(&self, from: u64, target: u64) -> bool {
+        let mut stack = vec![from];
+        let mut seen = HashSet::new();
+        while let Some(id) = stack.pop() {
+            if id == target {
+                return true;
+            }
+            if seen.insert(id) {
+                if let Ok(a) = self.get(id) {
+                    stack.extend(&a.depends_on);
+                }
+            }
+        }
+        false
+    }
+
+    /// Add a checked draft. Call only after the developer approved it.
+    pub fn create(&mut self, d: Draft, now: u64) -> Result<u64, String> {
+        if self.items.len() >= MAX_ASSIGNMENTS {
+            return Err("Too many assignments in this repository".into());
+        }
+        let d = self.check(&d, None)?;
+        self.next_id += 1;
+        let id = self.next_id;
+        let mut a = Assignment {
+            id,
+            title: d.title,
+            objective: d.objective,
+            participants: d.participants,
+            scope: d.scope,
+            mode: d.mode,
+            depends_on: d.depends_on,
+            priority: d.priority,
+            status: Status::Planned,
+            owner: "You".into(),
+            created_ms: now,
+            updated_ms: now,
+            completed_ms: None,
+            runs: vec![],
+            history: vec![],
+        };
+        a.note(now, "Created by you".into());
+        self.items.push(a);
+        Ok(id)
+    }
+
+    /// Apply a checked edit. Widening edits must have been approved by the caller.
+    pub fn edit(&mut self, id: u64, d: Draft, now: u64) -> Result<(), String> {
+        let d = self.check(&d, Some(id))?;
+        let a = self.get_mut(id)?;
+        if matches!(a.status, Status::Cancelled | Status::Verified) {
+            return Err("A cancelled or verified assignment cannot be edited".into());
+        }
+        if a.running() {
+            return Err("Wait for its runs to end before editing".into());
+        }
+        let mut what = vec![];
+        if a.title != d.title {
+            what.push("title");
+        }
+        if a.objective != d.objective {
+            what.push("objective");
+        }
+        if a.participants != d.participants {
+            what.push("participants");
+        }
+        if a.scope != d.scope {
+            what.push("scope");
+        }
+        if a.mode != d.mode {
+            what.push("communication");
+        }
+        if a.depends_on != d.depends_on {
+            what.push("dependencies");
+        }
+        if a.priority != d.priority {
+            what.push("priority");
+        }
+        if what.is_empty() {
+            return Ok(());
+        }
+        a.title = d.title;
+        a.objective = d.objective;
+        a.participants = d.participants;
+        a.scope = d.scope;
+        a.mode = d.mode;
+        a.depends_on = d.depends_on;
+        a.priority = d.priority;
+        let changed = format!("You changed the {}", what.join(", "));
+        a.note(now, changed);
+        Ok(())
+    }
+
+    pub fn act(&mut self, id: u64, action: Action, now: u64) -> Result<(), String> {
+        let blocked = {
+            let a = self.get(id)?;
+            a.blocked_by(&self.items)
+                .iter()
+                .map(|b| b.id)
+                .collect::<Vec<_>>()
+        };
+        let a = self.get_mut(id)?;
+        let (next, what) = match (action, a.status) {
+            (Action::Start, Status::Planned) | (Action::Resume, Status::Paused) => {
+                if !blocked.is_empty() {
+                    return Err(format!("Blocked by assignment {}", join(&blocked)));
+                }
+                (Status::Active, "You started it")
+            }
+            (Action::Pause, Status::Active) => (Status::Paused, "You paused it"),
+            (Action::Cancel, s) if !matches!(s, Status::Cancelled | Status::Verified) => {
+                (Status::Cancelled, "You cancelled it")
+            }
+            (Action::Complete, Status::Active) => {
+                if a.running() {
+                    return Err("Wait for its runs to end before marking it completed".into());
+                }
+                (Status::Completed, "You marked the work completed")
+            }
+            (Action::Reopen, Status::Completed | Status::Verified) => {
+                (Status::Active, "You reopened it")
+            }
+            (Action::Verify, Status::Completed) => {
+                let Some(v) = a.independent_verification() else {
+                    return Err("Verification needs a successful verification run by a session that did not do the work, after it was completed".into());
+                };
+                let who = v.who.label();
+                a.status = Status::Verified;
+                a.note(now, format!("You accepted the verification by {who}"));
+                return Ok(());
+            }
+            _ => return Err("That change is not allowed in this state".into()),
+        };
+        a.status = next;
+        a.completed_ms = match next {
+            Status::Completed => Some(now),
+            Status::Active => None,
+            _ => a.completed_ms,
+        };
+        a.note(now, what.into());
+        Ok(())
+    }
+
+    /// May this session start a run of this role under the assignment?
+    pub fn admits(&self, id: u64, who: &Participant, role: Role) -> Result<&Assignment, String> {
+        let a = self.get(id)?;
+        match role {
+            Role::Work => {
+                if a.status != Status::Active {
+                    return Err("The assignment is not active".into());
+                }
+                if !a.blocked_by(&self.items).is_empty() {
+                    return Err("The assignment is blocked by its dependencies".into());
+                }
+                if !a.participants.contains(who) {
+                    return Err(format!(
+                        "{} is not a participant in this assignment",
+                        who.label()
+                    ));
+                }
+            }
+            Role::Verify => {
+                if a.status != Status::Completed {
+                    return Err("Only completed work can be verified".into());
+                }
+                if a.participants.contains(who) {
+                    return Err(
+                        "Independent verification needs a session that did not do the work".into(),
+                    );
+                }
+            }
+        }
+        if a.runs.iter().any(|r| r.outcome.is_none() && r.who == *who) {
+            return Err(format!(
+                "{} already has a run in progress here",
+                who.label()
+            ));
+        }
+        Ok(a)
+    }
+
+    pub fn started(
+        &mut self,
+        id: u64,
+        run: u64,
+        launch: u64,
+        who: Participant,
+        role: Role,
+        now: u64,
+    ) -> Result<(), String> {
+        let a = self.get_mut(id)?;
+        if a.runs.len() == MAX_RUNS {
+            a.runs.remove(0);
+        }
+        let what = format!(
+            "{} started {} run #{run}",
+            who.label(),
+            if role == Role::Verify {
+                "a verification"
+            } else {
+                "a work"
+            }
+        );
+        a.runs.push(RunRecord {
+            run,
+            launch,
+            who,
+            role,
+            started_ms: now,
+            ended_ms: None,
+            outcome: None,
+            outside_scope: vec![],
+        });
+        a.note(now, what);
+        Ok(())
+    }
+
+    /// The assignment a run of this launch belongs to.
+    pub fn of_run(&self, run: u64, launch: u64) -> Option<&Assignment> {
+        self.items
+            .iter()
+            .find(|a| a.runs.iter().any(|r| r.run == run && r.launch == launch))
+    }
+
+    pub fn ended(&mut self, run: u64, launch: u64, outcome: Outcome, now: u64) -> bool {
+        for a in &mut self.items {
+            if let Some(r) = a
+                .runs
+                .iter_mut()
+                .find(|r| r.run == run && r.launch == launch && r.outcome.is_none())
+            {
+                r.outcome = Some(outcome);
+                r.ended_ms = Some(now);
+                let what = format!("Run #{run} by {} ended: {outcome:?}", r.who.label());
+                a.note(now, what);
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Record a file a run touched (`None`: outside the repository). Returns
+    /// the assignment and session when this is a new out-of-scope path.
+    pub fn touched(&mut self, run: u64, launch: u64, path: Option<&str>) -> Option<(u64, String)> {
+        let a = self
+            .items
+            .iter_mut()
+            .find(|a| a.runs.iter().any(|r| r.run == run && r.launch == launch))?;
+        if path.is_some_and(|p| in_scope(&a.scope, p)) {
+            return None;
+        }
+        let path = path.unwrap_or(OUTSIDE_REPOSITORY);
+        let r = a
+            .runs
+            .iter_mut()
+            .find(|r| r.run == run && r.launch == launch)?;
+        if r.outside_scope.iter().any(|p| p == path) || r.outside_scope.len() >= 50 {
+            return None;
+        }
+        r.outside_scope.push(path.to_owned());
+        Some((a.id, r.who.label()))
+    }
+
+    pub fn columns(&self) -> BTreeMap<u64, Column> {
+        self.items
+            .iter()
+            .map(|a| (a.id, a.column(&self.items)))
+            .collect()
+    }
+
+    /// After a restart: runs that never reported an end have an unknown result.
+    fn settle(&mut self, now: u64) {
+        for a in &mut self.items {
+            for r in a.runs.iter_mut().filter(|r| r.outcome.is_none()) {
+                r.outcome = Some(Outcome::Interrupted);
+                r.ended_ms = Some(now);
+            }
+        }
+    }
+}
+
+fn join(ids: &[u64]) -> String {
+    ids.iter()
+        .map(u64::to_string)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Every repository's board, saved as one file in Spectra's local data.
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct Store {
+    pub version: u32,
+    pub boards: BTreeMap<String, Board>,
+}
+
+pub const FILE: &str = "assignments-v1.json";
+
+impl Store {
+    /// Load the store. A missing file is an empty store; an unreadable one is
+    /// moved aside (never silently overwritten) and reported.
+    pub fn load(dir: &Path, now: u64) -> (Store, Option<String>) {
+        let path = dir.join(FILE);
+        let text = match fs::read_to_string(&path) {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return (
+                    Store {
+                        version: 1,
+                        ..Default::default()
+                    },
+                    None,
+                )
+            }
+            Err(_) => {
+                return (
+                    Store {
+                        version: 1,
+                        ..Default::default()
+                    },
+                    Some("The assignment file could not be read".into()),
+                )
+            }
+        };
+        match serde_json::from_str::<Store>(&text) {
+            Ok(mut s) if s.version == 1 => {
+                for b in s.boards.values_mut() {
+                    b.settle(now);
+                }
+                (s, None)
+            }
+            _ => {
+                let aside = dir.join(format!("assignments-v1.unreadable-{now}.json"));
+                let _ = fs::rename(&path, &aside);
+                (
+                    Store {
+                        version: 1,
+                        ..Default::default()
+                    },
+                    Some(format!(
+                        "The assignment file was unreadable and was moved to {}",
+                        aside.display()
+                    )),
+                )
+            }
+        }
+    }
+
+    /// Write atomically: a temporary file, then rename.
+    pub fn save(&self, dir: &Path) -> Result<(), String> {
+        fs::create_dir_all(dir).map_err(|_| "Cannot create the data directory")?;
+        let text = serde_json::to_string_pretty(self).map_err(|_| "Cannot encode assignments")?;
+        let tmp = dir.join(format!("{FILE}.tmp"));
+        fs::write(&tmp, text).map_err(|_| "Cannot write assignments")?;
+        fs::rename(&tmp, dir.join(FILE)).map_err(|_| "Cannot save assignments".into())
+    }
+
+    pub fn board(&mut self, repo: &str) -> &mut Board {
+        self.boards.entry(repo.to_owned()).or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn p(provider: &str, slot: u16) -> Participant {
+        Participant {
+            provider: provider.into(),
+            slot,
+        }
+    }
+    fn draft(title: &str) -> Draft {
+        Draft {
+            title: title.into(),
+            objective: "Fix the parser".into(),
+            participants: vec![p("codex", 1)],
+            scope: vec!["src/parser".into()],
+            mode: Mode::Supervised,
+            depends_on: vec![],
+            priority: Priority::Normal,
+        }
+    }
+
+    #[test]
+    fn scope_stays_inside_the_repository_and_off_protected_paths() {
+        assert_eq!(scope_entry("./src/parser/").unwrap(), "src/parser");
+        assert_eq!(scope_entry(".").unwrap(), EVERYTHING);
+        for bad in [
+            "../x",
+            "/etc",
+            "C:/x",
+            "src/../..",
+            "a//b",
+            ".git/hooks",
+            ".github/workflows",
+            "",
+        ] {
+            assert!(scope_entry(bad).is_err(), "{bad}");
+        }
+        let s = vec!["src/parser".to_string()];
+        assert!(in_scope(&s, "src/parser/lex.rs"));
+        assert!(in_scope(&s, "src/parser"));
+        assert!(!in_scope(&s, "src/parser2/x.rs"));
+        assert!(!in_scope(&s, "README.md"));
+        assert!(in_scope(&[EVERYTHING.into()], "anything/at/all"));
+    }
+
+    #[test]
+    fn drafts_are_validated() {
+        let b = Board::default();
+        let mut d = draft("");
+        assert!(b.check(&d, None).is_err());
+        d = draft("x");
+        d.participants = vec![p("gemini", 1)];
+        assert!(b.check(&d, None).is_err());
+        d.participants = vec![p("codex", 1), p("codex", 1)];
+        assert!(b.check(&d, None).is_err());
+        d.participants = vec![p("codex", 0)];
+        assert!(b.check(&d, None).is_err());
+        d = draft("x");
+        d.depends_on = vec![9];
+        assert!(b.check(&d, None).is_err());
+    }
+
+    #[test]
+    fn dependencies_block_and_cannot_form_a_cycle() {
+        let mut b = Board::default();
+        let one = b.create(draft("one"), 1).unwrap();
+        let mut d = draft("two");
+        d.depends_on = vec![one];
+        let two = b.create(d, 2).unwrap();
+        assert_eq!(b.columns()[&two], Column::Blocked);
+        assert!(b.act(two, Action::Start, 3).is_err());
+        // one cannot now depend on two.
+        let mut back = draft("one");
+        back.depends_on = vec![two];
+        assert!(b.edit(one, back, 4).unwrap_err().contains("cycle"));
+        b.act(one, Action::Start, 5).unwrap();
+        b.act(one, Action::Complete, 6).unwrap();
+        assert_eq!(b.columns()[&two], Column::Planned);
+        b.act(two, Action::Start, 7).unwrap();
+        assert_eq!(b.columns()[&two], Column::Active);
+    }
+
+    #[test]
+    fn only_participants_of_an_active_assignment_may_work() {
+        let mut b = Board::default();
+        let id = b.create(draft("x"), 1).unwrap();
+        assert!(b.admits(id, &p("codex", 1), Role::Work).is_err(), "planned");
+        b.act(id, Action::Start, 2).unwrap();
+        assert!(b.admits(id, &p("codex", 1), Role::Work).is_ok());
+        assert!(
+            b.admits(id, &p("claude-code", 1), Role::Work).is_err(),
+            "not a participant"
+        );
+        b.started(id, 7, 1, p("codex", 1), Role::Work, 3).unwrap();
+        assert!(
+            b.admits(id, &p("codex", 1), Role::Work).is_err(),
+            "one run at a time"
+        );
+        b.act(id, Action::Pause, 4).unwrap();
+        b.ended(7, 1, Outcome::Succeeded, 5);
+        assert!(b.admits(id, &p("codex", 1), Role::Work).is_err(), "paused");
+    }
+
+    #[test]
+    fn self_reported_completion_is_not_verification() {
+        let mut b = Board::default();
+        let id = b.create(draft("x"), 1).unwrap();
+        b.act(id, Action::Start, 2).unwrap();
+        b.started(id, 1, 1, p("codex", 1), Role::Work, 3).unwrap();
+        b.ended(1, 1, Outcome::Succeeded, 4);
+        // A successful work run changes nothing by itself.
+        assert_eq!(b.get(id).unwrap().status, Status::Active);
+        b.act(id, Action::Complete, 5).unwrap();
+        assert!(b.act(id, Action::Verify, 6).is_err(), "no verification run");
+        // The participant cannot verify its own work.
+        assert!(b.admits(id, &p("codex", 1), Role::Verify).is_err());
+        b.admits(id, &p("claude-code", 1), Role::Verify).unwrap();
+        b.started(id, 2, 1, p("claude-code", 1), Role::Verify, 7)
+            .unwrap();
+        b.ended(2, 1, Outcome::Failed, 8);
+        assert!(b.act(id, Action::Verify, 9).is_err(), "failed verification");
+        b.started(id, 3, 1, p("claude-code", 1), Role::Verify, 10)
+            .unwrap();
+        b.ended(3, 1, Outcome::Succeeded, 11);
+        b.act(id, Action::Verify, 12).unwrap();
+        assert_eq!(b.columns()[&id], Column::Verified);
+        // Reopening clears completion, so an old verification no longer counts.
+        b.act(id, Action::Reopen, 13).unwrap();
+        b.act(id, Action::Complete, 14).unwrap();
+        assert!(b.act(id, Action::Verify, 15).is_err());
+    }
+
+    #[test]
+    fn widening_edits_are_identified() {
+        let mut b = Board::default();
+        let id = b.create(draft("x"), 1).unwrap();
+        let a = b.get(id).unwrap().clone();
+        let mut d = draft("renamed");
+        d.priority = Priority::Urgent;
+        assert!(widens(&a, &d).is_empty(), "title and priority only");
+        d.scope = vec!["src/parser/lex".into()];
+        assert!(widens(&a, &d).is_empty(), "narrower scope");
+        d.participants = vec![];
+        assert!(widens(&a, &d).is_empty(), "fewer participants");
+        d = draft("x");
+        d.scope = vec!["src".into()];
+        assert_eq!(widens(&a, &d), vec!["widens the scope"]);
+        d = draft("x");
+        d.participants.push(p("claude-code", 2));
+        d.mode = Mode::Collaborative;
+        assert_eq!(
+            widens(&a, &d),
+            vec!["adds participants", "allows more communication"]
+        );
+    }
+
+    #[test]
+    fn files_outside_scope_are_recorded() {
+        let mut b = Board::default();
+        let id = b.create(draft("x"), 1).unwrap();
+        b.act(id, Action::Start, 2).unwrap();
+        b.started(id, 4, 9, p("codex", 1), Role::Work, 3).unwrap();
+        assert_eq!(b.touched(4, 9, Some("src/parser/a.rs")), None);
+        assert_eq!(
+            b.touched(4, 9, Some("README.md")),
+            Some((id, "CX-01".into()))
+        );
+        assert_eq!(b.touched(4, 9, Some("README.md")), None, "reported once");
+        assert_eq!(
+            b.touched(4, 8, Some("README.md")),
+            None,
+            "another launch's run 4"
+        );
+        assert!(b.touched(4, 9, None).is_some());
+        assert_eq!(
+            b.get(id).unwrap().runs[0].outside_scope,
+            vec!["README.md", OUTSIDE_REPOSITORY]
+        );
+    }
+
+    #[test]
+    fn the_store_survives_restarts_and_never_overwrites_an_unreadable_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::load(dir.path(), 1).0;
+        let id = s.board("r1").create(draft("x"), 1).unwrap();
+        s.board("r1").act(id, Action::Start, 2).unwrap();
+        s.board("r1")
+            .started(id, 1, 1, p("codex", 1), Role::Work, 3)
+            .unwrap();
+        s.save(dir.path()).unwrap();
+        let (mut again, warning) = Store::load(dir.path(), 10);
+        assert!(warning.is_none());
+        let run = &again.board("r1").items[0].runs[0];
+        assert_eq!(
+            run.outcome,
+            Some(Outcome::Interrupted),
+            "unknown after a restart"
+        );
+        fs::write(dir.path().join(FILE), "{not json").unwrap();
+        let (empty, warning) = Store::load(dir.path(), 11);
+        assert!(empty.boards.is_empty());
+        assert!(warning.unwrap().contains("moved"));
+        assert!(dir
+            .path()
+            .join("assignments-v1.unreadable-11.json")
+            .exists());
+    }
+}

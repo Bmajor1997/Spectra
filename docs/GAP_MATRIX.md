@@ -33,6 +33,7 @@ This work ran in a **remote Linux cloud container**, not on the owner's Windows 
 | B | Guardian redesign addendum (§1–§16) | Partial | Per-section status, tests, verification and remaining work in [GUARDIAN_REPORT.md](GUARDIAN_REPORT.md). Group conversations are missing; security notices were added in #38 |
 | B | Emergency stop | Verified | Native pause epochs; tests in `proc.rs` / `interlock.rs`. Descendant death not asserted |
 | C | Relay, one-hop handoffs, six-question summaries | Verified (unit, integration) | [RELAY.md](RELAY.md). Two live authenticated CLIs together not verified |
+| C | Assignment Board (§19), assignment-scoped communication (§14, §25) | Verified (unit, desktop on Linux) | [ASSIGNMENTS.md](ASSIGNMENTS.md). Scope is observed, not enforced, for monitored CLIs; autonomy levels as a separate setting, resource usage and cost are missing |
 | C | Persistent communication history | Missing | Conversations and Relay history are renderer memory; the Guardian audit journal is the only persisted record |
 | D | Observatory palette, tokens, typography, spacing, motion | Verified (desktop screenshots, browser smoke) | `src/styles.css` `:root` tokens, `src/theme.ts` |
 | D | Orbital emblem in the app | Verified (desktop screenshots) | `src/ui/Emblem.tsx`, sidebar and welcome |

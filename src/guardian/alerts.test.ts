@@ -25,6 +25,9 @@ describe('Guardian notices', () => {
     expect(q.repoId).toBe('r0123456789abcdef');
     expect(fromActivity(act('talk-held', 'CL-02'))!.title).toBe('Guardian held a message from CL-02');
     expect(ALERTING).toEqual(expect.arrayContaining(['quarantine', 'talk-held', 'blocked', 'signal-unconfirmed']));
+    expect(fromActivity(act('assignment-out-of-scope', 'CX-01'))!.title).toBe(
+      'CX-01 touched a file outside its assignment',
+    );
   });
 
   it('stay quiet for routine events and for what the developer did', () => {

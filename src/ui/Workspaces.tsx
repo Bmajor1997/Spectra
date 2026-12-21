@@ -7,6 +7,7 @@ import { useDiagnostics, type CheckRun } from '../state/diagnostics';
 import { guardianStatus, useGuardianReport } from '../state/guardian';
 import { useShell, type Workspace } from '../state/shell';
 import { useSpectra } from '../state/store';
+import { AssignmentBoard } from './AssignmentBoard';
 import { MissionControl } from './Relay';
 import { SecurityCenter } from './SecurityCenter';
 import { SourceControl } from './SourceControl';
@@ -233,8 +234,14 @@ export function MissionPage() {
   return (
     <Page
       title="Mission Control"
-      lead="Supervision across agents in this repository: active sessions, Relay handoffs waiting for you, and the Relay history. Supervision covers dispatch only; agent CLIs act under their own settings."
+      lead="Supervision across agents in this repository: assignments, active sessions, Relay handoffs waiting for you, and the Relay history. Supervision covers dispatch only; agent CLIs act under their own settings."
     >
+      <article className="card ab-card-host" aria-label="Assignment Board">
+        <header className="card__head">
+          <h2 className="card__title">Assignment Board</h2>
+        </header>
+        {bridge.canRunAgents ? <AssignmentBoard repo={repoId} /> : <DesktopOnly what="The Assignment Board" />}
+      </article>
       <div className="cards cards--wide">
         <Card title="Active sessions" action={{ label: 'Communication', to: 'communication' }}>
           {sessions.filter((s) => s.running).length ? (

@@ -10,6 +10,7 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 use spectra_agents::AgentKind;
+use spectra_core::assignments::{Participant, Role};
 use spectra_core::guardian::talk::{self, Next, TalkInfo};
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -69,20 +70,36 @@ pub fn start_turn(app: &AppHandle, repo_id: RepoId, root: PathBuf, next: Next) {
             .request(assignment, &next.prompt, next.resume)?;
         Ok::<_, String>((ticket, permit))
     })();
-    let started = admitted.and_then(|(ticket, permit)| {
-        let _ = guardian::record(app, "talk-turn", &subject);
-        runs.start(
-            app.clone(),
-            repo_id.clone(),
-            next.to.slot,
-            root,
-            agent,
-            next.prompt.clone(),
-            next.resume,
-            ticket,
-            permit,
-        )
-    });
+    let to = Participant {
+        provider: next.to.provider.clone(),
+        slot: next.to.slot,
+    };
+    // The assignment the conversation's runs belong to decides whether it may go on.
+    let within = crate::assignments::talk_allowed(app, repo_id.key(), next.parent, &to);
+    let started = admitted
+        .and_then(|admitted| within.map(|w| (admitted, w)))
+        .and_then(|((ticket, permit), within)| {
+            let _ = guardian::record(app, "talk-turn", &subject);
+            let start = || {
+                runs.start(
+                    app.clone(),
+                    repo_id.clone(),
+                    next.to.slot,
+                    root,
+                    agent,
+                    next.prompt.clone(),
+                    next.resume,
+                    ticket,
+                    permit,
+                )
+            };
+            match within {
+                None => start(),
+                Some(id) => {
+                    crate::assignments::linked_start(app, repo_id.key(), id, to, Role::Work, start)
+                }
+            }
+        });
     match started {
         Ok(run_id) => {
             let _ = app.emit(
@@ -151,6 +168,15 @@ pub async fn relay_talk_open(
             return Err("That reply belongs to another worktree".to_owned());
         }
         let other = if from.provider == "codex" { "claude-code" } else { "codex" };
+        let within = crate::assignments::talk_allowed(
+            &app,
+            repo_id.key(),
+            request.source_run,
+            &Participant {
+                provider: other.into(),
+                slot: request.to_slot,
+            },
+        )?;
         let to = format!(
             "{}-{:02}",
             if other == "codex" { "CX" } else { "CL" },
@@ -198,6 +224,12 @@ pub async fn relay_talk_open(
                 ("Source run".into(), request.source_run.to_string()),
                 ("Worktree".into(), root.display().to_string()),
                 ("Screening".into(), "Fixed rules in spectra-core guardian::talk::screen".into()),
+                (
+                    "Assignment".into(),
+                    within.map_or("None".into(), |id| {
+                        format!("#{id}: Collaborative, both sessions are participants")
+                    }),
+                ),
             ],
         };
         guardian::record(&app, "talk-request", repo_id.key())?;

@@ -224,17 +224,20 @@ export const useAgents = create<AgentsState>((set, get) => ({
 
 /** A conversation turn Spectra started natively (see agents/talks.ts). */
 function turnStarted(t: TurnStarted) {
+  runStarted(t.repoId, t.agent, t.slot, t.runId, t.prompt, `Relay · conversation ${t.talk}`);
+}
+
+/** A run Spectra started natively (Relay conversation, assignment) joins its session's transcript. */
+export function runStarted(repoId: string, agent: AgentKind, slot: number, runId: number, prompt: string, via: string) {
   const store = useAgents.getState();
   let workspace: string | undefined;
   try {
     const current = scope();
-    if (current.repo === t.repoId) workspace = context(current);
+    if (current.repo === repoId) workspace = context(current);
   } catch {
     workspace = undefined;
   }
-  store
-    .conversation(address(t.repoId, t.agent, t.slot))
-    .prompt(t.runId, t.repoId, t.agent, t.prompt, Date.now(), workspace, `Relay · conversation ${t.talk}`);
+  store.conversation(address(repoId, agent, slot)).prompt(runId, repoId, agent, prompt, Date.now(), workspace, via);
   useAgents.setState((s) => ({ version: s.version + 1 }));
 }
 
