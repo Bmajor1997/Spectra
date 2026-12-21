@@ -225,8 +225,8 @@ Only Claude Code and Codex are supported. No paid service, external AI API or cl
 | #36 | 144 | 118 |
 
 **CI** on the latest head of each PR, as of this report:
-- #33, #34, #35 and #36: all 9 checks succeeded (baseline, frontend, native, security, sandbox, desktop on Ubuntu, Windows and macOS, and Required assurance).
-- #32: the macOS desktop job was cancelled because GitHub could not acquire a macOS runner ("not acquired by Runner … capacity constraints"). That made Required assurance fail. It is an infrastructure failure, not a code failure. The failed jobs were re-run on 2026-12-21; the result is pending at the time of writing.
+- #32 to #36: all 9 checks succeeded (baseline, frontend, native, security, sandbox, desktop on Ubuntu, Windows and macOS, and Required assurance).
+- #32: the macOS desktop job was cancelled because GitHub could not acquire a macOS runner ("not acquired by Runner … capacity constraints"). That made Required assurance fail. It is an infrastructure failure, not a code failure. The failed jobs were re-run on 2026-12-21, and all 9 checks then passed.
 
 ## 14. Desktop runtime verification (D)
 
@@ -310,7 +310,7 @@ The stack is based on `main`. Each PR targets the branch below it:
 
 | PR | Title | CI | Review | Merged |
 |---|---|---|---|---|
-| #32 | Guardian authorization window | macOS runner not acquired; re-run requested | Not requested (paused) | No |
+| #32 | Guardian authorization window | Pass (after re-running a macOS job GitHub could not schedule) | Not requested (paused) | No |
 | #33 | Risk-based session approvals | Pass | Not requested | No |
 | #34 | Silver sphere | Pass | Not requested | No |
 | #35 | Scoped agent conversations | Pass | Not requested | No |
