@@ -69,3 +69,40 @@ See [Controlled Execution](CONTROLLED.md) for the disabled-by-default cloud exce
 ## Supervised coding tasks
 
 See [isolated coding and Windows verification](EXECUTION.md) for opt-in Claude Code and Codex Python tasks. This path returns an unsaved editor diff. It is separate from cloud excerpt review and uncontained Monitored CLI sessions.
+
+## Authorization window
+
+Guardian asks in its own window, not in a generic operating-system message box. The window opens over Spectra for every operation that needs explicit approval:
+- verification commands;
+- saves;
+- Git and GitHub operations;
+- agent runs and Relay handoffs;
+- language servers and the debugger;
+- paid API requests;
+- policy changes and resuming dispatch.
+
+![Debugger authorization](media/guardian-debugger-authorization.png)
+
+**What it shows.** Plain language first: who asked, the action, why approval is needed, what it affects, whether it runs inside or outside a sandbox, the privileges it has, a risk level, and what approving or denying does. Risk is shown in words and with a glyph, not only by colour. Prompts and excerpts are quoted and labelled untrusted. Paths, revisions, executables and raw arguments are under **Technical details**; the rule that requires the decision is under **Security policy**. Deny has focus first; the only actions are **Approve once** and **Deny**.
+
+**Why the main window cannot approve.** The request is built in Rust (`authorization.rs`) and shown in a separate window labelled `guardian-<id>`, which loads Spectra's own `guardian.html`.
+- `guardian_decide` accepts an answer only from the window whose label matches the request. Tauri sets the calling webview's label, so page script cannot claim another one.
+- The main window has no permission to create windows (`capabilities/main.json`). The Guardian windows' capability grants no plugin or window permissions (`capabilities/guardian.json`).
+- An approval in the first 400 ms after the window opens is refused, so a click aimed at something else cannot approve it.
+- Escape, closing the window or letting it reach two minutes denies. Expiry is journaled as `operation-expired`.
+
+All existing enforcement around the decision is unchanged: the pause epoch, repository and revision checks after approval, protected paths, and the audit journal (`operation-request` / `-approved` / `-denied`).
+
+**Still native.** The repository folder picker and the API-key file picker remain the operating system's own dialogs, because they grant file access that Spectra should not imitate.
+
+**Tests.**
+- Rust: `only_the_matching_window_can_answer`, `an_immediate_approval_is_refused_but_denial_is_not`, `closing_denies_and_an_expired_request_cannot_be_approved` and `a_closed_request_is_gone`.
+- Vitest: countdown and risk wording.
+- Linux desktop under Xvfb, with the debugger request:
+  - Escape denied it and the journal recorded `operation-denied`;
+  - Approve once ran the program, recorded as `operation-approved`;
+  - after two minutes it expired, recorded as `operation-expired`, and nothing ran;
+  - the debug panel showed "Awaiting Guardian approval…" with no controls until approval.
+- Not tested on Windows or macOS, where the window has its own title bar.
+
+**Not yet done from the Guardian redesign brief.** Risk-based policy (routine work without prompts), the security center sections, scoped Relay conversations without per-message approval, and the Guardian sphere in the spatial view are separate work. Until then, every operation that asked before still asks.
