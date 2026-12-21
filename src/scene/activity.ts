@@ -30,6 +30,9 @@ interface Status {
 
 const decay = (age: number, halfLife: number) => (age <= 0 ? 1 : Math.pow(0.5, age / halfLife));
 
+/** Seconds an agent's or person's touch keeps its colour against a later watcher touch. */
+const ATTRIBUTION_S = 5;
+
 export class ActivityField {
   private touches = new Map<number, Touch>();
   private status = new Map<number, Status>();
@@ -39,7 +42,13 @@ export class ActivityField {
   version = 0;
 
   record(node: number, kind: ActivityKind, now: number, actor: Actor = 'system') {
-    if (kind === 'touch') this.touches.set(node, { at: now, actor });
+    if (kind === 'touch') {
+      // The watcher only sees that a file changed; it never takes the credit
+      // from an agent or a person recorded for the same change moments ago.
+      const prev = this.touches.get(node);
+      const keep = actor === 'system' && prev && prev.actor !== 'system' && now - prev.at < ATTRIBUTION_S;
+      this.touches.set(node, { at: now, actor: keep ? prev.actor : actor });
+    }
     else if (kind === 'resolved') {
       // A resolution only means something where there was a problem.
       if (this.status.has(node)) this.status.set(node, { kind, at: now });

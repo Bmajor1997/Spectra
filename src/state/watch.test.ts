@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Coalescer } from './watch';
+import { ActivityField } from '../scene/activity';
+import { Busy, Coalescer } from './watch';
 
 afterEach(() => vi.useRealTimers());
 
@@ -49,5 +50,41 @@ describe('watch coalescer', () => {
     release();
     await vi.advanceTimersByTimeAsync(100);
     expect(n).toBe(1);
+  });
+});
+
+describe('watch coalescer while another load runs', () => {
+  it('waits for a busy app instead of dropping the change, and a new burst resets retries', async () => {
+    vi.useFakeTimers();
+    let busy = 10;
+    const done: string[][] = [];
+    const c = new Coalescer(async (paths) => {
+      if (busy-- > 0) throw new Busy('busy');
+      done.push(paths);
+    }, 10);
+    c.push(['a']);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(done).toEqual([['a']]);
+    let fails = 0;
+    const d = new Coalescer(() => {
+      fails++;
+      return Promise.reject(new Error('index error'));
+    }, 10);
+    d.push(['x']);
+    await vi.advanceTimersByTimeAsync(500);
+    d.push(['y']);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(fails).toBe(8);
+  });
+});
+
+describe('watcher attribution', () => {
+  it('keeps an agent colour when the watcher reports the same change', () => {
+    const a = new ActivityField();
+    a.record(1, 'touch', 10, 'claude');
+    a.record(1, 'touch', 11, 'system');
+    expect(a.actor(1, 11)).toBe('claude');
+    a.record(1, 'touch', 30, 'system');
+    expect(a.actor(1, 30)).toBe('system');
   });
 });

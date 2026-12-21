@@ -99,6 +99,8 @@ fn run(
 ) {
     let mut paths = BTreeSet::new();
     let mut git = false;
+    // Ignored files (logs, caches, build output) are not indexed: no rescan.
+    let mut ignores = spectra_core::ignored::IgnoreCache::new(&root);
     let mut first: Option<Instant> = None;
     loop {
         let wait = first.map(|t| QUIET.min(MAX_WAIT.saturating_sub(t.elapsed())));
@@ -114,7 +116,13 @@ fn run(
                 for path in &event.paths {
                     match classify(&root, path) {
                         Some(Change::Path(p)) => {
-                            paths.insert(p);
+                            let name = p.rsplit('/').next().unwrap_or(&p);
+                            if name == ".gitignore" || name == ".ignore" {
+                                ignores.reset();
+                                paths.insert(p);
+                            } else if !ignores.ignored(&p) {
+                                paths.insert(p);
+                            }
                         }
                         Some(Change::Git) => git = true,
                         None => {}

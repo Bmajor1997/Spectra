@@ -8,6 +8,7 @@ pub mod diagnostics;
 pub mod git;
 pub mod guardian;
 pub mod id;
+pub mod ignored;
 pub mod index;
 pub mod layout;
 pub mod rules;
