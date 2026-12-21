@@ -13,6 +13,7 @@ const writes = new Set([
   'branch',
   'switch',
   'worktree',
+  'worktree-remove',
   'fetch',
   'pull',
   'push',
@@ -54,6 +55,11 @@ export function SourceControl({ repoId }: { repoId: string }) {
       }
       confirm(null);
       if (
+        op === 'worktree-remove' &&
+        [...useAgents.getState().conversations].some(([, c]) => c.running().length)
+      )
+        throw Error('Finish running agents before removing a worktree.');
+      if (
         ['pull', 'switch'].includes(op) &&
         (hasDrafts(repoId) ||
           [...useAgents.getState().conversations].some(([k, c]) => k.startsWith(repoId + '/') && c.running().length))
@@ -68,7 +74,7 @@ export function SourceControl({ repoId }: { repoId: string }) {
       // ordering as the picker. Never reopen a repo the user has left.
       const state = useSpectra.getState();
       if (state.repoId === repoId && !state.loading &&
-          ['status', 'switch', 'worktree', 'branch', 'pull', 'commit', 'create', 'stage', 'unstage'].includes(op)) {
+          ['status', 'switch', 'worktree', 'worktree-remove', 'branch', 'pull', 'commit', 'create', 'stage', 'unstage'].includes(op)) {
         await state.openRepository(bridge.rescan(repoId).then((scene) => ({ repoId, scene })), true);
       }
       if (op === 'status' || writes.has(op)) {
@@ -187,9 +193,11 @@ export function SourceControl({ repoId }: { repoId: string }) {
               placeholder="Root filename, branch, PR number, PR title or reviewer"
             />
             <p>
-              New worktrees use a new branch and sibling directory spectra-<em>branch</em>.
+              New worktrees use a new branch and sibling directory spectra-<em>branch</em>. Remove worktree deletes that
+              sibling directory only when it has no uncommitted or untracked files; the branch is kept.
             </p>
             {['create', 'branch', 'switch', 'worktree'].map((op) => button(op, value))}
+            {button('worktree-remove', value, 'remove worktree')}
             <p>Origin · pull fast-forward only · push current feature branch</p>
             {['fetch', 'pull', 'push'].map((op) => button(op))}
             <p>

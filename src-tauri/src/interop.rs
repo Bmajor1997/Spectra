@@ -215,6 +215,44 @@ pub fn run(root: &Path, op: &str, value: &str, proof: &str) -> Result<String, St
             }
             git(&["worktree", "add", "-b", value, &format!("../{sibling}")])
         }
+        "worktree-remove" => {
+            // Only sibling worktrees Spectra creates (spectra-<branch>) qualify.
+            // Git refuses dirty, untracked or locked worktrees without --force,
+            // which is never passed. The branch is kept.
+            branch(value)?;
+            if value.contains('/') {
+                return Err("Use a single directory name".into());
+            }
+            let sibling = format!("spectra-{value}");
+            let dir = root.parent().ok_or("No parent directory")?.join(&sibling);
+            let dir = dir
+                .canonicalize()
+                .map_err(|_| "No such Spectra worktree".to_string())?;
+            if dir == root {
+                return Err("Open another worktree before removing this one".into());
+            }
+            let listed = git(&["worktree", "list", "--porcelain"])?;
+            let mut trees = listed
+                .lines()
+                .filter_map(|l| l.strip_prefix("worktree "))
+                .map(|p| Path::new(p).canonicalize().ok());
+            let main = trees.next().flatten();
+            if main.as_deref() == Some(dir.as_path())
+                || !trees.any(|t| t.as_deref() == Some(dir.as_path()))
+            {
+                return Err("Not a linked worktree of this repository".into());
+            }
+            let rel = format!("../{sibling}");
+            if !git(&["-C", &rel, "status", "--porcelain", "--untracked-files=all"])?.is_empty() {
+                return Err(format!(
+                    "{sibling} has uncommitted or untracked files. Commit or remove them first."
+                ));
+            }
+            git(&["worktree", "remove", &rel])?;
+            Ok(format!(
+                "Removed worktree {sibling}. Branch {value} was kept."
+            ))
+        }
         "fetch-target" => origin(root, false),
         "fetch" => {
             if proof != origin(root, false)? {
@@ -480,6 +518,18 @@ mod tests {
         assert!(call("cached", "-literal").unwrap().is_empty());
         assert!(call("diff", "-literal").unwrap().contains("+dirty"));
         assert!(run(&sibling, "diff", "-literal", "").unwrap().is_empty());
+        // Removal: never the open or main worktree, never a dirty one, never --force.
+        assert!(call("worktree-remove", "missing").is_err());
+        assert!(run(&sibling, "worktree-remove", "isolated", "").is_err());
+        call("worktree", "scratch").unwrap();
+        let scratch = dir.join("spectra-scratch");
+        fs::write(scratch.join("-literal"), "uncommitted").unwrap();
+        assert!(call("worktree-remove", "scratch").is_err());
+        assert!(scratch.join("-literal").exists());
+        git(&["-C", "../spectra-scratch", "checkout", "--", "-literal"]);
+        call("worktree-remove", "scratch").unwrap();
+        assert!(!scratch.exists());
+        assert!(git(&["branch", "--list", "scratch"]).contains("scratch"));
         let target = call("push-target", "").unwrap();
         assert!(target.contains("feature"));
         git(&[

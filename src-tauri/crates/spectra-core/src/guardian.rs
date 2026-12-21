@@ -32,9 +32,9 @@ pub fn classify(operation: &str) -> Decision {
         "status" | "branches" | "trees" | "history" | "summary" | "review" | "diff" | "cached"
         | "fetch-target" | "pull-target" | "push-target" => Decision::Allow,
         "save" | "check" | "stage" | "unstage" | "commit" | "create" | "branch" | "switch"
-        | "worktree" | "fetch" | "pull" | "push" | "rules" | "comments" | "protection" | "prs"
-        | "runs" | "pr" | "patch" | "checks" | "create-pr" | "reviewer" | "code" | "prompt"
-        | "relay" => Decision::Confirm,
+        | "worktree" | "worktree-remove" | "fetch" | "pull" | "push" | "rules" | "comments"
+        | "protection" | "prs" | "runs" | "pr" | "patch" | "checks" | "create-pr" | "reviewer"
+        | "code" | "prompt" | "relay" => Decision::Confirm,
         _ => Decision::Deny,
     }
 }
