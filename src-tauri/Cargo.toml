@@ -47,3 +47,4 @@ spectra-core = { path = "crates/spectra-core" }
 spectra-agents = { path = "crates/spectra-agents" }
 
 tempfile.workspace = true
+tauri-plugin-notification = "2"

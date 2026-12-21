@@ -10,6 +10,7 @@ import { gridTemplate, LIMITS, resolveColumns } from './ui/layout';
 import { Splitter } from './ui/Splitter';
 import { Inspector } from './ui/Inspector';
 import { connectAgentEvents, useAgents } from './state/agents';
+import { connectNotifications } from './state/notifications';
 import { AgentConsole } from './ui/AgentConsole';
 import { Problems } from './ui/Problems';
 import { connectDiagnostics, useDiagnostics } from './state/diagnostics';
@@ -23,6 +24,7 @@ import { Emblem } from './ui/Emblem';
 import { Sidebar } from './ui/Sidebar';
 import { GuardianPage, MissionPage, Overview, PlannedPage, SourceControlPage } from './ui/Workspaces';
 import { PLANNED, isPage, useShell, type Workspace } from './state/shell';
+import { Notifications } from './ui/Notifications';
 
 const SourcePanel = lazy(() => import('./ui/SourcePanel'));
 
@@ -104,6 +106,8 @@ export default function App() {
   useEffect(() => connectAgentEvents(), []);
   // Check results and git conflicts drive the problems list and star states.
   useEffect(() => connectDiagnostics(), []);
+  // Finished runs and checks become in-app notifications (desktop only).
+  useEffect(() => connectNotifications(), []);
   const problemsOpen = useDiagnostics((s) => s.panelOpen);
   const setProblems = useDiagnostics((s) => s.setPanel);
   const problemCounts = useDiagnostics((s) => {
@@ -449,6 +453,45 @@ export default function App() {
         </footer>
         {settingsOpen && <Settings onClose={() => setSettingsOpen(false)} />}
       </div>
+      <footer className="statusbar" aria-label="Status">
+        {bridge.canRunAgents && <EmergencyStop />}
+        {surf.statusDetails && (
+          <>
+            <span>
+              {stats.dirs} folders · {stats.files} files · depth {stats.maxDepth}
+              {stats.truncated && ' · truncated'}
+            </span>
+            {stats.changed > 0 && <span className="status-amber">{stats.changed} uncommitted</span>}
+            <span className="muted">
+              index {stats.indexMs.toFixed(0)} ms · layout {stats.layoutMs.toFixed(0)} ms
+            </span>
+            <span className="muted" aria-live="off">{fps ? `${fps.toFixed(0)} fps` : ''}</span>
+          </>
+        )}
+        <span className="spacer" />
+        <button
+          className={`btn btn--ghost problems-toggle${checking ? ' is-live' : ''}`}
+          onClick={() => setProblems(!problemsOpen)}
+          aria-expanded={problemsOpen}
+          title="Problems and checks (F8 next problem)"
+        >
+          <span className="problems-toggle__e">● {problemCounts.split('/')[0]}</span>
+          <span className="problems-toggle__w">▲ {problemCounts.split('/')[1]}</span>
+          {checking ? ' · checking' : ''}
+        </button>
+        {bridge.kind === "tauri" && repoId && <SourceControl key={repoId} repoId={repoId} />}
+        {(bridge.canRunAgents || bridge.canRunChecks) && <Notifications />}
+        <button className={`btn btn--ghost agents-toggle${runningAgents ? ' is-live' : ''}`} onClick={() => setConsole(!consoleOpen)} aria-expanded={consoleOpen}>
+          Agents{unread ? ` · ${unread} unread` : ''}{runningAgents ? ` · ${runningAgents} working` : ''}
+        </button>
+        {surf.statusDetails && <ModeSwitch />}
+        <OperatingSwitch />
+        {surf.statusDetails && <span className="muted">{bridge.kind === 'dev' ? 'browser dev bridge' : 'desktop'}</span>}
+        <button className="btn btn--ghost" onClick={() => setSettingsOpen((o) => !o)} aria-expanded={settingsOpen}>
+          View
+        </button>
+      </footer>
+      {settingsOpen && <Settings onClose={() => setSettingsOpen(false)} />}
     </div>
   );
 }

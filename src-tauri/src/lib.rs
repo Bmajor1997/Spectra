@@ -19,6 +19,7 @@
 mod agents;
 mod checks;
 mod controlled;
+mod desktop_notify;
 mod execution;
 mod guardian;
 mod interlock;
@@ -584,12 +585,15 @@ pub fn run() {
         .filter(|p| p.is_dir());
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
+        .manage(desktop_notify::NotifyGate::default())
         .manage(AppState {
             registry: Mutex::new(Registry::default()),
             initial: Mutex::new(initial),
             library: Mutex::new(Library::default()),
         })
         .invoke_handler(tauri::generate_handler![
+            desktop_notify::desktop_notify,
             guardian::guardian_control,
             controlled::controlled_review,
             execution::execute_task,

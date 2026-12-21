@@ -146,6 +146,12 @@ const early = new Map<number, CheckEnded>();
 const MAX_EARLY = 32;
 const runKey = (repoId: string, command: string) => `${repoId}\n${command}`;
 
+/** Whether a newer run of the same check has started, so this result is stale. */
+export function isSuperseded(e: Pick<CheckEnded, 'repoId' | 'command' | 'runId'>): boolean {
+  const newest = latest.get(runKey(e.repoId, e.command));
+  return newest !== undefined && e.runId < newest;
+}
+
 export const useDiagnostics = create<DiagnosticsState>((set, get) => {
   /** Update star states for `paths` from the remaining problems. */
   function applyToStars(repoId: string, paths: Iterable<string>, resolved: Iterable<string> = []) {
@@ -208,9 +214,8 @@ export const useDiagnostics = create<DiagnosticsState>((set, get) => {
       set({ commands });
     },
     checkEnded(e) {
-      const newest = latest.get(runKey(e.repoId, e.command));
       // Superseded by a newer run of the same command: its result is stale.
-      if (newest !== undefined && e.runId < newest) return;
+      if (isSuperseded(e)) return;
       if (!(get().runs.get(e.repoId) ?? []).some((r) => r.runId === e.runId)) {
         // Not registered yet: keep it until runCheck records this run ID.
         early.set(e.runId, e);
