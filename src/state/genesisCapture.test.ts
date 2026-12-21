@@ -68,4 +68,13 @@ describe('recordGenesis', () => {
     g.clear();
     expect(useGenesis.getState().unnamed).toEqual({});
   });
+
+  it('does not credit an agent for a report made after the change was seen', async () => {
+    const conversation = useAgents.getState().conversation('r/codex-1');
+    conversation.note('codex', 'file', 'edit late.ts', 'late.ts', Date.now() + 5_000);
+    const done = recordGenesis('r', model([]), model(['late.ts']), ['late.ts']);
+    await flush();
+    await done;
+    expect(useGenesis.getState().changes[0].by).toBeNull();
+  });
 });

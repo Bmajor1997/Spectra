@@ -77,7 +77,14 @@ export class Coalescer {
 /** Thrown while another load runs; the burst waits instead of counting as a failure. */
 export class Busy extends Error {}
 
-async function rescan(repoId: string, paths: string[], more: number) {
+type Model = ReturnType<typeof useSpectra.getState>['model'];
+
+/**
+ * `base` is the scene Genesis last compared against. A foreground refresh (after a Git
+ * action, for example) can replace the scene before the watcher's report arrives; comparing
+ * with the scene shown just before this rescan would then miss what that refresh brought in.
+ */
+async function rescan(repoId: string, paths: string[], more: number, base: { model: Model }) {
   const state = useSpectra.getState();
   if (state.repoId !== repoId) return;
   if (state.loading) throw new Busy('busy');
@@ -94,7 +101,8 @@ async function rescan(repoId: string, paths: string[], more: number) {
   const after = useSpectra.getState();
   for (const p of paths) if (after.model?.byPath.has(p)) after.recordActivity(p, 'touch', 'system');
   // Awaited: the coalescer runs one refresh at a time, so captures stay in order.
-  await recordGenesis(repoId, before, after.model, paths, more).catch(() => {});
+  await recordGenesis(repoId, base.model ?? before, after.model, paths, more).catch(() => {});
+  base.model = after.model;
 }
 
 /** Watch the open repository and rescan it when files change. Call once. */
@@ -107,7 +115,9 @@ export function connectWatcher(): () => void {
     if (repoId === watched) return;
     watched = repoId;
     coalescer?.stop();
-    coalescer = repoId ? new Coalescer((paths, more) => rescan(repoId, paths, more)) : null;
+    const now = useSpectra.getState();
+    const base = { model: now.repoId === repoId ? now.model : null };
+    coalescer = repoId ? new Coalescer((paths, more) => rescan(repoId, paths, more, base)) : null;
     // Requests go to the desktop shell one after another, so the last one
     // sent is the one in effect (a stop and a start never swap places).
     requests = requests.catch(() => false).then(() => bridge.watchRepository(repoId));

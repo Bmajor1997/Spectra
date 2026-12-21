@@ -17,6 +17,7 @@ function reporter(repoId: string, path: string, now: number): Change['by'] {
     for (let i = c.entries.length - 1; i >= 0; i--) {
       const e = c.entries[i];
       if (now - e.at > ATTRIBUTION_MS) break;
+      if (e.at > now) continue; // reported after the change was seen: about a later change
       if (e.kind === 'file' && e.path === path && WRITE.test(e.text) && e.speaker !== 'human' && (!best || e.at > best.at))
         best = { at: e.at, agent: e.speaker, slot };
     }
