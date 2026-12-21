@@ -28,6 +28,7 @@ import { ReplayDock } from './ui/ReplayWorkspace';
 import { ConnectionsPage, GuardianPage, MissionPage, Overview, PlannedPage, SourceControlPage } from './ui/Workspaces';
 import { PLANNED, isPage, useShell, type Workspace } from './state/shell';
 import { Notifications } from './ui/Notifications';
+import { Onboarding, SetupGuideButton } from './ui/Onboarding';
 
 const SourcePanel = lazy(() => import('./ui/SourcePanel'));
 import { FindInFiles } from './ui/FindInFiles';
@@ -56,6 +57,7 @@ function Welcome({
           Open repository…
         </button>
       )}
+      <SetupGuideButton />
       {library.length > 0 && (
         <>
           <h2 className="welcome__heading">Recent repositories</h2>
@@ -279,14 +281,18 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [st, openSource]);
 
+  const onboarding = <Onboarding onOpenRepository={() => run(bridge.pickRepository())} />;
   if (!model) {
     return (
-      <Welcome
-        onOpen={() => run(bridge.pickRepository())}
-        error={error}
-        library={library}
-        onChoose={(key) => run(bridge.openLibrary(key))}
-      />
+      <>
+        <Welcome
+          onOpen={() => run(bridge.pickRepository())}
+          error={error}
+          library={library}
+          onChoose={(key) => run(bridge.openLibrary(key))}
+        />
+        {onboarding}
+      </>
     );
   }
 
@@ -484,6 +490,7 @@ export default function App() {
           )}
         </footer>
         {settingsOpen && <Settings onClose={() => setSettingsOpen(false)} />}
+        {onboarding}
       </div>
     </div>
   );

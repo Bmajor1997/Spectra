@@ -1,5 +1,6 @@
 import type { Density } from '../scene/detail';
 import { useSpectra } from '../state/store';
+import { SetupGuideButton } from './Onboarding';
 
 const DENSITIES: { id: Density; label: string }[] = [
   { id: 'sparse', label: 'Sparse' },
@@ -18,6 +19,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
           ×
         </button>
       </header>
+      <SetupGuideButton className="btn btn--ghost settings__guide" onOpen={onClose} />
       <label className="field">
         <input type="checkbox" checked={prefs.reducedMotion} onChange={(e) => set({ reducedMotion: e.target.checked })} />
         Reduced motion
