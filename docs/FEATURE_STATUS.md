@@ -110,7 +110,7 @@ See [isolated coding and Windows verification](EXECUTION.md) for opt-in Claude C
   - peek and find references;
   - completions;
   - signature help.
-- **What it reads.** Up to 80 related files, three import levels deep, read-only through the same bridge as the source panel. The least recently used files leave first. Imports are loaded again shortly after an edit (so new imports work) and every 30 seconds (so changes on disk show up). Files open in an editor are seen with their unsaved edits, and a file you close stays visible to the files that import it.
+- **What it reads.** Up to 80 related files, three import levels deep, read-only through the same bridge as the source panel; a file with unsaved edits in a closed tab is read from those edits, not from the disk. The least recently used files leave first. Imports are loaded again shortly after an edit (so new imports work) and every 30 seconds (so changes on disk show up). Files open in an editor are seen with their unsaved edits, and a file you close stays visible to the files that import it.
 - **Limits.** Spectra does not load a project's packages (`node_modules`), `tsconfig.json` or path aliases.
   - Type errors are not shown in the editor, because they would be guesses. Syntax errors are still shown. The repository's own checks remain the source of truth for types.
   - Rename is turned off, because it would change files that are not open and leave them unsaved.
