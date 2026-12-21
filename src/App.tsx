@@ -1,6 +1,5 @@
 import { sourceColumns } from './ui/layout';
 import { EmergencyStop } from './ui/Relay';
-import { SourceControl } from './ui/SourceControl';
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { bridge, type LibraryItem, type OpenedRepository } from './bridge';
 import { Viewport } from './render/Viewport';
@@ -132,8 +131,8 @@ export default function App() {
     if (sourceControlShown && repoId) keepSourceControl(repoId);
   }, [sourceControlShown, repoId]);
   const sourceControlMounted = !!repoId && (sourceControlShown || keptSourceControl === repoId);
-  // In Ambient and Compact the kept page is the one Source Control: the footer "Git" button shows
-  // it instead of mounting a second panel with its own draft and confirmation.
+  // In Ambient and Compact the footer "Git" button shows this same page (mounting it on first
+  // use), so there is never a second panel with its own draft and confirmation.
   const [gitOverPage, setGitOverPage] = useState(false);
   // Another repository has no kept page to show: the next one starts with it hidden.
   useEffect(() => setGitOverPage(false), [repoId]);
@@ -427,9 +426,17 @@ export default function App() {
             <span className="problems-toggle__w">▲ {problemCounts.split('/')[1]}</span>
             {checking ? ' · checking' : ''}
           </button>
-          {bridge.kind === 'tauri' && repoId && !surf.navigation && !sourceControlMounted && <SourceControl key={repoId} repoId={repoId} />}
-          {bridge.kind === 'tauri' && !surf.navigation && sourceControlMounted && (
-            <button className="btn btn--ghost" aria-expanded={gitOverPage} onClick={() => setGitOverPage((v) => !v)}>
+          {bridge.kind === 'tauri' && repoId && !surf.navigation && (
+            <button
+              className="btn btn--ghost"
+              aria-expanded={sourceControlVisible}
+              onClick={() => {
+                // One Source Control per repository: its draft, review and confirmation
+                // stay when the layout changes, whichever layout it was opened in.
+                keepSourceControl(repoId);
+                setGitOverPage((v) => !v);
+              }}
+            >
               Git
             </button>
           )}
