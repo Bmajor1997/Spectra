@@ -26,7 +26,17 @@ import { PLANNED, isPage, useShell, type Workspace } from './state/shell';
 
 const SourcePanel = lazy(() => import('./ui/SourcePanel'));
 
-function Welcome({ onOpen, error, library, onChoose }: { onOpen: () => void; error: string | null; library: LibraryItem[]; onChoose: (key: string) => void }) {
+function Welcome({
+  onOpen,
+  error,
+  library,
+  onChoose,
+}: {
+  onOpen: () => void;
+  error: string | null;
+  library: LibraryItem[];
+  onChoose: (key: string) => void;
+}) {
   return (
     <main className="welcome">
       <Emblem size={72} />
@@ -55,7 +65,11 @@ function Welcome({ onOpen, error, library, onChoose }: { onOpen: () => void; err
           </ul>
         </>
       )}
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
     </main>
   );
 }
@@ -76,10 +90,15 @@ export default function App() {
   const workspaceRef = useRef<HTMLDivElement>(null);
   const [workspaceWidth, setWorkspaceWidth] = useState(() => window.innerWidth);
   const [inspectorOverlay, setInspectorOverlay] = useState(false);
-  const unread = useAgents(s=>s.unread.size);
+  const unread = useAgents((s) => s.unread.size);
   const consoleOpen = useAgents((s) => s.consoleOpen);
   const setConsole = useAgents((s) => s.setConsole);
-  const runningAgents = useAgents((s) => (s.version, repoId ? [...s.conversations].reduce((n,[k,c]) => n + (k.startsWith(repoId+'/') ? c.running().length : 0),0) : 0));
+  const runningAgents = useAgents(
+    (s) => (
+      s.version,
+      repoId ? [...s.conversations].reduce((n, [k, c]) => n + (k.startsWith(repoId + '/') ? c.running().length : 0), 0) : 0
+    ),
+  );
 
   // Agent run events (desktop only) drive the transcript, activity and comets.
   useEffect(() => connectAgentEvents(), []);
@@ -138,10 +157,7 @@ export default function App() {
     }
     previousOp.current = operating;
   }, [operating, setConsole, setProblems]);
-  const setPanels = useCallback(
-    (p: Partial<typeof panels>) => setPrefs({ panels: { ...st().prefs.panels, ...p } }),
-    [setPrefs, st],
-  );
+  const setPanels = useCallback((p: Partial<typeof panels>) => setPrefs({ panels: { ...st().prefs.panels, ...p } }), [setPrefs, st]);
 
   // Track the workspace width so columns can be resolved to fit the window.
   useEffect(() => {
@@ -159,13 +175,14 @@ export default function App() {
   }, [run]);
   // The welcome screen lists the library; refresh it whenever it is shown.
   useEffect(() => {
-    if (!model) bridge.listLibrary().then(setLibrary).catch(() => {});
+    if (!model)
+      bridge
+        .listLibrary()
+        .then(setLibrary)
+        .catch(() => {});
   }, [model]);
 
-  const openSource = useCallback(
-    (index: number) => st().openSource(index, (repoId, path) => bridge.readSource(repoId, path)),
-    [st],
-  );
+  const openSource = useCallback((index: number) => st().openSource(index, (repoId, path) => bridge.readSource(repoId, path)), [st]);
 
   // Clicking a file star opens its source; clicking a folder star explores it.
   const selected = useSpectra((s) => s.selected);
@@ -199,8 +216,8 @@ export default function App() {
       // Scene keys only act on Live Explorer, never on a workspace drawn over it.
       if (away) return;
       const typing = (e.target as HTMLElement)?.closest('input, textarea, select, .monaco-editor');
-      if (e.altKey && e.key === 'ArrowLeft') return e.preventDefault(), s.back();
-      if (e.altKey && e.key === 'ArrowRight') return e.preventDefault(), s.forward();
+      if (e.altKey && e.key === 'ArrowLeft') return (e.preventDefault(), s.back());
+      if (e.altKey && e.key === 'ArrowRight') return (e.preventDefault(), s.forward());
       if (typing) return;
       const m = s.model;
       const cur = s.selected ?? s.focus;
@@ -281,16 +298,18 @@ export default function App() {
       <Inspector onOpenSource={openSource} />
     </ErrorBoundary>
   );
-  const page = isPage(workspace) && !sourceControlShown ? (
-    <div className="ws-page">
-      <ErrorBoundary region={workspace} resetKey={`${repoId}/${workspace}`}>
-        {workspace === 'overview' && <Overview />}
-        {workspace === 'mission' && <MissionPage />}
-        {workspace === 'guardian' && <GuardianPage />}
-        {PLANNED.has(workspace) && <PlannedPage workspace={workspace} />}
-      </ErrorBoundary>
-    </div>
-  ) : null;
+  const covered = (isPage(workspace) && !sourceControlShown) || sourceControlVisible;
+  const page =
+    isPage(workspace) && !sourceControlShown ? (
+      <div className="ws-page">
+        <ErrorBoundary region={workspace} resetKey={`${repoId}/${workspace}`}>
+          {workspace === 'overview' && <Overview />}
+          {workspace === 'mission' && <MissionPage />}
+          {workspace === 'guardian' && <GuardianPage />}
+          {PLANNED.has(workspace) && <PlannedPage workspace={workspace} />}
+        </ErrorBoundary>
+      </div>
+    ) : null;
   const sourceControlPage = sourceControlMounted ? (
     <div className="ws-page" style={sourceControlVisible ? undefined : { display: 'none' }}>
       <ErrorBoundary region="source-control" resetKey={repoId}>
@@ -309,54 +328,61 @@ export default function App() {
           onToggleInspector={toggleInspector}
         />
         <div ref={workspaceRef} className="workspace" style={{ gridTemplateColumns: gridTemplate(columns) }}>
-          <div className={`stage${surf.overlays ? '' : ' stage--bare'}${consoleOpen && problemsOpen ? ' stage--both' : ''}`}>
-            <ErrorBoundary region="3D view" resetKey={repoId}>
-              <Viewport key={repoId} model={model} onFps={setFps} />
-            </ErrorBoundary>
-            {loading && <div className="stage__loading">Indexing…</div>}
-            {error && <p className="error stage__error" role="alert">{error}</p>}
-            <ErrorBoundary region="agent console" onClose={() => setConsole(false)}>
-              <AgentConsole />
-            </ErrorBoundary>
-            <ErrorBoundary region="problems" onClose={() => setProblems(false)}>
-              <Problems />
-            </ErrorBoundary>
-            {surf.ticker && <Ticker />}
-          </div>
-          {sourcePanels > 0 && (
-            <>
-              {showSource && (
-                <Splitter
-                  label="Resize source panel"
-                  value={columns.source}
-                  min={LIMITS.sourceMin}
-                  max={Math.max(LIMITS.sourceMin, workspaceWidth - LIMITS.stageMin - columns.inspector)}
-                  onChange={(w) => setPanels({ sourceWidth: Math.round(w / sourceColumns(sourcePanels)) })}
-                />
+          {/* Live Explorer stays mounted under a page; covered, it leaves the tab order and ignores input. */}
+          <div className="workspace__explorer" inert={covered}>
+            <div className={`stage${surf.overlays ? '' : ' stage--bare'}${consoleOpen && problemsOpen ? ' stage--both' : ''}`}>
+              <ErrorBoundary region="3D view" resetKey={repoId}>
+                <Viewport key={repoId} model={model} onFps={setFps} />
+              </ErrorBoundary>
+              {loading && <div className="stage__loading">Indexing…</div>}
+              {error && (
+                <p className="error stage__error" role="alert">
+                  {error}
+                </p>
               )}
-              {/* Kept mounted while hidden (other operating modes), so unsaved edits survive. */}
-              <div className="source-col" style={showSource ? undefined : { display: 'none' }}>
-                <ErrorBoundary region="source view" resetKey={source?.path} onClose={() => st().setSource(null)}>
-                  <Suspense fallback={<div className="source" />}>
-                    <SourcePanel />
-                  </Suspense>
-                </ErrorBoundary>
-              </div>
-            </>
-          )}
-          {columns.inspector > 0 && (
-            <>
-              <Splitter
-                label="Resize inspector"
-                value={columns.inspector}
-                min={LIMITS.inspectorMin}
-                max={LIMITS.inspectorMax}
-                onChange={(w) => setPanels({ inspectorWidth: w })}
-              />
-              {inspector}
-            </>
-          )}
-          {inspectorHidden && inspectorOverlay && surf.topbarTools && <div className="inspector-overlay">{inspector}</div>}
+              <ErrorBoundary region="agent console" onClose={() => setConsole(false)}>
+                <AgentConsole />
+              </ErrorBoundary>
+              <ErrorBoundary region="problems" onClose={() => setProblems(false)}>
+                <Problems />
+              </ErrorBoundary>
+              {surf.ticker && <Ticker />}
+            </div>
+            {sourcePanels > 0 && (
+              <>
+                {showSource && (
+                  <Splitter
+                    label="Resize source panel"
+                    value={columns.source}
+                    min={LIMITS.sourceMin}
+                    max={Math.max(LIMITS.sourceMin, workspaceWidth - LIMITS.stageMin - columns.inspector)}
+                    onChange={(w) => setPanels({ sourceWidth: Math.round(w / sourceColumns(sourcePanels)) })}
+                  />
+                )}
+                {/* Kept mounted while hidden (other operating modes), so unsaved edits survive. */}
+                <div className="source-col" style={showSource ? undefined : { display: 'none' }}>
+                  <ErrorBoundary region="source view" resetKey={source?.path} onClose={() => st().setSource(null)}>
+                    <Suspense fallback={<div className="source" />}>
+                      <SourcePanel />
+                    </Suspense>
+                  </ErrorBoundary>
+                </div>
+              </>
+            )}
+            {columns.inspector > 0 && (
+              <>
+                <Splitter
+                  label="Resize inspector"
+                  value={columns.inspector}
+                  min={LIMITS.inspectorMin}
+                  max={LIMITS.inspectorMax}
+                  onChange={(w) => setPanels({ inspectorWidth: w })}
+                />
+                {inspector}
+              </>
+            )}
+            {inspectorHidden && inspectorOverlay && surf.topbarTools && <div className="inspector-overlay">{inspector}</div>}
+          </div>
           {page}
           {sourceControlPage}
         </div>
@@ -374,7 +400,9 @@ export default function App() {
                   index {stats.indexMs.toFixed(0)} ms · layout {stats.layoutMs.toFixed(0)} ms
                 </span>
               )}
-              <span className="muted" aria-live="off">{fps ? `${fps.toFixed(0)} fps` : ''}</span>
+              <span className="muted" aria-live="off">
+                {fps ? `${fps.toFixed(0)} fps` : ''}
+              </span>
             </>
           )}
           <span className="spacer" />
@@ -399,11 +427,16 @@ export default function App() {
               Git
             </button>
           )}
-          <button className={`btn btn--ghost agents-toggle${runningAgents ? ' is-live' : ''}`} onClick={() => {
-            if (isPage(workspace)) useShell.getState().go('explorer');
-            setConsole(isPage(workspace) || !consoleOpen);
-          }} aria-expanded={consoleOpen}>
-            Agents{unread ? ` · ${unread} unread` : ''}{runningAgents ? ` · ${runningAgents} working` : ''}
+          <button
+            className={`btn btn--ghost agents-toggle${runningAgents ? ' is-live' : ''}`}
+            onClick={() => {
+              if (isPage(workspace)) useShell.getState().go('explorer');
+              setConsole(isPage(workspace) || !consoleOpen);
+            }}
+            aria-expanded={consoleOpen}
+          >
+            Agents{unread ? ` · ${unread} unread` : ''}
+            {runningAgents ? ` · ${runningAgents} working` : ''}
           </button>
           {surf.statusDetails && <ModeSwitch />}
           <OperatingSwitch />

@@ -532,6 +532,7 @@ button.source__path { background: transparent; color: inherit; border: none; cur
 .guardian-chip--error strong { color: var(--error); }
 
 /* Workspaces drawn over Live Explorer (which stays mounted underneath). */
+.workspace__explorer { display: contents; }
 .ws-page { position: absolute; inset: 0; z-index: 60; overflow: auto; background: var(--obsidian); }
 .page { max-width: 1180px; margin: 0 auto; padding: var(--sp-5) var(--sp-6) var(--sp-6); }
 .page__head { margin-bottom: var(--sp-4); }
