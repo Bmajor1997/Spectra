@@ -24,6 +24,7 @@ mod guardian;
 mod interlock;
 mod interop;
 mod library;
+mod lsp;
 mod proc;
 mod registry;
 mod window_geometry;
@@ -277,6 +278,49 @@ async fn start_agent_run(
 }
 
 /// Run a verification command the user typed, in the repository root.
+/// Language servers already on PATH (looked up, never executed).
+#[tauri::command]
+fn lsp_servers() -> Vec<lsp::ServerInfo> {
+    lsp::available()
+}
+
+/// Start a known language server for a repository after native approval.
+/// Server output arrives as `lsp-message` events; `lsp-exit` when it stops.
+#[tauri::command]
+async fn lsp_start(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    repo_id: RepoId,
+    server: String,
+) -> Result<u64, CommandError> {
+    let root = root_of(&state, &repo_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let sessions = app.state::<lsp::Sessions>();
+        lsp::start(&app, &sessions, repo_id.key(), &root, &server)
+    })
+    .await
+    .map_err(|_| CommandError::Internal)?
+    .map_err(CommandError::Source)
+}
+
+#[tauri::command]
+fn lsp_send(
+    sessions: State<'_, lsp::Sessions>,
+    session: u64,
+    message: serde_json::Value,
+) -> Result<(), CommandError> {
+    lsp::send(&sessions, session, message).map_err(CommandError::Source)
+}
+
+#[tauri::command]
+fn lsp_stop(
+    sessions: State<'_, lsp::Sessions>,
+    repo_id: RepoId,
+    session: Option<u64>,
+) -> Result<(), CommandError> {
+    lsp::stop(&sessions, repo_id.key(), session).map_err(CommandError::Source)
+}
+
 /// The result arrives as a `check-ended` event.
 #[tauri::command]
 async fn run_check(
@@ -591,6 +635,10 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             guardian::guardian_control,
+            lsp_servers,
+            lsp_start,
+            lsp_send,
+            lsp_stop,
             controlled::controlled_review,
             execution::execute_task,
             guardian::checkpoint,
@@ -620,6 +668,7 @@ pub fn run() {
         .manage(guardian::Recovery::default())
         .manage(agents::Runs::default())
         .manage(checks::Checks::default())
+        .manage(lsp::Sessions::default())
         .manage(window_geometry::WindowMemory::default())
         .on_window_event(window_geometry::on_event)
         .setup(|app| {
@@ -651,6 +700,7 @@ pub fn run() {
             if matches!(event, tauri::RunEvent::Exit) {
                 let _ = app.state::<agents::Runs>().shutdown();
                 proc::shutdown(&app.state::<checks::Checks>().children);
+                app.state::<lsp::Sessions>().shutdown();
             }
         });
 }

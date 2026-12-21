@@ -3,7 +3,8 @@
  * in-process language service. Nothing is installed or launched: related files
  * are read through the same read-only bridge as the source panel and given to
  * the service so hover, go to definition and references work across them.
- * Other languages keep syntax highlighting only.
+ * Python, Rust, Go and C/C++ can use an installed language server (lspClient.ts);
+ * other languages keep syntax highlighting only.
  */
 import * as monaco from 'monaco-editor';
 import { bridge } from '../bridge';

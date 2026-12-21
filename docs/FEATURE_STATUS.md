@@ -114,7 +114,7 @@ See [isolated coding and Windows verification](EXECUTION.md) for opt-in Claude C
 - **Limits.** Spectra does not load a project's packages (`node_modules`), `tsconfig.json` or path aliases.
   - Type errors are not shown in the editor, because they would be guesses. Syntax errors are still shown. The repository's own checks remain the source of truth for types.
   - Rename is turned off, because it would change files that are not open and leave them unsaved.
-  - Other languages get syntax highlighting only. External language servers (for example rust-analyzer or pyright) are not integrated: that would mean installing and launching extra software, which needs your approval first.
+  - Python, Rust, Go and C/C++ can use a language server already on PATH, started with approval (next section). Other languages get syntax highlighting only. Spectra does not install language servers.
 - **Debugger.** Not implemented. The brief asks Spectra to avoid recreating a full IDE.
 - **Verification.** Unit tests cover import discovery and resolution. In Chromium through the dev bridge and in the Linux desktop app under Xvfb:
   - hover on an imported function showed its signature and doc comment from the other file;
@@ -122,3 +122,9 @@ See [isolated coding and Windows verification](EXECUTION.md) for opt-in Claude C
   - in Chromium, no errors were shown in the editor and none on the page.
 
   It has not been tested on Windows.
+
+## Code intelligence from installed language servers (Python, Rust, Go, C/C++)
+
+- **What works.** For Python, Rust, Go and C/C++ files, the source panel offers to start a language server that is already on PATH: Pyright (`pyright-langserver`), rust-analyzer, gopls or clangd. Spectra installs nothing; if the server is missing the header says "not found". Starting one asks for Guardian's native approval (operation `language-server`), which shows the server's path and what it may do. Once running, the editor shows the server's hover, go to definition (F12 opens the target file in Spectra), find references and the server's diagnostics as squiggles, also in Review mode. The same button stops it; all servers stop when Spectra exits.
+- **Limits that keep it read-only.** The native side relays only document sync and read-only queries (hover, definition, type definition, references, highlights, symbols, signature help, completion). Requests from the server are answered natively: edits (`workspace/applyEdit`) are refused, documents are not opened on its behalf and configuration comes from Spectra. Rename, formatting, code actions and commands are not available. Model URIs are rewritten to the repository's real location natively, so the web view never handles host paths, and documents outside the repository are refused. rust-analyzer starts with build scripts, procedural macros and check-on-save turned off, so project code is not run; it still runs `cargo metadata`, and gopls runs `go`, which can download dependencies. Definitions in installed packages (outside the repository) are not shown. On Windows only `.exe` servers are started (no `.cmd` shims). Guardian's Stop all agents does not stop language servers; their own button does.
+- **Verification.** Rust unit tests cover the method allowlist, URI confinement, native root and settings at initialize, native answers to server requests and framing. Linux desktop build with Pyright on a disposable repository: the approval dialog appeared, hover showed a function's signature and docstring from another file, a type error showed as a squiggle in Review mode, F12 opened the definition's file in Spectra, and Stop ended the server process. rust-analyzer, gopls and clangd were not exercised (not installed here). Not yet checked on Windows or macOS.

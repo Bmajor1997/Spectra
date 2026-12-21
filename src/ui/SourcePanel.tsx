@@ -14,6 +14,7 @@ import { clearDraft, draftKey, getDraft, keepDraft } from '../state/drafts';
 import { useSpectra } from '../state/store';
 import { palette } from '../theme';
 import { loadContext, modelPath, releaseForEditor, retainAfterEditor, setupLanguages } from './languageService';
+import { useLsp } from './lspClient';
 
 // Bundle Monaco locally: no CDN loading (CSP: script-src 'self').
 (self as unknown as { MonacoEnvironment: monaco.Environment }).MonacoEnvironment = {
@@ -60,6 +61,42 @@ const LANG: Record<string, string> = {
   lua: 'lua', r: 'r', graphql: 'graphql', dockerfile: 'dockerfile', vue: 'html',
 };
 
+/**
+ * Start or stop a language server already on PATH for this file's language.
+ * Shown only in the desktop app, for languages Spectra knows a server for.
+ */
+function LanguageServer({ repoId, language }: { repoId: string; language: string }) {
+  const servers = useLsp((s) => s.servers);
+  const load = useLsp((s) => s.load);
+  const server = servers?.find((s) => s.languages.includes(language));
+  const session = useLsp((s) => (server ? s.sessions.get(`${repoId}/${server.id}`) : undefined));
+  useEffect(() => void load(), [load]);
+  if (!server) return null;
+  if (!server.found)
+    return (
+      <span className="muted source__lsp" title={`${server.name} was not found on PATH. Spectra does not install language servers.`}>
+        {server.name}: not found
+      </span>
+    );
+  const running = session?.status === 'running' || session?.status === 'starting';
+  return (
+    <button
+      className={`btn btn--ghost source__lsp${session?.status === 'running' ? ' is-live' : ''}`}
+      disabled={session?.status === 'starting'}
+      title={
+        session?.status === 'failed'
+          ? `${server.name} could not start: ${session.error}`
+          : running
+            ? `Stop ${server.name} for this repository`
+            : `Start ${server.name} from PATH for hover, definitions, references and its diagnostics (asks for approval). ${server.note}`
+      }
+      onClick={() => void (running ? useLsp.getState().stop(repoId, server.id) : useLsp.getState().start(repoId, server.id))}
+    >
+      {session?.status === 'starting' ? `Starting ${server.name}…` : running ? `${server.name} on` : `Start ${server.name}`}
+    </button>
+  );
+}
+
 function languageFor(path: string): string {
   const base = path.split('/').pop()!.toLowerCase();
   if (base === 'dockerfile') return 'dockerfile';
@@ -93,6 +130,8 @@ function watchContext(editor: monaco.editor.IStandaloneCodeEditor, repoId: strin
 
 const EDITOR_OPTIONS = {
   minimap: { enabled: false },
+  // Show problems in Review mode too (Monaco hides them in read-only editors by default).
+  renderValidationDecorations: 'on' as const,
   fontSize: 13,
   lineHeight: 20,
   fontFamily: "'JetBrains Mono', 'Cascadia Code', Consolas, monospace",
@@ -332,6 +371,7 @@ function SourceEditor({ path, initial, onClose, onKeep }: { path: string; initia
         </button>
         <button className="icon-btn" aria-label={zoom ? 'Restore grid' : 'Expand file'} onClick={() => setZoom(!zoom)}>{zoom ? '−' : '⤢'}</button>
         {base.truncated && <span className="badge badge--modified">truncated at 2 MB</span>}
+        {bridge.kind === 'tauri' && repoId && <LanguageServer repoId={repoId} language={languageFor(path)} />}
         {mode === 'review' ? (
           <button className="btn btn--ghost" onClick={() => setMode('edit')} disabled={!canEdit} title={editReason}>
             Edit
