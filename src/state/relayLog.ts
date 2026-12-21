@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { bridge, type RelayLogEntry } from '../bridge';
+import { beforeClose } from './closing';
 import { relay, type Assignment } from '../agents/relay';
 
 /**
@@ -126,7 +127,7 @@ function flushRelay(): Promise<unknown> {
 // holds the close until then); one made just before a reload is still sent.
 if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', () => void flushRelay());
-  bridge.onClosing(flushRelay);
+  beforeClose(flushRelay);
 }
 
 /** Save decided Relay requests shortly after they change (no-op outside the desktop app). */

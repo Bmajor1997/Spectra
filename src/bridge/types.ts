@@ -222,8 +222,9 @@ export interface SpectraBridge {
   /** Delete a repository's saved Relay decisions after a native confirmation; rejects when cancelled. */
   clearRelayLog(repoId: string): Promise<void>;
   /**
-   * When the desktop window is asked to close, run `save` and let the close go ahead once it
-   * settles (the shell closes anyway after a few seconds). Returns an unsubscribe function.
+   * Run `save` when the main window is asked to close; the close waits for it
+   * (a few seconds at most). Use `beforeClose` in state/closing.ts, which runs
+   * every registered save before answering.
    */
   onClosing(save: () => Promise<unknown>): () => void;
   /** Show an operating-system notification while Spectra is in the background; resolves to whether one was shown. */

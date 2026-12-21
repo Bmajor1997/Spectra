@@ -5,6 +5,7 @@
 //! unit-tested and reused by the desktop shell, the CLI and future platforms.
 
 pub mod diagnostics;
+pub mod file_lock;
 pub mod git;
 pub mod guardian;
 pub mod id;

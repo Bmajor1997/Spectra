@@ -14,7 +14,7 @@ sha2 = "0.11"
 
 tempfile.workspace = true
 
-# Operating-system file locks for the saved Relay history (already in the dependency tree).
+# Operating-system file locks for saved history (already in the dependency tree).
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 

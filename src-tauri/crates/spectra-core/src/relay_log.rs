@@ -11,6 +11,7 @@
 //! entries, newest first. Files are written atomically and, on Unix, created
 //! readable by the owner only.
 
+use crate::file_lock::{FileLock, LockError};
 use crate::guardian::sensitive;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -18,99 +19,10 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
-
-/// An operating-system lock on `<repo id>.json.lock`, held while one process
-/// reads, merges and rewrites a history file. The system releases it when the
-/// holder closes the file or exits, even after a crash, so a lock is never
-/// judged stale and removed (which two processes could otherwise both do, one
-/// removing the other's new lock). The lock file itself stays, empty.
-struct FileLock {
-    _held: fs::File,
-}
-
-impl FileLock {
-    fn acquire(path: PathBuf) -> Result<Self, String> {
-        let mut options = fs::OpenOptions::new();
-        options.read(true).write(true).create(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
-        }
-        let file = options
-            .open(&path)
-            .map_err(|_| "Cannot lock saved Relay history")?;
-        let start = Instant::now();
-        loop {
-            match try_lock(&file) {
-                Ok(true) => return Ok(Self { _held: file }),
-                Ok(false) if start.elapsed() < LOCK_WAIT => {
-                    std::thread::sleep(Duration::from_millis(20))
-                }
-                Ok(false) => {
-                    return Err("Saved Relay history is busy in another Spectra window".into())
-                }
-                Err(_) => return Err("Cannot lock saved Relay history".into()),
-            }
-        }
-    }
-}
-
-/// Take an exclusive lock on the whole file without waiting: false while another holds it.
-#[cfg(unix)]
-fn try_lock(file: &fs::File) -> std::io::Result<bool> {
-    use std::os::unix::io::AsRawFd;
-    // SAFETY: `flock` only reads the descriptor, which `file` keeps open for the call.
-    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
-        return Ok(true);
-    }
-    let e = std::io::Error::last_os_error();
-    if e.raw_os_error() == Some(libc::EWOULDBLOCK) {
-        Ok(false)
-    } else {
-        Err(e)
-    }
-}
-
-/// Take an exclusive lock on the whole file without waiting: false while another holds it.
-#[cfg(windows)]
-fn try_lock(file: &fs::File) -> std::io::Result<bool> {
-    use std::os::windows::io::AsRawHandle;
-    use windows_sys::Win32::Foundation::ERROR_LOCK_VIOLATION;
-    use windows_sys::Win32::Storage::FileSystem::{
-        LockFileEx, LOCKFILE_EXCLUSIVE_LOCK, LOCKFILE_FAIL_IMMEDIATELY,
-    };
-    use windows_sys::Win32::System::IO::OVERLAPPED;
-    // SAFETY: an all-zero OVERLAPPED is valid (offset 0, no event), and the
-    // handle stays open for the call; the lock covers the whole file.
-    let ok = unsafe {
-        let mut overlapped: OVERLAPPED = std::mem::zeroed();
-        LockFileEx(
-            file.as_raw_handle(),
-            LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
-            0,
-            u32::MAX,
-            u32::MAX,
-            &mut overlapped,
-        )
-    };
-    if ok != 0 {
-        return Ok(true);
-    }
-    let e = std::io::Error::last_os_error();
-    if e.raw_os_error() == Some(ERROR_LOCK_VIOLATION as i32) {
-        Ok(false)
-    } else {
-        Err(e)
-    }
-}
 
 /// Writes run one at a time: each reads, merges and rewrites the file. Within
 /// this process by this lock, and across processes by a lock file.
 static WRITES: Mutex<()> = Mutex::new(());
-/// How long to wait for another Spectra process to finish its write.
-const LOCK_WAIT: Duration = Duration::from_secs(5);
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// Guardian's check plus the stricter patterns the Relay renderer refuses:
@@ -120,7 +32,13 @@ fn secret_like(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
     sensitive(text)
         || assigns_credential(&lower)
-        || lower.contains("sk-")
+        || lower.match_indices("sk-").any(|(at, _)| {
+            // As the renderer's `\bsk-`: "task-" and "disk-" are words, not keys.
+            !lower[..at]
+                .chars()
+                .next_back()
+                .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+        })
         || lower.split("://").skip(1).any(|rest| {
             rest.split(|c: char| c == '/' || c.is_whitespace() || c == '"' || c == '\'')
                 .next()
@@ -130,17 +48,22 @@ fn secret_like(text: &str) -> bool {
 
 /// A credential assignment anywhere in the text, not only before a line's first
 /// `:` or `=`: `dispatch failed: token=abc` or `{"access_token": "abc"}`.
-/// The key word may be part of a longer name; what follows it (after the rest of
-/// that name, quotes and spaces) must be `=` or `:`. Expects lowercase text.
+/// The key word may end a longer name (`access_token`) or start one joined by
+/// `_` or `-` (`token_value`, `api-key-id`), but not run into a plain word
+/// (`tokenizer:`, `secretary:`). What follows it (after quotes and spaces) must
+/// be `=` or `:`. Expects lowercase text.
 fn assigns_credential(lower: &str) -> bool {
     const KEYS: [&str; 6] = [
         "password", "token", "secret", "api_key", "apikey", "api-key",
     ];
     KEYS.iter().any(|key| {
         lower.match_indices(key).any(|(at, k)| {
-            lower[at + k.len()..]
-                .trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-                .trim_start_matches(|c: char| c == '"' || c == '\'' || c.is_whitespace())
+            let mut rest = &lower[at + k.len()..];
+            // Further name parts, each joined by `_` or `-`.
+            while let Some(part) = rest.strip_prefix(['_', '-']) {
+                rest = part.trim_start_matches(|c: char| c.is_ascii_alphanumeric());
+            }
+            rest.trim_start_matches(|c: char| c == '"' || c == '\'' || c.is_whitespace())
                 .starts_with(['=', ':'])
         })
     })
@@ -302,7 +225,10 @@ impl Store {
         if fs::symlink_metadata(&self.dir).map_or(true, |m| m.file_type().is_symlink()) {
             return Err("Unsafe Relay history location".into());
         }
-        FileLock::acquire(file.with_extension("json.lock"))
+        FileLock::acquire(&file.with_extension("json.lock")).map_err(|e| match e {
+            LockError::Busy => "Saved Relay history is busy in another Spectra window".into(),
+            LockError::Failed => "Cannot lock saved Relay history".into(),
+        })
     }
 
     /// Delete a repository's saved decisions.
@@ -364,6 +290,7 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::{Duration, Instant};
 
     const REPO: &str = "r0123456789abcdef";
 
@@ -506,6 +433,10 @@ mod tests {
             "dispatch failed: token=abc123",
             "exit 1: {\"access_token\": \"abc\"}",
             "rejected; Password : hunter2",
+            "sk-abcdefghijklmnopqrstuv",
+            "key=sk-abcdefghijklmnopqrstuv",
+            "token_value: abc",
+            "API-KEY-ID = abc",
         ] {
             let mut e = entry("f1", 1, "blocked");
             e.failure = Some(failure.into());
@@ -520,6 +451,13 @@ mod tests {
         for failure in [
             "dispatch failed: agent exited with code 2",
             "token limit reached",
+            "Review the task-runner retry change",
+            "disk-full while writing; risk-based gate",
+            // Mid-line; a key at the start of a line is left to Guardian's
+            // broader shared check (`sensitive`), which is kept as it is.
+            "build failed: tokenizer: wrong vocabulary",
+            "limit hit: tokens: 4096",
+            "away: ask the secretary: later",
         ] {
             assert!(!secret_like(failure), "{failure}");
         }
@@ -576,7 +514,7 @@ mod tests {
         let store = Store::new(d.path().to_path_buf());
         let lock = d.path().join(format!("{REPO}.json.lock"));
         // Another process holds the lock briefly (a separate open file, as another process has).
-        let held = FileLock::acquire(lock.clone()).unwrap();
+        let held = FileLock::acquire(&lock).unwrap();
         let release = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(200));
             drop(held);
@@ -593,7 +531,7 @@ mod tests {
         assert!(start.elapsed() < Duration::from_secs(1));
         assert_eq!(store.load(REPO).unwrap().len(), 2);
         // While another holds it, a write waits and then reports it as busy.
-        let _held = FileLock::acquire(lock.clone()).unwrap();
+        let _held = FileLock::acquire(&lock).unwrap();
         let busy = store.record(REPO, vec![entry("e3", 3, "denied")]);
         assert!(busy.unwrap_err().contains("busy"));
         drop(_held);
