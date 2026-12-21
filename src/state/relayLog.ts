@@ -46,6 +46,8 @@ interface RelayLogState {
   error: string | null;
   /** The saved file exists but could not be read: deleting it is the way back to saving. */
   unreadable: boolean;
+  /** This launch saved decisions for the open repository (so there is something to delete). */
+  written: boolean;
   load(repoId: string | null): Promise<void>;
   clear(): Promise<void>;
 }
@@ -55,8 +57,9 @@ export const useRelayLog = create<RelayLogState>((set, get) => ({
   saved: [],
   error: null,
   unreadable: false,
+  written: false,
   async load(repoId) {
-    set({ repoId, saved: [], error: null, unreadable: false });
+    set({ repoId, saved: [], error: null, unreadable: false, written: false });
     if (!repoId || !bridge.canSaveRelayLog) return;
     try {
       const saved = await bridge.loadRelayLog(repoId);
@@ -70,7 +73,7 @@ export const useRelayLog = create<RelayLogState>((set, get) => ({
     if (!repoId) return;
     try {
       await bridge.clearRelayLog(repoId);
-      set({ saved: [], error: null, unreadable: false });
+      set({ saved: [], error: null, unreadable: false, written: false });
     } catch (error) {
       if (String(error).includes('Cancelled')) return;
       set({ error: `Could not delete saved Relay history: ${String(error)}` });
@@ -85,10 +88,15 @@ function flushRelay() {
   if (timer) clearTimeout(timer);
   timer = null;
   for (const [repo, entries] of changedEntries(relay.records, sent))
-    bridge.recordRelayLog(repo, entries).catch((error) => {
-      for (const e of entries) sent.delete(e.id);
-      if (useRelayLog.getState().repoId === repo) useRelayLog.setState({ error: `Relay history not saved: ${String(error)}` });
-    });
+    bridge.recordRelayLog(repo, entries).then(
+      () => {
+        if (useRelayLog.getState().repoId === repo) useRelayLog.setState({ written: true });
+      },
+      (error) => {
+        for (const e of entries) sent.delete(e.id);
+        if (useRelayLog.getState().repoId === repo) useRelayLog.setState({ error: `Relay history not saved: ${String(error)}` });
+      },
+    );
 }
 
 // A decision made just before the window closes or reloads is still sent.

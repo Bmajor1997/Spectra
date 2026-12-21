@@ -59,3 +59,28 @@ describe('unreadable saved Relay history', () => {
     clear.mockRestore();
   });
 });
+
+describe('Relay decisions saved during this launch', () => {
+  it('can be deleted without reopening the repository', async () => {
+    vi.useFakeTimers();
+    const { bridge } = await import('../bridge');
+    const { relay } = await import('../agents/relay');
+    const { persistRelay, useRelayLog } = await import('./relayLog');
+    Object.defineProperty(bridge, 'canSaveRelayLog', { value: true, configurable: true });
+    const load = vi.spyOn(bridge, 'loadRelayLog').mockResolvedValue([]);
+    const record = vi.spyOn(bridge, 'recordRelayLog').mockResolvedValue();
+    const clear = vi.spyOn(bridge, 'clearRelayLog').mockResolvedValue();
+    await useRelayLog.getState().load('r2222222222222222');
+    expect(useRelayLog.getState()).toMatchObject({ saved: [], written: false });
+    relay.records.unshift(assignment('w', 'denied', 'r2222222222222222'));
+    persistRelay();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(record).toHaveBeenCalled();
+    expect(useRelayLog.getState().written).toBe(true);
+    await useRelayLog.getState().clear();
+    expect(useRelayLog.getState().written).toBe(false);
+    relay.records.splice(0);
+    [load, record, clear].forEach((m) => m.mockRestore());
+    vi.useRealTimers();
+  });
+});
