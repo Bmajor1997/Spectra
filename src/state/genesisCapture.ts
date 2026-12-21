@@ -27,24 +27,32 @@ function reporter(repoId: string, path: string, now: number): Change['by'] {
 /**
  * Record what a rescan changed: compare the reported paths before and after,
  * attribute when an agent reported the same path, and capture current text.
+ * `more` counts changed paths the watcher reported without names (a large burst).
  */
-export function recordGenesis(repoId: string, before: Model | null, after: Model | null, paths: string[]) {
+export function recordGenesis(repoId: string, before: Model | null, after: Model | null, paths: string[], more = 0) {
   // Serialized, and timed and ordered when observed, so a slow read cannot reorder the feed
   // (ids are assigned when each capture is added, in queue order).
   const now = Date.now();
-  const run = queue.then(() => capture(repoId, before, after, paths, now));
+  const run = queue.then(() => capture(repoId, before, after, paths, more, now));
   queue = run.catch(() => {});
   return run;
 }
 
 let queue: Promise<unknown> = Promise.resolve();
 
-async function capture(repoId: string, before: Model | null, after: Model | null, paths: string[], now: number) {
+async function capture(repoId: string, before: Model | null, after: Model | null, paths: string[], more: number, now: number) {
   if (!after || after === before) return;
   let reads = 0;
   const changes: Omit<Change, 'id'>[] = [];
   // A new or removed folder is often reported alone: include what appeared or vanished inside it.
   const all = new Set(paths);
+  if (more > 0) {
+    // Not every path was named: everything that appeared or vanished is still found by comparing
+    // the scenes; edits to files that were not named cannot be, and the feed says so.
+    for (const q of after.byPath.keys()) if (!before?.byPath.has(q)) all.add(q);
+    if (before) for (const q of before.byPath.keys()) if (!after.byPath.has(q)) all.add(q);
+    useGenesis.getState().unlisted(repoId, more);
+  }
   for (const p of paths) {
     const inside = p + '/';
     const was = before?.byPath.has(p);

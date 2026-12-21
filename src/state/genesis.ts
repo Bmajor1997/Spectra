@@ -112,6 +112,9 @@ interface GenesisState {
   setPaused(paused: boolean): void;
   select(id: number): void;
   add(changes: Omit<Change, 'id'>[]): void;
+  /** Per repository: changed paths in large bursts that the watcher reported without names. */
+  unnamed: Record<string, number>;
+  unlisted(repoId: string, count: number): void;
   clear(): void;
 }
 
@@ -135,5 +138,7 @@ export const useGenesis = create<GenesisState>((set, get) => ({
     const fresh = added.map((c) => ({ ...c, id: ++seq }));
     set((s) => ({ changes: trim([...fresh.reverse(), ...s.changes]) }));
   },
-  clear: () => set({ changes: [], selected: null, pausedAt: null }),
+  unnamed: {},
+  unlisted: (repoId, count) => set((s) => ({ unnamed: { ...s.unnamed, [repoId]: (s.unnamed[repoId] ?? 0) + count } })),
+  clear: () => set({ changes: [], selected: null, pausedAt: null, unnamed: {} }),
 }));

@@ -24,6 +24,25 @@ describe('watch coalescer', () => {
     expect(calls).toEqual([['a'], ['b', 'c']]);
   });
 
+  it('adds up paths reported without names across merged bursts', async () => {
+    vi.useFakeTimers();
+    const calls: Array<[string[], number]> = [];
+    let release!: () => void;
+    const c = new Coalescer((paths, more) => {
+      calls.push([paths, more]);
+      return calls.length === 1 ? new Promise<void>((r) => (release = r)) : Promise.resolve();
+    }, 10);
+    c.push(['a'], 5);
+    c.push(['b'], 7);
+    c.push(['c'], 1);
+    release();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(calls).toEqual([
+      [['a'], 5],
+      [['b', 'c'], 8],
+    ]);
+  });
+
   it('retries a failed refresh at most three times', async () => {
     vi.useFakeTimers();
     let n = 0;

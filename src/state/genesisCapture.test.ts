@@ -57,4 +57,15 @@ describe('recordGenesis', () => {
     expect(changes.map((c) => c.path)).toEqual(['two.ts', 'one.ts']);
     expect(changes[1].at).toBeLessThanOrEqual(changes[0].at);
   });
+
+  it('after a burst too large to name, still lists every new and removed file and says edits may be missing', async () => {
+    const done = recordGenesis('r', model(['old.ts', 'kept.ts']), model(['kept.ts', 'named.ts', 'unnamed.ts']), ['named.ts'], 70);
+    await flush();
+    await done;
+    const g = useGenesis.getState();
+    expect(g.changes.map((c) => `${c.kind} ${c.path}`).sort()).toEqual(['created named.ts', 'created unnamed.ts', 'deleted old.ts']);
+    expect(g.unnamed).toEqual({ r: 70 });
+    g.clear();
+    expect(useGenesis.getState().unnamed).toEqual({});
+  });
 });

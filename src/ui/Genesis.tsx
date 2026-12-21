@@ -81,6 +81,7 @@ export function Genesis() {
   const selected = useGenesis((s) => s.selected);
   const { setOpen, setPaused, select, clear } = useGenesis.getState();
   const repoId = useSpectra((s) => s.repoId);
+  const unnamed = useGenesis((s) => (repoId ? (s.unnamed[repoId] ?? 0) : 0));
   const mine = changes.filter((c) => c.repoId === repoId);
   const shown = visible(mine, pausedAt);
   const missed = mine.length - shown.length;
@@ -110,13 +111,19 @@ export function Genesis() {
                 Return to Live
               </button>
             )}
-            <button className="btn btn--ghost" onClick={clear} disabled={!changes.length}>
+            <button className="btn btn--ghost" onClick={clear} disabled={!changes.length && !unnamed}>
               Clear
             </button>
             <button className="btn btn--ghost" onClick={() => setOpen(false)} aria-label="Close Editor Genesis">
               ×
             </button>
           </header>
+          {unnamed > 0 && (
+            <p className="muted genesis__gap">
+              Large bursts reported {unnamed} more changed {unnamed === 1 ? 'path' : 'paths'} without names. New and removed files among
+              them are listed; edits to those files are not.
+            </p>
+          )}
           {shown.length === 0 ? (
             <p className="muted genesis__empty">
               Files and folders created, edited or removed in this repository appear here as they happen, with the text captured at each

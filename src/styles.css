@@ -439,6 +439,7 @@ button.source__path { background: transparent; color: inherit; border: none; cur
 .genesis__head .btn:last-child { margin-left: auto; }
 .status-live { color: var(--verified); font-size: 12px; }
 .genesis__empty { margin: auto 0; text-align: center; }
+.genesis__gap { margin: 0; padding: 6px 12px; font-size: 12px; }
 .genesis__body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(200px, 34%) 1fr; gap: 10px; }
 .genesis__list { list-style: none; margin: 0; padding: 0; overflow: auto; border-right: 1px solid var(--line); }
 .genesis__item { display: grid; grid-template-columns: 36px 1fr auto; gap: 6px; width: 100%; text-align: left; background: none; border: 0; color: var(--text); padding: 3px 6px; font-size: 12px; cursor: pointer; border-radius: 4px; }
