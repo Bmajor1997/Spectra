@@ -89,7 +89,25 @@ fn review(
                 .request(assignment, request.payload(), false)?,
         )
     };
-    let notice=format!("PAID API REQUEST #{id} · one review, no tools. Provider may retain content. Only send authorized public or cleared data. Max 1024 output tokens.\n{}\nWorkspace (not sent): {root:?}\nSend this entire quoted excerpt? Cancel if clipped.\n{}\nEND OF DATA",request.endpoint(),request.preview());
+    let mut notice = crate::authorization::notice(
+        "Paid API request authorization required",
+        "Spectra is requesting permission to send the quoted excerpt to a paid AI API for one review.",
+        crate::authorization::Risk::High,
+        format!(
+            "Request #{id} · endpoint {} · workspace (not sent) {} · at most 1024 output tokens · no tools",
+            request.endpoint(),
+            root.display()
+        ),
+    );
+    notice.resources = vec!["The quoted excerpt below, sent to the provider".into()];
+    notice.execution =
+        "The provider's servers; it may retain the content. Billed to your API key.".into();
+    notice.privileges = "The API key file you choose next.".into();
+    notice.approve =
+        "The excerpt is sent once and the reply shown. Cancel if the excerpt is clipped.".into();
+    notice.deny = "Nothing is sent.".into();
+    notice.policy = "Guardian: paid services and outbound data need explicit authorization.".into();
+    notice.quote = Some(request.preview().to_string());
     if !confirm(app, notice) {
         record(app, "controlled-denied", &subject)?;
         return Err("Cancelled".into());

@@ -3,14 +3,129 @@ use crate::{agents::Runs, registry::RepoId, root_of, AppState, CommandError};
 use spectra_core::guardian::{classify, digest, Assignment, Decision, Permit, Session};
 use std::{path::Path, time::Instant};
 use tauri::{AppHandle, Manager, State};
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
-pub(crate) fn confirm(app: &AppHandle, text: String) -> bool {
-    app.dialog()
-        .message(text)
-        .title("Spectra · Agent Guardian")
-        .buttons(MessageDialogButtons::OkCancel)
-        .blocking_show()
+use crate::authorization::{self, Ask, Outcome, Risk};
+
+/// Ask in Guardian's authorization window. Anything but an approval is a refusal.
+pub(crate) fn confirm(app: &AppHandle, ask: Ask) -> bool {
+    authorization::ask(app, ask) == Outcome::Approved
+}
+
+const UNSANDBOXED: &str = "Outside any sandbox, on this computer.";
+const YOUR_ACCOUNT: &str = "Your account's: it can read and change what you can, use your credentials and reach the network.";
+
+/// The plain-language request for an operation Guardian confirms. `argument` is
+/// the caller's raw detail; it is shown under technical details.
+pub(crate) fn describe(op: &str, argument: &str) -> Ask {
+    let git = |title: &str, action: &str, risk: Risk, remote: bool| {
+        Ask {
+        title: title.into(),
+        summary: format!("Spectra is requesting permission to {action}."),
+        initiator: "You, from Source Control".into(),
+        action: action.into(),
+        why: "Git changes go through Guardian so each one is deliberate and recorded.".into(),
+        resources: vec![if remote {
+            "This repository and its remote on GitHub".into()
+        } else {
+            "This repository".into()
+        }],
+        risk,
+        execution: "Runs Git or the GitHub CLI on this computer. Repository hooks and Git configuration may run.".into(),
+        privileges: YOUR_ACCOUNT.into(),
+        approve: format!("Spectra will {action} once."),
+        deny: "Nothing is changed.".into(),
+        policy: "Guardian C1: Git operations need explicit authorization.".into(),
+        quote: None,
+        technical: vec![],
+    }
+    };
+    let github = |action: &str| git("GitHub request authorization", action, Risk::Moderate, true);
+    let mut ask = match op {
+        "save" => Ask {
+            title: "Save authorization required".into(),
+            summary: "Spectra is requesting permission to write your edits to the file on disk.".into(),
+            initiator: "You, from the editor".into(),
+            action: "Overwrite the file with the editor's text".into(),
+            why: "Writes to repository files go through Guardian so agents' drafts cannot be saved silently.".into(),
+            resources: vec!["One file in this repository".into()],
+            risk: Risk::Moderate,
+            execution: "Spectra writes the file itself.".into(),
+            privileges: "Spectra's file access, limited to the repository.".into(),
+            approve: "The file is replaced; the previous version is kept for comparison.".into(),
+            deny: "The file is left as it is; your edits stay in the editor.".into(),
+            policy: "Guardian C1: repository writes need explicit authorization.".into(),
+            quote: None,
+            technical: vec![],
+        },
+        "check" => Ask {
+            title: "Verification command authorization required".into(),
+            summary: "Spectra is requesting permission to run the command you typed in Problems.".into(),
+            initiator: "You, from Problems".into(),
+            action: format!("Run {argument} in the repository root"),
+            why: "Commands run programs on this computer, so each run is approved.".into(),
+            resources: vec!["This repository and anything the program can reach".into()],
+            risk: Risk::High,
+            execution: format!("{UNSANDBOXED} One program, no shell; stopped after 15 minutes."),
+            privileges: YOUR_ACCOUNT.into(),
+            approve: "The program runs once and its output is checked for problems.".into(),
+            deny: "Nothing runs.".into(),
+            policy: "Guardian C1: running programs needs explicit authorization.".into(),
+            quote: None,
+            technical: vec![],
+        },
+        "stage" => git("Stage authorization required", "stage a change", Risk::Moderate, false),
+        "unstage" => git("Unstage authorization required", "unstage a change", Risk::Moderate, false),
+        "commit" => git("Commit authorization required", "create a commit", Risk::Moderate, false),
+        "create" => git("File creation authorization required", "create a file", Risk::Moderate, false),
+        "branch" => git("Branch authorization required", "create a branch", Risk::Moderate, false),
+        "switch" => git("Branch switch authorization required", "switch branches", Risk::Moderate, false),
+        "worktree" => git("Worktree authorization required", "change a worktree", Risk::Moderate, false),
+        "fetch" => git("Fetch authorization required", "fetch from the remote", Risk::Moderate, true),
+        "pull" => git("Pull authorization required", "pull from the remote into this branch", Risk::High, true),
+        "push" => git("Push authorization required", "push this branch to the remote", Risk::High, true),
+        "create-pr" => git("Pull request authorization required", "open a pull request on GitHub", Risk::High, true),
+        "reviewer" => git("Review request authorization required", "request a review on GitHub", Risk::High, true),
+        "rules" | "protection" => github("read the repository's branch rules on GitHub"),
+        "comments" => github("read pull request comments on GitHub"),
+        "prs" | "pr" => github("read pull requests on GitHub"),
+        "runs" | "checks" => github("read CI runs on GitHub"),
+        "patch" => github("read a pull request's changes on GitHub"),
+        "code" => Ask {
+            title: "Open in editor authorization required".into(),
+            summary: "Spectra is requesting permission to open a file in your external editor.".into(),
+            initiator: "You".into(),
+            action: "Start your editor with this file".into(),
+            why: "Starting another program goes through Guardian.".into(),
+            resources: vec!["One file in this repository".into()],
+            risk: Risk::Moderate,
+            execution: format!("{UNSANDBOXED} The editor is not tracked by Spectra afterwards."),
+            privileges: YOUR_ACCOUNT.into(),
+            approve: "The editor opens.".into(),
+            deny: "Nothing opens.".into(),
+            policy: "Guardian C1: starting programs needs explicit authorization.".into(),
+            quote: None,
+            technical: vec![],
+        },
+        _ => Ask {
+            title: "Authorization required".into(),
+            summary: format!("Spectra is requesting permission for the operation \"{op}\"."),
+            initiator: "You".into(),
+            action: op.into(),
+            why: "This operation needs explicit authorization.".into(),
+            resources: vec!["This repository".into()],
+            risk: Risk::High,
+            execution: UNSANDBOXED.into(),
+            privileges: YOUR_ACCOUNT.into(),
+            approve: "It runs once.".into(),
+            deny: "Nothing happens.".into(),
+            policy: "Guardian C1: centralized native authorization.".into(),
+            quote: None,
+            technical: vec![],
+        },
+    };
+    ask.technical.push(("Operation".into(), op.into()));
+    ask.technical.push(("Details".into(), argument.into()));
+    ask
 }
 pub fn record(app: &AppHandle, event: &'static str, subject: &str) -> Result<(), String> {
     let runs = app.state::<Runs>();
@@ -24,6 +139,17 @@ pub fn record(app: &AppHandle, event: &'static str, subject: &str) -> Result<(),
     log.append(event, subject)
 }
 pub fn authorize(app: &AppHandle, root: &Path, op: &str, argument: &str) -> Result<(), String> {
+    authorize_ask(app, root, op, argument, describe(op, argument))
+}
+
+/// [`authorize`] with a request the caller describes itself.
+pub fn authorize_ask(
+    app: &AppHandle,
+    root: &Path,
+    op: &str,
+    argument: &str,
+    mut ask: Ask,
+) -> Result<(), String> {
     let decision = classify(op);
     let subject = format!("{root:?} {op} {argument}");
     if decision == Decision::Deny {
@@ -45,10 +171,20 @@ pub fn authorize(app: &AppHandle, root: &Path, op: &str, argument: &str) -> Resu
     let revision = spectra_core::git::revision(root);
     let started = Instant::now();
     record(app, "operation-request", &subject)?;
-    let accepted=confirm(app,format!("Approve this local developer action once? Only proceed in trusted repositories. Programs, hooks or remote services may run with your account.\nAction: {op}\nRoot: {root:?}\nRevision: {revision:?}\nDetails: {argument:?}"));
-    if !accepted {
-        record(app, "operation-denied", &subject)?;
-        return Err("Cancelled".into());
+    ask.technical
+        .push(("Repository root".into(), format!("{}", root.display())));
+    ask.technical
+        .push(("Revision".into(), format!("{revision:?}")));
+    match authorization::ask(app, ask) {
+        Outcome::Approved => {}
+        Outcome::Expired => {
+            record(app, "operation-expired", &subject)?;
+            return Err("Authorization expired".into());
+        }
+        Outcome::Denied | Outcome::Unavailable => {
+            record(app, "operation-denied", &subject)?;
+            return Err("Cancelled".into());
+        }
     }
     if root.canonicalize().ok().as_deref() != Some(root)
         || revision != spectra_core::git::revision(root)
@@ -171,7 +307,19 @@ fn apply_control(
  };
         if !confirm(
             app,
-            format!("{description}\nWorkspace: {root:?}\nCapacity request: {capacity}"),
+            authorization::notice(
+                "Guardian policy change",
+                description,
+                if action == "monitored" {
+                    Risk::Critical
+                } else {
+                    Risk::High
+                },
+                format!(
+                    "Workspace: {}\nCapacity request: {capacity}",
+                    root.display()
+                ),
+            ),
         ) {
             return Err("Cancelled".into());
         }
@@ -255,8 +403,11 @@ pub async fn checkpoint(
     tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
         if !confirm(
             &app,
-            format!(
-                "Load the previous local save into an unsaved comparison?\n{root:?} / {path:?}"
+            authorization::notice(
+                "Load previous save",
+                "Load the previous local save into an unsaved comparison?",
+                Risk::Moderate,
+                format!("{} / {path}", root.display()),
             ),
         ) {
             return Err("Cancelled".into());

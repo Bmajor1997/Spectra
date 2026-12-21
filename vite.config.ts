@@ -17,6 +17,8 @@ export default defineConfig({
     target: 'es2022',
     sourcemap: false,
     chunkSizeWarningLimit: 4000,
+    // Guardian's authorization window is a separate page (src/guardian).
+    rollupOptions: { input: { main: 'index.html', guardian: 'guardian.html' } },
   },
   worker: { format: 'es' },
   // Tauri APIs are imported lazily; pre-bundle them so the dev server does not

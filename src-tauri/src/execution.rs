@@ -302,10 +302,32 @@ fn execute(app: &AppHandle, root: &Path, repo: &str, task: Task) -> ResultOf<Str
             gate.guardian.request(assignment, &binding, false)?,
         )
     };
-    if !confirm(app,format!("PAID controlled coding task #{id} · {:?} slot {}\nSend the complete saved file and objective to {}. Up to six model calls of 2048 output tokens each. Tool context may also be sent. Review the file and billing before approving.\n{root:?} / {:?}\nVersion {} · {} bytes\nObjective {:?}\nIsolated editing and Python test execution. No automatic host write.",task.agent,task.slot,task.agent.endpoint(),task.path,task.version,source.len(),task.goal)){
- record(app,"cell-denied",&binding)?;
- return Err("Cancelled".into())
- }
+    let mut notice = crate::authorization::notice(
+        "Paid coding task authorization required",
+        "Spectra is requesting permission to send this saved file and your objective to a paid AI API for a controlled coding task.",
+        crate::authorization::Risk::High,
+        format!(
+            "Task #{id} · {:?} slot {} · endpoint {} · {} / {:?} · version {} · {} bytes",
+            task.agent,
+            task.slot,
+            task.agent.endpoint(),
+            root.display(),
+            task.path,
+            task.version,
+            source.len()
+        ),
+    );
+    notice.resources = vec![format!("{} (whole file, sent to the provider)", task.path)];
+    notice.execution = "Edits and Python tests run in an isolated container; nothing is written to your files automatically.".into();
+    notice.privileges = "The API key file you choose. Up to six model calls of 2048 output tokens; tool context may also be sent.".into();
+    notice.approve = "The file and objective are sent and the task runs in isolation.".into();
+    notice.deny = "Nothing is sent.".into();
+    notice.policy = "Guardian: paid services and outbound data need explicit authorization.".into();
+    notice.quote = Some(task.goal.clone());
+    if !confirm(app, notice) {
+        record(app, "cell-denied", &binding)?;
+        return Err("Cancelled".into());
+    }
     let key = pick_key(app, root, task.agent.identity())?;
     drop(dialog);
     let current = || {

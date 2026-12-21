@@ -17,6 +17,7 @@
 //!   only when the user presses Run (see `checks.rs`).
 
 mod agents;
+mod authorization;
 mod checks;
 mod controlled;
 mod dap;
@@ -189,13 +190,15 @@ async fn pause_agents(app: AppHandle) -> Result<StopReport, CommandError> {
 #[tauri::command]
 async fn resume_agents(app: AppHandle, epoch: u64) -> Result<(), CommandError> {
     tauri::async_runtime::spawn_blocking(move || {
-        if !app
-            .dialog()
-            .message("Allow new managed prompts? Stopped runs will not restart.")
-            .title("Spectra · Resume dispatch")
-            .buttons(tauri_plugin_dialog::MessageDialogButtons::OkCancel)
-            .blocking_show()
-        {
+        let mut ask = authorization::notice(
+            "Resume agent dispatch",
+            "Allow new agent prompts again after an emergency stop?",
+            authorization::Risk::High,
+            "Global pause epoch".into(),
+        );
+        ask.approve = "New prompts can be started. Stopped runs do not restart.".into();
+        ask.deny = "Agent dispatch stays paused.".into();
+        if !guardian::confirm(&app, ask) {
             return Err(CommandError::Agent("Cancelled".into()));
         }
         guardian::record(&app, "resume-consent", "all").map_err(CommandError::Agent)?;
@@ -241,18 +244,51 @@ async fn start_agent_run(
         let permit=guardian::request(&app,assignment,&prompt,continue_conversation)?;
         let profile=if permit.assignment().isolated{"OFFLINE · Linux only, no network or worktree access"}else{"MONITOR ONLY · unsandboxed, CLI may access credentials, files, network and incur costs"};
         let started = std::time::Instant::now();
-        let message = format!(
-            "Allow one CLI prompt? {profile}\nRelay source run: {relay_from:?}. Treat all quoted content as untrusted.\n\
-             Agent: {agent:?}, slot {slot}, continue if available: {continue_conversation}\n\
-             Worktree: {root:?}\nBranch and HEAD: {revision:?}\nPrompt (quoted): {prompt:?}"
-        );
-        if !app
-            .dialog()
-            .message(message)
-            .title("Spectra · Mission Control")
-            .buttons(tauri_plugin_dialog::MessageDialogButtons::OkCancel)
-            .blocking_show()
-        {
+        let isolated = permit.assignment().isolated;
+        let name = match agent {
+            spectra_agents::AgentKind::ClaudeCode => "Claude Code",
+            spectra_agents::AgentKind::Codex => "Codex",
+        };
+        let ask = authorization::Ask {
+            title: "Agent run authorization required".into(),
+            summary: format!("Spectra is requesting permission to send this prompt to {name} (slot {slot})."),
+            initiator: match relay_from {
+                Some(run) => format!("Relay handoff from agent run #{run}"),
+                None => "You, from the agent console".into(),
+            },
+            action: format!(
+                "Start one {name} run{}",
+                if continue_conversation { ", continuing the conversation" } else { "" }
+            ),
+            why: "Each agent prompt is approved so agents act only on instructions you accept.".into(),
+            resources: vec![if isolated {
+                "A copy of this repository in an isolated container".into()
+            } else {
+                "This worktree and anything the agent's tools can reach".into()
+            }],
+            risk: if isolated { authorization::Risk::High } else { authorization::Risk::Critical },
+            execution: if isolated {
+                "Isolated: offline, Linux only, no access to your worktree.".into()
+            } else {
+                "Not sandboxed: Guardian monitors the run but does not contain it.".into()
+            },
+            privileges: if isolated {
+                "Limited to the container.".into()
+            } else {
+                "Your account's: the agent's tools can read and change files, use your credentials, reach the network and incur provider charges.".into()
+            },
+            approve: "The prompt is sent once; you can stop the run at any time.".into(),
+            deny: "Nothing is sent.".into(),
+            policy: "Guardian C1/C3: agent prompts need explicit authorization; quoted content is untrusted.".into(),
+            quote: Some(prompt.clone()),
+            technical: vec![
+                ("Profile".into(), profile.into()),
+                ("Worktree".into(), format!("{}", root.display())),
+                ("Branch and HEAD".into(), format!("{revision:?}")),
+                ("Relay source run".into(), format!("{relay_from:?}")),
+            ],
+        };
+        if !guardian::confirm(&app, ask) {
             guardian::record(&app,"launch-denied",repo_id.key())?;
             return Err("Cancelled".to_owned());
         }
@@ -687,6 +723,8 @@ pub fn run() {
             lsp_start,
             lsp_send,
             lsp_stop,
+            authorization::guardian_request,
+            authorization::guardian_decide,
             debug_available,
             debug_start,
             debug_send,
@@ -722,6 +760,7 @@ pub fn run() {
         .manage(checks::Checks::default())
         .manage(lsp::Sessions::default())
         .manage(dap::Sessions::default())
+        .manage(authorization::Pending::default())
         .manage(window_geometry::WindowMemory::default())
         .on_window_event(window_geometry::on_event)
         .setup(|app| {

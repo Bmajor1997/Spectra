@@ -15,7 +15,7 @@ export function DebugButton({ repoId, path, disabled }: { repoId: string; path: 
         Debug: no Python
       </span>
     );
-  const busy = !!session && ['starting', 'running', 'paused'].includes(session.status);
+  const busy = !!session && ['authorizing', 'starting', 'running', 'paused'].includes(session.status);
   return (
     <button
       className="btn btn--ghost source__lsp"
@@ -68,6 +68,8 @@ function VariableRow({ v, depth }: { v: Variable; depth: number }) {
 }
 
 const STATUS: Record<string, string> = {
+  authorizing: 'Awaiting Guardian approval…',
+  denied: 'Not started',
   starting: 'Starting…',
   running: 'Running',
   paused: 'Paused',
@@ -109,6 +111,7 @@ export default function DebugPanel() {
   const d = useDebug.getState();
   const paused = session.status === 'paused';
   const live = ['starting', 'running', 'paused'].includes(session.status);
+  const authorizing = session.status === 'authorizing';
   return (
     <section className="debug" aria-label="Debugger">
       <header className="debug__head">
@@ -120,9 +123,9 @@ export default function DebugPanel() {
         {session.status === 'ended' && session.exitCode !== undefined && !Number.isNaN(session.exitCode) && (
           <span className="muted">exit code {session.exitCode}</span>
         )}
-        {session.error && <span className="debug__error">{session.error}</span>}
+        {session.error && <span className={session.status === 'denied' ? 'muted' : 'debug__error'}>{session.error}</span>}
         <span className="debug__spacer" />
-        {live ? (
+        {authorizing ? null : live ? (
           <>
             {paused ? (
               <button className="btn btn--ghost" onClick={() => d.control('continue')} title="Continue (F5)">

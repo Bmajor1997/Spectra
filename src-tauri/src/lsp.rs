@@ -385,12 +385,23 @@ pub fn start(
             return Ok(*sid);
         }
     }
-    crate::guardian::authorize(
-        app,
-        root,
-        "language-server",
-        &format!("Start {} ({}). {}", s.name, exe.display(), s.note),
-    )?;
+    let ask = crate::authorization::Ask {
+        title: "Language server authorization required".into(),
+        summary: format!("Spectra is requesting permission to start {} for code intelligence in this repository.", s.name),
+        initiator: "You, from the editor".into(),
+        action: format!("Start {} from PATH", s.name),
+        why: "A language server is a program on your computer, so starting it needs your approval.".into(),
+        resources: vec!["This repository's files".into(), "Installed packages and toolchains it reads".into()],
+        risk: crate::authorization::Risk::High,
+        execution: format!("Outside the sandbox. {}", s.note),
+        privileges: "Your account's existing privileges. Spectra refuses its edits and relays only read-only requests.".into(),
+        approve: "The server runs until you stop it or close Spectra.".into(),
+        deny: "Nothing starts.".into(),
+        policy: "Guardian C1: starting programs needs explicit authorization.".into(),
+        quote: None,
+        technical: vec![("Executable".into(), exe.display().to_string())],
+    };
+    crate::guardian::authorize_ask(app, root, "language-server", s.id, ask)?;
     let uris = UriMap::new(repo_id, root)?;
     let mut child = crate::proc::command(&exe)
         .args(s.args)

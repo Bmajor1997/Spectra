@@ -479,6 +479,7 @@ button.source__path { background: transparent; color: inherit; border: none; cur
 .debug__status--paused { color: var(--amber); }
 .debug__status--running { color: var(--verified); }
 .debug__status--failed, .debug__error { color: var(--error); }
+.debug__status--authorizing, .debug__status--denied { color: #b0b7bc; }
 .debug__error { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .debug__program { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .debug__spacer { flex: 1; }

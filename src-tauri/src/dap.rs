@@ -418,15 +418,31 @@ pub fn start(
             "A debug session is already running for this repository. Stop it first.".into(),
         );
     }
-    crate::guardian::authorize(
-        app,
-        root,
-        "debugger",
-        &format!(
-            "Run {program} under the debugger with {} (debugpy). The program runs unsandboxed with your account's privileges, as it would from a terminal, in the repository root.",
-            python.display()
-        ),
-    )?;
+    let name = program.rsplit('/').next().unwrap_or(program);
+    let ask = crate::authorization::Ask {
+        title: "Debugger authorization required".into(),
+        summary: format!("Spectra is requesting permission to debug \u{201c}{name}\u{201d} using the local Python environment."),
+        initiator: "You, from the editor".into(),
+        action: format!("Run {program} under debugpy and stop at your breakpoints"),
+        why: "Debugging runs the program, and running repository code needs your approval.".into(),
+        resources: vec![
+            format!("{program} and the code it imports"),
+            "Anything the program itself reads, writes or connects to".into(),
+        ],
+        risk: crate::authorization::Risk::High,
+        execution: "Outside the sandbox, as it would run from a terminal, in the repository root.".into(),
+        privileges: "Your account's existing privileges. No elevation is requested.".into(),
+        approve: "The program starts under the debugger; Stop ends it.".into(),
+        deny: "Nothing runs.".into(),
+        policy: "Guardian C1: running repository code needs explicit authorization. The debugger cannot evaluate expressions from Spectra.".into(),
+        quote: None,
+        technical: vec![
+            ("Interpreter".into(), python.display().to_string()),
+            ("Adapter".into(), "python -m debugpy.adapter".into()),
+            ("Program".into(), path.display().to_string()),
+        ],
+    };
+    crate::guardian::authorize_ask(app, root, "debugger", program, ask)?;
     let flag = flags_for(&python, root).ok_or_else(|| {
         format!(
             "debugpy is not installed for {}. Spectra does not install it (pip install debugpy).",

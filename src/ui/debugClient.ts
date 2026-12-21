@@ -32,7 +32,8 @@ interface Scope {
   expensive: boolean;
 }
 
-type Status = 'starting' | 'running' | 'paused' | 'ended' | 'failed';
+/** `authorizing`: waiting for Guardian's decision; nothing runs yet. `denied`: not approved. */
+type Status = 'authorizing' | 'starting' | 'running' | 'paused' | 'ended' | 'failed' | 'denied';
 export interface DebugSession {
   id: number;
   repoId: string;
@@ -108,7 +109,7 @@ export const useDebug = create<DebugState>((set, get) => {
   };
   const live = () => {
     const s = get().session;
-    return s && (s.status === 'running' || s.status === 'paused' || s.status === 'starting') ? s : null;
+    return s && ['authorizing', 'starting', 'running', 'paused'].includes(s.status) ? s : null;
   };
   const sendBreakpoints = (s: DebugSession, path: string) =>
     request(s.id, 'setBreakpoints', {
@@ -141,14 +142,24 @@ export const useDebug = create<DebugState>((set, get) => {
       if (live()) return;
       await listen();
       set({
-        session: { id: 0, repoId, program, status: 'starting', frames: [], scopes: [] },
+        session: { id: 0, repoId, program, status: 'authorizing', frames: [], scopes: [] },
         variables: new Map(),
         output: [],
       });
       let id = 0;
       try {
-        id = await invoke<number>('debug_start', { repoId, program });
-        patch({ id });
+        try {
+          id = await invoke<number>('debug_start', { repoId, program });
+        } catch (e) {
+          const m = message(e);
+          // Guardian's decision, not a failure of the debugger.
+          if (m === 'Cancelled' || m === 'Authorization expired') {
+            patch({ status: 'denied', error: m === 'Cancelled' ? 'Not approved in Guardian' : 'Guardian authorization expired' });
+            return;
+          }
+          throw e;
+        }
+        patch({ id, status: 'starting' });
         await request(id, 'initialize', {
           clientName: 'Spectra',
           linesStartAt1: true,
@@ -177,7 +188,7 @@ export const useDebug = create<DebugState>((set, get) => {
     },
     control(command) {
       const s = live();
-      if (!s?.id || s.status === 'starting') return;
+      if (!s?.id || s.status === 'starting' || s.status === 'authorizing') return;
       if (command !== 'pause' && s.status !== 'paused') return;
       if (command === 'pause' && s.status !== 'running') return;
       // DAP: continue and the steps take the thread; pause takes any thread (0 is not one).
