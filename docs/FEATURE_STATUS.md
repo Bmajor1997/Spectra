@@ -101,3 +101,24 @@ See [isolated coding and Windows verification](EXECUTION.md) for opt-in Claude C
 - **Editor tabs.** The source panel shows a strip of up to 12 recently opened files, newest first. A tab with unsaved edits is marked with a dot. Its × is disabled until you open it and save or discard, so leaving the strip never drops an edit. Switching tabs restores unsaved drafts.
 - **Search within files.** Press Ctrl/Cmd+Shift+F or click Find in the statusbar to search for literal text, optionally case-sensitive, across the indexed files of the open repository. Search stops at 500 matches or 5,000 files. It skips binary, unreadable and too-large files and reports how many it skipped. Unsaved drafts are searched as they appear in the editor. Clicking a result opens the file and highlights the line. Search only reads files; it never writes them.
 - **Verification.** Unit tests cover the matcher. The flow was checked in Chromium through the dev bridge and in the Linux desktop app under Xvfb: search results, opening a file at a result's line, switching tabs, and keeping an unsaved tab with its draft restored. It has not been tested on Windows.
+
+## Code intelligence (TypeScript and JavaScript)
+
+- **What works.** Spectra uses the language service built into the editor. It runs in the app and launches nothing. In `.ts`, `.tsx`, `.js` and `.jsx` files, the following work across a file and the relative imports it loads:
+  - hover types and documentation;
+  - go to definition (F12 or Ctrl+click), which opens the target file in Spectra at the definition;
+  - peek and find references;
+  - completions;
+  - signature help.
+- **What it reads.** Up to 80 related files, three import levels deep, read-only through the same bridge as the source panel. Files open in an editor are seen with their unsaved edits.
+- **Limits.** Spectra does not load a project's packages (`node_modules`), `tsconfig.json` or path aliases.
+  - Type errors are not shown in the editor, because they would be guesses. Syntax errors are still shown. The repository's own checks remain the source of truth for types.
+  - Rename is turned off, because it would change files that are not open and leave them unsaved.
+  - Other languages get syntax highlighting only. External language servers (for example rust-analyzer or pyright) are not integrated: that would mean installing and launching extra software, which needs your approval first.
+- **Debugger.** Not implemented. The brief asks Spectra to avoid recreating a full IDE.
+- **Verification.** Unit tests cover import discovery and resolution. In Chromium through the dev bridge:
+  - hover on an imported function showed its signature and doc comment from the other file;
+  - F12 opened that file at line 40 in a new tab;
+  - no errors were shown in the editor and none on the page.
+
+  It has not been tested in the desktop app or on Windows.

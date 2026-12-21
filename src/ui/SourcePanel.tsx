@@ -13,6 +13,7 @@ import { useDiagnostics } from '../state/diagnostics';
 import { clearDraft, draftKey, getDraft, keepDraft } from '../state/drafts';
 import { useSpectra } from '../state/store';
 import { palette } from '../theme';
+import { loadContext, modelPath, releaseForEditor, setupLanguages } from './languageService';
 
 // Bundle Monaco locally: no CDN loading (CSP: script-src 'self').
 (self as unknown as { MonacoEnvironment: monaco.Environment }).MonacoEnvironment = {
@@ -25,6 +26,7 @@ import { palette } from '../theme';
   },
 };
 loader.config({ monaco });
+setupLanguages();
 
 monaco.editor.defineTheme('spectra-obsidian', {
   base: 'vs-dark',
@@ -276,6 +278,7 @@ function SourceEditor({ path, initial, onClose, onKeep }: { path: string; initia
       if (editorRef.current === editor) editorRef.current = null;
     });
     applyReveal();
+    if (repoId) void loadContext(repoId, path, editor.getValue());
     editor.addCommand(m.KeyMod.CtrlCmd | m.KeyCode.KeyS, () => {
       const cur = state.current;
       if (cur.dirty && !cur.saving) void saveRef.current(cur.base.version);
@@ -404,6 +407,8 @@ function SourceEditor({ path, initial, onClose, onKeep }: { path: string; initia
           />
         ) : (
           <Editor
+            path={repoId ? modelPath(repoId, path) : undefined}
+            beforeMount={() => repoId && releaseForEditor(repoId, path)}
             value={draft}
             language={languageFor(path)}
             theme="spectra-obsidian"
