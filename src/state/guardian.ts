@@ -28,6 +28,7 @@ export type GuardianTone = 'neutral' | 'ok' | 'warning' | 'error';
 export function guardianStatus(
   report: GuardianReport | null | undefined,
   available: boolean,
+  linux = isLinux(),
 ): { label: string; detail: string; tone: GuardianTone } {
   if (!available) return { label: 'Unavailable', detail: 'Guardian runs in the desktop app only.', tone: 'neutral' };
   if (!report) return { label: 'Checking', detail: 'Reading the native Guardian state.', tone: 'neutral' };
@@ -44,12 +45,25 @@ export function guardianStatus(
       detail: 'Monitored mode runs agent CLIs unsandboxed under your account. Launches are approved and recorded, not contained.',
       tone: 'warning',
     };
+  if (!linux)
+    return {
+      label: 'Offline profile unavailable',
+      detail: 'The offline profile’s OS boundary exists on Linux only; on this system Guardian refuses managed launches under it.',
+      tone: 'warning',
+    };
   return {
     label: 'Offline profile',
     detail: 'Managed launches need native approval and run without network or host files (Linux only).',
     tone: 'ok',
   };
 }
+
+/** The desktop webview's OS, for status wording only (enforcement is decided natively). */
+const isLinux = () => /Linux/.test(globalThis.navigator?.userAgent ?? '') && !/Android/.test(globalThis.navigator?.userAgent ?? '');
+
+const listeners = new Set<() => void>();
+/** Ask every Guardian status view to re-read now (after a pause, resume or release). */
+export const refreshGuardian = () => listeners.forEach((f) => f());
 
 async function status(repoId: string) {
   const { invoke } = await import('@tauri-apps/api/core');
@@ -65,19 +79,25 @@ export function useGuardianReport(repoId: string | null, everyMs = 5000) {
     setReport(null);
     if (!available || !repoId) return;
     let live = true;
-    const refresh = () =>
+    // Only the newest request may update the view, so a slow reply never overwrites a fresher one.
+    let latest = 0;
+    const refresh = () => {
+      const id = ++latest;
       status(repoId)
         .then((r) => {
-          if (live) {
+          if (live && id === latest) {
             setReport(r);
             setError(null);
           }
         })
-        .catch((e) => live && setError(e instanceof Error ? e.message : String(e)));
-    void refresh();
+        .catch((e) => live && id === latest && setError(e instanceof Error ? e.message : String(e)));
+    };
+    refresh();
+    listeners.add(refresh);
     const timer = setInterval(refresh, everyMs);
     return () => {
       live = false;
+      listeners.delete(refresh);
       clearInterval(timer);
     };
   }, [repoId, available, everyMs]);

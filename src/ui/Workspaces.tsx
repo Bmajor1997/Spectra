@@ -25,14 +25,23 @@ function Page({ title, lead, children }: { title: string; lead?: ReactNode; chil
   );
 }
 
-function Card({ title, action, children }: { title: string; action?: { label: string; to: Workspace }; children: ReactNode }) {
+function Card({
+  title,
+  action,
+  children,
+}: {
+  title: string;
+  /** Go to a workspace, then optionally open something there. */
+  action?: { label: string; to: Workspace; then?: () => void };
+  children: ReactNode;
+}) {
   const go = useShell((s) => s.go);
   return (
     <article className="card">
       <header className="card__head">
         <h2 className="card__title">{title}</h2>
         {action && (
-          <button className="btn btn--ghost card__action" onClick={() => go(action.to)}>
+          <button className="btn btn--ghost card__action" onClick={() => (go(action.to), action.then?.())}>
             {action.label} →
           </button>
         )}
@@ -129,7 +138,7 @@ export function Overview() {
           </p>
         </Card>
 
-        <Card title="Diagnostics" action={{ label: 'Open problems', to: 'explorer' }}>
+        <Card title="Diagnostics" action={{ label: 'Open problems', to: 'explorer', then: () => useDiagnostics.getState().setPanel(true) }}>
           <p className="stat-row">
             <span className={`stat${errors ? ' stat--error' : ''}`}>{errors}</span>
             <span className="muted">errors</span>

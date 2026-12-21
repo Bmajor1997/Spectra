@@ -4,7 +4,7 @@ import { decide, refreshRelay, scope, useAgents } from '../state/agents';
 import { relay, endpoints, purposes, summary, type Assignment } from '../agents/relay';
 import { participant } from '../agents/participants';
 import type { Entry } from '../agents/conversation';
-import type { GuardianReport } from '../state/guardian';
+import { refreshGuardian, type GuardianReport } from '../state/guardian';
 
 const describe = (error: unknown) =>
   error instanceof Error ? error.message : typeof error === 'string' ? error : 'Native request failed or was cancelled';
@@ -37,12 +37,14 @@ export function EmergencyStop() {
         await invoke('resume_agents', { epoch });
         setEpoch(null);
         setNotice('Dispatch enabled');
+        refreshGuardian();
       } else {
         relay.revoke();
         refreshRelay();
         const [ticket, results] = await invoke<[number, [number, boolean][]]>('pause_agents');
         setEpoch(ticket);
         setNotice(results.some(([, ok]) => !ok) ? 'Some interrupts unconfirmed' : 'Dispatch paused');
+        refreshGuardian();
         interventions.unshift(
           new Date().toISOString() +
             ' · Stop ' +
@@ -62,7 +64,7 @@ export function EmergencyStop() {
   return (
     <>
       <button
-        className="btn"
+        className="btn emergency__stop"
         disabled={busy}
         onClick={() => void control(false)}
         title="Pause dispatch and interrupt managed agents across all worktrees. Changes are not undone."
@@ -70,7 +72,7 @@ export function EmergencyStop() {
         Stop all agents
       </button>
       {epoch !== null && (
-        <button className="btn" disabled={busy} onClick={() => void control(true)}>
+        <button className="btn emergency__resume" disabled={busy} onClick={() => void control(true)}>
           Resume dispatch
         </button>
       )}
@@ -330,6 +332,8 @@ export function Guardian({ repo, open = false }: { repo: string; open?: boolean 
       setReport(
         await invoke<GuardianReport>('guardian_control', { repoId: repo, action, capacity, epoch: report?.epoch ?? 0 }),
       );
+      // The page headline and sidebar chip poll separately; bring them up to date now.
+      refreshGuardian();
     } catch (e) {
       setError(describe(e));
     } finally {

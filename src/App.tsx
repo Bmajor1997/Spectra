@@ -152,6 +152,12 @@ export default function App() {
   // Clicking a file star opens its source; clicking a folder star explores it.
   const selected = useSpectra((s) => s.selected);
   const camera = useSpectra((s) => s.camera);
+  // Anything that points the camera at a star (search, breadcrumbs, agent file links, Back and
+  // Forward) shows Live Explorer, so the view never moves unseen under a page or Communication.
+  useEffect(() => {
+    if (camera?.kind !== 'focus' || !surfaces(st().prefs.operating).navigation) return;
+    if (useShell.getState().workspace !== 'explorer') useShell.getState().go('explorer');
+  }, [camera?.seq, camera?.kind, st]);
   useEffect(() => {
     if (!model || selected === null || camera?.kind !== 'focus') return;
     if (model.nodes[selected].kind === 'file' && camera.index === selected) openSource(selected);
@@ -163,12 +169,19 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       const s = st();
       if (!s.model) return;
+      const away = surfaces(s.prefs.operating).navigation && useShell.getState().workspace !== 'explorer';
+      // F8 works everywhere: it returns to Live Explorer with Problems open, then steps.
+      if (e.key === 'F8') {
+        e.preventDefault();
+        if (away) useShell.getState().go('explorer');
+        useDiagnostics.getState().setPanel(true);
+        return useDiagnostics.getState().step(e.shiftKey ? -1 : 1);
+      }
       // Scene keys only act on Live Explorer, never on a workspace drawn over it.
-      if (surfaces(s.prefs.operating).navigation && useShell.getState().workspace !== 'explorer') return;
+      if (away) return;
       const typing = (e.target as HTMLElement)?.closest('input, textarea, select, .monaco-editor');
       if (e.altKey && e.key === 'ArrowLeft') return e.preventDefault(), s.back();
       if (e.altKey && e.key === 'ArrowRight') return e.preventDefault(), s.forward();
-      if (e.key === 'F8') return e.preventDefault(), useDiagnostics.getState().step(e.shiftKey ? -1 : 1);
       if (typing) return;
       const m = s.model;
       const cur = s.selected ?? s.focus;
@@ -342,8 +355,10 @@ export default function App() {
           <button
             className={`btn btn--ghost problems-toggle${checking ? ' is-live' : ''}`}
             onClick={() => {
-              if (isPage(workspace)) useShell.getState().go('explorer');
-              setProblems(isPage(workspace) || !problemsOpen);
+              // Problems shows over Live Explorer only (pages and Communication cover it).
+              const away = workspace !== 'explorer';
+              if (away) useShell.getState().go('explorer');
+              setProblems(away || !problemsOpen);
             }}
             aria-expanded={problemsOpen}
             title="Problems and checks (F8 next problem)"
