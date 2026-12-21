@@ -162,6 +162,26 @@ pub fn parse_worktrees(raw: &str, current: &Path) -> Vec<Worktree> {
     v
 }
 
+/// The working tree's top folder and the repository's `info/exclude` file, which
+/// lives in the shared Git directory (also for a linked worktree, where `.git` is
+/// a file, and for a folder opened inside the repository). `None` outside Git.
+pub fn exclude_file(root: &Path) -> Option<(PathBuf, PathBuf)> {
+    let out = run(root, &["rev-parse", "--show-toplevel", "--git-common-dir"])?;
+    let text = String::from_utf8_lossy(&out);
+    let mut lines = text.lines();
+    let top = PathBuf::from(lines.next()?.trim());
+    // Relative to the folder git ran in.
+    let common = root.join(lines.next()?.trim());
+    // In the same form as `root` (canonical, `\\?\` on Windows), which must lie inside it.
+    let top = std::fs::canonicalize(&top).unwrap_or(top);
+    let top = if root.starts_with(&top) {
+        top
+    } else {
+        root.to_path_buf()
+    };
+    Some((top, common.join("info").join("exclude")))
+}
+
 /// Lightweight branch and HEAD check without walking the working tree.
 pub fn revision(root: &Path) -> (Option<String>, Option<String>) {
     (

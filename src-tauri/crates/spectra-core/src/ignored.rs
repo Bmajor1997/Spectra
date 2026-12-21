@@ -14,6 +14,8 @@ pub struct IgnoreCache {
     /// Whether the folder is in a git repository, where Git status can show
     /// paths that only `.ignore` rules leave out of the index.
     git: bool,
+    /// The working tree's top folder and its `info/exclude` file.
+    exclude: Option<(PathBuf, PathBuf)>,
     /// Per directory: its `.ignore` and `.gitignore` rules, kept apart because a
     /// `.ignore` rule at any level takes precedence over every `.gitignore` rule.
     dirs: HashMap<PathBuf, [Option<Gitignore>; 2]>,
@@ -22,10 +24,12 @@ pub struct IgnoreCache {
 
 impl IgnoreCache {
     pub fn new(root: &Path) -> Self {
+        let exclude = crate::git::exclude_file(root);
         Self {
             root: root.to_path_buf(),
             // Also a folder opened inside a repository, or a linked worktree.
-            git: root.ancestors().any(|d| d.join(".git").exists()),
+            git: exclude.is_some() || root.ancestors().any(|d| d.join(".git").exists()),
+            exclude,
             dirs: HashMap::new(),
             base: None,
         }
@@ -59,11 +63,14 @@ impl IgnoreCache {
     }
 
     fn base(&mut self) -> &[Gitignore] {
-        let root = self.root.clone();
+        let (top, exclude) = self
+            .exclude
+            .clone()
+            .unwrap_or_else(|| (self.root.clone(), self.root.join(".git/info/exclude")));
         self.base.get_or_insert_with(|| {
             let mut out = Vec::new();
-            let mut b = GitignoreBuilder::new(&root);
-            let exclude = root.join(".git/info/exclude");
+            // Its patterns are relative to the top of the working tree.
+            let mut b = GitignoreBuilder::new(&top);
             if exclude.is_file() && b.add(&exclude).is_none() {
                 if let Ok(g) = b.build() {
                     out.push(g);
@@ -180,6 +187,42 @@ mod tests {
             .collect();
         assert!(seen.contains(&"sub/keep.txt".to_string()));
         assert!(!seen.contains(&"sub/other.txt".to_string()));
+    }
+
+    #[test]
+    fn a_linked_worktree_uses_the_shared_exclude_file() {
+        let d = tempfile::tempdir().unwrap();
+        let base = d.path().canonicalize().unwrap();
+        let main = base.join("main");
+        fs::create_dir_all(main.join("sub")).unwrap();
+        let g = |dir: &Path, args: &[&str]| {
+            assert!(std::process::Command::new("git")
+                .arg("-C")
+                .arg(dir)
+                .args(["-c", "user.email=t@t", "-c", "user.name=t"])
+                .args(args)
+                .status()
+                .unwrap()
+                .success())
+        };
+        g(&main, &["init", "-q"]);
+        fs::write(main.join("sub/a.rs"), "").unwrap();
+        g(&main, &["add", "-A"]);
+        g(&main, &["commit", "-qm", "i"]);
+        g(&main, &["worktree", "add", "-q", "../wt"]);
+        fs::write(
+            main.join(".git/info/exclude"),
+            "secret.txt\n/sub/top-only.txt\n",
+        )
+        .unwrap();
+        let mut wt = IgnoreCache::new(&base.join("wt"));
+        assert!(wt.ignored("secret.txt"));
+        assert!(!wt.git_visible("secret.txt"));
+        assert!(wt.git_visible("other.txt"));
+        // Opened at a folder inside the repository: patterns stay relative to its top.
+        let mut sub = IgnoreCache::new(&main.join("sub"));
+        assert!(sub.ignored("top-only.txt"));
+        assert!(!sub.git_visible("top-only.txt"));
     }
 
     #[test]

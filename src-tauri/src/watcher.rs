@@ -152,6 +152,17 @@ fn classify_external(dirs: &[PathBuf], path: &Path) -> Option<Change> {
     git_change(&rest)
 }
 
+/// Whether a change to `path` touches a tracked file the index leaves out: the
+/// file itself or, when a folder was moved or removed (one event for the whole
+/// folder), any such file inside it.
+fn holds_tracked(tracked: &std::collections::HashSet<String>, path: &str, moved: bool) -> bool {
+    tracked.contains(path)
+        || (moved && {
+            let dir = format!("{path}/");
+            tracked.iter().any(|t| t.starts_with(&dir))
+        })
+}
+
 fn report(app: &AppHandle, repo: &RepoId, paths: &mut BTreeSet<String>, git: &mut bool) {
     if paths.is_empty() && !*git {
         return;
@@ -225,18 +236,26 @@ fn run(
                                 paths.insert(p);
                             } else if !ignores.ignored(&p)
                                 || ignores.git_visible(&p)
-                                || tracked_hidden
-                                    .get_or_insert_with(|| spectra_core::git::tracked_hidden(&root))
-                                    .contains(&p)
+                                || holds_tracked(
+                                    tracked_hidden.get_or_insert_with(|| {
+                                        spectra_core::git::tracked_hidden(&root)
+                                    }),
+                                    &p,
+                                    moved,
+                                )
                             {
                                 paths.insert(p);
                             }
                         }
                         Some(Change::Excluded(p)) => {
                             if ignores.git_visible(&p)
-                                || tracked_hidden
-                                    .get_or_insert_with(|| spectra_core::git::tracked_hidden(&root))
-                                    .contains(&p)
+                                || holds_tracked(
+                                    tracked_hidden.get_or_insert_with(|| {
+                                        spectra_core::git::tracked_hidden(&root)
+                                    }),
+                                    &p,
+                                    moved,
+                                )
                             {
                                 paths.insert(p);
                             }
@@ -368,6 +387,12 @@ mod tests {
             Some(Change::Git)
         );
         assert_eq!(classify_external(&dirs, Path::new("/y/HEAD")), None);
+        // A moved or removed folder counts when it holds a tracked hidden file.
+        let tracked: std::collections::HashSet<String> = ["vendor/pkg/a.txt".to_string()].into();
+        assert!(holds_tracked(&tracked, "vendor/pkg/a.txt", false));
+        assert!(holds_tracked(&tracked, "vendor/pkg", true));
+        assert!(!holds_tracked(&tracked, "vendor/pkg", false));
+        assert!(!holds_tracked(&tracked, "vendor/pk", true));
         let verbatim = Path::new(r"\\?\C:\repo");
         assert_eq!(plain(verbatim), Some(PathBuf::from(r"C:\repo")));
         assert_eq!(plain(root), None);
