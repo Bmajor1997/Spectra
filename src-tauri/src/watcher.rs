@@ -377,16 +377,32 @@ mod tests {
             Some(Change::Excluded("build/out.js".into()))
         );
         // External Git directories match with or without the verbatim prefix.
-        let dirs = [PathBuf::from(r"\\?\/x/.git/worktrees/wt")];
+        let (dir, plain_head, verbatim_index, other) = if cfg!(windows) {
+            (
+                r"\\?\C:\x\.git\worktrees\wt",
+                r"C:\x\.git\worktrees\wt\HEAD",
+                r"\\?\C:\x\.git\worktrees\wt\index",
+                r"C:\y\HEAD",
+            )
+        } else {
+            // `plain` only strips the prefix text, so it can be tested with Unix paths.
+            (
+                r"\\?\/x/.git/worktrees/wt",
+                "/x/.git/worktrees/wt/HEAD",
+                r"\\?\/x/.git/worktrees/wt/index",
+                "/y/HEAD",
+            )
+        };
+        let dirs = [PathBuf::from(dir)];
         assert_eq!(
-            classify_external(&dirs, Path::new("/x/.git/worktrees/wt/HEAD")),
+            classify_external(&dirs, Path::new(plain_head)),
             Some(Change::Git)
         );
         assert_eq!(
-            classify_external(&dirs, Path::new(r"\\?\/x/.git/worktrees/wt/index")),
+            classify_external(&dirs, Path::new(verbatim_index)),
             Some(Change::Git)
         );
-        assert_eq!(classify_external(&dirs, Path::new("/y/HEAD")), None);
+        assert_eq!(classify_external(&dirs, Path::new(other)), None);
         // A moved or removed folder counts when it holds a tracked hidden file.
         let tracked: std::collections::HashSet<String> = ["vendor/pkg/a.txt".to_string()].into();
         assert!(holds_tracked(&tracked, "vendor/pkg/a.txt", false));
