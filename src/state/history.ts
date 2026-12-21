@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { beforeClose } from './closing';
 import { bridge, type HistoryRecord } from '../bridge';
 import type { Conversation, Entry } from '../agents/conversation';
 
@@ -221,25 +222,37 @@ export function connectHistory(subscribe: (listener: () => void) => () => void, 
   let timer: ReturnType<typeof setTimeout> | null = null;
   const flush = () => {
     timer = null;
+    const saves: Promise<unknown>[] = [];
     for (const [key, c] of conversations()) {
       const last = c.entries.at(-1)?.id ?? 0;
       if (!last || written.get(key) === last) continue;
       // Marked written only once the save succeeded; otherwise the next change retries it.
-      void useHistory
-        .getState()
-        .save(key, c)
-        .then((ok) => ok && written.set(key, last));
+      saves.push(
+        useHistory
+          .getState()
+          .save(key, c)
+          .then((ok) => ok && written.set(key, last)),
+      );
     }
+    return Promise.allSettled(saves);
   };
   const schedule = () => {
     if (!timer) timer = setTimeout(flush, 1000);
   };
   const stop = subscribe(schedule);
   retryHeld.add(schedule);
+  // Closing the window does not unmount the page, so lines still waiting for
+  // the timer are saved (and saves in flight finished) before it closes.
+  const unclose = beforeClose(async () => {
+    if (timer) clearTimeout(timer);
+    await flush();
+    await Promise.allSettled([...inflight]);
+  });
   return () => {
     stop();
+    unclose();
     retryHeld.delete(schedule);
     if (timer) clearTimeout(timer);
-    flush();
+    void flush();
   };
 }
