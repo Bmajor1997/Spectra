@@ -47,11 +47,12 @@ This work ran in a **remote Linux cloud container**, not on the owner's Windows 
 | F | Source Control (stage, commit, branch, worktree, GitHub status) | Partial | [INTEROP.md](INTEROP.md); no hunk staging, worktree removal or remote writes |
 | F | Diagnostics (checks, problem matchers, agent failures) | Verified | FEATURE_STATUS.md |
 | F | LSP, debugger | Missing | — |
-| G | Replay and timeline | Missing | Needs a persisted event journal; shown as "soon" |
+| G | Replay and timeline | Superseded | See the §29 and §30 rows below |
 | G | Notifications centre | Missing | Shown as "soon" |
 | G | Command palette | Missing | — |
 | G | Onboarding | Partial | Welcome screen only |
-| G | Unified activity timeline (§29) | Verified (unit, desktop on Linux) | [TIMELINE.md](TIMELINE.md). Persistent per repository; observed, reported and verified entries; search and filters. Replay is not yet built on it; saves, HEAD changes and deletion not exercised on the desktop |
+| G | Replay workspace (§30) | Verified (unit, desktop on Linux) | [REPLAY.md](REPLAY.md). Playback over the timeline with seek, speed, significant-event jumps, agent filter, file, run, check, incident and assignment inspection, marks in space and Return to Live. Past contents and positions are not reconstructed; gaps and gone files not exercised on the desktop |
+| G | Unified activity timeline (§29) | Verified (unit, desktop on Linux) | [TIMELINE.md](TIMELINE.md). Persistent per repository; observed, reported and verified entries; search and filters. saves, HEAD changes and deletion not exercised on the desktop |
 | G | Agent connection center (§32) | Verified (unit, desktop on Linux) | [INTEGRATIONS.md](INTEGRATIONS.md#agent-connections). Installation, version from the install layout, runtime, active runs, execution profile and isolation per CLI, with guidance for what is missing. Sign-in is not checked (credentials are not read); version is "not determined" for installs without a readable layout; Windows and macOS not run |
 | H | Entitlements, billing | Missing | Must not be activated without approval |
 | H | Teams / Enterprise | Missing | Roadmap only |

@@ -23,6 +23,7 @@ import { TopBar } from './ui/TopBar';
 import { Emblem } from './ui/Emblem';
 import { Sidebar } from './ui/Sidebar';
 import { TimelinePage } from './ui/Timeline';
+import { ReplayDock } from './ui/ReplayWorkspace';
 import { ConnectionsPage, GuardianPage, MissionPage, Overview, PlannedPage, SourceControlPage } from './ui/Workspaces';
 import { PLANNED, isPage, useShell, type Workspace } from './state/shell';
 import { Notifications } from './ui/Notifications';
@@ -202,7 +203,7 @@ export default function App() {
   // Communication.
   // In Ambient and Compact the Git page covers the scene, so a camera move dismisses it.
   useEffect(() => {
-    if (!camera) return;
+    if (!camera || (camera.kind === 'focus' && camera.quiet)) return;
     if (!surfaces(st().prefs.operating).navigation) {
       setGitOverPage(false);
       return;
@@ -210,7 +211,7 @@ export default function App() {
     if (useShell.getState().workspace !== 'explorer') useShell.getState().go('explorer');
   }, [camera, st]);
   useEffect(() => {
-    if (!model || selected === null || camera?.kind !== 'focus') return;
+    if (!model || selected === null || camera?.kind !== 'focus' || camera.quiet) return;
     if (model.nodes[selected].kind === 'file' && camera.index === selected) openSource(selected);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [camera?.seq]);
@@ -295,7 +296,7 @@ export default function App() {
     workspaceWidth,
     {
       ...panels,
-      inspectorCollapsed: panels.inspectorCollapsed || !surf.inspector || communication,
+      inspectorCollapsed: panels.inspectorCollapsed || !surf.inspector || communication || workspace === 'replay',
       sourceWidth: panels.sourceWidth * sourceColumns(sourcePanels),
     },
     sourcePanels > 0 && surf.source && !communication,
@@ -365,6 +366,11 @@ export default function App() {
                 <Problems />
               </ErrorBoundary>
               {surf.ticker && <Ticker />}
+              {workspace === 'replay' && (
+                <ErrorBoundary region="replay" resetKey={repoId}>
+                  <ReplayDock />
+                </ErrorBoundary>
+              )}
             </div>
             {sourcePanels > 0 && (
               <>

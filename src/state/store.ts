@@ -59,7 +59,8 @@ function loadPrefs(): Preferences {
   }
 }
 
-type CameraRequest = { kind: 'focus'; index: number; seq: number } | { kind: 'overview'; seq: number };
+/** `quiet`: move the camera only, without switching to Live Explorer or opening the file (Replay's follow). */
+type CameraRequest = { kind: 'focus'; index: number; seq: number; quiet?: boolean } | { kind: 'overview'; seq: number };
 
 interface SpectraState {
   repoId: string | null;
@@ -95,7 +96,7 @@ interface SpectraState {
    */
   openRepository(open: Promise<OpenedRepository | null>, refresh?: boolean): Promise<void>;
   /** Focus a folder (semantic zoom) or the folder containing a file. */
-  focusNode(index: number, opts?: { record?: boolean }): void;
+  focusNode(index: number, opts?: { record?: boolean; quiet?: boolean }): void;
   select(index: number | null): void;
   hover(index: number | null): void;
   back(): void;
@@ -257,7 +258,7 @@ export const useSpectra = create<SpectraState>((set, get) => ({
     set((s) => ({
       focus: folder,
       selected: index,
-      camera: { kind: 'focus', index, seq: ++seq },
+      camera: { kind: 'focus', index, seq: ++seq, quiet: opts?.quiet },
       historyVersion: s.historyVersion + 1,
     }));
   },

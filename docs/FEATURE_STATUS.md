@@ -61,7 +61,8 @@ this environment.
 | Operating modes | Compact window + user-controlled always-on-top (native, no new webview permission) | ✅ | U (geometry), D (resize/restore) |
 | Accessibility | Reduced motion, glow/size controls, high contrast, accessible navigator, ARIA | ✅ | manual; automated a11y audit pending |
 | Filesystem | Watcher, Genesis | ⬜ | — |
-| Notifications, replay, GitHub | — | ⬜ | — |
+| Replay | Replay workspace over the activity timeline ([REPLAY.md](REPLAY.md)) | ✅ | U (`playback.test.ts`), D (Linux desktop) |
+| Notifications, GitHub | — | ⬜ | — |
 | Teams | See README roadmap | ⬜ | out of scope for this milestone |
 | Performance | FPS meter, index/layout timings, scale benchmark | ✅ | E, benchmark (software GL only) |
 

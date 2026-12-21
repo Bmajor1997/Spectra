@@ -9,6 +9,7 @@ import { CameraRig } from './CameraRig';
 import { GuardianSphere } from './GuardianSphere';
 import { Comets } from './Comets';
 import { LabelOverlay, LabelProjector } from './Labels';
+import { ReplayMarks } from './ReplayMarks';
 import { SpatialScene } from './SpatialScene';
 
 /** Very faint, distant dust: gives the obsidian volume a sense of depth. */
@@ -66,6 +67,7 @@ export function Viewport({ model, onFps }: { model: SceneModel; onFps: (fps: num
       <SpatialScene model={model} />
       <Comets model={model} />
       <GuardianSphere model={model} />
+      <ReplayMarks model={model} />
       <LabelProjector model={model} />
       <CameraRig model={model} />
       <FrameMeter onSample={onFps} />

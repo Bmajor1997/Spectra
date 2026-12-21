@@ -757,3 +757,27 @@ button.source__path { background: transparent; color: inherit; border: none; cur
 .tl-source--verified { border-color: var(--verified); color: var(--verified); }
 .tl-link { background: none; border: 0; padding: 0; color: var(--champagne); cursor: pointer; text-align: left; font-size: 12px; }
 .tl-link:hover { text-decoration: underline; }
+
+/* Replay workspace: a dock over the live 3D view */
+.rp-dock { position: absolute; top: 12px; right: 12px; bottom: 12px; width: min(440px, 46%); overflow: auto; z-index: 6;
+  background: color-mix(in srgb, var(--surface) 94%, transparent); border: 1px solid var(--line-2); border-radius: 10px; padding: var(--sp-3);
+  display: flex; flex-direction: column; gap: var(--sp-2); font-size: 12px; }
+.rp-head { display: flex; align-items: center; justify-content: space-between; }
+.rp-title { margin: 0; font-size: 13px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-2); }
+.rp-note { margin: 0; color: var(--text-3); line-height: 1.45; }
+.rp-transport { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.rp-seek { width: 100%; accent-color: var(--brand); }
+.rp-pos { margin: 0; display: flex; justify-content: space-between; color: var(--text-2); }
+.rp-follow { display: inline-flex; gap: 4px; align-items: center; color: var(--text-3); }
+.rp-current { border: 1px solid var(--line-2); border-radius: 8px; padding: 8px 10px; }
+.rp-current--key { border-color: var(--warning); }
+.rp-current__line { margin: 0 0 4px; }
+.rp-current__text { margin: 0; color: var(--text-2); overflow-wrap: anywhere; }
+.rp-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line-2); flex-wrap: wrap; }
+.rp-tab { background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px 8px; color: var(--text-2); cursor: pointer; font: inherit; }
+.rp-tab--on { border-bottom-color: var(--brand); color: var(--text); }
+.rp-panel { min-height: 0; }
+.rp-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.rp-list li { overflow-wrap: anywhere; }
+.rp-talk { margin: 4px 0 0; padding-left: 16px; display: grid; gap: 4px; }
+.rp-on { text-decoration: underline; }

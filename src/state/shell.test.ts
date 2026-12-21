@@ -10,8 +10,8 @@ describe('shell navigation', () => {
     expect(parseShell(null)).toEqual({ workspace: 'explorer', collapsed: false });
   });
 
-  it('draws pages over Live Explorer; Communication reuses its stage', () => {
-    expect(WORKSPACES.filter((w) => !isPage(w))).toEqual(['explorer', 'communication']);
+  it('draws pages over Live Explorer; Communication and Replay reuse its stage', () => {
+    expect(WORKSPACES.filter((w) => !isPage(w))).toEqual(['explorer', 'communication', 'replay']);
     // Planned workspaces are never presented as working ones.
     expect([...PLANNED].every((w) => isPage(w))).toBe(true);
   });

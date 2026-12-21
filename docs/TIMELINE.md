@@ -60,9 +60,7 @@ that file in Live Explorer when it still exists.
 
 ## Relation to Replay
 
-Replay (PR #24) steps through one conversation's saved console lines. This
-timeline is the cross-source record §29 asks Replay to be built on; moving
-Replay onto it is part of §30 and is not done here.
+The [Replay workspace](REPLAY.md) is built on this timeline.
 
 ## Verification
 
