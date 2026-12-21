@@ -194,6 +194,11 @@ pub struct Assignment {
     pub completed_ms: Option<u64>,
     pub runs: Vec<RunRecord>,
     pub history: Vec<Change>,
+    /// Every session that ever started a work run here, kept even after its
+    /// run records are dropped or it stops being a participant: none of them
+    /// can verify this work.
+    #[serde(default)]
+    pub workers: Vec<Participant>,
 }
 
 /// What the developer proposes when creating or editing.
@@ -288,6 +293,30 @@ impl Assignment {
     fn running(&self) -> bool {
         self.runs.iter().any(|r| r.outcome.is_none())
     }
+    /// Did this session do any of the work: a participant now, or one that
+    /// ever ran a work run here.
+    pub fn did_work(&self, who: &Participant) -> bool {
+        self.participants.contains(who)
+            || self.workers.contains(who)
+            || self
+                .runs
+                .iter()
+                .any(|r| r.role == Role::Work && r.who == *who)
+    }
+    /// What a run is authorized under: objective, scope, sessions, communication,
+    /// dependencies and status. A run approved under one set of terms is refused
+    /// if they changed while Guardian's window was open.
+    pub fn terms(&self) -> String {
+        serde_json::json!([
+            self.objective,
+            self.scope,
+            self.participants,
+            self.level,
+            self.status,
+            self.depends_on
+        ])
+        .to_string()
+    }
     /// The verification that justifies "verified": a successful run in the
     /// verify role, by a session that is not a participant, after completion.
     pub fn independent_verification(&self) -> Option<&RunRecord> {
@@ -296,7 +325,7 @@ impl Assignment {
             r.role == Role::Verify
                 && r.outcome == Some(Outcome::Succeeded)
                 && r.started_ms >= done
-                && !self.participants.contains(&r.who)
+                && !self.did_work(&r.who)
         })
     }
     fn note(&mut self, now: u64, what: String) {
@@ -309,8 +338,16 @@ impl Assignment {
 }
 
 /// Does `new` let agents do more than `old`? Such edits need Guardian's approval.
-pub fn widens(old: &Assignment, new: &Draft) -> Vec<&'static str> {
+pub fn widens(old: &Assignment, new: &Draft, all: &[Assignment]) -> Vec<&'static str> {
     let mut why = vec![];
+    // Dropping a dependency that is not done yet unblocks work.
+    if old
+        .blocked_by(all)
+        .iter()
+        .any(|b| !new.depends_on.contains(&b.id))
+    {
+        why.push("removes an unfinished dependency");
+    }
     if new
         .participants
         .iter()
@@ -334,7 +371,7 @@ pub fn widens(old: &Assignment, new: &Draft) -> Vec<&'static str> {
     why
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Board {
     pub next_id: u64,
@@ -480,6 +517,7 @@ impl Board {
             completed_ms: None,
             runs: vec![],
             history: vec![],
+            workers: vec![],
         };
         a.note(now, "Created by you".into());
         self.items.push(a);
@@ -520,6 +558,14 @@ impl Board {
         }
         if what.is_empty() {
             return Ok(());
+        }
+        // Completed work changed in what it was meant to do: a verification
+        // run before this edit no longer counts.
+        let reviewed_terms = what
+            .iter()
+            .any(|w| matches!(*w, "objective" | "participants" | "scope"));
+        if a.status == Status::Completed && reviewed_terms {
+            a.completed_ms = Some(now);
         }
         a.title = d.title;
         a.objective = d.objective;
@@ -605,7 +651,7 @@ impl Board {
                 if a.status != Status::Completed {
                     return Err("Only completed work can be verified".into());
                 }
-                if a.participants.contains(who) {
+                if a.did_work(who) {
                     return Err(
                         "Independent verification needs a session that did not do the work".into(),
                     );
@@ -631,8 +677,21 @@ impl Board {
         now: u64,
     ) -> Result<(), String> {
         let a = self.get_mut(id)?;
-        if a.runs.len() == MAX_RUNS {
-            a.runs.remove(0);
+        if a.runs.len() >= MAX_RUNS {
+            // Make room by dropping the oldest finished run, never one still in
+            // progress or the verification that justifies the status.
+            let keep = a.independent_verification().map(|v| (v.run, v.launch));
+            let Some(i) = a
+                .runs
+                .iter()
+                .position(|r| r.outcome.is_some() && Some((r.run, r.launch)) != keep)
+            else {
+                return Err("Too many runs in progress under this assignment".into());
+            };
+            a.runs.remove(i);
+        }
+        if role == Role::Work && !a.workers.contains(&who) {
+            a.workers.push(who.clone());
         }
         let what = format!(
             "{} started {} run #{run}",
@@ -729,10 +788,14 @@ fn join(ids: &[u64]) -> String {
 }
 
 /// Every repository's board, saved as one file in Spectra's local data.
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Store {
     pub version: u32,
     pub boards: BTreeMap<String, Board>,
+    /// Set when the file exists but could not be read: saving is refused so
+    /// it is never overwritten, and the caller loads again later.
+    #[serde(skip)]
+    pub unreadable: Option<String>,
 }
 
 pub const FILE: &str = "assignments-v1.json";
@@ -753,14 +816,18 @@ impl Store {
                     None,
                 )
             }
+            // Not text: damaged like an unparsable file, so moved aside below.
+            Err(e) if e.kind() == std::io::ErrorKind::InvalidData => String::new(),
             Err(_) => {
+                let why = "The assignment file could not be read; Spectra will not change assignments until it can be".to_string();
                 return (
                     Store {
                         version: 1,
+                        unreadable: Some(why.clone()),
                         ..Default::default()
                     },
-                    Some("The assignment file could not be read".into()),
-                )
+                    Some(why),
+                );
             }
         };
         match serde_json::from_str::<Store>(&text) {
@@ -789,6 +856,9 @@ impl Store {
 
     /// Write atomically: a temporary file, then rename.
     pub fn save(&self, dir: &Path) -> Result<(), String> {
+        if let Some(why) = &self.unreadable {
+            return Err(why.clone());
+        }
         fs::create_dir_all(dir).map_err(|_| "Cannot create the data directory")?;
         let text = serde_json::to_string_pretty(self).map_err(|_| "Cannot encode assignments")?;
         let tmp = dir.join(format!("{FILE}.tmp"));
@@ -955,25 +1025,25 @@ mod tests {
         let a = b.get(id).unwrap().clone();
         let mut d = draft("renamed");
         d.priority = Priority::Urgent;
-        assert!(widens(&a, &d).is_empty(), "title and priority only");
+        assert!(widens(&a, &d, &[]).is_empty(), "title and priority only");
         d.scope = vec!["src/parser/lex".into()];
-        assert!(widens(&a, &d).is_empty(), "narrower scope");
+        assert!(widens(&a, &d, &[]).is_empty(), "narrower scope");
         d.participants = vec![];
-        assert!(widens(&a, &d).is_empty(), "fewer participants");
+        assert!(widens(&a, &d, &[]).is_empty(), "fewer participants");
         d = draft("x");
         d.scope = vec!["src".into()];
-        assert_eq!(widens(&a, &d), vec!["widens the scope"]);
+        assert_eq!(widens(&a, &d, &[]), vec!["widens the scope"]);
         d = draft("x");
         d.participants.push(p("claude-code", 2));
         d.level = Level::Collaborative;
         assert_eq!(
-            widens(&a, &d),
+            widens(&a, &d, &[]),
             vec!["adds participants", "raises the autonomy level"]
         );
         d = draft("x");
         d.level = Level::Controlled;
         assert!(
-            widens(&a, &d).is_empty(),
+            widens(&a, &d, &[]).is_empty(),
             "Controlled is narrower than Supervised"
         );
     }
@@ -1037,5 +1107,147 @@ mod tests {
             .path()
             .join("assignments-v1.unreadable-11.json")
             .exists());
+        // Not text: moved aside the same way.
+        fs::write(dir.path().join(FILE), [0xff, 0xfe, 0x00]).unwrap();
+        let (_, warning) = Store::load(dir.path(), 12);
+        assert!(warning.unwrap().contains("moved"));
+        assert!(dir
+            .path()
+            .join("assignments-v1.unreadable-12.json")
+            .exists());
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_never_saved_over() {
+        let dir = tempfile::tempdir().unwrap();
+        // A directory where the file should be stands in for a file that exists
+        // but cannot be read (permissions, a lock held by another program).
+        fs::create_dir(dir.path().join(FILE)).unwrap();
+        let (mut s, warning) = Store::load(dir.path(), 1);
+        assert!(warning.is_some());
+        s.board("r1").create(draft("x"), 1).unwrap();
+        assert!(s.save(dir.path()).is_err());
+        assert!(dir.path().join(FILE).is_dir(), "left as it was");
+    }
+
+    #[test]
+    fn a_former_participant_who_did_work_cannot_verify() {
+        let mut b = Board::default();
+        let id = b.create(draft("x"), 1).unwrap();
+        b.act(id, Action::Start, 2).unwrap();
+        b.started(id, 1, 1, p("codex", 1), Role::Work, 3).unwrap();
+        b.ended(1, 1, Outcome::Succeeded, 4);
+        b.act(id, Action::Complete, 5).unwrap();
+        // Removing the worker is a narrowing edit, allowed on completed work.
+        let mut d = draft("x");
+        d.participants = vec![p("codex", 2)];
+        b.edit(id, d, 6).unwrap();
+        assert!(b.admits(id, &p("codex", 1), Role::Verify).is_err());
+        // Even with its run records gone, it is remembered as a worker.
+        b.items[0].runs.clear();
+        assert!(b.admits(id, &p("codex", 1), Role::Verify).is_err());
+        b.items[0].runs.push(RunRecord {
+            run: 9,
+            launch: 1,
+            who: p("codex", 1),
+            role: Role::Verify,
+            started_ms: 7,
+            ended_ms: Some(8),
+            outcome: Some(Outcome::Succeeded),
+            outside_scope: vec![],
+        });
+        assert!(b.act(id, Action::Verify, 9).is_err());
+    }
+
+    #[test]
+    fn changing_completed_work_needs_a_new_verification() {
+        let mut b = Board::default();
+        let id = b.create(draft("x"), 1).unwrap();
+        b.act(id, Action::Start, 2).unwrap();
+        b.act(id, Action::Complete, 3).unwrap();
+        b.started(id, 1, 1, p("claude-code", 1), Role::Verify, 4)
+            .unwrap();
+        b.ended(1, 1, Outcome::Succeeded, 5);
+        let mut d = draft("x");
+        d.objective = "Something else".into();
+        b.edit(id, d, 6).unwrap();
+        assert!(
+            b.act(id, Action::Verify, 7).is_err(),
+            "verified the old objective"
+        );
+        // A title-only edit keeps the verification.
+        let mut b2 = Board::default();
+        let id2 = b2.create(draft("x"), 1).unwrap();
+        b2.act(id2, Action::Start, 2).unwrap();
+        b2.act(id2, Action::Complete, 3).unwrap();
+        b2.started(id2, 1, 1, p("claude-code", 1), Role::Verify, 4)
+            .unwrap();
+        b2.ended(1, 1, Outcome::Succeeded, 5);
+        b2.edit(id2, draft("y"), 6).unwrap();
+        b2.act(id2, Action::Verify, 7).unwrap();
+    }
+
+    #[test]
+    fn full_run_history_never_drops_a_running_run_or_the_verification() {
+        let mut b = Board::default();
+        let id = b.create(draft("x"), 1).unwrap();
+        b.act(id, Action::Start, 2).unwrap();
+        b.act(id, Action::Complete, 3).unwrap();
+        // The accepted verification is the oldest record.
+        b.started(id, 1, 1, p("claude-code", 1), Role::Verify, 4)
+            .unwrap();
+        b.ended(1, 1, Outcome::Succeeded, 5);
+        for run in 2..=MAX_RUNS as u64 {
+            b.started(id, run, 1, p("claude-code", 2), Role::Verify, 6)
+                .unwrap();
+            b.ended(run, 1, Outcome::Failed, 7);
+        }
+        // The next run drops the oldest finished run that is not the verification.
+        b.started(id, 500, 1, p("claude-code", 2), Role::Verify, 8)
+            .unwrap();
+        let a = b.get(id).unwrap();
+        assert_eq!(a.runs.len(), MAX_RUNS);
+        assert!(a.runs.iter().any(|r| r.run == 1));
+        assert!(!a.runs.iter().any(|r| r.run == 2));
+        // With every record in progress (except the verification), nothing is dropped.
+        for r in b.items[0].runs.iter_mut().filter(|r| r.run != 1) {
+            r.outcome = None;
+        }
+        assert!(b
+            .started(id, 501, 1, p("claude-code", 3), Role::Verify, 9)
+            .is_err());
+    }
+
+    #[test]
+    fn removing_an_unfinished_dependency_widens() {
+        let mut b = Board::default();
+        let first = b.create(draft("first"), 1).unwrap();
+        let mut d = draft("second");
+        d.depends_on = vec![first];
+        let second = b.create(d, 2).unwrap();
+        let old = b.get(second).unwrap().clone();
+        assert_eq!(
+            widens(&old, &draft("second"), &b.items),
+            vec!["removes an unfinished dependency"]
+        );
+        b.act(first, Action::Start, 3).unwrap();
+        b.act(first, Action::Complete, 4).unwrap();
+        assert!(
+            widens(&old, &draft("second"), &b.items).is_empty(),
+            "already done"
+        );
+    }
+
+    #[test]
+    fn terms_change_with_what_a_run_is_authorized_under() {
+        let mut b = Board::default();
+        let id = b.create(draft("x"), 1).unwrap();
+        let before = b.get(id).unwrap().terms();
+        b.edit(id, draft("renamed"), 2).unwrap();
+        assert_eq!(b.get(id).unwrap().terms(), before, "title is not a term");
+        let mut d = draft("renamed");
+        d.scope = vec!["src/parser/lex.rs".into()];
+        b.edit(id, d, 3).unwrap();
+        assert_ne!(b.get(id).unwrap().terms(), before);
     }
 }

@@ -14,10 +14,10 @@ computer and applies it natively. The web page proposes changes; the native side
 | Part | Behaviour | Enforced by |
 |---|---|---|
 | Create | You fill in title, objective, sessions (`CX-01`, `CL-02`), paths in scope, autonomy level, dependencies and priority. Guardian's window confirms it before it is saved | Native validation and `guardian::confirm` |
-| Edit | Title, priority, fewer sessions, a narrower scope or a lower autonomy level apply directly. Adding sessions, widening the scope, raising the autonomy level or changing the objective is confirmed in Guardian's window. An edit is refused while a run is in progress or if the assignment changed while the window was open | `assignments::widens`, `assignment_update` |
+| Edit | Title, priority, fewer sessions, a narrower scope or a lower autonomy level apply directly. Adding sessions, widening the scope, removing a dependency that is not done yet, raising the autonomy level or changing the objective is confirmed in Guardian's window. An edit is refused while a run is in progress or if the assignment changed while the window was open | `assignments::widens`, `assignment_update` |
 | Columns | Planned, Active, Blocked, Completed, Verified, plus Paused and Cancelled when used. Blocked means a dependency is not Completed or Verified. Dependencies must exist and cannot form a cycle | `Assignment::column`, `Board::check` |
-| Work runs | **Start work…** starts a run for a participant. Spectra builds the prompt from the assignment (objective, scope, autonomy level, your instructions) and Guardian shows the whole prompt before anything is sent. Only participants of an Active, unblocked assignment can start a work run, one at a time per session | `Board::admits`, `crate::launch` |
-| Verification | Marking work completed is your decision. **Request verification…** starts a read-only run (see Observer below) by a session that is **not** a participant. **Accept verification** appears only after such a run started after completion and its CLI exited successfully, and Guardian's window confirms it. A participant's report of success never counts. Reopening clears completion, so an earlier verification no longer counts | `Assignment::independent_verification`, `Action::Verify` |
+| Work runs | **Start work…** starts a run for a participant. Spectra builds the prompt from the assignment (objective, scope, autonomy level, your instructions) and Guardian shows the whole prompt before anything is sent; if the assignment's objective, scope, sessions, autonomy level, dependencies or status change while that window is open, the run is refused. Only participants of an Active, unblocked assignment can start a work run, one at a time per session | `Board::admits`, `crate::launch` |
+| Verification | Marking work completed is your decision. **Request verification…** starts a read-only run (see Observer below) by a session that did none of the work: not a participant, and never the author of a work run here (removing a participant does not make it eligible). **Accept verification** appears only after such a run started after completion and its CLI exited successfully, and Guardian's window confirms it. A participant's report of success never counts. Reopening clears completion, and changing the objective, scope or sessions of completed work moves its completion time, so an earlier verification no longer counts. A full run history (100 records) drops the oldest finished run, never one in progress or the accepted verification | `Assignment::independent_verification`, `Action::Verify` |
 | Communication | Set by the autonomy level (below). Handoffs, where allowed, are approved one at a time in Guardian's window; a handoff to a session that is not a participant says so in that window. An agent conversation (Relay "Let them talk…") from an assignment's run needs the Collaborative level, an Active assignment and a participant on the other side; each turn is checked again, and the conversation stops if the assignment is paused, cancelled or lowered | `assignments::handoff_allowed`, `assignments::talk_allowed` |
 | Scope | Files a run reports changing outside the scope (or outside the repository) are recorded on the run, shown on the card and journaled as **"Out of scope (observed)"**, with a notice. This is monitoring, not prevention: a monitored agent CLI is not contained, so Spectra cannot stop it writing elsewhere. Offline runs report paths in their container copy, which are mapped back to the repository | `Board::touched`, `agents.rs` reader |
 | Runs | Each run's session, role, start time and result. "CLI finished successfully" means the process exited 0, not that the work is right. A run that was still going when Spectra closed shows "Unknown: Spectra closed during the run". **Transcript** opens the session's conversation for runs from this launch | `Board::started` / `ended` |
@@ -62,10 +62,15 @@ lets an agent start a run on its own.
 ## Storage
 
 `assignments-v1.json` in Spectra's local data directory, written atomically
-(temporary file, then rename). An unreadable file is moved aside as
-`assignments-v1.unreadable-<time>.json`, never overwritten, and the move is
-journaled. Run numbers restart with each launch, so each run record keeps the
-launch it belongs to.
+(temporary file, then rename). A damaged file (not JSON, or not text) is moved
+aside as `assignments-v1.unreadable-<time>.json`, never overwritten, and the
+move is journaled. A file that exists but cannot be read at all (permissions, a
+lock held by another program) is left in place: until a later load succeeds,
+changes are refused and no run under an assignment can start. An edit or
+status change that cannot be saved is undone. A run's end or an out-of-scope
+file that cannot be saved stays on the board and the failure is journaled.
+Run numbers restart with each launch, so each run record keeps the launch it
+belongs to.
 
 ## Journal events
 
@@ -73,7 +78,7 @@ launch it belongs to.
 `assignment-denied`, `assignment-state`, `assignment-verified`,
 `assignment-run-refused`, `assignment-relay-refused`,
 `assignment-out-of-scope` (notice in Live Activity), `read-only-write` (High,
-notice), `assignments-unreadable`.
+notice), `assignments-unreadable`, `assignments-save-failed`.
 
 ## Limits
 

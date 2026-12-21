@@ -407,7 +407,9 @@ pub(crate) fn launch(
         };
         match task {
             None => start(),
-            Some(t) => assignments::linked_start(&app, &key, t.id, this, t.role, start),
+            Some(t) => {
+                assignments::linked_start(&app, &key, t.id, this, t.role, Some(&t.terms), start)
+            }
         }
     }
 }
@@ -804,6 +806,16 @@ async fn source_file_version(
     .map_err(|_| CommandError::Internal)?
 }
 
+/// Which window may call which Spectra command. The main window may call
+/// any; Guardian's authorization windows only the two commands that read and
+/// answer their own request. Every other window, and any command added later,
+/// is refused by default. (Plugin commands are governed by the capability files.)
+fn window_may_call(window: &str, command: &str) -> bool {
+    window == "main"
+        || (window.starts_with(authorization::PREFIX)
+            && matches!(command, "guardian_request" | "guardian_decide"))
+}
+
 pub fn run() {
     let initial = std::env::args_os()
         .nth(1)
@@ -818,58 +830,69 @@ pub fn run() {
             initial: Mutex::new(initial),
             library: Mutex::new(Library::default()),
         })
-        .invoke_handler(tauri::generate_handler![
-            desktop_notify::desktop_notify,
-            guardian::guardian_control,
-            lsp_servers,
-            lsp_start,
-            lsp_send,
-            lsp_stop,
-            authorization::guardian_request,
-            authorization::guardian_decide,
-            talks::relay_talk_open,
-            talks::relay_talks,
-            talks::relay_talk_stop,
-            center::guardian_activity,
-            assignments::assignments_list,
-            assignments::assignment_create,
-            assignments::assignment_update,
-            assignments::assignment_transition,
-            assignments::assignment_run,
-            assignments::assignment_levels,
-            center::guardian_pending,
-            center::guardian_audit,
-            center::guardian_policies,
-            debug_available,
-            debug_start,
-            debug_send,
-            debug_stop,
-            controlled::controlled_review,
-            execution::execute_task,
-            guardian::checkpoint,
-            pick_repository,
-            initial_repository,
-            rescan_repository,
-            read_source_file,
-            list_library,
-            open_library_repository,
-            set_repository_favorite,
-            forget_repository,
-            open_worktree,
-            interoperate,
-            agent_availability,
-            pause_agents,
-            resume_agents,
-            agent_pause_state,
-            start_agent_run,
-            stop_agent_run,
-            new_agent_conversation,
-            write_source_file,
-            source_file_version,
-            run_check,
-            stop_check,
-            set_compact_window
-        ])
+        .invoke_handler({
+            let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
+                desktop_notify::desktop_notify,
+                guardian::guardian_control,
+                lsp_servers,
+                lsp_start,
+                lsp_send,
+                lsp_stop,
+                authorization::guardian_request,
+                authorization::guardian_decide,
+                talks::relay_talk_open,
+                talks::relay_talks,
+                talks::relay_talk_stop,
+                center::guardian_activity,
+                assignments::assignments_list,
+                assignments::assignment_create,
+                assignments::assignment_update,
+                assignments::assignment_transition,
+                assignments::assignment_run,
+                assignments::assignment_levels,
+                center::guardian_pending,
+                center::guardian_audit,
+                center::guardian_policies,
+                debug_available,
+                debug_start,
+                debug_send,
+                debug_stop,
+                controlled::controlled_review,
+                execution::execute_task,
+                guardian::checkpoint,
+                pick_repository,
+                initial_repository,
+                rescan_repository,
+                read_source_file,
+                list_library,
+                open_library_repository,
+                set_repository_favorite,
+                forget_repository,
+                open_worktree,
+                interoperate,
+                agent_availability,
+                pause_agents,
+                resume_agents,
+                agent_pause_state,
+                start_agent_run,
+                stop_agent_run,
+                new_agent_conversation,
+                write_source_file,
+                source_file_version,
+                run_check,
+                stop_check,
+                set_compact_window
+            ];
+            move |invoke: tauri::ipc::Invoke<tauri::Wry>| {
+                if !window_may_call(invoke.message.webview().label(), invoke.message.command()) {
+                    invoke
+                        .resolver
+                        .reject("This command is not available to this window");
+                    return true;
+                }
+                handler(invoke)
+            }
+        })
         .manage(guardian::Recovery::default())
         .manage(agents::Runs::default())
         .manage(assignments::Assignments::default())
@@ -912,4 +935,20 @@ pub fn run() {
                 app.state::<dap::Sessions>().shutdown();
             }
         });
+}
+
+#[cfg(test)]
+mod window_tests {
+    use super::window_may_call;
+
+    #[test]
+    fn guardian_windows_call_only_their_own_two_commands() {
+        assert!(window_may_call("main", "start_agent_run"));
+        assert!(window_may_call("guardian-7", "guardian_request"));
+        assert!(window_may_call("guardian-7", "guardian_decide"));
+        assert!(!window_may_call("guardian-7", "start_agent_run"));
+        assert!(!window_may_call("guardian-7", "guardian_control"));
+        assert!(!window_may_call("other", "guardian_request"));
+        assert!(!window_may_call("mainx", "start_agent_run"));
+    }
 }
