@@ -427,7 +427,8 @@ function Tabs({ active }: { active: string }) {
   const repoId = useSpectra((s) => s.repoId);
   const model = useSpectra((s) => s.model);
   const closeTab = useSpectra((s) => s.closeTab);
-  const shown = tabs.filter((t) => model?.byPath.has(t));
+  const beside = useSpectra((s) => s.beside);
+  const shown = tabs.filter((t) => model?.byPath.has(t) && !beside.some((b) => b.path === t));
   if (shown.length < 2) return null;
   const open = (path: string) => {
     const s = useSpectra.getState();
@@ -450,9 +451,12 @@ function Tabs({ active }: { active: string }) {
             <button
               className="source-tab__x"
               aria-label={`Remove ${name} from tabs`}
-              disabled={unsaved && t !== active}
-              title={unsaved && t !== active ? 'Unsaved changes: open it, then save or discard' : 'Remove from tabs'}
-              onClick={() => closeTab(t)}
+              disabled={unsaved}
+              title={unsaved ? 'Unsaved changes: save or discard them first' : 'Remove from tabs'}
+              onClick={() => {
+                // The active editor's edits may be newer than this render.
+                if (!getDraft(draftKey(repoId ?? '', t))) closeTab(t);
+              }}
             >
               ×
             </button>

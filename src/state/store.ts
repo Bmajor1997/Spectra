@@ -3,6 +3,7 @@ import { isOperating, type Operating } from '../ui/operating';
 import { create } from 'zustand';
 import type { OpenedRepository, SourceFile } from '../bridge/types';
 import { NavHistory } from '../scene/history';
+import { draftKey, getDraft } from './drafts';
 import { ActivityField } from '../scene/activity';
 import type { Density, VizMode } from '../scene/detail';
 import { SceneModel } from '../scene/model';
@@ -119,6 +120,16 @@ interface SpectraState {
 }
 
 const MAX_TABS = 12;
+
+/**
+ * Put `path` first in the tab strip. Past MAX_TABS the oldest tab without
+ * unsaved edits leaves; tabs with edits never do, even if the strip grows.
+ */
+export function withTab(tabs: string[], path: string, unsaved: (path: string) => boolean): string[] {
+  const next = [path, ...tabs.filter((t) => t !== path)];
+  for (let i = next.length - 1; next.length > MAX_TABS && i > 0; i--) if (!unsaved(next[i])) next.splice(i, 1);
+  return next;
+}
 
 /** A source panel's content plus the identity of the request that produced it. */
 interface SourceView {
@@ -284,12 +295,13 @@ export const useSpectra = create<SpectraState>((set, get) => ({
     const { model, repoId } = get();
     if (!model || !repoId || !model.nodes[index]) return;
     const path = model.nodes[index].path;
-    if (model.nodes[index].kind === 'file') set((s) => ({ tabs: [path, ...s.tabs.filter((t) => t !== path)].slice(0, MAX_TABS) }));
     // Already open: keep the panel (and any unsaved edits); it watches the disk itself.
     const open = get().source;
     if (open && open.repoId === repoId && open.path === path && (open.file || open.loading)) return;
     // Kept open beside: one editor per file, so its unsaved edits have one home.
     if (get().beside.some((b) => b.repoId === repoId && b.path === path)) return;
+    // Files kept beside have no tab: their panel is already on screen.
+    if (model.nodes[index].kind === 'file') set((s) => ({ tabs: withTab(s.tabs, path, (t) => !!getDraft(draftKey(repoId, t))) }));
     const base = { repoId, requestId: ++sourceRequests, path };
     set({ source: { ...base, file: null, error: null, loading: true } });
     const current = () => {
