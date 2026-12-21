@@ -74,6 +74,8 @@ interface SpectraState {
   source: SourceView | null;
   /** Files kept open beside the active source view (equal-width panels). */
   beside: SourceView[];
+  /** Recently opened files of the active source view, newest first (editor tabs). */
+  tabs: string[];
   prefs: Preferences;
   /** Visualization mode; remembered per repository. */
   mode: VizMode;
@@ -102,6 +104,8 @@ interface SpectraState {
   /** Keep the active file open beside the next one. */
   keepBeside(): void;
   closeBeside(path: string): void;
+  /** Remove a file from the tab strip (its editor and unsaved edits are untouched). */
+  closeTab(path: string): void;
   /**
    * Load a file into the source panel. A result is applied only if the same
    * request is still current (panel not closed, no newer file, same repo).
@@ -113,6 +117,8 @@ interface SpectraState {
   /** Record a real event against a star (by path). Unknown paths are ignored. */
   recordActivity(path: string, kind: Parameters<ActivityField['record']>[1], actor?: Parameters<ActivityField['record']>[3]): void;
 }
+
+const MAX_TABS = 12;
 
 /** A source panel's content plus the identity of the request that produced it. */
 interface SourceView {
@@ -174,6 +180,7 @@ export const useSpectra = create<SpectraState>((set, get) => ({
   historyVersion: 0,
   camera: null,
   source: null,
+  tabs: [],
   beside: [],
   prefs: loadPrefs(),
   mode: 'focus',
@@ -208,6 +215,7 @@ export const useSpectra = create<SpectraState>((set, get) => ({
       history: new NavHistory(model.nodes[focus].path),
       historyVersion: 0,
       source: sameRoot ? current.source : null,
+      tabs: sameRoot ? current.tabs : [],
       beside: sameRoot ? current.beside : [],
       error: null,
       camera: null,
@@ -271,10 +279,12 @@ export const useSpectra = create<SpectraState>((set, get) => ({
     set({ beside: [...rest, source], source: null });
   },
   closeBeside: (path) => set((s) => ({ beside: s.beside.filter((b) => b.path !== path) })),
+  closeTab: (path) => set((s) => ({ tabs: s.tabs.filter((t) => t !== path) })),
   async openSource(index, read) {
     const { model, repoId } = get();
     if (!model || !repoId || !model.nodes[index]) return;
     const path = model.nodes[index].path;
+    if (model.nodes[index].kind === 'file') set((s) => ({ tabs: [path, ...s.tabs.filter((t) => t !== path)].slice(0, MAX_TABS) }));
     // Already open: keep the panel (and any unsaved edits); it watches the disk itself.
     const open = get().source;
     if (open && open.repoId === repoId && open.path === path && (open.file || open.loading)) return;

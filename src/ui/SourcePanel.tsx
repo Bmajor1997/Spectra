@@ -417,6 +417,52 @@ function SourceEditor({ path, initial, onClose, onKeep }: { path: string; initia
   );
 }
 
+/**
+ * Recently opened files of the active source view. Switching keeps unsaved
+ * edits (they live in the draft store). A tab with unsaved edits cannot be
+ * removed from here: open it, then save or discard.
+ */
+function Tabs({ active }: { active: string }) {
+  const tabs = useSpectra((s) => s.tabs);
+  const repoId = useSpectra((s) => s.repoId);
+  const model = useSpectra((s) => s.model);
+  const closeTab = useSpectra((s) => s.closeTab);
+  const shown = tabs.filter((t) => model?.byPath.has(t));
+  if (shown.length < 2) return null;
+  const open = (path: string) => {
+    const s = useSpectra.getState();
+    const i = s.model?.byPath.get(path);
+    if (i === undefined) return;
+    s.select(i);
+    void s.openSource(i, (repo, file) => bridge.readSource(repo, file));
+  };
+  return (
+    <div className="source-tabs" role="tablist" aria-label="Open files">
+      {shown.map((t) => {
+        const unsaved = !!getDraft(draftKey(repoId ?? '', t));
+        const name = t.split('/').pop();
+        return (
+          <div key={t} className={`source-tab${t === active ? ' is-active' : ''}`} role="presentation">
+            <button role="tab" aria-selected={t === active} title={t} onClick={() => open(t)}>
+              {name}
+              {unsaved ? ' •' : ''}
+            </button>
+            <button
+              className="source-tab__x"
+              aria-label={`Remove ${name} from tabs`}
+              disabled={unsaved && t !== active}
+              title={unsaved && t !== active ? 'Unsaved changes: open it, then save or discard' : 'Remove from tabs'}
+              onClick={() => closeTab(t)}
+            >
+              ×
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 /** The active source view plus any files kept open beside it, at equal widths. */
 export default function SourcePanel() {
   const source = useSpectra((s) => s.source);
@@ -433,6 +479,7 @@ export default function SourcePanel() {
       ))}
       {source && (
         <div className="source-slot">
+          <Tabs active={source.path} />
           {source.loading && <div className="source__msg">Loading…</div>}
           {source.error && <div className="source__msg source__msg--error">{source.error}</div>}
           {source.file && (

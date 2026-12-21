@@ -21,6 +21,8 @@ import { Settings } from './ui/Settings';
 import { TopBar } from './ui/TopBar';
 
 const SourcePanel = lazy(() => import('./ui/SourcePanel'));
+import { FindInFiles } from './ui/FindInFiles';
+import { useFind } from './state/search';
 
 function Welcome({ onOpen, error, library, onChoose }: { onOpen: () => void; error: string | null; library: LibraryItem[]; onChoose: (key: string) => void }) {
   return (
@@ -149,6 +151,7 @@ export default function App() {
       if (e.altKey && e.key === 'ArrowLeft') return e.preventDefault(), s.back();
       if (e.altKey && e.key === 'ArrowRight') return e.preventDefault(), s.forward();
       if (e.key === 'F8') return e.preventDefault(), useDiagnostics.getState().step(e.shiftKey ? -1 : 1);
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'f') return e.preventDefault(), useFind.getState().setOpen(true);
       if (typing) return;
       const m = s.model;
       const cur = s.selected ?? s.focus;
@@ -309,6 +312,7 @@ export default function App() {
           <span className="problems-toggle__w">▲ {problemCounts.split('/')[1]}</span>
           {checking ? ' · checking' : ''}
         </button>
+        {repoId && <FindInFiles />}
         {bridge.kind === "tauri" && repoId && <SourceControl key={repoId} repoId={repoId} />}
         <button className={`btn btn--ghost agents-toggle${runningAgents ? ' is-live' : ''}`} onClick={() => setConsole(!consoleOpen)} aria-expanded={consoleOpen}>
           Agents{unread ? ` · ${unread} unread` : ''}{runningAgents ? ` · ${runningAgents} working` : ''}

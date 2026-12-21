@@ -125,6 +125,8 @@ interface DiagnosticsState {
   dismiss(id: string): void;
   /** Fly to the problem's star, open the file and highlight the location. */
   goTo(p: Problem): void;
+  /** Open a file and reveal a line (search results and other jumps). */
+  showAt(path: string, line: number, column: number): void;
   /** Move through problems in order (F8 / Shift+F8). */
   step(dir: 1 | -1): void;
 }
@@ -315,6 +317,14 @@ export const useDiagnostics = create<DiagnosticsState>((set, get) => {
       spectra.select(i);
       void spectra.openSource(i, (repoId, path) => bridge.readSource(repoId, path));
       if (p.line) set({ reveal: { path: p.path, line: p.line, column: p.column ?? 1, seq: ++revealSeq } });
+    },
+    showAt(path, line, column) {
+      const spectra = useSpectra.getState();
+      const i = spectra.model?.byPath.get(path);
+      if (i === undefined) return;
+      spectra.select(i);
+      void spectra.openSource(i, (repoId, file) => bridge.readSource(repoId, file));
+      set({ reveal: { path, line, column, seq: ++revealSeq } });
     },
     step(dir) {
       const list = get().forRepo(useSpectra.getState().repoId);
