@@ -136,11 +136,15 @@ pub fn external_git_dirs(root: &Path) -> Vec<PathBuf> {
 }
 
 /// Classify a path inside one of the external Git directories.
+/// The directories are canonical, so on Windows they carry the `\\?\` prefix that watcher paths
+/// may lack: both forms are matched, as in [`classify`].
 fn classify_external(dirs: &[PathBuf], path: &Path) -> Option<Change> {
-    let dir = dirs.iter().find(|d| path.starts_with(d))?;
-    let rest: Vec<String> = path
-        .strip_prefix(dir)
-        .ok()?
+    let rel = dirs.iter().find_map(|d| {
+        path.strip_prefix(d)
+            .ok()
+            .or_else(|| path.strip_prefix(plain(d)?).ok())
+    })?;
+    let rest: Vec<String> = rel
         .components()
         .map(|c| c.as_os_str().to_string_lossy().into_owned())
         .collect();
@@ -337,6 +341,17 @@ mod tests {
             c("/repo/build/out.js"),
             Some(Change::Excluded("build/out.js".into()))
         );
+        // External Git directories match with or without the verbatim prefix.
+        let dirs = [PathBuf::from(r"\\?\/x/.git/worktrees/wt")];
+        assert_eq!(
+            classify_external(&dirs, Path::new("/x/.git/worktrees/wt/HEAD")),
+            Some(Change::Git)
+        );
+        assert_eq!(
+            classify_external(&dirs, Path::new(r"\\?\/x/.git/worktrees/wt/index")),
+            Some(Change::Git)
+        );
+        assert_eq!(classify_external(&dirs, Path::new("/y/HEAD")), None);
         let verbatim = Path::new(r"\\?\C:\repo");
         assert_eq!(plain(verbatim), Some(PathBuf::from(r"C:\repo")));
         assert_eq!(plain(root), None);
