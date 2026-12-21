@@ -10,6 +10,7 @@ import { gridTemplate, LIMITS, resolveColumns } from './ui/layout';
 import { Splitter } from './ui/Splitter';
 import { Inspector } from './ui/Inspector';
 import { connectAgentEvents, useAgents } from './state/agents';
+import { connectNotifications } from './state/notifications';
 import { AgentConsole } from './ui/AgentConsole';
 import { Problems } from './ui/Problems';
 import { connectDiagnostics, useDiagnostics } from './state/diagnostics';
@@ -21,6 +22,7 @@ import { Settings } from './ui/Settings';
 import { TopBar } from './ui/TopBar';
 import { CommandPalette } from './ui/CommandPalette';
 import { isPaletteShortcut } from './ui/palette';
+import { Notifications } from './ui/Notifications';
 
 const SourcePanel = lazy(() => import('./ui/SourcePanel'));
 
@@ -81,6 +83,8 @@ export default function App() {
   useEffect(() => connectAgentEvents(), []);
   // Check results and git conflicts drive the problems list and star states.
   useEffect(() => connectDiagnostics(), []);
+  // Finished runs and checks become in-app notifications (desktop only).
+  useEffect(() => connectNotifications(), []);
   const problemsOpen = useDiagnostics((s) => s.panelOpen);
   const setProblems = useDiagnostics((s) => s.setPanel);
   const problemCounts = useDiagnostics((s) => {
@@ -334,6 +338,7 @@ export default function App() {
           {checking ? ' · checking' : ''}
         </button>
         {bridge.kind === "tauri" && repoId && <SourceControl key={repoId} repoId={repoId} />}
+        {(bridge.canRunAgents || bridge.canRunChecks) && <Notifications />}
         <button className={`btn btn--ghost agents-toggle${runningAgents ? ' is-live' : ''}`} onClick={() => setConsole(!consoleOpen)} aria-expanded={consoleOpen}>
           Agents{unread ? ` · ${unread} unread` : ''}{runningAgents ? ` · ${runningAgents} working` : ''}
         </button>
