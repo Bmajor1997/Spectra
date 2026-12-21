@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Conversation } from '../agents/conversation';
 import { bridge, type HistoryRecord } from '../bridge';
-import { MAX_SAVED, appended, repoOf, toRecords, useHistory } from './history';
+import { MAX_SAVED, appended, connectHistory, repoOf, toRecords, useHistory } from './history';
 
 const saved: HistoryRecord[] = [{ at: 1, speaker: 'human', kind: 'prompt', text: 'earlier', runId: 3 }];
 
@@ -124,6 +124,48 @@ describe('saving switched off', () => {
     c.prompt(2, repo, 'codex', 'B', at(2000));
     expect(await useHistory.getState().save(key, c)).toBe(true);
     expect(texts(write)).toEqual(['A', 'B']);
+  });
+
+  it('writes one conversation one save at a time, newest last', async () => {
+    const { write } = setup();
+    let finish: () => void = () => {};
+    write.mockImplementationOnce(() => new Promise((r) => (finish = r)));
+    const c = new Conversation();
+    c.prompt(1, repo, 'codex', 'A', at(1000));
+    const first = useHistory.getState().save(key, c);
+    c.prompt(2, repo, 'codex', 'B', at(2000));
+    const second = useHistory.getState().save(key, c);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(write).toHaveBeenCalledTimes(1); // the second waits for the first
+    finish();
+    expect(await first).toBe(true);
+    expect(await second).toBe(true);
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(texts(write)).toEqual(['A', 'B']);
+  });
+
+  it('saves lines held back by the delete confirmation once it is cancelled', async () => {
+    const { write } = setup();
+    let answer: (ok: boolean) => void = () => {};
+    vi.spyOn(bridge, 'clearHistory').mockImplementationOnce(
+      () => new Promise((resolve, reject) => (answer = (ok) => (ok ? resolve() : reject(new Error('Cancelled'))))),
+    );
+    const c = new Conversation();
+    const listeners = new Set<() => void>();
+    const stop = connectHistory(
+      (l) => (listeners.add(l), () => listeners.delete(l)),
+      () => new Map([[key, c]]),
+    );
+    const deleting = useHistory.getState().clear(repo, new Map([[key, c]]));
+    c.prompt(1, repo, 'codex', 'final words', at(5000));
+    listeners.forEach((l) => l());
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(write).not.toHaveBeenCalled(); // held back while the confirmation is open
+    answer(false);
+    await expect(deleting).rejects.toThrow('Cancelled');
+    await vi.advanceTimersByTimeAsync(1000); // no further change to the conversation
+    expect(texts(write)).toEqual(['final words']);
+    stop();
   });
 
   it('a delete during a pending load stops that load and its save from bringing lines back', async () => {
