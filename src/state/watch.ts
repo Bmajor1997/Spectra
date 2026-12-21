@@ -27,6 +27,8 @@ export class Coalescer {
   private pending: { paths: Set<string>; more: number } | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private failures = 0;
+  /** When the last refresh ended: the next one starts no sooner than `gap` after it. */
+  private ended = -Infinity;
   constructor(
     private readonly refresh: (paths: string[], more: number) => Promise<void>,
     private readonly gap = GAP_MS,
@@ -35,7 +37,17 @@ export class Coalescer {
   push(paths: string[], more = 0) {
     this.failures = 0; // A new burst gets its own retries.
     this.keep(paths, more);
-    if (!this.running && !this.timer) void this.run();
+    if (!this.running && !this.timer) this.later();
+  }
+
+  /** Run the pending refresh once the gap since the last one has passed. */
+  private later() {
+    const wait = this.ended + this.gap - Date.now();
+    if (wait <= 0) return void this.run();
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      void this.run();
+    }, wait);
   }
 
   private keep(paths: Iterable<string>, more: number) {
@@ -59,11 +71,8 @@ export class Coalescer {
       else if (++this.failures <= 3) this.keep(next.paths, next.more);
     } finally {
       this.running = false;
-      if (this.pending)
-        this.timer = setTimeout(() => {
-          this.timer = null;
-          void this.run();
-        }, this.gap);
+      this.ended = Date.now();
+      if (this.pending) this.later();
     }
   }
 

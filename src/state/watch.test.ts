@@ -43,6 +43,25 @@ describe('watch coalescer', () => {
     ]);
   });
 
+  it('keeps the gap after a refresh even when nothing was waiting', async () => {
+    vi.useFakeTimers();
+    const calls: string[][] = [];
+    const c = new Coalescer(async (paths) => void calls.push(paths), 100);
+    c.push(['a']);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls).toEqual([['a']]);
+    await vi.advanceTimersByTimeAsync(50);
+    c.push(['b']); // the first refresh ended 50 ms ago
+    expect(calls).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(49);
+    expect(calls).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(calls).toEqual([['a'], ['b']]);
+    await vi.advanceTimersByTimeAsync(200);
+    c.push(['c']); // long enough after: runs at once
+    expect(calls).toEqual([['a'], ['b'], ['c']]);
+  });
+
   it('retries a failed refresh at most three times', async () => {
     vi.useFakeTimers();
     let n = 0;
