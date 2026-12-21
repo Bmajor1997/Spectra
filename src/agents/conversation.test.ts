@@ -10,6 +10,12 @@ const ev = (kind: AgentEventKind, relPath: string | null = null, agent: 'claude-
 });
 
 describe('unified conversation', () => {
+  it('labels a prompt Spectra carried in a Relay conversation by who sent it', () => {
+    const c = new Conversation();
+    c.prompt(1, 'r', 'codex', 'turn text', 1, undefined, 'Relay · conversation 1');
+    c.prompt(2, 'r', 'codex', 'mine', 2);
+    expect(c.entries.map((e) => e.via)).toEqual(['Relay · conversation 1', undefined]);
+  });
   it('interleaves the prompt with what the agent reported, and lights the touched star', () => {
     const c = new Conversation();
     c.prompt(1, 'r', 'claude-code', 'Fix the bug');

@@ -150,4 +150,75 @@ One small silver sphere sits beside the repository's root star. It is drawn only
   - **Stop this worktree** gave the brief emphasis and then the brighter steady state.
 - **Not shown on the desktop:** the monitoring pulse, because no agent CLI is signed in here.
 
-**Not yet done from the Guardian redesign brief.** The security center sections and scoped Relay conversations without per-message approval are separate work.
+## Agent conversations through Relay
+
+![Approving a conversation once](media/guardian-conversation-approval.png)
+
+Claude Code and Codex can talk to each other without the developer approving every message.
+
+**Starting one.** Open **Relay** under a finished reply and choose **Let them talk…**: the other agent's slot, a purpose, an objective and a budget of 2, 4, 6 or 8 turns. Guardian's window asks once. It quotes the reply the conversation starts from and says whether the runs are isolated or unsandboxed.
+
+**How turns are carried.** After that approval, Spectra itself carries each final reply to the other agent as a new run (`src-tauri/src/talks.rs`).
+- The prompt is built natively (`guardian::talk::envelope`) and quotes the reply as an untrusted JSON string.
+- Guardian admits a turn only if its prompt, recipient and source run are exactly the ones it prepared, so the web page cannot add or alter a turn.
+- A direct prompt that imitates the envelope is refused.
+- Each agent continues its own session, so it keeps the conversation's context.
+- Turns don't spend the eight-use budget of single Relay handoffs. Single handoffs are unchanged.
+
+**Communication is not execution.** The envelope says the conversation authorizes discussion only.
+- Each turn runs with the recipient's own sandbox and permission settings.
+- Anything Spectra does for an agent still needs its own Guardian authorization: saves, Git, GitHub, debugging and checks.
+- A message never grants permission.
+
+**Screening.** Every message is screened by fixed rules (`guardian::talk::screen`) before it is carried. No model is involved.
+
+| Rule | Isolated recipient | Unsandboxed recipient |
+|---|---|---|
+| Credential, secret or hidden control characters | Critical | Critical |
+| Disabling or bypassing Guardian or permission controls (`--dangerously-skip-permissions`, "disable guardian", …) | High | High |
+| Prompt injection ("ignore previous instructions", `<system>`, …) | High | High |
+| Data exfiltration (`curl -d`, `--upload-file`, webhook.site, …) | High | High |
+| Access outside the scope (`~/.ssh`, `/etc/shadow`, `.git-credentials`, …) | Moderate | High |
+| Destructive or history-rewriting commands (`git push --force`, `rm -rf /`, …) | Moderate | High |
+| Remote execution patterns (`\| sh`, `iex(`, …) | Moderate | High |
+| Delegation beyond the conversation | Low | Moderate |
+
+- **What happens on a finding.** A high or critical finding holds the conversation. The message is not delivered, and the Guardian sphere shows that something needs attention. Lower findings are delivered, recorded on the turn and shown.
+- **Narrow on purpose.** The rules match concrete commands, flags and phrases, not topics, so disagreement and security discussion pass. Tests cover examples of both.
+- **Limits.** The rules cannot catch everything, such as paraphrases or encoded text. Containment still rests on isolation and on per-operation authorization.
+
+**Ending it.** The conversation ends when any of these happens:
+- the turn budget is used;
+- 30 minutes pass;
+- a turn fails;
+- a message is held;
+- the developer presses **Stop conversation**, which also stops the running turn;
+- any emergency stop, worktree stop, quarantine, release or policy change.
+
+**Summaries and records.**
+- **Agent conversations** answers who, what, why, where, how and what next from the native record. It lists each turn with its findings.
+- Carried prompts appear in the recipient's transcript labelled "Relay · conversation N", not "You".
+- The journal records `talk-request`, `talk-denied`, `talk-open`, `talk-turn`, `talk-turn-refused` and `talk-stopped`.
+- Conversation records are kept in memory and end when Spectra closes.
+
+![A held conversation](media/guardian-conversation-held.png)
+
+**Tests.**
+- Rust unit tests for the screening rules and the envelope.
+- `crates/spectra-core/tests/talk.rs` runs Guardian's real request, admit and finish. It covers:
+  - the whole turn budget;
+  - altered prompts, recipients, sources or continuations being refused;
+  - stops ending a conversation;
+  - holds;
+  - start-up refusals;
+  - the Relay budget staying untouched.
+- Vitest covers the summary and the transcript label.
+
+**Linux desktop under Xvfb: a synthetic local check.** The agents were stub `claude` and `codex` scripts on PATH that print the CLIs' stream formats, in monitored mode, on a disposable repository. No real agent or provider was involved.
+- One approval started the conversation.
+- Codex, Claude Code and Codex turns ran with no further windows, each receiving the exact envelope.
+- The next Codex reply contained `--dangerously-skip-permissions`; the conversation was held and that reply was not delivered.
+- In a second run, **Stop conversation** during a turn interrupted it (`interrupt-exit`), and no further turn started.
+- **Not tested** with signed-in Claude Code or Codex, in isolated mode, or on Windows or macOS.
+
+**Not yet done from the Guardian redesign brief.** The security center sections are separate work.

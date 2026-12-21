@@ -17,6 +17,8 @@ export interface Entry {
   text: string;
   /** Repository-relative path, for entries that can be shown in space. */
   path?: string;
+  /** Who actually sent a prompt when it was not the developer (a Relay conversation turn). */
+  via?: string;
   ok?: boolean;
 }
 
@@ -68,9 +70,17 @@ export class Conversation {
     if (this.entries.length > MAX_ENTRIES) this.entries.splice(0, this.entries.length - MAX_ENTRIES);
   }
 
-  prompt(runId: number, repoId: string, agent: AgentKind, text: string, at = Date.now(), workspace?: string) {
+  prompt(
+    runId: number,
+    repoId: string,
+    agent: AgentKind,
+    text: string,
+    at = Date.now(),
+    workspace?: string,
+    via?: string,
+  ) {
     this.runs.set(runId, { runId, repoId, agent, status: 'running', startedAt: at, workspace });
-    this.push({ at, speaker: 'human', runId, kind: 'prompt', text });
+    this.push({ at, speaker: 'human', runId, kind: 'prompt', text, ...(via ? { via } : {}) });
     const ended = this.early.get(runId);
     if (ended) {
       this.early.delete(runId);

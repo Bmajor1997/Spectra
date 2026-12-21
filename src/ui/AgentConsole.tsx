@@ -229,7 +229,7 @@ export function AgentConsole() {
             </button>
             {beside.entries.map((e) => (
               <p key={e.id} className="entry__text">
-                {SPEAKER[e.speaker]} · {e.text}
+                {e.via ?? SPEAKER[e.speaker]} · {e.text}
               </p>
             ))}
           </aside>
@@ -244,7 +244,7 @@ export function AgentConsole() {
           )}
           {entries.map((e) => (
             <li key={key+e.id} className={`entry entry--${e.kind} entry--${e.speaker}${e.ok === false ? ' is-bad' : ''}`}>
-              <span className="entry__who">{SPEAKER[e.speaker]}</span>
+              <span className="entry__who">{e.via ?? SPEAKER[e.speaker]}</span>
               {e.path ? (
                 <button className="entry__text entry__link" onClick={() => show(e.path!)} title="Show in space">
                   {e.text}

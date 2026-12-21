@@ -1,0 +1,270 @@
+//! Scoped agent conversations through Relay (Guardian redesign §6–§7).
+//!
+//! The developer approves a conversation once in Guardian's window. After
+//! that, Spectra itself carries each reply to the other agent as a new run:
+//! the prompt is built natively (`talk::envelope`), screened by fixed rules,
+//! and admitted by Guardian only if it is exactly the turn it prepared. The
+//! web page cannot supply or alter a turn's text. Any stop, pause, quarantine,
+//! held message, time limit or turn budget ends the conversation.
+use std::path::PathBuf;
+
+use serde::Serialize;
+use spectra_agents::AgentKind;
+use spectra_core::guardian::talk::{self, Next, TalkInfo};
+use tauri::{AppHandle, Emitter, Manager, State};
+
+use crate::agents::Runs;
+use crate::authorization::{Ask, Risk};
+use crate::registry::RepoId;
+use crate::{guardian, root_of, AppState, CommandError};
+
+fn agent_of(provider: &str) -> AgentKind {
+    if provider == "codex" {
+        AgentKind::Codex
+    } else {
+        AgentKind::ClaudeCode
+    }
+}
+
+fn name(provider: &str) -> &'static str {
+    if provider == "codex" {
+        "Codex"
+    } else {
+        "Claude Code"
+    }
+}
+
+/// Shown to the UI so the turn appears in the recipient's conversation.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TurnStarted {
+    repo_id: RepoId,
+    agent: AgentKind,
+    slot: u16,
+    run_id: u64,
+    prompt: String,
+    talk: u64,
+}
+
+fn revision_key(root: &std::path::Path) -> String {
+    // The same form `guardian::assignment` digests for agent runs.
+    spectra_core::guardian::digest(format!("{:?}", Some(spectra_core::git::revision(root))))
+}
+
+/// Start the turn Guardian prepared. Called from the run-reader thread when a
+/// turn ends, and once after the developer approves a conversation.
+pub fn start_turn(app: &AppHandle, repo_id: RepoId, root: PathBuf, next: Next) {
+    let runs = app.state::<Runs>();
+    let agent = agent_of(&next.to.provider);
+    let revision = Some(spectra_core::git::revision(&root));
+    let mut assignment =
+        guardian::assignment(&repo_id, agent, next.to.slot, &revision, Some(next.parent));
+    let subject = format!("talk {} → {}", next.talk, talk::label(&next.to));
+    let admitted = (|| {
+        let gate = runs.gate.lock().map_err(|_| "Guardian unavailable")?;
+        let ticket = gate.ticket()?;
+        assignment.isolated = !gate.guardian.monitored(repo_id.key());
+        let permit = gate
+            .guardian
+            .request(assignment, &next.prompt, next.resume)?;
+        Ok::<_, String>((ticket, permit))
+    })();
+    let started = admitted.and_then(|(ticket, permit)| {
+        let _ = guardian::record(app, "talk-turn", &subject);
+        runs.start(
+            app.clone(),
+            repo_id.clone(),
+            next.to.slot,
+            root,
+            agent,
+            next.prompt.clone(),
+            next.resume,
+            ticket,
+            permit,
+        )
+    });
+    match started {
+        Ok(run_id) => {
+            let _ = app.emit(
+                "relay-turn",
+                TurnStarted {
+                    repo_id,
+                    agent,
+                    slot: next.to.slot,
+                    run_id,
+                    prompt: next.prompt,
+                    talk: next.talk,
+                },
+            );
+        }
+        Err(e) => {
+            if let Ok(mut gate) = runs.gate.lock() {
+                gate.guardian
+                    .talk_failed(next.talk, "Guardian did not start the next turn");
+            }
+            let _ = guardian::record(app, "talk-turn-refused", &format!("{subject}: {e}"));
+            let _ = app.emit("relay-turn-refused", next.talk);
+        }
+    }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenTalk {
+    source_run: u64,
+    to_slot: u16,
+    purpose: String,
+    objective: String,
+    turns: u8,
+}
+
+/// Ask the developer, once, to let two agents talk; then start the first turn.
+#[tauri::command]
+pub async fn relay_talk_open(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    repo_id: RepoId,
+    request: OpenTalk,
+) -> Result<u64, CommandError> {
+    let root = root_of(&state, &repo_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let runs = app.state::<Runs>();
+        let (reply, from, isolated, ticket) = {
+            let gate = runs.gate.lock().map_err(|_| "Guardian unavailable")?;
+            let reply = gate
+                .guardian
+                .response(request.source_run)
+                .ok_or("That reply is no longer available. Ask again.")?
+                .to_owned();
+            let from = gate
+                .guardian
+                .talks_source(request.source_run)
+                .ok_or("That reply is no longer available. Ask again.")?;
+            (
+                reply,
+                from,
+                !gate.guardian.monitored(repo_id.key()),
+                gate.human_epoch(),
+            )
+        };
+        if from.repo != repo_id.key() {
+            return Err("That reply belongs to another worktree".to_owned());
+        }
+        let other = if from.provider == "codex" { "claude-code" } else { "codex" };
+        let to = format!(
+            "{}-{:02}",
+            if other == "codex" { "CX" } else { "CL" },
+            request.to_slot
+        );
+        let ask = Ask {
+            title: "Agent conversation authorization required".into(),
+            summary: format!(
+                "Spectra is requesting permission to let {} ({}) and {to} ({}) talk for up to {} turns.",
+                talk::label(&from),
+                name(&from.provider),
+                name(other),
+                request.turns
+            ),
+            initiator: "You, from Relay".into(),
+            action: format!(
+                "Carry replies between the two agents without asking for each message. Purpose: {}. Objective: {}",
+                request.purpose, request.objective
+            ),
+            why: "Each turn starts an agent run, so the conversation as a whole needs your approval.".into(),
+            resources: vec![
+                format!("Up to {} agent runs in this worktree, one at a time", request.turns),
+                if isolated {
+                    "Each run is isolated: offline, with no access to your worktree".into()
+                } else {
+                    "Each run is unsandboxed: the agents' own tools and permission settings apply".into()
+                },
+            ],
+            risk: if isolated { Risk::High } else { Risk::Critical },
+            execution: if isolated {
+                "Isolated: offline, Linux only.".into()
+            } else {
+                "Not sandboxed: Guardian monitors the conversation but does not contain the runs.".into()
+            },
+            privileges: "No new privileges. A message grants no permission: what an agent may do is still decided by its own settings and by Guardian for each operation.".into(),
+            approve: format!(
+                "Up to {} turns run automatically within 30 minutes. Guardian screens every message and holds the conversation if one looks dangerous. Stop ends it at any time.",
+                request.turns
+            ),
+            deny: "Nothing is sent.".into(),
+            policy: "Guardian §6: communication is authorized separately from execution. Any stop, pause or quarantine ends the conversation.".into(),
+            quote: Some(reply),
+            session: None,
+            technical: vec![
+                ("Source run".into(), request.source_run.to_string()),
+                ("Worktree".into(), root.display().to_string()),
+                ("Screening".into(), "Fixed rules in spectra-core guardian::talk::screen".into()),
+            ],
+        };
+        guardian::record(&app, "talk-request", repo_id.key())?;
+        if !guardian::confirm(&app, ask) {
+            guardian::record(&app, "talk-denied", repo_id.key())?;
+            return Err("Cancelled".into());
+        }
+        let next = {
+            let mut gate = runs.gate.lock().map_err(|_| "Guardian unavailable")?;
+            if gate.human_epoch() != ticket {
+                return Err("Stop state changed. Ask again.".into());
+            }
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis())
+                .unwrap_or_default();
+            gate.guardian.open_talk(
+                repo_id.key(),
+                request.source_run,
+                request.to_slot,
+                &request.purpose,
+                &request.objective,
+                request.turns,
+                &revision_key(&root),
+                now,
+            )?
+        };
+        let id = next.talk;
+        guardian::record(&app, "talk-open", &format!("{id}/{}", repo_id.key()))?;
+        start_turn(&app, repo_id, root, next);
+        Ok(id)
+    })
+    .await
+    .map_err(|_| CommandError::Internal)?
+    .map_err(CommandError::Agent)
+}
+
+/// This worktree's conversations.
+#[tauri::command]
+pub fn relay_talks(runs: State<'_, Runs>, repo_id: RepoId) -> Result<Vec<TalkInfo>, CommandError> {
+    let mut gate = runs.gate.lock().map_err(|_| CommandError::Internal)?;
+    Ok(gate.guardian.talks(repo_id.key()))
+}
+
+/// End a conversation and stop its current turn. Only reduces what is allowed.
+#[tauri::command]
+pub fn relay_talk_stop(
+    app: AppHandle,
+    runs: State<'_, Runs>,
+    repo_id: RepoId,
+    talk: u64,
+) -> Result<(), CommandError> {
+    let current = {
+        let mut gate = runs.gate.lock().map_err(|_| CommandError::Internal)?;
+        if !gate
+            .guardian
+            .talks(repo_id.key())
+            .iter()
+            .any(|t| t.id == talk)
+        {
+            return Err(CommandError::Agent("No such conversation".into()));
+        }
+        gate.guardian.end_talk(talk, "Stopped by you").flatten()
+    };
+    if let Some(run) = current {
+        runs.stop(run);
+    }
+    guardian::record(&app, "talk-stopped", &format!("{talk}/{}", repo_id.key()))
+        .map_err(CommandError::Agent)
+}

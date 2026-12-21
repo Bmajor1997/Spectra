@@ -11,17 +11,19 @@ export interface GuardianSnapshot {
   monitored: boolean;
   active: unknown[];
   incidents: unknown[];
+  /** Agent conversations Guardian held for review (see agents/talks.ts). */
+  heldTalks?: number;
 }
 
 /**
  * idle: Guardian is enforcing policy but no managed agent is running.
  * monitoring: managed agent runs are under Guardian's control right now.
- * attention: a quarantine or worktree stop needs the developer.
+ * attention: a quarantine, worktree stop or held agent conversation needs the developer.
  */
 export type GuardianLevel = 'idle' | 'monitoring' | 'attention';
 
 export function level(s: GuardianSnapshot): GuardianLevel {
-  if (s.incidents.length > 0 || s.paused) return 'attention';
+  if (s.incidents.length > 0 || s.paused || (s.heldTalks ?? 0) > 0) return 'attention';
   if (s.active.length > 0) return 'monitoring';
   return 'idle';
 }
@@ -32,7 +34,9 @@ export function describeLevel(s: GuardianSnapshot): string {
     case 'attention':
       return s.incidents.length > 0
         ? `Guardian · ${s.incidents.length} quarantined · needs your review`
-        : 'Guardian · this worktree is stopped';
+        : s.paused
+          ? 'Guardian · this worktree is stopped'
+          : 'Guardian · an agent conversation is held for your review';
     case 'monitoring':
       return `Guardian · supervising ${n} agent run${n === 1 ? '' : 's'}${s.monitored ? ' · unsandboxed' : ''}`;
     default:

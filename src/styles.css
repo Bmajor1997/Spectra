@@ -430,6 +430,14 @@ button.source__path { background: transparent; color: inherit; border: none; cur
 .mission { overflow: auto; max-height: 42vh; font-size: 12px; overflow-wrap: anywhere; flex-shrink: 0; }
 .mission article { padding: 8px; border-left: 2px solid var(--champagne); line-height: 1.6; }
 .mission pre { white-space: pre-wrap; }
+.talk { border-left-color: #b0b7bc !important; }
+.talk--held { border-left-color: #eab308 !important; }
+.talk__summary { display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; margin: 0; }
+.talk__summary > div { display: contents; }
+.talk__summary dt { color: #8b939a; }
+.talk__summary dd { margin: 0; }
+.talk__finding--high, .talk__finding--critical { color: #eab308; }
+.relay__talk { margin-top: 6px; }
 .console summary { cursor: pointer; color: var(--champagne); }
 .console input[type=number] { width: 64px; }
 .statusbar { overflow-x: auto; white-space: nowrap; }

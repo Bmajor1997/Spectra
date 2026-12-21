@@ -5,6 +5,7 @@ import { decide, refreshRelay, scope, useAgents } from '../state/agents';
 import { relay, endpoints, purposes, summary, type Assignment } from '../agents/relay';
 import { participant } from '../agents/participants';
 import type { Entry } from '../agents/conversation';
+import { BUDGETS, talkSummary, type TalkInfo } from '../agents/talks';
 
 const describe = (error: unknown) =>
   error instanceof Error ? error.message : typeof error === 'string' ? error : 'Native request failed or was cancelled';
@@ -82,6 +83,8 @@ export function EmergencyStop() {
 export function Forward({ entry, onError }: { entry: Entry; onError: (s: string | null) => void }) {
   const [purpose, setPurpose] = useState<(typeof purposes)[number]>(purposes[0]);
   const [reason, setReason] = useState('');
+  const [turns, setTurns] = useState<number>(4);
+  const [talking, setTalking] = useState(false);
   const [to, setTo] = useState(() => {
     const state = useAgents.getState();
     const prefix = scope().repo + '/' + (entry.speaker === 'codex' ? 'CL' : 'CX') + '-';
@@ -134,6 +137,111 @@ export function Forward({ entry, onError }: { entry: Entry; onError: (s: string 
       >
         Preview request
       </button>
+      <p className="relay__talk">
+        Or let them talk: Spectra carries replies both ways without asking for each one, starting from this run&apos;s
+        final reply. Guardian screens every message.{' '}
+        <label>
+          Turns{' '}
+          <select value={turns} onChange={(e) => setTurns(Number(e.target.value))}>
+            {BUDGETS.map((n) => (
+              <option key={n}>{n}</option>
+            ))}
+          </select>
+        </label>{' '}
+        <button
+          className="btn"
+          disabled={talking || entry.runId === null}
+          onClick={() => {
+            setTalking(true);
+            onError(null);
+            invoke<number>('relay_talk_open', {
+              repoId: scope().repo,
+              request: { sourceRun: entry.runId, toSlot: to, purpose, objective: reason.trim(), turns },
+            })
+              .then(() => refreshRelay())
+              .catch((error) => onError(describe(error)))
+              .finally(() => setTalking(false));
+          }}
+        >
+          Let them talk…
+        </button>
+      </p>
+    </details>
+  );
+}
+
+function Talks({ repo }: { repo: string }) {
+  const [talks, setTalks] = useState<TalkInfo[]>([]);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let live = true;
+    const read = () =>
+      invoke<TalkInfo[]>('relay_talks', { repoId: repo })
+        .then((t) => live && setTalks(t))
+        .catch((e) => live && setError(describe(e)));
+    void read();
+    const timer = setInterval(() => void read(), 3000);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [repo]);
+  if (!talks.length) return null;
+  return (
+    <details open={talks.some((t) => t.state !== 'ended')}>
+      <summary>
+        Agent conversations ({talks.length}
+        {talks.some((t) => t.state === 'held') ? ' · held for review' : ''})
+      </summary>
+      {error && <p role="alert">{error}</p>}
+      {talks.map((t) => (
+        <article key={t.id} className={`talk talk--${t.state}`} aria-label={`Conversation ${t.id}`}>
+          <dl className="talk__summary">
+            {talkSummary(t).map(([q, a]) => (
+              <div key={q}>
+                <dt>{q}</dt>
+                <dd>{a}</dd>
+              </div>
+            ))}
+          </dl>
+          {t.held.length > 0 && (
+            <p role="alert">
+              Held, not delivered:{' '}
+              {t.held.map((f) => `${f.rule} (${f.severity}, matched “${f.evidence}”)`).join('; ')}. Read the reply in
+              the sender&apos;s transcript before acting on it.
+            </p>
+          )}
+          <details>
+            <summary>Turns ({t.log.length})</summary>
+            <ol>
+              {t.log.map((l) => (
+                <li key={l.run}>
+                  Run #{l.run} · {l.from} to {l.to}
+                  {l.findings.map((f) => (
+                    <span key={f.rule} className={`talk__finding talk__finding--${f.severity}`}>
+                      {' '}
+                      · {f.severity}: {f.rule} (“{f.evidence}”)
+                    </span>
+                  ))}
+                </li>
+              ))}
+            </ol>
+            <p>Full messages are in each agent&apos;s transcript.</p>
+          </details>
+          {t.state === 'active' && (
+            <button
+              className="btn"
+              onClick={() =>
+                void invoke('relay_talk_stop', { repoId: repo, talk: t.id })
+                  .then(() => invoke<TalkInfo[]>('relay_talks', { repoId: repo }).then(setTalks))
+                  .catch((e) => setError(describe(e)))
+              }
+            >
+              Stop conversation
+            </button>
+          )}
+        </article>
+      ))}
     </details>
   );
 }
@@ -235,6 +343,7 @@ export function MissionControl({ repo, show }: { repo: string; show: (s: string)
   return (
     <div className="mission">
       <Guardian key={repo} repo={repo} />
+      <Talks repo={repo} />
       {pending.map((a) => (
         <RecordCard key={a.id} record={a} show={show} />
       ))}

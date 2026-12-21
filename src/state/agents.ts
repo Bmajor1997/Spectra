@@ -7,6 +7,7 @@ import { AGENT_NAME, Conversation } from '../agents/conversation';
 import type { Actor } from '../scene/activity';
 import { useDiagnostics } from './diagnostics';
 import { useSpectra } from './store';
+import type { TurnStarted } from '../agents/talks';
 
 /** A comet in flight toward a star. Consumed by render/Comets.tsx. */
 export interface Comet {
@@ -205,10 +206,38 @@ export const useAgents = create<AgentsState>((set, get) => ({
   },
 }));
 
+/** A conversation turn Spectra started natively (see agents/talks.ts). */
+function turnStarted(t: TurnStarted) {
+  const store = useAgents.getState();
+  let workspace: string | undefined;
+  try {
+    const current = scope();
+    if (current.repo === t.repoId) workspace = context(current);
+  } catch {
+    workspace = undefined;
+  }
+  store
+    .conversation(address(t.repoId, t.agent, t.slot))
+    .prompt(t.runId, t.repoId, t.agent, t.prompt, Date.now(), workspace, `Relay · conversation ${t.talk}`);
+  useAgents.setState((s) => ({ version: s.version + 1 }));
+}
+
 /** Connect the bridge's run events to the store (call once). */
 export function connectAgentEvents(): () => void {
   const { ingest, ended } = useAgents.getState();
-  return bridge.onAgentEvents(ingest, ended);
+  const off = bridge.onAgentEvents(ingest, ended);
+  let live = true;
+  let offTurns: (() => void) | undefined;
+  if (bridge.canRunAgents)
+    void import('@tauri-apps/api/event')
+      .then(({ listen }) => listen<TurnStarted>('relay-turn', (e) => turnStarted(e.payload)))
+      .then((unlisten) => (live ? (offTurns = unlisten) : unlisten()))
+      .catch(() => undefined);
+  return () => {
+    live = false;
+    off();
+    offTurns?.();
+  };
 }
 
 export function scope() {

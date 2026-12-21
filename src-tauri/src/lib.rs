@@ -30,6 +30,7 @@ mod library;
 mod lsp;
 mod proc;
 mod registry;
+mod talks;
 mod window_geometry;
 
 use library::{Library, LibraryItem};
@@ -731,6 +732,9 @@ pub fn run() {
             lsp_stop,
             authorization::guardian_request,
             authorization::guardian_decide,
+            talks::relay_talk_open,
+            talks::relay_talks,
+            talks::relay_talk_stop,
             debug_available,
             debug_start,
             debug_send,

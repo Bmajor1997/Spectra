@@ -390,6 +390,7 @@ impl Runs {
         }
         drop(stdin);
         let resume_map = self.resume.clone();
+        let (turn_repo, turn_root) = (repo_id.clone(), root.clone());
         std::thread::spawn(move || {
             let provisional = format!("spectra-run-{run_id}");
             let mut parser = match agent {
@@ -398,6 +399,8 @@ impl Runs {
             };
             let mut failed = false;
             let mut receipts = Vec::new();
+            // The last reply, carried to the other agent if this run is a conversation turn.
+            let mut last: Option<String> = None;
             let mut output = BufReader::new(stdout);
             let mut total = 0;
             let mut count = 0;
@@ -418,6 +421,9 @@ impl Runs {
                     if let EventKind::AgentMessage { text } = &event.kind {
                         if receipts.len() < 64 && !spectra_core::guardian::sensitive(text) {
                             receipts.push(spectra_core::guardian::digest(text));
+                        }
+                        if !text.trim().is_empty() {
+                            last = Some(text.clone());
                         }
                     }
                     if matches!(&event.kind,EventKind::AgentMessage{text} if spectra_core::guardian::sensitive(text))
@@ -455,9 +461,10 @@ impl Runs {
             let (status, stopped, tail) = crate::proc::finish_run(&child, err_tail);
             let ok = !stopped && !failed && status.is_some_and(|s| s.success());
             let detail = (!ok && !tail.is_empty()).then_some(tail);
+            let mut next = None;
             if let Some(runs) = app_runs(&app) {
                 if let Ok(mut gate) = runs.gate.lock() {
-                    gate.guardian.finish(run_id, ok, receipts);
+                    next = gate.guardian.finish_with(run_id, ok, receipts, last);
                     let _ = gate.guardian.journal.append(
                         if stopped {
                             "interrupt-exit"
@@ -486,6 +493,10 @@ impl Runs {
                 if let Ok(mut m) = runs.children.lock() {
                     m.remove(&run_id);
                 }
+            }
+            // A conversation turn ended: carry the reply to the other agent.
+            if let Some(next) = next {
+                crate::talks::start_turn(&app, turn_repo, turn_root, next);
             }
         });
         Ok(run_id)

@@ -448,6 +448,12 @@ fn apply_control(
             serde_json::to_value(g.grants.list(&root.display().to_string(), epochs))
                 .unwrap_or_default(),
         );
+        let held = g
+            .talks(repo)
+            .iter()
+            .filter(|t| t.state == spectra_core::guardian::talk::State::Held)
+            .count();
+        o.insert("heldTalks".into(), held.into());
     }
     Ok(report)
 }
