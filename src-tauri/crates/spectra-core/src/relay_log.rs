@@ -119,12 +119,31 @@ static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 fn secret_like(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
     sensitive(text)
+        || assigns_credential(&lower)
         || lower.contains("sk-")
         || lower.split("://").skip(1).any(|rest| {
             rest.split(|c: char| c == '/' || c.is_whitespace() || c == '"' || c == '\'')
                 .next()
                 .is_some_and(|authority| authority.contains('@'))
         })
+}
+
+/// A credential assignment anywhere in the text, not only before a line's first
+/// `:` or `=`: `dispatch failed: token=abc` or `{"access_token": "abc"}`.
+/// The key word may be part of a longer name; what follows it (after the rest of
+/// that name, quotes and spaces) must be `=` or `:`. Expects lowercase text.
+fn assigns_credential(lower: &str) -> bool {
+    const KEYS: [&str; 6] = [
+        "password", "token", "secret", "api_key", "apikey", "api-key",
+    ];
+    KEYS.iter().any(|key| {
+        lower.match_indices(key).any(|(at, k)| {
+            lower[at + k.len()..]
+                .trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+                .trim_start_matches(|c: char| c == '"' || c == '\'' || c.is_whitespace())
+                .starts_with(['=', ':'])
+        })
+    })
 }
 
 /// Most decisions kept per repository; the oldest are dropped.
@@ -484,12 +503,25 @@ mod tests {
             "dispatch failed: https://user:s3cret@example.com/x",
             "error (sk-abcdefghijklmnopqrstuv) rejected",
             "token = abc123",
+            "dispatch failed: token=abc123",
+            "exit 1: {\"access_token\": \"abc\"}",
+            "rejected; Password : hunter2",
         ] {
             let mut e = entry("f1", 1, "blocked");
             e.failure = Some(failure.into());
             let out = sanitize(vec![e]);
             assert_eq!(out[0].failure.as_deref(), Some(WITHHELD), "{failure}");
             assert!(out[0].withheld);
+        }
+    }
+
+    #[test]
+    fn ordinary_failure_text_is_kept() {
+        for failure in [
+            "dispatch failed: agent exited with code 2",
+            "token limit reached",
+        ] {
+            assert!(!secret_like(failure), "{failure}");
         }
     }
 
