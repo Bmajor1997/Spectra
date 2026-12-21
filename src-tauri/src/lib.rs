@@ -18,6 +18,7 @@
 
 mod agents;
 mod checks;
+mod closing;
 mod controlled;
 mod desktop_notify;
 mod execution;
@@ -621,13 +622,18 @@ pub fn run() {
             source_file_version,
             run_check,
             stop_check,
-            set_compact_window
+            set_compact_window,
+            closing::ready_to_close
         ])
         .manage(guardian::Recovery::default())
         .manage(agents::Runs::default())
         .manage(checks::Checks::default())
         .manage(window_geometry::WindowMemory::default())
-        .on_window_event(window_geometry::on_event)
+        .manage(closing::Closing::default())
+        .on_window_event(|w, event| {
+            window_geometry::on_event(w, event);
+            closing::on_event(w, event);
+        })
         .setup(|app| {
             if let Ok(dir) = app.path().app_config_dir() {
                 if let Ok(mut lib) = app.state::<AppState>().library.lock() {

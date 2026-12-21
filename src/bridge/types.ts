@@ -217,6 +217,12 @@ export interface SpectraBridge {
   saveHistory(repoId: string, key: string, records: HistoryRecord[]): Promise<void>;
   /** Delete a repository's saved history after a native confirmation; rejects when cancelled. */
   clearHistory(repoId: string): Promise<void>;
+  /**
+   * Run `save` when the main window is asked to close; the close waits for it
+   * (a few seconds at most). Use `beforeClose` in state/closing.ts, which runs
+   * every registered save before answering.
+   */
+  onClosing(save: () => Promise<unknown>): () => void;
   /** Show an operating-system notification while Spectra is in the background; resolves to whether one was shown. */
   notifyDesktop(title: string, body?: string): Promise<boolean>;
   /** Resize the window to or from the compact monitor (desktop only; a no-op elsewhere). */

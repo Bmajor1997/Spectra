@@ -12,6 +12,7 @@
 //! conversations of that repository keyed by their address. Files are
 //! written atomically and, on Unix, created readable by the owner only.
 
+use crate::file_lock::{FileLock, LockError};
 use crate::guardian::sensitive;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -187,6 +188,7 @@ impl Store {
             return Err("Unknown conversation".into());
         }
         let _one_at_a_time = WRITES.lock().map_err(|_| "Saved history is busy")?;
+        let _other_processes = self.lock(repo)?;
         let mut all = self.load(repo)?;
         let records = sanitize(records);
         if records.is_empty() {
@@ -213,7 +215,24 @@ impl Store {
     /// Delete every saved conversation of a repository.
     pub fn clear(&self, repo: &str) -> Result<(), String> {
         let _one_at_a_time = WRITES.lock().map_err(|_| "Saved history is busy")?;
+        if !self.dir.exists() {
+            return Ok(());
+        }
+        let _other_processes = self.lock(repo)?;
         self.remove(repo)
+    }
+
+    /// Hold the cross-process lock for a repository's history file.
+    fn lock(&self, repo: &str) -> Result<FileLock, String> {
+        let file = self.file(repo)?;
+        fs::create_dir_all(&self.dir).map_err(|_| "Cannot create history folder")?;
+        if fs::symlink_metadata(&self.dir).map_or(true, |m| m.file_type().is_symlink()) {
+            return Err("Unsafe history location".into());
+        }
+        FileLock::acquire(&file.with_extension("json.lock")).map_err(|e| match e {
+            LockError::Busy => "Saved history is busy in another Spectra window".into(),
+            LockError::Failed => "Cannot lock saved history".into(),
+        })
     }
 
     fn remove(&self, repo: &str) -> Result<(), String> {

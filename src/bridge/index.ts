@@ -58,6 +58,9 @@ abstract class NoAgents {
   async clearHistory() {
     throw new Error('Saved history needs the Spectra desktop app.');
   }
+  onClosing() {
+    return () => {};
+  }
 }
 
 const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -148,6 +151,17 @@ class TauriBridge implements SpectraBridge {
   }
   async clearHistory(repoId: string) {
     await this.invoke('conversation_history', { repoId, action: 'clear' });
+  }
+  onClosing(save: () => Promise<unknown>) {
+    return listenAll([
+      [
+        'spectra://closing',
+        () =>
+          void save()
+            .catch(() => {})
+            .then(() => this.invoke('ready_to_close')),
+      ],
+    ]);
   }
   notifyDesktop(title: string, body?: string) {
     return this.invoke<boolean>('desktop_notify', { title, body: body ?? null });
