@@ -42,6 +42,9 @@ abstract class NoAgents {
   async stopCheck() {
     return false;
   }
+  async notifyDesktop() {
+    return false;
+  }
   onCheckEnded() {
     return () => {};
   }
@@ -126,6 +129,9 @@ class TauriBridge implements SpectraBridge {
   }
   onCheckEnded(onEnded: (e: CheckEnded) => void) {
     return listenAll([['check-ended', onEnded]]);
+  }
+  notifyDesktop(title: string, body?: string) {
+    return this.invoke<boolean>('desktop_notify', { title, body: body ?? null });
   }
   setCompactWindow(compact: boolean, alwaysOnTop: boolean) {
     return this.invoke<void>('set_compact_window', { compact, alwaysOnTop });
