@@ -436,3 +436,13 @@ button.source__path { background: transparent; color: inherit; border: none; cur
 .console summary { cursor: pointer; color: var(--champagne); }
 .console input[type=number] { width: 64px; }
 .statusbar { overflow-x: auto; white-space: nowrap; }
+
+.replay { flex: 1; display: flex; flex-direction: column; gap: 6px; min-height: 80px; overflow: auto; }
+.replay__head { display: flex; gap: 8px; align-items: baseline; }
+.replay__head .btn { margin-left: auto; }
+.replay__controls { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.replay__controls input[type='range'] { flex: 1; min-width: 120px; accent-color: var(--amber); }
+.replay__log { flex: 0 0 auto; }
+.replay__log .is-current { border-left: 2px solid var(--amber); padding-left: 4px; }
+.replay__files { font-size: 12px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 0; }
+.replay__note { font-size: 11px; margin: 0; }

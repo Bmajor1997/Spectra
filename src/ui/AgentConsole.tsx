@@ -5,7 +5,8 @@ import { bridge, type AgentKind } from '../bridge';
 import { AGENT_NAME, type Entry } from '../agents/conversation';
 import { useAgents } from '../state/agents';
 import { useSpectra } from '../state/store';
-import { useHistory } from '../state/history';
+import { merged, useHistory } from '../state/history';
+import { Replay } from './Replay';
 import type { HistoryRecord } from '../bridge';
 
 const AGENTS: AgentKind[] = ['claude-code', 'codex'];
@@ -44,6 +45,8 @@ export function AgentConsole() {
   const keepHistory = useHistory((s) => s.enabled);
   const historyError = useHistory((s) => s.error);
   const [cont, setCont] = useState(true);
+  // The conversation being replayed, if any (replay closes when another one is selected).
+  const [replaying, setReplaying] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const list = useRef<HTMLOListElement>(null);
@@ -153,6 +156,16 @@ export function AgentConsole() {
 
       <div className="console__head">
         <strong>To {participant(agent, slot)}</strong>
+        {earlier.length + entries.length > 1 && (
+          <button
+            className="btn btn--ghost"
+            aria-pressed={replaying === key}
+            onClick={() => setReplaying(replaying === key ? null : key)}
+            title="Step through what this conversation recorded"
+          >
+            Replay
+          </button>
+        )}
         <button
           className="btn"
           disabled={!repoId || people.filter((p) => p.agent === agent).length >= 999}
@@ -272,6 +285,16 @@ export function AgentConsole() {
             ))}
           </aside>
         )}
+        {replaying === key ? (
+          <Replay
+            key={key}
+            records={merged(earlier, entries)}
+            title={participant(agent, slot)}
+            known={(p) => !!model?.byPath.has(p)}
+            show={show}
+            onClose={() => setReplaying(null)}
+          />
+        ) : (
         <ol className="console__log" ref={list} aria-live="polite">
           {earlier.length > 0 && (
             <>
@@ -316,6 +339,7 @@ export function AgentConsole() {
             </li>
           ))}
         </ol>
+        )}
       </div>
 
       {running.map((r) => (
