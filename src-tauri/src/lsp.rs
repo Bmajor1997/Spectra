@@ -149,14 +149,49 @@ impl UriMap {
             .map_err(|_| "Repository path cannot be used by a language server")?;
         Ok(Self {
             model: format!("file:///{repo_id}/"),
-            host: host.to_string(),
+            host: drive_letter(host.as_str()).into_owned(),
         })
     }
     fn outgoing(&self, v: &mut Value) {
         rewrite(v, &self.model, &self.host);
     }
     fn incoming(&self, v: &mut Value) {
-        rewrite(v, &self.host, &self.model);
+        match v {
+            Value::String(s) => {
+                let norm = drive_letter(s);
+                if let Some(rest) = norm.strip_prefix(&self.host) {
+                    *s = format!("{}{rest}", self.model);
+                }
+            }
+            Value::Array(a) => a.iter_mut().for_each(|x| self.incoming(x)),
+            Value::Object(o) => o.values_mut().for_each(|x| self.incoming(x)),
+            _ => {}
+        }
+    }
+}
+
+/// A Windows file URI in one spelling: servers built on vscode-uri (pyright,
+/// typescript-language-server) send `file:///c%3A/Users/...`, while the host
+/// root is `file:///C:/Users/...`. The drive letter is upper-cased and its
+/// colon decoded; any other text is returned unchanged.
+fn drive_letter(uri: &str) -> std::borrow::Cow<'_, str> {
+    let Some(rest) = uri.strip_prefix("file:///") else {
+        return uri.into();
+    };
+    let mut chars = rest.chars();
+    let Some(letter) = chars.next().filter(char::is_ascii_alphabetic) else {
+        return uri.into();
+    };
+    let after = &rest[1..];
+    let tail = after
+        .strip_prefix("%3A")
+        .or_else(|| after.strip_prefix("%3a"))
+        .or_else(|| after.strip_prefix(':'));
+    match tail {
+        Some(tail) if tail.is_empty() || tail.starts_with('/') => {
+            format!("file:///{}:{tail}", letter.to_ascii_uppercase()).into()
+        }
+        _ => uri.into(),
     }
 }
 
@@ -636,6 +671,34 @@ mod tests {
             msg.pointer("/result/1/uri").unwrap(),
             "file:///usr/lib/python3/os.py"
         );
+    }
+
+    #[test]
+    fn windows_drive_spellings_map_back_to_model_uris() {
+        let map = UriMap {
+            model: "file:///r1/".into(),
+            host: drive_letter("file:///C:/Users/u/repo/").into_owned(),
+        };
+        let mut msg = json!({"result":[
+            {"uri":"file:///c%3A/Users/u/repo/pkg/mod.py"},
+            {"uri":"file:///C:/Users/u/repo/a.py"},
+            {"uri":"file:///c:/Users/u/repo/b.py"},
+            {"uri":"file:///d%3A/other/c.py"}
+        ]});
+        map.incoming(&mut msg);
+        assert_eq!(
+            msg.pointer("/result/0/uri").unwrap(),
+            "file:///r1/pkg/mod.py"
+        );
+        assert_eq!(msg.pointer("/result/1/uri").unwrap(), "file:///r1/a.py");
+        assert_eq!(msg.pointer("/result/2/uri").unwrap(), "file:///r1/b.py");
+        assert_eq!(
+            msg.pointer("/result/3/uri").unwrap(),
+            "file:///d%3A/other/c.py"
+        );
+        // Unix paths and text that only looks like a drive are left alone.
+        assert_eq!(drive_letter("file:///home/u/a.py"), "file:///home/u/a.py");
+        assert_eq!(drive_letter("file:///ab:/x"), "file:///ab:/x");
     }
 
     #[test]
