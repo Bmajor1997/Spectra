@@ -84,6 +84,9 @@ const GROUPS: { label: string; items: { id: Workspace; label: string }[] }[] = [
   { label: 'Utility', items: [{ id: 'notifications', label: 'Notifications' }] },
 ];
 
+/** Every workspace with its sidebar label, in sidebar order (also listed in the command palette). */
+export const WORKSPACE_ITEMS = GROUPS.flatMap((g) => g.items);
+
 /**
  * Persistent, collapsible navigation. Shows the active repository, the local
  * runtime, Guardian's real status and the global emergency stop.
@@ -98,7 +101,9 @@ export function Sidebar({ onSettings, settingsOpen }: { onSettings: () => void; 
   const changed = useSpectra((s) => s.model?.scene.stats.changed ?? 0);
   const unread = useAgents((s) => s.unread.size);
   const running = useAgents((s) =>
-    repoId ? [...s.conversations].reduce((n, [k, c]) => n + (k.startsWith(repoId + '/') ? c.running().length : 0), 0) : 0,
+    repoId
+      ? [...s.conversations].reduce((n, [k, c]) => n + (k.startsWith(repoId + '/') ? c.running().length : 0), 0)
+      : 0,
   );
   const errors = useDiagnostics((s) => s.forRepo(repoId).filter((p) => p.severity === 'error').length);
   const guardian = useGuardianReport(repoId);
@@ -129,7 +134,9 @@ export function Sidebar({ onSettings, settingsOpen }: { onSettings: () => void; 
         <div className="sidebar__repo" title={repo.root}>
           <span className="sidebar__repo-name">{repo.name}</span>
           <span className="sidebar__repo-meta mono">
-            {repo.isGit ? (repo.branch ?? (repo.head ? `detached ${repo.head.slice(0, 7)}` : 'no commits')) : 'not a git repository'}
+            {repo.isGit
+              ? (repo.branch ?? (repo.head ? `detached ${repo.head.slice(0, 7)}` : 'no commits'))
+              : 'not a git repository'}
             {repo.worktrees.length > 1 ? ` · ${repo.worktrees.length} worktrees` : ''}
           </span>
         </div>

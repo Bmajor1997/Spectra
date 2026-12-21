@@ -29,6 +29,8 @@ import { ConnectionsPage, GuardianPage, MissionPage, Overview, PlannedPage, Sour
 import { PLANNED, isPage, useShell, type Workspace } from './state/shell';
 import { Notifications } from './ui/Notifications';
 import { Onboarding, SetupGuideButton } from './ui/Onboarding';
+import { CommandPalette } from './ui/CommandPalette';
+import { isPaletteShortcut } from './ui/palette';
 
 const SourcePanel = lazy(() => import('./ui/SourcePanel'));
 import { FindInFiles } from './ui/FindInFiles';
@@ -215,15 +217,38 @@ export default function App() {
   }, [camera, st]);
   useEffect(() => {
     if (!model || selected === null || camera?.kind !== 'focus' || camera.quiet) return;
+    // Ambient and Compact hide source panels: a file is only shown in space there.
+    if (!surfaces(st().prefs.operating).source) return;
     if (model.nodes[selected].kind === 'file' && camera.index === selected) openSource(selected);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [camera?.seq]);
+
+  // Ctrl+Shift+P opens the command palette everywhere; Ctrl+K too, except inside the code editor,
+  // where it starts the editor's own chords.
+  const [palette, setPalette] = useState(false);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      // Without an open repository there is nothing to run (and it must not open later on its own).
+      if (!isPaletteShortcut(e) || !st().model) return;
+      if (!e.shiftKey && (e.target as HTMLElement)?.closest?.('.monaco-editor')) return;
+      // The setup guide is modal: the palette waits until it is closed.
+      if (document.querySelector('.ob')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setPalette((open) => !open);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [st]);
+  useEffect(() => {
+    if (!model) setPalette(false);
+  }, [model]);
 
   // Global keyboard navigation.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = st();
-      if (!s.model) return;
+      if (!s.model || document.querySelector('.palette')) return;
       const away = surfaces(s.prefs.operating).navigation && useShell.getState().workspace !== 'explorer';
       // F8 works everywhere: it returns to Live Explorer with Problems open, then steps.
       if (e.key === 'F8') {
@@ -353,6 +378,7 @@ export default function App() {
           onOpenRepository={run}
           inspectorOpen={!inspectorHidden || inspectorOverlay}
           onToggleInspector={toggleInspector}
+          onCommands={() => setPalette(true)}
         />
         <div ref={workspaceRef} className="workspace" style={{ gridTemplateColumns: gridTemplate(columns) }}>
           {/* Live Explorer stays mounted under a page; covered, it leaves the tab order and ignores input. */}
@@ -490,6 +516,7 @@ export default function App() {
           )}
         </footer>
         {settingsOpen && <Settings onClose={() => setSettingsOpen(false)} />}
+        {palette && <CommandPalette onClose={() => setPalette(false)} openFile={openSource} />}
         {onboarding}
       </div>
     </div>

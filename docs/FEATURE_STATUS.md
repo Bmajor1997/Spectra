@@ -62,6 +62,7 @@ this environment.
 | Accessibility | Reduced motion, glow/size controls, high contrast, accessible navigator, ARIA | ✅ | manual; automated a11y audit pending |
 | Filesystem | Watcher, Genesis | ⬜ | — |
 | Replay | Replay workspace over the activity timeline ([REPLAY.md](REPLAY.md)) | ✅ | U (`playback.test.ts`), D (Linux desktop) |
+| Command palette | Ctrl+K palette with global search ([COMMAND_PALETTE.md](COMMAND_PALETTE.md)) | ✅ | U, D (Linux desktop) |
 | Onboarding | Seven-step resumable setup guide ([ONBOARDING.md](ONBOARDING.md)) | ✅ | U, E (browser smoke), D (Linux desktop) |
 | Notifications | Notification center with categories, unread, filters, preferences ([NOTIFICATIONS.md](NOTIFICATIONS.md)) | ✅ | U, D (Linux desktop) |
 | GitHub activity notices | — | ⬜ | — |

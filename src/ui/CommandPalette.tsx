@@ -1,0 +1,408 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { bridge } from '../bridge';
+import { search } from '../scene/search';
+import { useAgents } from '../state/agents';
+import { useDiagnostics } from '../state/diagnostics';
+import { useSpectra } from '../state/store';
+import { OPERATING, surfaces } from './operating';
+import { rank, type Command } from './palette';
+import type { BoardView } from '../agents/assignments';
+import { AGENT_NAME } from '../agents/conversation';
+import { participant } from '../agents/participants';
+import { useCenter } from '../guardian/center';
+import { globalSearch, parseSessionKey, type HitTarget, type Sources } from '../state/globalSearch';
+import { useOnboarding } from '../state/onboarding';
+import { PLANNED, useShell } from '../state/shell';
+import { WORKSPACE_ITEMS } from './Sidebar';
+
+const HIT_GROUP = {
+  agent: 'Agent',
+  conversation: 'Conversation',
+  assignment: 'Assignment',
+  incident: 'Incident',
+} as const;
+
+/** Pages need the sidebar layout: from Ambient or Compact, switch to Workspace first. */
+function withNavigation() {
+  const s = useSpectra.getState();
+  if (!surfaces(s.prefs.operating).navigation) s.setPrefs({ operating: 'workspace' });
+}
+
+function goTo(t: HitTarget) {
+  withNavigation();
+  if (t.kind === 'session') useAgents.getState().openSession(t.agent, t.slot);
+  else if (t.kind === 'mission') useShell.getState().go('mission');
+  else {
+    useCenter.getState().go('Threats and Incidents');
+    useShell.getState().go('guardian');
+  }
+}
+
+/** The open repository's assignments, read once when the palette opens (desktop only). */
+function useAssignments(repoId: string | null) {
+  const [items, setItems] = useState<Sources['assignments']>([]);
+  useEffect(() => {
+    if (!repoId || bridge.kind !== 'tauri') return;
+    let live = true;
+    void import('@tauri-apps/api/core')
+      .then(({ invoke }) => invoke<BoardView>('assignments_list', { repoId }))
+      .then(
+        (b) =>
+          live &&
+          setItems(b.items.map((c) => ({ id: c.id, title: c.title, objective: c.objective, status: c.status }))),
+      )
+      .catch(() => {
+        /* The board could not be read: assignments are simply not searched. */
+      });
+    return () => {
+      live = false;
+    };
+  }, [repoId]);
+  return items;
+}
+
+/** Global search hits (agents, conversations, assignments, incidents) as palette entries. */
+function useSearchHits(query: string): Command[] {
+  const repoId = useSpectra((s) => s.repoId);
+  const version = useAgents((s) => s.version);
+  const feed = useCenter((s) => s.feed);
+  const assignments = useAssignments(repoId);
+  return useMemo(() => {
+    if (!repoId || !query.trim()) return [];
+    const sessions: Sources['sessions'] = [];
+    const messages: Sources['messages'] = [];
+    for (const [key, c] of useAgents.getState().conversations) {
+      const who = parseSessionKey(key, repoId);
+      if (!who) continue;
+      const label = `${AGENT_NAME[who.agent]} ${participant(who.agent, who.slot)}`;
+      sessions.push({ ...who, label, running: c.running().length > 0 });
+      for (const e of c.entries)
+        if (e.kind === 'prompt' || e.kind === 'message' || e.kind === 'result' || e.kind === 'error')
+          messages.push({
+            ...who,
+            label,
+            id: e.id,
+            at: e.at,
+            from: e.speaker === 'human' ? (e.via ?? 'You') : AGENT_NAME[e.speaker],
+            text: e.text,
+          });
+    }
+    const incidents = feed.filter((a) => a.repo === repoId || a.repo === null);
+    return globalSearch({ sessions, messages, assignments, incidents }, query).map(
+      (h): Command => ({
+        id: h.id,
+        group: HIT_GROUP[h.kind],
+        title: h.title,
+        detail: h.detail,
+        run: () => goTo(h.target),
+      }),
+    );
+    // version: conversations change in place.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [repoId, query, version, feed, assignments]);
+}
+
+const STAR_MODES = [
+  { id: 'universe', label: 'Universe' },
+  { id: 'focus', label: 'Focus' },
+  { id: 'detail', label: 'Full detail' },
+] as const;
+
+/** Commands available right now. Files and folders come first when the query matches them. */
+function useCommands(query: string, openFile: (index: number) => void): Command[] {
+  const model = useSpectra((s) => s.model);
+  const selected = useSpectra((s) => s.selected);
+  const prefs = useSpectra((s) => s.prefs);
+  return useMemo(() => {
+    const s = useSpectra.getState;
+    const out: Command[] = [];
+    // Ambient and Compact hide the agent console, Problems and source panels: commands that only
+    // act there are left out, and files are shown in space instead of opened in a hidden editor.
+    const surf = surfaces(prefs.operating);
+    if (model) {
+      out.push(
+        {
+          id: 'overview',
+          group: 'Navigate',
+          title: 'Overview of the repository',
+          keys: 'Home',
+          run: () => s().overview(),
+        },
+        { id: 'back', group: 'Navigate', title: 'Back', keys: 'Alt+←', run: () => s().back() },
+        { id: 'forward', group: 'Navigate', title: 'Forward', keys: 'Alt+→', run: () => s().forward() },
+        {
+          id: 'up',
+          group: 'Navigate',
+          title: 'Up one folder',
+          keys: 'Backspace',
+          terms: 'parent',
+          run: () => {
+            const p = model.nodes[s().focus].parent;
+            if (p !== null) s().focusNode(p);
+          },
+        },
+        ...STAR_MODES.map(
+          (m): Command => ({
+            id: `stars-${m.id}`,
+            group: 'View',
+            title: `Stars: ${m.label}`,
+            run: () => s().setMode(m.id),
+          }),
+        ),
+        {
+          id: 'labels',
+          group: 'View',
+          title: prefs.showLabels ? 'Hide star labels' : 'Show star labels',
+          run: () => s().setPrefs({ showLabels: !prefs.showLabels }),
+        },
+        {
+          id: 'motion',
+          group: 'View',
+          title: prefs.reducedMotion ? 'Allow motion' : 'Reduce motion',
+          terms: 'animation accessibility',
+          run: () => s().setPrefs({ reducedMotion: !prefs.reducedMotion }),
+        },
+        {
+          id: 'contrast',
+          group: 'View',
+          title: prefs.highContrast ? 'Standard contrast' : 'High contrast',
+          terms: 'accessibility',
+          run: () => s().setPrefs({ highContrast: !prefs.highContrast }),
+        },
+        ...OPERATING.filter((o) => o.id !== prefs.operating).map(
+          (o): Command => ({
+            id: `layout-${o.id}`,
+            group: 'Layout',
+            title: `Layout: ${o.label}`,
+            terms: o.hint,
+            run: () => s().setPrefs({ operating: o.id }),
+          }),
+        ),
+      );
+    }
+    if (model && surf.overlays) {
+      const target = selected !== null ? model.nodes[selected] : model.nodes[0];
+      out.push(
+        {
+          id: 'console',
+          group: 'Agents',
+          title: 'Open agent console',
+          run: () => useAgents.getState().setConsole(true),
+        },
+        ...(['claude-code', 'codex'] as const).map(
+          (a): Command => ({
+            id: `ask-${a}`,
+            group: 'Agents',
+            title: `Ask ${a === 'codex' ? 'Codex' : 'Claude Code'} about ${target.path || 'this repository'}`,
+            terms: 'draft prompt',
+            // Opens the console with a draft; nothing is sent until the user presses Send.
+            run: () => useAgents.getState().ask(a, target.path),
+          }),
+        ),
+        {
+          id: 'problems',
+          group: 'Diagnostics',
+          title: 'Open problems and checks',
+          run: () => useDiagnostics.getState().setPanel(true),
+        },
+        {
+          id: 'next-problem',
+          group: 'Diagnostics',
+          title: 'Next problem',
+          keys: 'F8',
+          run: () => useDiagnostics.getState().step(1),
+        },
+        {
+          id: 'prev-problem',
+          group: 'Diagnostics',
+          title: 'Previous problem',
+          keys: 'Shift+F8',
+          run: () => useDiagnostics.getState().step(-1),
+        },
+      );
+    }
+    if (model && surf.navigation) {
+      const here = useShell.getState().workspace;
+      for (const w of WORKSPACE_ITEMS)
+        if (w.id !== here && !PLANNED.has(w.id))
+          out.push({
+            id: `go-${w.id}`,
+            group: 'Workspace',
+            title: `Go to ${w.label}`,
+            run: () => useShell.getState().go(w.id),
+          });
+      if (here === 'replay')
+        out.push({
+          id: 'live',
+          group: 'Workspace',
+          title: 'Return to Live',
+          run: () => useShell.getState().go('explorer'),
+        });
+    }
+    out.push({
+      id: 'setup',
+      group: 'Workspace',
+      title: 'Setup guide',
+      terms: 'onboarding resume',
+      run: () => useOnboarding.getState().show(),
+    });
+    if (bridge.canPick)
+      out.push({
+        id: 'open-repo',
+        group: 'Repository',
+        title: 'Open another repository…',
+        terms: 'folder picker',
+        run: () => void s().openRepository(bridge.pickRepository()),
+      });
+    if (model && query.trim()) {
+      const files = search(model.nodes, query, 8).map((h): Command => {
+        const n = model.nodes[h.index];
+        return n.kind === 'file'
+          ? {
+              id: `file-${n.id}`,
+              group: 'File',
+              title: n.path,
+              run: () => (s().focusNode(h.index), surf.source && openFile(h.index)),
+            }
+          : { id: `dir-${n.id}`, group: 'Folder', title: n.path, run: () => s().focusNode(h.index) };
+      });
+      return [...files, ...out];
+    }
+    return out;
+  }, [model, selected, prefs, query, openFile]);
+}
+
+/** Ctrl+K / Ctrl+Shift+P: find a command, file or folder and run it. */
+export function CommandPalette({ onClose, openFile }: { onClose: () => void; openFile: (index: number) => void }) {
+  const [query, setQuery] = useState('');
+  const [active, setActive] = useState(0);
+  const input = useRef<HTMLInputElement>(null);
+  const commands = useCommands(query, openFile);
+  const hits = useSearchHits(query);
+  const ranked = useMemo(() => {
+    const files = commands.filter((c) => c.group === 'File' || c.group === 'Folder');
+    const rest = rank(
+      commands.filter((c) => c.group !== 'File' && c.group !== 'Folder'),
+      query,
+    );
+    // File hits are already ranked by the path search; keep them after strong command matches.
+    // A command is a strong match when the query appears in its title as written; letters
+    // scattered through a title ("parser" in "Open another repository") come after search hits.
+    const q = query.trim().toLowerCase();
+    const isStrong = (r: (typeof rest)[number]) => r.score >= 20 && r.command.title.toLowerCase().includes(q);
+    const strong = rest.filter(isStrong);
+    return [
+      ...strong.map((r) => ({ command: r.command, matches: r.matches })),
+      ...files.map((command) => ({ command, matches: [] as number[] })),
+      ...hits.map((command) => ({ command, matches: [] as number[] })),
+      ...rest.filter((r) => !isStrong(r)).map((r) => ({ command: r.command, matches: r.matches })),
+    ].slice(0, 60);
+  }, [commands, hits, query]);
+
+  // Opened over an editor (or any control): dismissing returns the keyboard there, unless the
+  // command that ran moved focus somewhere on purpose.
+  const [opener] = useState(() => document.activeElement);
+  useEffect(() => {
+    input.current?.focus();
+    return () => {
+      const now = document.activeElement;
+      if ((!now || now === document.body) && opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    };
+  }, [opener]);
+  useEffect(() => setActive(0), [query]);
+  useEffect(() => {
+    document.getElementById(`palette-${active}`)?.scrollIntoView({ block: 'nearest' });
+  }, [active]);
+
+  const run = (i: number) => {
+    const item = ranked[i];
+    if (!item) return;
+    onClose();
+    item.command.run();
+  };
+
+  return (
+    <div
+      className="palette-backdrop"
+      onMouseDown={(e) => {
+        // A click outside dismisses without taking focus, so it returns to where it was.
+        e.preventDefault();
+        onClose();
+      }}
+    >
+      <div
+        className="palette"
+        role="dialog"
+        aria-label="Command palette"
+        onMouseDown={(e) => {
+          e.stopPropagation();
+          // Keep focus in the input so Escape and the arrow keys keep working after a click.
+          if (e.target !== input.current) e.preventDefault();
+        }}
+        onKeyDown={(e) => {
+          // While the palette is open, keys stay here: no background shortcut (such as Ctrl+P
+          // focusing the search) and no Tab out to controls behind the backdrop.
+          e.stopPropagation();
+          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p' && !e.shiftKey) e.preventDefault();
+          if (e.key === 'Tab') {
+            e.preventDefault();
+            input.current?.focus();
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            onClose();
+          } else if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            setActive((a) => Math.min(ranked.length - 1, a + 1));
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            setActive((a) => Math.max(0, a - 1));
+          } else if (e.key === 'Enter') {
+            e.preventDefault();
+            run(active);
+          }
+        }}
+      >
+        <input
+          ref={input}
+          className="palette__input"
+          placeholder="Search commands, files, agents, assignments, conversations, incidents…"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          role="combobox"
+          aria-expanded="true"
+          aria-controls="palette-list"
+          aria-activedescendant={ranked.length ? `palette-${active}` : undefined}
+          aria-label="Command"
+          spellCheck={false}
+        />
+        <ul className="palette__list" id="palette-list" role="listbox" aria-label="Commands">
+          {ranked.length === 0 && <li className="palette__empty">Nothing matches.</li>}
+          {ranked.map(({ command, matches }, i) => (
+            <li
+              key={command.id}
+              id={`palette-${i}`}
+              role="option"
+              aria-selected={i === active}
+              className={`palette__item${i === active ? ' is-active' : ''}`}
+              onMouseMove={() => setActive(i)}
+              onClick={() => run(i)}
+            >
+              <span className="palette__group">{command.group}</span>
+              <span className="palette__title">
+                {matches.length
+                  ? [...command.title].map((ch, k) => (matches.includes(k) ? <mark key={k}>{ch}</mark> : ch))
+                  : command.title}
+              </span>
+              {command.detail && <span className="palette__detail">{command.detail}</span>}
+              {command.keys && <kbd className="palette__keys">{command.keys}</kbd>}
+            </li>
+          ))}
+        </ul>
+        <div className="palette__foot">
+          ↑↓ choose · Enter run · Esc close · Agent sends, Git writes and Stop all agents stay in their panels
+        </div>
+      </div>
+    </div>
+  );
+}
