@@ -14,7 +14,7 @@ vi.mock('../bridge', () => ({
   },
 }));
 
-const { useDiagnostics } = await import('./diagnostics');
+const { isSuperseded, useDiagnostics } = await import('./diagnostics');
 const { useSpectra } = await import('./store');
 
 const ended = (runId: number, path: string, exitCode = 1): CheckEnded => ({
@@ -71,5 +71,17 @@ describe('check runs', () => {
     await useDiagnostics.getState().runCheck('tsc');
     expect(run(nextRunId)?.result?.runId).toBe(nextRunId);
     expect(paths()).toContain('fast.ts');
+  });
+});
+
+describe('isSuperseded', () => {
+  it('marks a result stale once a newer run of the same command has started', async () => {
+    await useDiagnostics.getState().runCheck('tsc');
+    const older = nextRunId;
+    expect(isSuperseded(ended(older, 'a.ts'))).toBe(false);
+    await useDiagnostics.getState().runCheck('tsc');
+    expect(isSuperseded(ended(older, 'a.ts'))).toBe(true);
+    expect(isSuperseded(ended(nextRunId, 'a.ts'))).toBe(false);
+    expect(isSuperseded({ ...ended(older, 'a.ts'), command: 'eslint' })).toBe(false);
   });
 });
