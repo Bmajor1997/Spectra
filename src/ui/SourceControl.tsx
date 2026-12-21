@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { bridge } from '../bridge';
 
 import { useSpectra } from '../state/store';
-import { hasDrafts } from '../state/drafts';
+import { hasDrafts, hasOtherDrafts } from '../state/drafts';
 import { useAgents } from '../state/agents';
 
 const writes = new Set([
@@ -59,6 +59,9 @@ export function SourceControl({ repoId }: { repoId: string }) {
         [...useAgents.getState().conversations].some(([, c]) => c.running().length)
       )
         throw Error('Finish running agents before removing a worktree.');
+      // Edits kept for another worktree may belong to the one being removed.
+      if (op === 'worktree-remove' && hasOtherDrafts(repoId))
+        throw Error('Save or discard unsaved edits in other worktrees or repositories before removing a worktree.');
       if (
         ['pull', 'switch'].includes(op) &&
         (hasDrafts(repoId) ||

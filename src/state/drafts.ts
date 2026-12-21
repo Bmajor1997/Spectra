@@ -32,3 +32,7 @@ export function clearDraft(key: string) {
 
 export const hasDrafts = (repoId: string) =>
   [...drafts.keys()].some(key => key.startsWith(repoId + '\u0000'));
+
+/** Unsaved edits in any repository or worktree other than `repoId`. */
+export const hasOtherDrafts = (repoId: string) =>
+  [...drafts.keys()].some(key => !key.startsWith(repoId + '\u0000'));

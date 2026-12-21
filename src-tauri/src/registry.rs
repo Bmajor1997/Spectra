@@ -47,6 +47,11 @@ impl Registry {
     pub fn root(&self, id: &RepoId) -> Option<PathBuf> {
         self.roots.get(id).cloned()
     }
+
+    /// Drop a root that no longer exists (a removed worktree).
+    pub fn forget(&mut self, id: &RepoId) {
+        self.roots.remove(id);
+    }
 }
 
 #[cfg(test)]

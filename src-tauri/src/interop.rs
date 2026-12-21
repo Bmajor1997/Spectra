@@ -1,7 +1,7 @@
 //! Only called with a root resolved by the session registry. Git uses local
 //! configuration (including hooks), so require a trusted repository.
 use std::{
-    path::{Component, Path},
+    path::{Component, Path, PathBuf},
     process::Command,
 };
 
@@ -78,6 +78,65 @@ fn branch(name: &str) -> Result<(), String> {
     }
     Ok(())
 }
+/// The canonical directory of the Spectra sibling worktree `spectra-<value>`.
+/// Refuses a symbolic link, so the directory removed is the one named.
+pub fn worktree_target(root: &Path, value: &str) -> Result<PathBuf, String> {
+    branch(value)?;
+    if value.contains('/') {
+        return Err("Use a single directory name".into());
+    }
+    let parent = root.parent().ok_or("No parent directory")?;
+    let sibling = format!("spectra-{value}");
+    let raw = parent.join(&sibling);
+    match raw.symlink_metadata() {
+        Ok(m) if m.file_type().is_symlink() => {
+            return Err(format!(
+                "{sibling} is a symbolic link, not a Spectra worktree"
+            ))
+        }
+        Ok(_) => {}
+        Err(_) => return Err("No such Spectra worktree".into()),
+    }
+    let dir = raw
+        .canonicalize()
+        .map_err(|_| "No such Spectra worktree".to_string())?;
+    let expected = parent
+        .canonicalize()
+        .map_err(|_| "No parent directory".to_string())?
+        .join(&sibling);
+    if dir != expected {
+        return Err(format!(
+            "{sibling} is not a plain directory beside this repository"
+        ));
+    }
+    Ok(dir)
+}
+
+/// Why `git status --porcelain --ignored` output blocks removing a worktree.
+fn removal_blocker(sibling: &str, status: &str) -> Option<String> {
+    let ignored: Vec<&str> = status
+        .lines()
+        .filter_map(|l| l.strip_prefix("!! "))
+        .collect();
+    if status
+        .lines()
+        .any(|l| !l.starts_with("!! ") && !l.is_empty())
+    {
+        return Some(format!(
+            "{sibling} has uncommitted or untracked files. Commit or remove them first."
+        ));
+    }
+    if !ignored.is_empty() {
+        let shown: Vec<&str> = ignored.iter().take(3).copied().collect();
+        let more = if ignored.len() > 3 { ", …" } else { "" };
+        return Some(format!(
+            "{sibling} has ignored files that removing it would delete ({}{more}). Move or delete them yourself first.",
+            shown.join(", ")
+        ));
+    }
+    None
+}
+
 pub fn run(root: &Path, op: &str, value: &str, proof: &str) -> Result<String, String> {
     let git = |args: &[&str]| execute(root, "git", args);
     if root.canonicalize().map_err(|e| e.to_string())? != root
@@ -217,20 +276,12 @@ pub fn run(root: &Path, op: &str, value: &str, proof: &str) -> Result<String, St
         }
         "worktree-remove" => {
             // Only sibling worktrees Spectra creates (spectra-<branch>) qualify.
-            // Git refuses dirty, untracked or locked worktrees without --force,
-            // which is never passed. The branch is kept.
-            branch(value)?;
-            if value.contains('/') {
-                return Err("Use a single directory name".into());
-            }
-            let sibling = format!("spectra-{value}");
-            let dir = root.parent().ok_or("No parent directory")?.join(&sibling);
-            let dir = dir
-                .canonicalize()
-                .map_err(|_| "No such Spectra worktree".to_string())?;
+            // --force is never passed, and the branch is kept.
+            let dir = worktree_target(root, value)?;
             if dir == root {
                 return Err("Open another worktree before removing this one".into());
             }
+            let sibling = format!("spectra-{value}");
             let listed = git(&["worktree", "list", "--porcelain"])?;
             let mut trees = listed
                 .lines()
@@ -243,10 +294,18 @@ pub fn run(root: &Path, op: &str, value: &str, proof: &str) -> Result<String, St
                 return Err("Not a linked worktree of this repository".into());
             }
             let rel = format!("../{sibling}");
-            if !git(&["-C", &rel, "status", "--porcelain", "--untracked-files=all"])?.is_empty() {
-                return Err(format!(
-                    "{sibling} has uncommitted or untracked files. Commit or remove them first."
-                ));
+            // Ignored files (.env, local databases, build output) would be
+            // deleted with the directory, so they block removal too.
+            let status = git(&[
+                "-C",
+                &rel,
+                "status",
+                "--porcelain",
+                "--untracked-files=all",
+                "--ignored",
+            ])?;
+            if let Some(reason) = removal_blocker(&sibling, &status) {
+                return Err(reason);
             }
             git(&["worktree", "remove", &rel])?;
             Ok(format!(
@@ -527,6 +586,23 @@ mod tests {
         assert!(call("worktree-remove", "scratch").is_err());
         assert!(scratch.join("-literal").exists());
         git(&["-C", "../spectra-scratch", "checkout", "--", "-literal"]);
+        // Ignored files would be deleted with the directory: they block removal.
+        fs::write(scratch.join(".env"), "SECRET=1").unwrap();
+        let common = git(&["rev-parse", "--git-common-dir"]);
+        fs::write(root.join(common.trim()).join("info/exclude"), ".env\n").unwrap();
+        let refused = call("worktree-remove", "scratch").unwrap_err();
+        assert!(refused.contains("ignored files"), "{refused}");
+        assert!(scratch.join(".env").exists());
+        fs::remove_file(scratch.join(".env")).unwrap();
+        // A symbolic link named like a Spectra worktree is never followed.
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&scratch, dir.join("spectra-alias")).unwrap();
+            let refused = call("worktree-remove", "alias").unwrap_err();
+            assert!(refused.contains("symbolic link"), "{refused}");
+            assert!(scratch.exists());
+            fs::remove_file(dir.join("spectra-alias")).unwrap();
+        }
         call("worktree-remove", "scratch").unwrap();
         assert!(!scratch.exists());
         assert!(git(&["branch", "--list", "scratch"]).contains("scratch"));

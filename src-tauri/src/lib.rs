@@ -121,7 +121,26 @@ async fn interoperate(
     proof: String,
 ) -> Result<String, CommandError> {
     let root = root_of(&state, &repo_id)?;
-    tauri::async_runtime::spawn_blocking(move || {
+    // A worktree Guardian holds (paused or quarantined, its changes awaiting
+    // review) or with agent runs is never removed: that would destroy the
+    // evidence or pull the directory from under a running process.
+    let removed = if op == "worktree-remove" {
+        let target = interop::worktree_target(&root, &value).map_err(CommandError::Source)?;
+        let key = RepoId::for_root(&target);
+        let runs = app.state::<agents::Runs>();
+        let gate = runs.gate.lock().map_err(|_| CommandError::Internal)?;
+        if gate.guardian.paused(key.key()) || !gate.guardian.active(key.key()).is_empty() {
+            return Err(CommandError::Source(
+                "Guardian holds this worktree or agents are running in it. Release it in Guardian first.".into(),
+            ));
+        }
+        Some(key)
+    } else {
+        None
+    };
+    let app_for_run = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let app = app_for_run;
         if matches!(op.as_str(), "create" | "stage" | "unstage")
             && spectra_core::guardian::protected(&value)
         {
@@ -132,7 +151,17 @@ async fn interoperate(
     })
     .await
     .map_err(|_| CommandError::Internal)?
-    .map_err(CommandError::Source)
+    .map_err(CommandError::Source)?;
+    // The directory is gone: forget it so no session or recent entry points there.
+    if let Some(key) = removed {
+        if let Ok(mut registry) = state.registry.lock() {
+            registry.forget(&key);
+        }
+        if let Ok(mut library) = state.library.lock() {
+            library.forget(&key);
+        }
+    }
+    Ok(result)
 }
 
 /// Check executable presence without launching an unapproved process.
