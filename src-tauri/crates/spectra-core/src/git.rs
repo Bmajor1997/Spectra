@@ -173,16 +173,8 @@ pub fn revision(root: &Path) -> (Option<String>, Option<String>) {
 /// Tracked files that ignore rules would otherwise leave out (committed before
 /// a rule covered them, or added with `--force`), relative to `root`. Their
 /// edits still change Git status, so the file watcher must not drop them.
-/// Rules from Git's standard exclusions and from `.ignore` files (which Spectra
-/// also honours) are both covered: Git reads one per-directory file name per run.
 pub fn tracked_ignored(root: &Path) -> std::collections::HashSet<String> {
-    let split = |b: Vec<u8>| -> Vec<String> {
-        b.split(|&c| c == 0)
-            .filter(|p| !p.is_empty())
-            .map(|p| String::from_utf8_lossy(p).into_owned())
-            .collect()
-    };
-    let mut out: std::collections::HashSet<String> = run(
+    run(
         root,
         &[
             "ls-files",
@@ -192,25 +184,13 @@ pub fn tracked_ignored(root: &Path) -> std::collections::HashSet<String> {
             "--exclude-standard",
         ],
     )
-    .map(split)
+    .map(|b| {
+        b.split(|&c| c == 0)
+            .filter(|p| !p.is_empty())
+            .map(|p| String::from_utf8_lossy(p).into_owned())
+            .collect()
+    })
     .unwrap_or_default()
-    .into_iter()
-    .collect();
-    out.extend(
-        run(
-            root,
-            &[
-                "ls-files",
-                "-z",
-                "--cached",
-                "--ignored",
-                "--exclude-per-directory=.ignore",
-            ],
-        )
-        .map(split)
-        .unwrap_or_default(),
-    );
-    out
 }
 
 /// Tracked files the index leaves out but whose edits still change Git status:
@@ -366,16 +346,6 @@ u UU N... 100644 100644 100644 100644 a b c both.rs\0";
         assert_eq!(
             sub.into_iter().collect::<Vec<_>>(),
             vec!["kept.log".to_string()]
-        );
-        // A tracked file excluded only by an `.ignore` rule counts as well.
-        std::fs::write(d.path().join("notes.md"), "x").unwrap();
-        assert!(g(&["add", "notes.md"]));
-        std::fs::write(d.path().join(".ignore"), "notes.md\n").unwrap();
-        let mut hidden = tracked_hidden(d.path()).into_iter().collect::<Vec<_>>();
-        hidden.sort();
-        assert_eq!(
-            hidden,
-            vec!["lib/vendor/pkg/a.php", "logs/kept.log", "notes.md"]
         );
     }
 

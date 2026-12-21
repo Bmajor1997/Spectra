@@ -1,8 +1,9 @@
-//! Whether a changed path is one the index leaves out because of `.gitignore`,
-//! `.ignore`, `.git/info/exclude` or the global git excludes, for the file
-//! watcher: changes to ignored files (logs, caches, build output) need no
-//! rescan. Matchers are read lazily per directory and cached; call `reset`
-//! when an ignore file changes.
+//! For the file watcher: whether a changed path is one the index leaves out
+//! (because of `.ignore`, `.gitignore`, `.git/info/exclude` or the global git
+//! excludes, inside a git repository or not, as the indexer does) and whether
+//! Git itself ignores it. A change needs no rescan only when neither the scene
+//! nor Git status can show it. Matchers are read lazily per directory and
+//! cached; call `reset` when an ignore file changes.
 
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use std::collections::HashMap;
@@ -10,8 +11,9 @@ use std::path::{Path, PathBuf};
 
 pub struct IgnoreCache {
     root: PathBuf,
-    /// Like the indexer, ignore files count only inside a git repository.
-    enabled: bool,
+    /// Whether the folder is in a git repository, where Git status can show
+    /// paths that only `.ignore` rules leave out of the index.
+    git: bool,
     /// Per directory: its `.ignore` and `.gitignore` rules, kept apart because a
     /// `.ignore` rule at any level takes precedence over every `.gitignore` rule.
     dirs: HashMap<PathBuf, [Option<Gitignore>; 2]>,
@@ -22,7 +24,8 @@ impl IgnoreCache {
     pub fn new(root: &Path) -> Self {
         Self {
             root: root.to_path_buf(),
-            enabled: root.join(".git").exists(),
+            // Also a folder opened inside a repository, or a linked worktree.
+            git: root.ancestors().any(|d| d.join(".git").exists()),
             dirs: HashMap::new(),
             base: None,
         }
@@ -72,16 +75,29 @@ impl IgnoreCache {
         })
     }
 
-    /// Whether the repository-relative path (with `/` separators) is ignored.
+    /// Whether the index leaves out the repository-relative path (with `/` separators).
     pub fn ignored(&mut self, rel: &str) -> bool {
-        if !self.enabled || rel.is_empty() {
+        self.matches(rel, &[0, 1])
+    }
+
+    /// Whether a change to this path can show in Git status: the folder is in a
+    /// repository and Git's own rules (`.gitignore`, exclude, global) do not
+    /// ignore it. Tracked files Git ignores are handled by the caller.
+    pub fn git_visible(&mut self, rel: &str) -> bool {
+        self.git && !self.matches(rel, &[1])
+    }
+
+    /// Ignore files of the given kinds (0: `.ignore`, 1: `.gitignore`), then the
+    /// repository's exclude file and the global excludes.
+    fn matches(&mut self, rel: &str, kinds: &[usize]) -> bool {
+        if rel.is_empty() {
             return false;
         }
         let path = self.root.join(rel);
         let parts: Vec<&str> = rel.split('/').collect();
         // As in the indexer: `.ignore` files first, then `.gitignore` files; within
         // each kind the deepest file that matches decides, as in git.
-        for kind in 0..2 {
+        for &kind in kinds {
             for depth in (0..parts.len()).rev() {
                 let dir = parts[..depth]
                     .iter()
@@ -200,9 +216,29 @@ mod tests {
     }
 
     #[test]
-    fn outside_git_nothing_is_ignored() {
+    fn outside_git_rules_still_apply_but_nothing_is_git_visible() {
         let d = tempfile::tempdir().unwrap();
         fs::write(d.path().join(".gitignore"), "*.log\n").unwrap();
-        assert!(!IgnoreCache::new(d.path()).ignored("a.log"));
+        let mut c = IgnoreCache::new(d.path());
+        assert!(c.ignored("a.log"));
+        assert!(!c.git_visible("a.rs"));
+    }
+
+    #[test]
+    fn paths_only_ignore_files_leave_out_stay_git_visible() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        fs::create_dir_all(root.join(".git")).unwrap();
+        fs::create_dir_all(root.join("sub")).unwrap();
+        fs::write(root.join(".ignore"), "example.txt\n").unwrap();
+        fs::write(root.join(".gitignore"), "*.log\n").unwrap();
+        let mut c = IgnoreCache::new(root);
+        assert!(c.ignored("example.txt"));
+        assert!(c.git_visible("example.txt"));
+        assert!(c.ignored("run.log"));
+        assert!(!c.git_visible("run.log"));
+        // A folder opened inside the repository is in it too.
+        let mut sub = IgnoreCache::new(&root.join("sub"));
+        assert!(sub.git_visible("a.txt"));
     }
 }
