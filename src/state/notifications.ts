@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { bridge, type AgentKind, type CheckEnded, type RunEnded } from '../bridge';
 import { AGENT_NAME } from '../agents/conversation';
 import { participant } from '../agents/participants';
+import { isSuperseded } from './diagnostics';
 
 /**
  * In-app notifications built only from events the desktop shell reported:
@@ -86,7 +87,8 @@ export function connectNotifications(): () => void {
     () => {},
     (e) => push(fromRun(e)),
   );
-  const offChecks = bridge.onCheckEnded((e) => push(fromCheck(e)));
+  // A result the Problems panel ignores (a newer run of the same check started) gets no notice either.
+  const offChecks = bridge.onCheckEnded((e) => !isSuperseded(e) && push(fromCheck(e)));
   return () => {
     offRuns();
     offChecks();
