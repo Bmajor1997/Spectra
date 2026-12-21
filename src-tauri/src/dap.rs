@@ -106,6 +106,7 @@ impl Drop for Session {
         }
         crate::proc::kill_tree(&mut child);
         let _ = child.wait();
+        crate::proc::reaped(child.id());
         if let Some(pid) = *self.debuggee.lock().unwrap_or_else(|e| e.into_inner()) {
             kill_pid(pid);
         }
@@ -439,6 +440,7 @@ pub fn start(
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
+        .inspect(|c| crate::proc::guard(c.id()))
         .map_err(|e| format!("Could not start debugpy: {e}"))?;
     let stdin = Arc::new(Mutex::new(child.stdin.take().ok_or("No stdin")?));
     let stdout = child.stdout.take().ok_or("No stdout")?;

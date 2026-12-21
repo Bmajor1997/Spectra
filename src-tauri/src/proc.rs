@@ -25,7 +25,9 @@ impl ManagedChild {
     }
     pub(crate) fn wait(&mut self) -> std::io::Result<std::process::ExitStatus> {
         self.finished = true;
-        self.process.wait()
+        let status = self.process.wait();
+        reaped(self.process.id());
+        status
     }
 
     pub(crate) fn interrupt(&mut self) -> bool {
@@ -41,6 +43,7 @@ impl ManagedChild {
             Ok(None) => None,
             result => {
                 self.finished = true;
+                reaped(self.process.id());
                 Some((result.ok().flatten(), self.stopped))
             }
         }
@@ -72,6 +75,89 @@ pub fn shutdown(children: &Children) {
         let mut process = child.lock().unwrap_or_else(|e| e.into_inner());
         kill_tree(&mut process);
     }
+}
+
+/// Ends the process groups Spectra started if Spectra itself ends without
+/// stopping them (killed, crashed). A small `/bin/sh` program in its own process
+/// group reads group ids from a pipe (`+id` started, `-id` reaped) and, when
+/// the pipe closes because Spectra's process is gone, kills the groups still
+/// listed. Normal exit stops children first, so nothing is left for it.
+/// Not on Windows yet (that needs a job object).
+#[cfg(unix)]
+mod watchdog {
+    use std::io::Write;
+    use std::process::{Child, ChildStdin, Command, Stdio};
+
+    const SCRIPT: &str = r#"set -f
+live=' '
+while IFS= read -r line; do
+  id=${line#?}
+  case $id in ''|*[!0-9]*) continue ;; esac
+  case $line in
+    +*) live="$live$id " ;;
+    -*) case $live in *" $id "*) live="${live%%" $id "*} ${live#*" $id "}" ;; esac ;;
+  esac
+done
+for id in $live; do kill -s KILL -- "-$id" 2>/dev/null; done
+exit 0
+"#;
+
+    pub(super) struct Watchdog {
+        pub(super) process: Child,
+        pub(super) input: Option<ChildStdin>,
+    }
+
+    impl Watchdog {
+        pub(super) fn start() -> std::io::Result<Self> {
+            use std::os::unix::process::CommandExt;
+            let mut process = Command::new("/bin/sh")
+                .args(["-c", SCRIPT])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .process_group(0)
+                .spawn()?;
+            // The pipe is close-on-exec, so other children do not hold it open.
+            let input = process.stdin.take();
+            Ok(Self { process, input })
+        }
+        pub(super) fn tell(&mut self, line: &str) -> bool {
+            self.input
+                .as_mut()
+                .is_some_and(|w| writeln!(w, "{line}").and_then(|_| w.flush()).is_ok())
+        }
+    }
+
+    static WATCHDOG: std::sync::Mutex<Option<Watchdog>> = std::sync::Mutex::new(None);
+
+    pub(super) fn tell(line: &str) {
+        let mut w = WATCHDOG.lock().unwrap_or_else(|e| e.into_inner());
+        if w.is_none() {
+            *w = Watchdog::start().ok();
+        }
+        if !w.as_mut().is_some_and(|d| d.tell(line)) {
+            // It ended: reap it; the next group starts a new one.
+            if let Some(mut d) = w.take() {
+                let _ = d.process.wait();
+            }
+        }
+    }
+}
+
+/// Record a process group started with [`command`], so it is ended if Spectra is.
+pub fn guard(pid: u32) {
+    #[cfg(unix)]
+    watchdog::tell(&format!("+{pid}"));
+    #[cfg(not(unix))]
+    let _ = pid;
+}
+
+/// The group's leader was reaped: its id may be reused, so it is no longer guarded.
+pub fn reaped(pid: u32) {
+    #[cfg(unix)]
+    watchdog::tell(&format!("-{pid}"));
+    #[cfg(not(unix))]
+    let _ = pid;
 }
 
 /// A command for a process Spectra may later need to stop with its
@@ -121,6 +207,36 @@ pub fn kill_tree(child: &mut Child) -> bool {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn watchdog_ends_listed_groups_when_its_input_closes() {
+        let mut dog = watchdog::Watchdog::start().unwrap();
+        let start = || {
+            command(std::path::Path::new("/bin/sleep"))
+                .arg("30")
+                .spawn()
+                .unwrap()
+        };
+        let (mut kept, mut released) = (start(), start());
+        assert!(dog.tell(&format!("+{}", kept.id())));
+        assert!(dog.tell(&format!("+{}", released.id())));
+        assert!(dog.tell(&format!("-{}", released.id())));
+        assert!(dog.tell("+not-a-number"));
+        dog.input = None; // As when Spectra's process ends.
+        assert!(dog.process.wait().unwrap().success());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while kept.try_wait().unwrap().is_none() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        use std::os::unix::process::ExitStatusExt;
+        assert_eq!(kept.try_wait().unwrap().and_then(|s| s.signal()), Some(9));
+        assert!(
+            released.try_wait().unwrap().is_none(),
+            "a released group is left alone"
+        );
+        kill_tree(&mut released);
+        let _ = released.wait();
+    }
     use std::io::Read;
     use std::process::Stdio;
     use std::time::{Duration, Instant};

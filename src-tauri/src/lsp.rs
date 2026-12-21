@@ -124,6 +124,7 @@ impl Drop for Session {
         let mut child = self.child.lock().unwrap_or_else(|e| e.into_inner());
         crate::proc::kill_tree(&mut child);
         let _ = child.wait();
+        crate::proc::reaped(child.id());
     }
 }
 
@@ -226,6 +227,9 @@ fn prepare(server: &str, map: &UriMap, mut msg: Value) -> Result<Value, String> 
             .get_mut("params")
             .and_then(Value::as_object_mut)
             .ok_or("Missing params")?;
+        // Servers that support it exit when Spectra's process ends, even if it is killed
+        // without closing their input.
+        params.insert("processId".into(), json!(std::process::id()));
         params.insert("rootUri".into(), Value::String(map.host.clone()));
         params.insert("rootPath".into(), Value::Null);
         params.insert(
@@ -395,6 +399,7 @@ pub fn start(
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
+        .inspect(|c| crate::proc::guard(c.id()))
         .map_err(|e| format!("Could not start {}: {e}", s.name))?;
     let stdin = Arc::new(Mutex::new(child.stdin.take().ok_or("No stdin")?));
     let stdout = child.stdout.take().ok_or("No stdout")?;
@@ -554,6 +559,10 @@ mod tests {
         assert_eq!(
             out.pointer("/params/rootUri").unwrap(),
             "file:///home/u/my%20repo/"
+        );
+        assert_eq!(
+            out.pointer("/params/processId").unwrap(),
+            &json!(std::process::id())
         );
         assert_eq!(
             out.pointer("/params/initializationOptions/procMacro/enable")

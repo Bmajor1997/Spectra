@@ -188,6 +188,7 @@ impl Checks {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
+            .inspect(|c| crate::proc::guard(c.id()))
             .map_err(|e| format!("could not start {}: {e}", words[0]))?;
         let out = read_capped(child.stdout.take().ok_or("no stdout")?);
         let err = read_capped(child.stderr.take().ok_or("no stderr")?);
@@ -203,9 +204,15 @@ impl Checks {
         std::thread::spawn(move || {
             let mut timed_out = false;
             let status = loop {
-                let polled = child.lock().ok().and_then(|mut c| c.try_wait().transpose());
+                let polled = child
+                    .lock()
+                    .ok()
+                    .and_then(|mut c| c.try_wait().transpose().map(|r| (r, c.id())));
                 match polled {
-                    Some(r) => break r.ok(),
+                    Some((r, pid)) => {
+                        crate::proc::reaped(pid);
+                        break r.ok();
+                    }
                     None if started.elapsed() > TIMEOUT && !timed_out => {
                         timed_out = true;
                         if let Ok(mut c) = child.lock() {
