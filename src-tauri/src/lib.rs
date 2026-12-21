@@ -34,6 +34,7 @@ mod lsp;
 mod proc;
 mod registry;
 mod talks;
+mod timeline;
 mod window_geometry;
 
 use library::{Library, LibraryItem};
@@ -94,6 +95,7 @@ async fn index_root(root: PathBuf) -> Result<Scene, CommandError> {
 }
 
 async fn open_root(
+    app: &AppHandle,
     state: &State<'_, AppState>,
     root: PathBuf,
 ) -> Result<OpenedRepository, CommandError> {
@@ -107,6 +109,12 @@ async fn open_root(
     if let Ok(mut lib) = state.library.lock() {
         lib.touch(&PathBuf::from(&scene.repo.root), &scene.repo.name);
     }
+    timeline::seen(
+        app,
+        repo_id.key(),
+        scene.repo.branch.as_deref(),
+        scene.repo.head.as_deref(),
+    );
     Ok(OpenedRepository { repo_id, scene })
 }
 
@@ -596,6 +604,7 @@ fn list_library(state: State<'_, AppState>) -> Result<Vec<LibraryItem>, CommandE
 /// natively before can be reached this way.
 #[tauri::command]
 async fn open_library_repository(
+    app: AppHandle,
     state: State<'_, AppState>,
     key: RepoId,
 ) -> Result<OpenedRepository, CommandError> {
@@ -608,7 +617,7 @@ async fn open_library_repository(
     if !root.is_dir() {
         return Err(CommandError::Unavailable);
     }
-    open_root(&state, root).await
+    open_root(&app, &state, root).await
 }
 
 #[tauri::command]
@@ -636,6 +645,7 @@ fn forget_repository(state: State<'_, AppState>, key: RepoId) -> Result<(), Comm
 /// that `git worktree list` reports for that repository right now.
 #[tauri::command]
 async fn open_worktree(
+    app: AppHandle,
     state: State<'_, AppState>,
     repo_id: RepoId,
     path: String,
@@ -658,7 +668,7 @@ async fn open_worktree(
     .await
     .map_err(|_| CommandError::Internal)?
     .ok_or(CommandError::NotAWorktree)?;
-    open_root(&state, target).await
+    open_root(&app, &state, target).await
 }
 
 /// Shows a native folder picker. The chosen folder is the user's explicit
@@ -681,12 +691,13 @@ async fn pick_repository(
     let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
         return Ok(None);
     };
-    open_root(&state, path).await.map(Some)
+    open_root(&app, &state, path).await.map(Some)
 }
 
 /// Opens the repository passed on the command line, once.
 #[tauri::command]
 async fn initial_repository(
+    app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Option<OpenedRepository>, CommandError> {
     let initial = state
@@ -695,13 +706,14 @@ async fn initial_repository(
         .map_err(|_| CommandError::Internal)?
         .take();
     match initial {
-        Some(p) => open_root(&state, p).await.map(Some),
+        Some(p) => open_root(&app, &state, p).await.map(Some),
         None => Ok(None),
     }
 }
 
 #[tauri::command]
 async fn rescan_repository(
+    app: AppHandle,
     state: State<'_, AppState>,
     repo_id: RepoId,
 ) -> Result<Scene, CommandError> {
@@ -711,7 +723,14 @@ async fn rescan_repository(
         .map_err(|_| CommandError::Internal)?
         .root(&repo_id)
         .ok_or(CommandError::UnknownRepository)?;
-    index_root(root).await
+    let scene = index_root(root).await?;
+    timeline::seen(
+        &app,
+        repo_id.key(),
+        scene.repo.branch.as_deref(),
+        scene.repo.head.as_deref(),
+    );
+    Ok(scene)
 }
 
 #[tauri::command]
@@ -794,6 +813,7 @@ async fn write_source_file(
             .map_err(|_| CommandError::Internal)?;
         let saved = spectra_core::source::write_source(&root, &path, &text, &expected_version)
             .map_err(|e| CommandError::Source(e.to_string()))?;
+        timeline::saved(&app, repo_id.key(), &path);
         if backups.len() == 8 {
             backups.pop_front();
         }
@@ -853,6 +873,8 @@ pub fn run() {
         .invoke_handler({
             let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
                 connections::agent_connections,
+                timeline::timeline_read,
+                timeline::timeline_clear,
                 desktop_notify::desktop_notify,
                 guardian::guardian_control,
                 lsp_servers,
@@ -918,6 +940,7 @@ pub fn run() {
         .manage(agents::Runs::default())
         .manage(assignments::Assignments::default())
         .manage(checks::Checks::default())
+        .manage(timeline::Heads::default())
         .manage(lsp::Sessions::default())
         .manage(dap::Sessions::default())
         .manage(authorization::Pending::default())

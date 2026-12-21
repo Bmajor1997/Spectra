@@ -51,6 +51,7 @@ This work ran in a **remote Linux cloud container**, not on the owner's Windows 
 | G | Notifications centre | Missing | Shown as "soon" |
 | G | Command palette | Missing | — |
 | G | Onboarding | Partial | Welcome screen only |
+| G | Unified activity timeline (§29) | Verified (unit, desktop on Linux) | [TIMELINE.md](TIMELINE.md). Persistent per repository; observed, reported and verified entries; search and filters. Replay is not yet built on it; saves, HEAD changes and deletion not exercised on the desktop |
 | G | Agent connection center (§32) | Verified (unit, desktop on Linux) | [INTEGRATIONS.md](INTEGRATIONS.md#agent-connections). Installation, version from the install layout, runtime, active runs, execution profile and isolation per CLI, with guidance for what is missing. Sign-in is not checked (credentials are not read); version is "not determined" for installs without a readable layout; Windows and macOS not run |
 | H | Entitlements, billing | Missing | Must not be activated without approval |
 | H | Teams / Enterprise | Missing | Roadmap only |

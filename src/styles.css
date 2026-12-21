@@ -733,3 +733,27 @@ button.source__path { background: transparent; color: inherit; border: none; cur
 .conn-sub { font-size: 12px; font-weight: 600; color: var(--text-2); margin: var(--sp-3) 0 var(--sp-2); }
 .conn-list { margin: 0 0 var(--sp-2); padding-left: 18px; display: grid; gap: 4px; }
 .conn-list code { font-family: var(--mono); font-size: 11px; overflow-wrap: anywhere; }
+
+/* Activity Timeline */
+.tl-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin: 0 0 var(--sp-2); }
+.tl-input { height: 26px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--surface); color: var(--text); font: inherit; font-size: 12px; }
+.tl-input:focus-visible { outline: var(--focus); }
+.tl-search { flex: 1 1 240px; max-width: 420px; }
+.tl-check { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.tl-cats { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 var(--sp-3); }
+.tl-chip { background: transparent; cursor: pointer; color: var(--text-2); }
+.tl-chip--on { border-color: var(--brand); color: var(--champagne); }
+.tl-list { list-style: none; margin: 0; padding: 0; }
+.tl-day { font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-3); margin: var(--sp-3) 0 var(--sp-2); font-weight: 600; }
+.tl-line { display: grid; grid-template-columns: 96px 72px 110px 64px minmax(120px, 200px) minmax(0, 1fr); gap: var(--sp-3); align-items: baseline; padding: 5px 8px; border-radius: 6px; font-size: 12px; }
+.tl-line:hover { background: var(--surface); }
+.tl-row--severe .tl-line { box-shadow: inset 2px 0 0 var(--warning); }
+.tl-time { color: var(--text-3); white-space: nowrap; }
+.tl-cat { color: var(--text-2); }
+.tl-actor { color: var(--text); }
+.tl-summary { min-width: 0; overflow-wrap: anywhere; color: var(--text-2); }
+.tl-source { display: inline-block; font-size: 10px; letter-spacing: 0.04em; padding: 1px 6px; border-radius: 99px; border: 1px solid var(--line-2); color: var(--text-2); }
+.tl-source--reported { border-style: dashed; color: var(--text-3); }
+.tl-source--verified { border-color: var(--verified); color: var(--verified); }
+.tl-link { background: none; border: 0; padding: 0; color: var(--champagne); cursor: pointer; text-align: left; font-size: 12px; }
+.tl-link:hover { text-decoration: underline; }

@@ -255,11 +255,65 @@ impl Runs {
         }
     }
 
+    /// Start an approved run. A run that cannot start after its approval is
+    /// added to the activity timeline with the reason.
     #[expect(
         clippy::too_many_arguments,
         reason = "native run includes an independent session address"
     )]
     pub fn start(
+        &self,
+        app: AppHandle,
+        repo_id: RepoId,
+        slot: u16,
+        root: PathBuf,
+        agent: AgentKind,
+        prompt: String,
+        continue_conversation: bool,
+        ticket: u64,
+        permit: spectra_core::guardian::Permit,
+        read_only: bool,
+    ) -> Result<u64, String> {
+        let (repo, who) = (
+            repo_id.key().to_owned(),
+            crate::timeline::label(&permit.assignment().session.provider, slot),
+        );
+        let result = self.start_approved(
+            app.clone(),
+            repo_id,
+            slot,
+            root,
+            agent,
+            prompt,
+            continue_conversation,
+            ticket,
+            permit,
+            read_only,
+        );
+        if let Err(why) = &result {
+            crate::timeline::record(
+                &app,
+                &repo,
+                spectra_core::timeline::Entry::new(
+                    crate::timeline::now(),
+                    "Agent",
+                    "launch-failed",
+                    "Not started",
+                    "low",
+                    &who,
+                    spectra_core::timeline::Source::Observed,
+                    why,
+                ),
+            );
+        }
+        result
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "native run includes an independent session address"
+    )]
+    fn start_approved(
         &self,
         app: AppHandle,
         repo_id: RepoId,
@@ -409,6 +463,11 @@ impl Runs {
         } else {
             root.clone()
         };
+        let mut reports = crate::timeline::RunReports::new(
+            repo_id.key(),
+            run_id,
+            crate::timeline::label(&assignment.session.provider, slot),
+        );
         std::thread::spawn(move || {
             let provisional = format!("spectra-run-{run_id}");
             let mut parser = match agent {
@@ -445,6 +504,10 @@ impl Runs {
                             last = Some(text.clone());
                         }
                     }
+                    if let EventKind::AgentMessage { text } = &event.kind {
+                        // Withheld by the timeline itself if it looks sensitive.
+                        reports.message(&app, text);
+                    }
                     if matches!(&event.kind,EventKind::AgentMessage{text} if spectra_core::guardian::sensitive(text))
                         || spectra_core::guardian::sensitive(
                             &serde_json::to_string(&event.kind).unwrap_or_default(),
@@ -459,6 +522,11 @@ impl Runs {
                         EventKind::FileTouched { path, .. } => rel_path(&reported_root, path),
                         _ => None,
                     };
+                    if let EventKind::FileTouched { op, .. } = &event.kind {
+                        if op.is_mutation() {
+                            reports.file(&app, *op, rel_path.as_deref());
+                        }
+                    }
                     if matches!(&event.kind, EventKind::FileTouched { op, .. } if op.is_mutation())
                     {
                         // Assignment scope: recorded and journaled, not prevented.
@@ -507,6 +575,7 @@ impl Runs {
                 }
             }
             drop(output);
+            reports.finish(&app);
             let (status, stopped, tail) = crate::proc::finish_run(&child, err_tail);
             let ok = !stopped && !failed && status.is_some_and(|s| s.success());
             let detail = (!ok && !tail.is_empty()).then_some(tail);

@@ -241,6 +241,7 @@ fn authorize_scoped(
                 return Err("Workspace changed. Confirm again.".into());
             }
             record(app, "operation-granted-use", &subject)?;
+            crate::timeline::approval(app, root, "operation-granted-use", op, argument);
             return Ok(());
         }
         g.human_epoch()
@@ -249,6 +250,7 @@ fn authorize_scoped(
     let revision = spectra_core::git::revision(root);
     let started = Instant::now();
     record(app, "operation-request", &subject)?;
+    crate::timeline::approval(app, root, "operation-request", op, argument);
     ask.technical
         .push(("Repository root".into(), format!("{}", root.display())));
     ask.technical
@@ -259,10 +261,12 @@ fn authorize_scoped(
         Outcome::Approved | Outcome::ApprovedForSession => {}
         Outcome::Expired => {
             record(app, "operation-expired", &subject)?;
+            crate::timeline::approval(app, root, "operation-expired", op, argument);
             return Err("Authorization expired".into());
         }
         Outcome::Denied | Outcome::Unavailable => {
             record(app, "operation-denied", &subject)?;
+            crate::timeline::approval(app, root, "operation-denied", op, argument);
             return Err("Cancelled".into());
         }
     }
@@ -273,6 +277,7 @@ fn authorize_scoped(
         return Err("Workspace changed or approval expired".into());
     }
     record(app, "operation-approved", &subject)?;
+    crate::timeline::approval(app, root, "operation-approved", op, argument);
     let mut g = gate.gate.lock().map_err(|_| "Lock unavailable")?;
     if g.human_epoch() != ticket {
         return Err("Stop state changed. Confirm again.".into());
@@ -282,6 +287,7 @@ fn authorize_scoped(
         if g.guardian.grants.grant(&root_key, op, argument, epochs) {
             drop(g);
             record(app, "operation-session-grant", &subject)?;
+            crate::timeline::approval(app, root, "operation-session-grant", op, argument);
         }
     }
     Ok(())

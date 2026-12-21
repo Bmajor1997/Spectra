@@ -14,6 +14,7 @@ export const WORKSPACES = [
   'mission',
   'guardian',
   'agents',
+  'timeline',
   'replay',
   'notifications',
 ] as const;

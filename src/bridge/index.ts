@@ -10,6 +10,7 @@ import type {
   Scene,
   SourceFile,
   SpectraBridge,
+  TimelineRead,
 } from './types';
 
 /** Agent runs exist only in the desktop shell. */
@@ -28,6 +29,12 @@ abstract class NoAgents {
   }
   async agentConnections(): Promise<AgentConnections | null> {
     return null;
+  }
+  async timeline(): Promise<TimelineRead | null> {
+    return null;
+  }
+  async clearTimeline() {
+    return false;
   }
   async startAgentRun(): Promise<number> {
     throw new Error('Agent runs need the Spectra desktop app.');
@@ -111,6 +118,12 @@ class TauriBridge implements SpectraBridge {
   }
   agentConnections() {
     return this.invoke<AgentConnections>('agent_connections');
+  }
+  timeline(repoId: string) {
+    return this.invoke<TimelineRead>('timeline_read', { repoId });
+  }
+  clearTimeline(repoId: string) {
+    return this.invoke<boolean>('timeline_clear', { repoId });
   }
   startAgentRun(repoId: string, agent: AgentKind, prompt: string, continueConversation: boolean, slot: number, revision?: [string|null,string|null], relayFrom?: number) {
     return this.invoke<number>('start_agent_run', { repoId, agent, prompt, continueConversation, slot, revision, relayFrom });

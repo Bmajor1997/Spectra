@@ -22,6 +22,9 @@ pub struct Journal {
     holds: std::collections::HashSet<String>,
     /// This session's readable feed (memory only; see [`super::activity`]).
     pub feed: super::activity::Feed,
+    /// The persistent activity timeline (readable text, per repository); set
+    /// when the journal opens. Events that name no repository are not added.
+    pub timeline: Option<crate::timeline::Timeline>,
 }
 impl Journal {
     pub fn held(&self, repo: &str) -> bool {
@@ -54,6 +57,9 @@ impl Journal {
     }
     pub fn open(&mut self, dir: &Path) -> Result<(), String> {
         fs::create_dir_all(dir).map_err(|_| "Audit directory unavailable")?;
+        if self.timeline.is_none() {
+            self.timeline = Some(crate::timeline::Timeline::new(dir.join("timeline")));
+        }
         let path = dir.join("guardian-v1.log");
         let anchor = dir.join("guardian-v2.head");
         let anchored = anchor
@@ -221,6 +227,12 @@ impl Journal {
         self.recent.insert(0, receipt);
         self.recent.truncate(RECENT);
         self.feed.push(now, event, subject);
+        if let (Some(timeline), Some(a)) = (&self.timeline, self.feed.last()) {
+            if let Some(repo) = &a.repo {
+                // Best effort: the sealed receipt above is the authoritative record.
+                let _ = timeline.append(repo, &super::activity::to_entry(a));
+            }
+        }
         Ok(())
     }
 }

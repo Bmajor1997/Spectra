@@ -282,6 +282,18 @@ impl Checks {
                     stopped.remove(&run_id)
                 }
             };
+            crate::timeline::check_ended(
+                &app,
+                repo_id.key(),
+                &command,
+                if cancelled || timed_out {
+                    None
+                } else {
+                    status.and_then(|s| s.code())
+                },
+                timed_out,
+                started.elapsed().as_millis() as u64,
+            );
             let _ = app.emit(
                 "check-ended",
                 CheckEnded {

@@ -22,6 +22,7 @@ import { Settings } from './ui/Settings';
 import { TopBar } from './ui/TopBar';
 import { Emblem } from './ui/Emblem';
 import { Sidebar } from './ui/Sidebar';
+import { TimelinePage } from './ui/Timeline';
 import { ConnectionsPage, GuardianPage, MissionPage, Overview, PlannedPage, SourceControlPage } from './ui/Workspaces';
 import { PLANNED, isPage, useShell, type Workspace } from './state/shell';
 import { Notifications } from './ui/Notifications';
@@ -322,6 +323,7 @@ export default function App() {
           {workspace === 'mission' && <MissionPage />}
           {workspace === 'guardian' && <GuardianPage />}
           {workspace === 'agents' && <ConnectionsPage />}
+          {workspace === 'timeline' && <TimelinePage />}
           {PLANNED.has(workspace) && <PlannedPage workspace={workspace} />}
         </ErrorBoundary>
       </div>

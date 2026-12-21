@@ -174,6 +174,30 @@ export interface AgentConnection {
   offlineReason: string;
 }
 
+/** How Spectra knows a timeline entry: it did or saw it, an agent said so, or it was confirmed independently. */
+export type TimelineSource = 'observed' | 'reported' | 'verified';
+
+export interface TimelineEntry {
+  atMs: number;
+  category: string;
+  event: string;
+  outcome: string;
+  severity: string;
+  actor: string;
+  source: TimelineSource;
+  summary: string;
+  path?: string;
+  run?: number;
+}
+
+export interface TimelineRead {
+  /** Oldest first. */
+  entries: TimelineEntry[];
+  skipped: number;
+  truncated: boolean;
+  error: string | null;
+}
+
 export interface AgentConnections {
   agents: AgentConnection[];
   /** Guardian's offline profile exists on this computer (Linux with bubblewrap). */
@@ -207,6 +231,10 @@ export interface SpectraBridge {
   agentAvailability(): Promise<AgentAvailability[]>;
   /** Installation, version and isolation readiness per CLI; null without the desktop runtime. */
   agentConnections(): Promise<AgentConnections | null>;
+  /** The repository's persistent activity timeline; null without the desktop runtime. */
+  timeline(repoId: string): Promise<TimelineRead | null>;
+  /** Delete the repository's timeline after a native confirmation; resolves to whether it was deleted. */
+  clearTimeline(repoId: string): Promise<boolean>;
   /** Start an agent run with the user's prompt; resolves to the run id. */
   startAgentRun(repoId: string, agent: AgentKind, prompt: string, continueConversation: boolean, slot: number, revision?: [string|null,string|null], relayFrom?: number): Promise<number>;
   stopAgentRun(runId: number): Promise<boolean>;

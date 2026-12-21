@@ -41,6 +41,7 @@ const ICON: Record<Workspace | 'settings', ReactNode> = {
       <path d="M5.8 8h4.4M8 3v2.5M8 10.5V13" />
     </>
   ),
+  timeline: <path d="M4 3v10M4 4.5h8M4 8h6M4 11.5h7" />,
   replay: <path d="M3 8a5 5 0 1 0 1.5-3.6M3 2.5v2.5h2.5M8 5v3l2 1.5" />,
   notifications: <path d="M4 11V7.5a4 4 0 0 1 8 0V11l1 1.5H3zM6.5 13.5a1.6 1.6 0 0 0 3 0" />,
   settings: (
@@ -76,6 +77,7 @@ const GROUPS: { label: string; items: { id: Workspace; label: string }[] }[] = [
       { id: 'mission', label: 'Mission Control' },
       { id: 'guardian', label: 'Guardian' },
       { id: 'agents', label: 'Agent Connections' },
+      { id: 'timeline', label: 'Activity Timeline' },
       { id: 'replay', label: 'Replay' },
     ],
   },

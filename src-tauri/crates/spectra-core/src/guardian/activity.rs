@@ -188,10 +188,38 @@ pub fn repo(subject: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// `{run}/Assignment { session: Session { … }, revision: "…", parent: …, isolated: … }`,
+/// the subject of agent run events, as a readable line.
+fn run_line(subject: &str) -> Option<String> {
+    let (run, rest) = subject.split_once("/Assignment { ")?;
+    let run: u64 = run.parse().ok()?;
+    let field = |key: &str| {
+        rest.split_once(key)
+            .map(|(_, r)| r.trim_start_matches('"'))
+            .and_then(|r| r.split(['"', ',', ' ', '}']).next())
+            .map(str::to_owned)
+    };
+    let mut line = format!("run #{run} · {}", actor("", subject));
+    // The revision field is a digest of branch and HEAD, not a commit: not shown.
+    if let Some(p) = field("parent: Some(") {
+        line.push_str(&format!(" · handoff from run #{}", p.trim_end_matches(')')));
+    }
+    if field("isolated: ").as_deref() == Some("true") {
+        line.push_str(" · offline profile");
+    }
+    Some(line)
+}
+
 /// A short preview of what the event concerns; withheld when it looks sensitive.
 pub fn resource(subject: &str) -> String {
     if super::sensitive(subject) {
         return "[withheld: looks sensitive]".into();
+    }
+    if let Some(line) = run_line(subject) {
+        return line;
+    }
+    if subject.starts_with("Session { ") {
+        return format!("{} session", actor("", subject));
     }
     let one: String = subject.split_whitespace().collect::<Vec<_>>().join(" ");
     if one.chars().count() > PREVIEW {
@@ -199,6 +227,32 @@ pub fn resource(subject: &str) -> String {
     } else {
         one
     }
+}
+
+/// The timeline entry for a journal event. Everything the journal records is
+/// Spectra's own decision or observation, except an accepted independent
+/// verification, which is a verified outcome.
+pub fn to_entry(a: &Activity) -> crate::timeline::Entry {
+    use crate::timeline::{Entry, Source};
+    let severity = serde_json::to_value(a.severity)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_default();
+    let source = if a.event == "assignment-verified" {
+        Source::Verified
+    } else {
+        Source::Observed
+    };
+    Entry::new(
+        a.at_ms as u64,
+        a.category,
+        &a.event,
+        a.outcome,
+        &severity,
+        &a.actor,
+        source,
+        &a.resource,
+    )
 }
 
 #[derive(Default)]
@@ -226,6 +280,9 @@ impl Feed {
             repo: repo(subject),
         });
     }
+    pub fn last(&self) -> Option<&Activity> {
+        self.items.back()
+    }
     /// Events newer than `after`, oldest first, at most `limit`.
     pub fn since(&self, after: u64, limit: usize) -> Vec<Activity> {
         let newer: Vec<_> = self.items.iter().filter(|a| a.seq > after).collect();
@@ -237,6 +294,20 @@ impl Feed {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn run_subjects_read_as_a_line() {
+        let s = r#"4/Assignment { session: Session { repo: "r0123456789abcdef", provider: "codex", slot: 1 }, revision: "a1b2c3d4e5f6a7b8", parent: Some(2), isolated: true }"#;
+        assert_eq!(
+            resource(s),
+            "run #4 · CX-01 · handoff from run #2 · offline profile"
+        );
+        assert_eq!(repo(s).as_deref(), Some("r0123456789abcdef"));
+        let plain = r#"9/Assignment { session: Session { repo: "r0123456789abcdef", provider: "claude-code", slot: 2 }, revision: "", parent: None, isolated: false }"#;
+        assert_eq!(resource(plain), "run #9 · CL-02");
+        let session = r#"Session { repo: "r0123456789abcdef", provider: "claude-code", slot: 1 }"#;
+        assert_eq!(resource(session), "CL-01 session");
+    }
 
     #[test]
     fn events_get_a_fixed_category_severity_and_outcome() {
