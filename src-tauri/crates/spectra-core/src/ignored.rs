@@ -95,10 +95,17 @@ impl IgnoreCache {
                 }
             }
         }
-        let path = path.clone();
-        self.base()
-            .iter()
-            .any(|g| g.matched_path_or_any_parents(&path, false).is_ignore())
+        // `.git/info/exclude` before the global excludes: a `!keep` there wins over them.
+        for g in self.base() {
+            let m = g.matched_path_or_any_parents(&path, false);
+            if m.is_ignore() {
+                return true;
+            }
+            if m.is_whitelist() {
+                return false;
+            }
+        }
+        false
     }
 }
 
@@ -142,6 +149,22 @@ mod tests {
         assert!(cache.ignored("src/deep/a.rs"), "still cached");
         cache.forget_under("src");
         assert!(!cache.ignored("src/deep/a.rs"));
+    }
+
+    #[test]
+    fn exclude_negation_wins_over_a_global_rule() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join(".git/info")).unwrap();
+        std::fs::write(root.join(".git/info/exclude"), "!keep.txt\n").unwrap();
+        let mut global = GitignoreBuilder::new(root);
+        global.add_line(None, "*.txt").unwrap();
+        let mut cache = IgnoreCache::new(root);
+        // Stand-in for the user's global excludes.
+        cache.base();
+        cache.base.as_mut().unwrap().push(global.build().unwrap());
+        assert!(!cache.ignored("keep.txt"));
+        assert!(cache.ignored("other.txt"));
     }
 
     #[test]

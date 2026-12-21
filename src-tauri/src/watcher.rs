@@ -170,6 +170,9 @@ fn run(
     let mut git = false;
     // Ignored files (logs, caches, build output) are not indexed: no rescan.
     let mut ignores = spectra_core::ignored::IgnoreCache::new(&root);
+    // Tracked files that match ignore rules still count; read when first needed and
+    // again after Git or the rules change.
+    let mut tracked_ignored: Option<std::collections::HashSet<String>> = None;
     let mut first: Option<Instant> = None;
     loop {
         let wait = first.map(|t| QUIET.min(MAX_WAIT.saturating_sub(t.elapsed())));
@@ -200,15 +203,26 @@ fn run(
                             let name = p.rsplit('/').next().unwrap_or(&p);
                             if name == ".gitignore" || name == ".ignore" {
                                 ignores.reset();
+                                tracked_ignored = None;
                                 paths.insert(p);
-                            } else if !ignores.ignored(&p) {
+                            } else if !ignores.ignored(&p)
+                                || tracked_ignored
+                                    .get_or_insert_with(|| {
+                                        spectra_core::git::tracked_ignored(&root)
+                                    })
+                                    .contains(&p)
+                            {
                                 paths.insert(p);
                             }
                         }
-                        Some(Change::Git) => git = true,
+                        Some(Change::Git) => {
+                            git = true;
+                            tracked_ignored = None;
+                        }
                         // Exclusions changed: re-read the rules and rescan (files may appear or vanish).
                         Some(Change::Rules) => {
                             ignores.reset();
+                            tracked_ignored = None;
                             git = true;
                         }
                         None => {}

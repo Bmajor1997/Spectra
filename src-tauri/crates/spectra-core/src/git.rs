@@ -170,6 +170,29 @@ pub fn revision(root: &Path) -> (Option<String>, Option<String>) {
     )
 }
 
+/// Tracked files that ignore rules would otherwise leave out (committed before
+/// a rule covered them, or added with `--force`), relative to `root`. Their
+/// edits still change Git status, so the file watcher must not drop them.
+pub fn tracked_ignored(root: &Path) -> std::collections::HashSet<String> {
+    run(
+        root,
+        &[
+            "ls-files",
+            "-z",
+            "--cached",
+            "--ignored",
+            "--exclude-standard",
+        ],
+    )
+    .map(|b| {
+        b.split(|&c| c == 0)
+            .filter(|p| !p.is_empty())
+            .map(|p| String::from_utf8_lossy(p).into_owned())
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
 impl GitState {
     pub fn read(root: &Path) -> GitState {
         let Some(top) = run(root, &["rev-parse", "--show-toplevel"]).and_then(line) else {
@@ -260,6 +283,33 @@ u UU N... 100644 100644 100644 100644 a b c both.rs\0";
         assert!(st.is_repo);
         assert_eq!(st.branch.as_deref(), Some("trunk"));
         assert_eq!(st.changes.get("a.txt"), Some(&ChangeKind::Untracked));
+    }
+
+    #[test]
+    fn lists_tracked_files_that_ignore_rules_cover() {
+        let d = tempfile::tempdir().unwrap();
+        let g = |args: &[&str]| git(d.path()).args(args).status().is_ok_and(|s| s.success());
+        if !g(&["init", "-q"]) {
+            eprintln!("git unavailable; skipping");
+            return;
+        }
+        std::fs::create_dir(d.path().join("logs")).unwrap();
+        std::fs::write(d.path().join("logs/kept.log"), "x").unwrap();
+        std::fs::write(d.path().join("logs/new.log"), "x").unwrap();
+        std::fs::write(d.path().join("a.txt"), "x").unwrap();
+        assert!(g(&["add", "logs/kept.log", "a.txt"]));
+        std::fs::write(d.path().join(".gitignore"), "*.log\n").unwrap();
+        let found = tracked_ignored(d.path());
+        assert_eq!(
+            found.into_iter().collect::<Vec<_>>(),
+            vec!["logs/kept.log".to_string()]
+        );
+        // From a folder inside the repository, paths are relative to it.
+        let sub = tracked_ignored(&d.path().join("logs"));
+        assert_eq!(
+            sub.into_iter().collect::<Vec<_>>(),
+            vec!["kept.log".to_string()]
+        );
     }
 
     #[test]
