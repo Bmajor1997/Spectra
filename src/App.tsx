@@ -170,12 +170,13 @@ export default function App() {
   // Clicking a file star opens its source; clicking a folder star explores it.
   const selected = useSpectra((s) => s.selected);
   const camera = useSpectra((s) => s.camera);
-  // Anything that points the camera at a star (search, breadcrumbs, agent file links, Back and
-  // Forward) shows Live Explorer, so the view never moves unseen under a page or Communication.
+  // Anything that moves the camera (search, breadcrumbs, agent file links, Back and Forward,
+  // Repository overview) shows Live Explorer, so the view never moves unseen under a page or
+  // Communication.
   useEffect(() => {
-    if (camera?.kind !== 'focus' || !surfaces(st().prefs.operating).navigation) return;
+    if (!camera || !surfaces(st().prefs.operating).navigation) return;
     if (useShell.getState().workspace !== 'explorer') useShell.getState().go('explorer');
-  }, [camera?.seq, camera?.kind, st]);
+  }, [camera, st]);
   useEffect(() => {
     if (!model || selected === null || camera?.kind !== 'focus') return;
     if (model.nodes[selected].kind === 'file' && camera.index === selected) openSource(selected);
