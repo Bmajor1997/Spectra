@@ -12,7 +12,9 @@ pub struct IgnoreCache {
     root: PathBuf,
     /// Like the indexer, ignore files count only inside a git repository.
     enabled: bool,
-    dirs: HashMap<PathBuf, Option<Gitignore>>,
+    /// Per directory: its `.ignore` and `.gitignore` rules, kept apart because a
+    /// `.ignore` rule at any level takes precedence over every `.gitignore` rule.
+    dirs: HashMap<PathBuf, [Option<Gitignore>; 2]>,
     base: Option<Vec<Gitignore>>,
 }
 
@@ -39,20 +41,17 @@ impl IgnoreCache {
         self.dirs.retain(|d, _| !d.starts_with(&dir));
     }
 
-    fn dir(&mut self, dir: &Path) -> Option<&Gitignore> {
-        self.dirs
-            .entry(dir.to_path_buf())
-            .or_insert_with(|| {
+    /// The rules of one kind (0: `.ignore`, 1: `.gitignore`) in one directory.
+    fn dir(&mut self, dir: &Path, kind: usize) -> Option<&Gitignore> {
+        self.dirs.entry(dir.to_path_buf()).or_insert_with(|| {
+            [".ignore", ".gitignore"].map(|name| {
+                let file = dir.join(name);
                 let mut b = GitignoreBuilder::new(dir);
-                let mut any = false;
-                for name in [".gitignore", ".ignore"] {
-                    let file = dir.join(name);
-                    if file.is_file() && b.add(&file).is_none() {
-                        any = true;
-                    }
-                }
-                any.then(|| b.build().ok()).flatten()
+                (file.is_file() && b.add(&file).is_none())
+                    .then(|| b.build().ok())
+                    .flatten()
             })
+        })[kind]
             .as_ref()
     }
 
@@ -80,18 +79,21 @@ impl IgnoreCache {
         }
         let path = self.root.join(rel);
         let parts: Vec<&str> = rel.split('/').collect();
-        // The deepest ignore file decides first, as in git.
-        for depth in (0..parts.len()).rev() {
-            let dir = parts[..depth]
-                .iter()
-                .fold(self.root.clone(), |d, p| d.join(p));
-            if let Some(g) = self.dir(&dir) {
-                let m = g.matched_path_or_any_parents(&path, false);
-                if m.is_ignore() {
-                    return true;
-                }
-                if m.is_whitelist() {
-                    return false;
+        // As in the indexer: `.ignore` files first, then `.gitignore` files; within
+        // each kind the deepest file that matches decides, as in git.
+        for kind in 0..2 {
+            for depth in (0..parts.len()).rev() {
+                let dir = parts[..depth]
+                    .iter()
+                    .fold(self.root.clone(), |d, p| d.join(p));
+                if let Some(g) = self.dir(&dir, kind) {
+                    let m = g.matched_path_or_any_parents(&path, false);
+                    if m.is_ignore() {
+                        return true;
+                    }
+                    if m.is_whitelist() {
+                        return false;
+                    }
                 }
             }
         }
@@ -132,6 +134,36 @@ mod tests {
         fs::write(root.join(".gitignore"), "").unwrap();
         c.reset();
         assert!(!c.ignored("app/logs/run.log"));
+    }
+
+    #[test]
+    fn ignore_files_outrank_gitignore_files_at_any_depth() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        fs::create_dir_all(root.join(".git")).unwrap();
+        fs::create_dir_all(root.join("sub")).unwrap();
+        fs::write(root.join(".ignore"), "!keep.txt\n").unwrap();
+        fs::write(root.join("sub/.gitignore"), "*.txt\n").unwrap();
+        fs::write(root.join("sub/keep.txt"), "").unwrap();
+        fs::write(root.join("sub/other.txt"), "").unwrap();
+        let mut c = IgnoreCache::new(root);
+        assert!(!c.ignored("sub/keep.txt"));
+        assert!(c.ignored("sub/other.txt"));
+        // The indexer agrees.
+        let seen: Vec<String> = ignore::WalkBuilder::new(root)
+            .hidden(false)
+            .parents(false)
+            .build()
+            .filter_map(|e| e.ok())
+            .filter_map(|e| {
+                e.path()
+                    .strip_prefix(root)
+                    .ok()
+                    .map(|p| p.to_string_lossy().replace('\\', "/"))
+            })
+            .collect();
+        assert!(seen.contains(&"sub/keep.txt".to_string()));
+        assert!(!seen.contains(&"sub/other.txt".to_string()));
     }
 
     #[test]

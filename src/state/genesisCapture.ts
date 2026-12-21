@@ -45,22 +45,20 @@ async function capture(repoId: string, before: Model | null, after: Model | null
   if (!after || after === before) return;
   let reads = 0;
   const changes: Omit<Change, 'id'>[] = [];
-  // A new or removed folder is often reported alone: include what appeared or vanished inside it.
   const all = new Set(paths);
-  if (more > 0) {
-    // Not every path was named: everything that appeared or vanished is still found by comparing
-    // the scenes; edits to files that were not named cannot be, and the feed says so.
-    for (const q of after.byPath.keys()) if (!before?.byPath.has(q)) all.add(q);
-    if (before) for (const q of before.byPath.keys()) if (!after.byPath.has(q)) all.add(q);
-    useGenesis.getState().unlisted(repoId, more);
-  }
-  for (const p of paths) {
-    const inside = p + '/';
-    const was = before?.byPath.has(p);
-    const is = after?.byPath.has(p);
-    if (!was && is) for (const q of after!.byPath.keys()) if (q.startsWith(inside) && !before?.byPath.has(q)) all.add(q);
-    if (was && !is) for (const q of before!.byPath.keys()) if (q.startsWith(inside) && !after?.byPath.has(q)) all.add(q);
-  }
+  if (before) {
+    // Everything that appeared or vanished since the last capture, named or not: an earlier rescan
+    // may already show a change whose own report arrives later, and a new or removed folder is
+    // often reported alone, without its contents.
+    for (const q of after.byPath.keys()) if (!before.byPath.has(q)) all.add(q);
+    for (const q of before.byPath.keys()) if (!after.byPath.has(q)) all.add(q);
+  } else
+    for (const p of paths) {
+      const inside = p + '/';
+      if (after.byPath.has(p)) for (const q of after.byPath.keys()) if (q.startsWith(inside)) all.add(q);
+    }
+  // Not every path was named: edits to files that were not named cannot be found, and the feed says so.
+  if (more > 0) useGenesis.getState().unlisted(repoId, more);
   for (const path of [...all].sort()) {
     const b = before?.byPath.get(path);
     const a = after?.byPath.get(path);

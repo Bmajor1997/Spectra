@@ -69,6 +69,18 @@ describe('recordGenesis', () => {
     expect(useGenesis.getState().unnamed).toEqual({});
   });
 
+  it('records a removal or creation an earlier rescan already showed before its report arrived', async () => {
+    // The rescan for a.ts already omits b.ts and shows c.ts; their own report comes later.
+    const done = recordGenesis('r', model(['a.ts', 'b.ts']), model(['a.ts', 'c.ts']), ['a.ts']);
+    await flush();
+    await done;
+    expect(useGenesis.getState().changes.map((c) => `${c.kind} ${c.path}`).sort()).toEqual([
+      'created c.ts',
+      'deleted b.ts',
+      'modified a.ts',
+    ]);
+  });
+
   it('does not credit an agent for a report made after the change was seen', async () => {
     const conversation = useAgents.getState().conversation('r/codex-1');
     conversation.note('codex', 'file', 'edit late.ts', 'late.ts', Date.now() + 5_000);
