@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Conversation } from '../agents/conversation';
 import { bridge, type HistoryRecord } from '../bridge';
 import { MAX_SAVED, merged, repoOf, toRecords, useHistory } from './history';
@@ -40,25 +40,69 @@ describe('conversation history', () => {
 });
 
 describe('saving switched off', () => {
-  it('never writes lines from while it was off, even after it is turned back on', async () => {
+  const repo = 'r0123456789abcdef';
+  const key = `${repo}/CX-01`;
+  const setup = () => {
+    vi.useFakeTimers();
     vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} });
     Object.defineProperty(bridge, 'canSaveHistory', { value: true, configurable: true });
     const load = vi.spyOn(bridge, 'loadHistory').mockResolvedValue({});
     const write = vi.spyOn(bridge, 'saveHistory').mockResolvedValue();
-    const key = 'r0123456789abcdef/CX-01';
+    useHistory.setState({ enabled: true, off: [], saved: new Map(), since: new Map(), error: null });
+    return { load, write };
+  };
+  const at = (t: number) => (vi.setSystemTime(t), t);
+  const texts = (write: ReturnType<typeof setup>['write']) => write.mock.calls.at(-1)![2].map((r) => r.text);
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it('never writes lines from while it was off, even when no save ran while it was off', async () => {
+    const { write } = setup();
     const c = new Conversation();
+    at(1000);
     useHistory.getState().setEnabled(false);
-    c.prompt(1, 'r0123456789abcdef', 'codex', 'secret while off', 1);
+    c.prompt(1, repo, 'codex', 'secret while off', at(1500));
+    at(2000);
+    useHistory.getState().setEnabled(true); // No save ran in between.
+    c.prompt(2, repo, 'codex', 'after', at(2500));
     expect(await useHistory.getState().save(key, c)).toBe(true);
-    expect(write).not.toHaveBeenCalled();
-    useHistory.getState().setEnabled(true);
-    c.prompt(2, 'r0123456789abcdef', 'codex', 'after', 2);
-    expect(await useHistory.getState().save(key, c)).toBe(true);
-    expect(write.mock.calls[0][2].map((r) => r.text)).toEqual(['after']);
+    expect(texts(write)).toEqual(['after']);
     write.mockRejectedValueOnce(new Error('disk full'));
     expect(await useHistory.getState().save(key, c)).toBe(false);
-    load.mockRestore();
-    write.mockRestore();
-    vi.unstubAllGlobals();
+  });
+
+  it('keeps lines saved before it was turned off', async () => {
+    const { write } = setup();
+    const c = new Conversation();
+    c.prompt(1, repo, 'codex', 'A', at(1000));
+    expect(await useHistory.getState().save(key, c)).toBe(true);
+    at(2000);
+    useHistory.getState().setEnabled(false);
+    c.prompt(2, repo, 'codex', 'B', at(2500));
+    expect(await useHistory.getState().save(key, c)).toBe(true);
+    at(3000);
+    useHistory.getState().setEnabled(true);
+    c.prompt(3, repo, 'codex', 'C', at(3500));
+    expect(await useHistory.getState().save(key, c)).toBe(true);
+    expect(texts(write)).toEqual(['A', 'C']);
+  });
+
+  it('a delete during a pending load stops that load and its save from bringing lines back', async () => {
+    const { load, write } = setup();
+    let finish: (v: Record<string, HistoryRecord[]>) => void = () => {};
+    load.mockImplementationOnce(() => new Promise((r) => (finish = r)));
+    const clearDisk = vi.spyOn(bridge, 'clearHistory').mockResolvedValue();
+    const c = new Conversation();
+    c.prompt(1, repo, 'codex', 'live', at(1000));
+    const pendingSave = useHistory.getState().save(key, c);
+    await useHistory.getState().clear(repo, new Map([[key, c]]));
+    finish({ [key]: saved });
+    expect(await pendingSave).toBe(false);
+    expect(write).not.toHaveBeenCalled();
+    expect(clearDisk).toHaveBeenCalled();
+    expect(useHistory.getState().saved.get(repo)?.size).toBe(0);
   });
 });

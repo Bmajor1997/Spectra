@@ -26,9 +26,27 @@ export function toRecords(entries: readonly Entry[]): HistoryRecord[] {
   }));
 }
 
-/** Saved lines, then this launch's lines after `since` (an entry id), newest kept. */
-export function merged(saved: readonly HistoryRecord[], entries: readonly Entry[], since = 0): HistoryRecord[] {
-  return [...saved, ...toRecords(entries.filter((e) => e.id > since))].slice(-MAX_SAVED);
+/** A stretch of time during which saving was off: lines recorded then are never written. */
+export interface OffPeriod {
+  from: number;
+  /** Null while saving is still off. */
+  to: number | null;
+}
+
+/** Whether a line recorded at `at` falls in a period with saving off. */
+const recordedWhileOff = (at: number, off: readonly OffPeriod[]) => off.some((p) => at >= p.from && (p.to === null || at < p.to));
+
+/**
+ * Saved lines, then this launch's lines after `since` (an entry id) that were
+ * not recorded while saving was off, newest kept.
+ */
+export function merged(
+  saved: readonly HistoryRecord[],
+  entries: readonly Entry[],
+  since = 0,
+  off: readonly OffPeriod[] = [],
+): HistoryRecord[] {
+  return [...saved, ...toRecords(entries.filter((e) => e.id > since && !recordedWhileOff(e.at, off)))].slice(-MAX_SAVED);
 }
 
 export const repoOf = (key: string) => key.slice(0, key.indexOf('/'));
@@ -48,6 +66,8 @@ interface HistoryState {
   saved: Map<string, Map<string, HistoryRecord[]>>;
   /** Per conversation: only entries after this id are saved (set when history is cleared). */
   since: Map<string, number>;
+  /** Periods of this launch with saving off (recorded when the preference changes). */
+  off: OffPeriod[];
   error: string | null;
   setEnabled(on: boolean): void;
   load(repoId: string): Promise<void>;
@@ -61,11 +81,17 @@ const loading = new Map<string, Promise<void>>();
 const clearing = new Set<string>();
 /** Saves in progress, so a delete can wait for them to finish first. */
 const inflight = new Set<Promise<unknown>>();
+/** Bumped by each delete: a load or save that started before it must not write old lines back. */
+const generation = new Map<string, number>();
+const gen = (repoId: string) => generation.get(repoId) ?? 0;
 
+const initiallyOn = readPref();
 export const useHistory = create<HistoryState>((set, get) => ({
-  enabled: readPref(),
+  enabled: initiallyOn,
   saved: new Map(),
   since: new Map(),
+  // Off at launch: nothing from this launch is saved until it is turned on.
+  off: initiallyOn ? [] : [{ from: 0, to: null }],
   error: null,
   setEnabled(enabled) {
     try {
@@ -73,15 +99,21 @@ export const useHistory = create<HistoryState>((set, get) => ({
     } catch {
       /* the choice still applies to this launch */
     }
-    set({ enabled });
+    if (enabled === get().enabled) return;
+    const now = Date.now();
+    const off = enabled ? get().off.map((p) => (p.to === null ? { ...p, to: now } : p)) : [...get().off, { from: now, to: null }];
+    set({ enabled, off });
   },
   load(repoId) {
     if (!bridge.canSaveHistory) return Promise.resolve();
     let pending = loading.get(repoId);
     if (!pending) {
+      const started = gen(repoId);
       pending = bridge
         .loadHistory(repoId)
         .then((stored) => {
+          // Deleted while this was loading: the result is stale (the next load reads again).
+          if (gen(repoId) !== started) return;
           const saved = new Map(get().saved);
           saved.set(repoId, new Map(Object.entries(stored)));
           set({ saved });
@@ -99,20 +131,19 @@ export const useHistory = create<HistoryState>((set, get) => ({
   async save(key, conversation) {
     if (!bridge.canSaveHistory) return true;
     const repoId = repoOf(key);
-    if (!get().enabled) {
-      // Saving is off: lines from now on are never written, even after it is turned back on.
-      const last = conversation.entries.at(-1)?.id ?? 0;
-      if (last > (get().since.get(key) ?? 0)) set({ since: new Map(get().since).set(key, last) });
-      return true;
-    }
+    // Saving is off: nothing is written now. Lines recorded meanwhile stay excluded by `off`.
+    if (!get().enabled) return true;
     if (clearing.has(repoId)) return false; // Retried once the delete has finished.
+    const started = gen(repoId);
     try {
       await get().load(repoId);
     } catch {
       return false; // reported by load
     }
+    // A delete started or finished while this waited: retried with the new state.
+    if (clearing.has(repoId) || gen(repoId) !== started || !get().enabled) return false;
     const saved = get().saved.get(repoId)?.get(key) ?? [];
-    const records = merged(saved, conversation.entries, get().since.get(key));
+    const records = merged(saved, conversation.entries, get().since.get(key), get().off);
     if (!records.length) return true;
     const write = bridge.saveHistory(repoId, key, records);
     inflight.add(write);
@@ -129,6 +160,8 @@ export const useHistory = create<HistoryState>((set, get) => ({
   },
   async clear(repoId, live) {
     clearing.add(repoId);
+    generation.set(repoId, gen(repoId) + 1);
+    loading.delete(repoId);
     try {
       // A save already sent would otherwise land after the delete and bring the lines back.
       await Promise.allSettled([...inflight]);
