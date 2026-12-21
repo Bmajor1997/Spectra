@@ -157,6 +157,16 @@ function locate(uri: monaco.Uri): { repoId: string; path: string } | null {
 }
 
 const timers = new WeakMap<monaco.editor.ITextModel, number>();
+/** The debounced didChange of a model, if one is waiting. */
+const pendingChange = new WeakMap<monaco.editor.ITextModel, () => Promise<void>>();
+
+/** Send a model's waiting didChange now, so a query reads the text the user sees. */
+async function flushChange(model: monaco.editor.ITextModel): Promise<void> {
+  const change = pendingChange.get(model);
+  if (!change) return;
+  window.clearTimeout(timers.get(model));
+  await change();
+}
 
 /** Tell the session about a model (an open editor or a definition preview) and follow its edits. */
 function attach(model: monaco.editor.ITextModel) {
@@ -170,19 +180,19 @@ function attach(model: monaco.editor.ITextModel) {
     method: 'textDocument/didOpen',
     params: { textDocument: { uri, languageId: model.getLanguageId(), version: model.getVersionId(), text: model.getValue() } },
   }).catch(() => {});
+  const change = async () => {
+    pendingChange.delete(model);
+    if (model.isDisposed() || !docs.has(uri)) return;
+    docs.set(uri, model.getVersionId());
+    await send(s.id, {
+      method: 'textDocument/didChange',
+      params: { textDocument: { uri, version: model.getVersionId() }, contentChanges: [{ text: model.getValue() }] },
+    }).catch(() => {});
+  };
   model.onDidChangeContent(() => {
     window.clearTimeout(timers.get(model));
-    timers.set(
-      model,
-      window.setTimeout(() => {
-        if (model.isDisposed() || !docs.has(uri)) return;
-        docs.set(uri, model.getVersionId());
-        void send(s.id, {
-          method: 'textDocument/didChange',
-          params: { textDocument: { uri, version: model.getVersionId() }, contentChanges: [{ text: model.getValue() }] },
-        }).catch(() => {});
-      }, CHANGE_MS),
-    );
+    pendingChange.set(model, change);
+    timers.set(model, window.setTimeout(() => void change(), CHANGE_MS));
   });
   model.onWillDispose(() => {
     if (!docs.delete(uri)) return;
@@ -298,6 +308,7 @@ function registerProviders() {
       async provideHover(model, at) {
         const s = sessionFor(model);
         if (!s) return null;
+        await flushChange(model);
         const r = await request<{ contents: unknown; range?: Range } | null>(s.id, 'textDocument/hover', {
           textDocument: { uri: model.uri.toString() },
           position: position(at),
@@ -321,6 +332,7 @@ function registerProviders() {
       async provideDefinition(model, at) {
         const s = sessionFor(model);
         if (!s) return null;
+        await flushChange(model);
         const r = await request(s.id, 'textDocument/definition', {
           textDocument: { uri: model.uri.toString() },
           position: position(at),
@@ -332,6 +344,7 @@ function registerProviders() {
       async provideReferences(model, at) {
         const s = sessionFor(model);
         if (!s) return null;
+        await flushChange(model);
         const r = await request(s.id, 'textDocument/references', {
           textDocument: { uri: model.uri.toString() },
           position: position(at),
