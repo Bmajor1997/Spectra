@@ -96,9 +96,15 @@ pub fn start_turn(app: &AppHandle, repo_id: RepoId, root: PathBuf, next: Next) {
             };
             match within {
                 None => start(),
-                Some(id) => {
-                    crate::assignments::linked_start(app, repo_id.key(), id, to, Role::Work, start)
-                }
+                Some(id) => crate::assignments::linked_start(
+                    app,
+                    repo_id.key(),
+                    id,
+                    to,
+                    Role::Work,
+                    None,
+                    start,
+                ),
             }
         });
     match started {

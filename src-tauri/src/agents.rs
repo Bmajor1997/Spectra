@@ -471,6 +471,8 @@ impl Runs {
                         if read_only && !stopped_for_write {
                             // The CLI was launched read-only; stop it on the first reported write.
                             stopped_for_write = true;
+                            // A read-only run that wrote never counts as a success.
+                            failed = true;
                             if let Some(runs) = app_runs(&app) {
                                 if let Ok(mut gate) = runs.gate.lock() {
                                     let _ = gate.guardian.journal.append(

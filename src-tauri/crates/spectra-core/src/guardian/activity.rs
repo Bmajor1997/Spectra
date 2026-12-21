@@ -90,7 +90,8 @@ pub fn describe(event: &str) -> (&'static str, Severity, &'static str) {
             High,
             "Read-only run reported a write; run stopped",
         ),
-        "assignments-unreadable" => ("Audit", Moderate, "Assignment file set aside"),
+        "assignments-unreadable" => ("Audit", Moderate, "Assignment file unreadable"),
+        "assignments-save-failed" => ("Audit", Moderate, "Assignment board could not be saved"),
         _ => ("Other", Info, "Recorded"),
     }
 }

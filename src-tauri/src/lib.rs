@@ -287,11 +287,15 @@ pub(crate) fn launch(
             },
             slot,
         };
-        let outside = match relay_from {
+        let relayed = match relay_from {
             Some(from) => assignments::handoff_allowed(&app, repo_id.key(), from, &this)?,
             None => None,
         };
-        let read_only = task.as_ref().is_some_and(assignments::Task::read_only);
+        let outside = relayed.as_ref().and_then(|r| r.note(&this));
+        // A handoff from an assignment's run keeps that assignment's level.
+        let relayed_rules = relayed.as_ref().map(|r| (r.id, r.level.rules()));
+        let read_only = task.as_ref().is_some_and(assignments::Task::read_only)
+            || relayed_rules.as_ref().is_some_and(|(_, r)| r.read_only);
         let prompt = prompt.trim().to_owned();
         let assignment = guardian::assignment(&repo_id, agent, slot, &revision, relay_from);
         let permit = guardian::request(&app, assignment, &prompt, continue_conversation)?;
@@ -302,19 +306,24 @@ pub(crate) fn launch(
         };
         let started = std::time::Instant::now();
         let isolated = permit.assignment().isolated;
-        if let Some(t) = task.as_ref().filter(|t| t.isolated_only() && !isolated) {
+        let offline_only = task
+            .as_ref()
+            .filter(|t| t.isolated_only())
+            .map(|t| t.id)
+            .or(relayed_rules
+                .filter(|(_, r)| r.isolated_only)
+                .map(|(id, _)| id));
+        if let Some(id) = offline_only.filter(|_| !isolated) {
             let _ = guardian::record(
                 &app,
                 "assignment-run-refused",
                 &format!(
-                    "assignment {} in {}: Controlled needs the offline profile",
-                    t.id,
+                    "assignment {id} in {}: Controlled needs the offline profile",
                     repo_id.key()
                 ),
             );
             return Err(format!(
-                "Assignment {} is Controlled: its runs need Guardian's offline profile, and this worktree is in monitored mode.",
-                t.id
+                "Assignment {id} is Controlled: its runs need Guardian's offline profile, and this worktree is in monitored mode."
             ));
         }
         let name = match agent {
@@ -406,9 +415,21 @@ pub(crate) fn launch(
                 read_only,
             )
         };
-        match task {
-            None => start(),
-            Some(t) => assignments::linked_start(&app, &key, t.id, this, t.role, start),
+        match (task, relayed) {
+            (Some(t), _) => {
+                assignments::linked_start(&app, &key, t.id, this, t.role, Some(&t.terms), start)
+            }
+            // A handoff to a participant is work under the same assignment.
+            (None, Some(r)) if r.participant => assignments::linked_start(
+                &app,
+                &key,
+                r.id,
+                this,
+                spectra_core::assignments::Role::Work,
+                None,
+                start,
+            ),
+            (None, _) => start(),
         }
     }
 }
@@ -805,6 +826,16 @@ async fn source_file_version(
     .map_err(|_| CommandError::Internal)?
 }
 
+/// Which window may call which Spectra command. The main window may call
+/// any; Guardian's authorization windows only the two commands that read and
+/// answer their own request. Every other window, and any command added later,
+/// is refused by default. (Plugin commands are governed by the capability files.)
+fn window_may_call(window: &str, command: &str) -> bool {
+    window == "main"
+        || (window.starts_with(authorization::PREFIX)
+            && matches!(command, "guardian_request" | "guardian_decide"))
+}
+
 pub fn run() {
     let initial = std::env::args_os()
         .nth(1)
@@ -819,59 +850,70 @@ pub fn run() {
             initial: Mutex::new(initial),
             library: Mutex::new(Library::default()),
         })
-        .invoke_handler(tauri::generate_handler![
-            connections::agent_connections,
-            desktop_notify::desktop_notify,
-            guardian::guardian_control,
-            lsp_servers,
-            lsp_start,
-            lsp_send,
-            lsp_stop,
-            authorization::guardian_request,
-            authorization::guardian_decide,
-            talks::relay_talk_open,
-            talks::relay_talks,
-            talks::relay_talk_stop,
-            center::guardian_activity,
-            assignments::assignments_list,
-            assignments::assignment_create,
-            assignments::assignment_update,
-            assignments::assignment_transition,
-            assignments::assignment_run,
-            assignments::assignment_levels,
-            center::guardian_pending,
-            center::guardian_audit,
-            center::guardian_policies,
-            debug_available,
-            debug_start,
-            debug_send,
-            debug_stop,
-            controlled::controlled_review,
-            execution::execute_task,
-            guardian::checkpoint,
-            pick_repository,
-            initial_repository,
-            rescan_repository,
-            read_source_file,
-            list_library,
-            open_library_repository,
-            set_repository_favorite,
-            forget_repository,
-            open_worktree,
-            interoperate,
-            agent_availability,
-            pause_agents,
-            resume_agents,
-            agent_pause_state,
-            start_agent_run,
-            stop_agent_run,
-            new_agent_conversation,
-            write_source_file,
-            source_file_version,
-            run_check,
-            stop_check,
-            set_compact_window
-        ])
+        .invoke_handler({
+            let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
+                connections::agent_connections,
+                desktop_notify::desktop_notify,
+                guardian::guardian_control,
+                lsp_servers,
+                lsp_start,
+                lsp_send,
+                lsp_stop,
+                authorization::guardian_request,
+                authorization::guardian_decide,
+                talks::relay_talk_open,
+                talks::relay_talks,
+                talks::relay_talk_stop,
+                center::guardian_activity,
+                assignments::assignments_list,
+                assignments::assignment_create,
+                assignments::assignment_update,
+                assignments::assignment_transition,
+                assignments::assignment_run,
+                assignments::assignment_levels,
+                center::guardian_pending,
+                center::guardian_audit,
+                center::guardian_policies,
+                debug_available,
+                debug_start,
+                debug_send,
+                debug_stop,
+                controlled::controlled_review,
+                execution::execute_task,
+                guardian::checkpoint,
+                pick_repository,
+                initial_repository,
+                rescan_repository,
+                read_source_file,
+                list_library,
+                open_library_repository,
+                set_repository_favorite,
+                forget_repository,
+                open_worktree,
+                interoperate,
+                agent_availability,
+                pause_agents,
+                resume_agents,
+                agent_pause_state,
+                start_agent_run,
+                stop_agent_run,
+                new_agent_conversation,
+                write_source_file,
+                source_file_version,
+                run_check,
+                stop_check,
+                set_compact_window
+            ];
+            move |invoke: tauri::ipc::Invoke<tauri::Wry>| {
+                if !window_may_call(invoke.message.webview().label(), invoke.message.command()) {
+                    invoke
+                        .resolver
+                        .reject("This command is not available to this window");
+                    return true;
+                }
+                handler(invoke)
+            }
+        })
         .manage(guardian::Recovery::default())
         .manage(agents::Runs::default())
         .manage(assignments::Assignments::default())
@@ -914,4 +956,20 @@ pub fn run() {
                 app.state::<dap::Sessions>().shutdown();
             }
         });
+}
+
+#[cfg(test)]
+mod window_tests {
+    use super::window_may_call;
+
+    #[test]
+    fn guardian_windows_call_only_their_own_two_commands() {
+        assert!(window_may_call("main", "start_agent_run"));
+        assert!(window_may_call("guardian-7", "guardian_request"));
+        assert!(window_may_call("guardian-7", "guardian_decide"));
+        assert!(!window_may_call("guardian-7", "start_agent_run"));
+        assert!(!window_may_call("guardian-7", "guardian_control"));
+        assert!(!window_may_call("other", "guardian_request"));
+        assert!(!window_may_call("mainx", "start_agent_run"));
+    }
 }
