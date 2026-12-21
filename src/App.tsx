@@ -195,8 +195,13 @@ export default function App() {
   // Anything that moves the camera (search, breadcrumbs, agent file links, Back and Forward,
   // Repository overview) shows Live Explorer, so the view never moves unseen under a page or
   // Communication.
+  // In Ambient and Compact the Git page covers the scene, so a camera move dismisses it.
   useEffect(() => {
-    if (!camera || !surfaces(st().prefs.operating).navigation) return;
+    if (!camera) return;
+    if (!surfaces(st().prefs.operating).navigation) {
+      setGitOverPage(false);
+      return;
+    }
     if (useShell.getState().workspace !== 'explorer') useShell.getState().go('explorer');
   }, [camera, st]);
   useEffect(() => {
