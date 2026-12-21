@@ -257,3 +257,10 @@ fn incident_survives_restart_and_slot_change_and_rejects_valid_prefix_rollback()
     std::fs::remove_file(log).unwrap();
     assert!(Journal::default().open(dir.path()).is_err());
 }
+
+#[test]
+fn every_listed_operation_is_known_to_the_policy() {
+    for op in spectra_core::guardian::OPERATIONS {
+        assert_ne!(classify(op), Decision::Deny, "{op}");
+    }
+}

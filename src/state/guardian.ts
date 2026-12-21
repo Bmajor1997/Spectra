@@ -166,18 +166,11 @@ export function describeLevel(s: GuardianSnapshot): string {
 interface GuardianState {
   repo: string | null;
   snapshot: GuardianSnapshot | null;
-  /** Set when the sphere is clicked; the Guardian section opens and clears it. */
-  reveal: boolean;
   set(repo: string, snapshot: GuardianSnapshot | null): void;
-  open(): void;
-  revealed(): void;
 }
 
 export const useGuardian = create<GuardianState>((set) => ({
   repo: null,
   snapshot: null,
-  reveal: false,
   set: (repo, snapshot) => set({ repo, snapshot }),
-  open: () => set({ reveal: true }),
-  revealed: () => set({ reveal: false }),
 }));

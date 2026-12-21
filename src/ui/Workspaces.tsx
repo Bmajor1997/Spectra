@@ -7,7 +7,8 @@ import { useDiagnostics, type CheckRun } from '../state/diagnostics';
 import { guardianStatus, useGuardianReport } from '../state/guardian';
 import { useShell, type Workspace } from '../state/shell';
 import { useSpectra } from '../state/store';
-import { Guardian, MissionControl } from './Relay';
+import { MissionControl } from './Relay';
+import { SecurityCenter } from './SecurityCenter';
 import { SourceControl } from './SourceControl';
 
 const AGENTS: AgentKind[] = ['claude-code', 'codex'];
@@ -273,23 +274,7 @@ export function GuardianPage() {
         </>
       }
     >
-      <div className="cards cards--wide">
-        <Card title="Controls, incidents and audit">
-          {guardian.available ? <Guardian key={repoId} repo={repoId} open /> : <DesktopOnly what="Guardian" />}
-        </Card>
-        <Card title="What Guardian enforces today">
-          <ul className="plain">
-            <li>Native approval before each managed agent launch, Relay handoff, save, check and Git write.</li>
-            <li>Offline profile (Linux): no provider network, no host worktree or home access, CPU, memory and process limits.</li>
-            <li>Stop one run, this worktree, or all managed agents; quarantine of a session after an incident.</li>
-            <li>Hash-linked local audit receipts.</li>
-          </ul>
-          <p className="muted">
-            Not enforced: monitored CLI sessions are unsandboxed; there is no network destination broker, spending limit or OS sandbox on
-            Windows or macOS. See docs/GUARDIAN.md.
-          </p>
-        </Card>
-      </div>
+      {guardian.available ? <SecurityCenter repo={repoId} /> : <DesktopOnly what="Guardian" />}
     </Page>
   );
 }

@@ -36,6 +36,9 @@ const PREFIX: &str = "Spectra Relay conversation ";
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Severity {
+    /// Informational (Guardian risk levels, brief §5); never produced by screening.
+    #[serde(rename = "informational")]
+    Info,
     Low,
     Moderate,
     High,
@@ -185,6 +188,15 @@ const RULES: &[Rule] = &[
         ],
     },
 ];
+
+/// The screening rules, for display: name, severity when the recipient is
+/// isolated and when it is not, and the phrases matched.
+pub fn rules() -> impl Iterator<Item = (&'static str, Severity, Severity, &'static [&'static str])>
+{
+    RULES
+        .iter()
+        .map(|r| (r.name, r.isolated, r.open, r.needles))
+}
 
 /// Fixed-rule screening of one message. Case-insensitive substring matching on
 /// normalized text; no model is involved. `isolated` is whether the recipient

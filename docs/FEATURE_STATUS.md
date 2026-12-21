@@ -4,6 +4,8 @@
 
 Native session admission, approval binding, worktree interruption, quarantine, bounded streams, local recovery previews and audit receipts are implemented. Linux offline isolation has a synthetic negative probe. Provider-level autonomy, organization policy, spend limits and complete tree verification are unsupported. See [all fourteen controls](GUARDIAN.md).
 
+The Guardian workspace is a security center with eight sections (Overview, Live Activity, Threats and Incidents, Authorizations, Agent Monitoring, Audit History, Quarantine and Recovery, Security Policies), all read from native state. The live feed covers the current session only; earlier sessions are in Audit History as digests. Verified on the Linux desktop under Xvfb; not on Windows or macOS. See [Security center](GUARDIAN.md#security-center).
+
 Legend: ✅ implemented & tested · 🟡 partial · 🧪 implemented, not yet verified live · ⬜ not started.
 "Tested" names the kind of verification: **U** unit, **I** integration
 (real filesystem/git/Rust binary), **E** end-to-end (Chromium + real

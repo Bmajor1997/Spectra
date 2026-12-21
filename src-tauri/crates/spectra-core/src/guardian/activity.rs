@@ -1,0 +1,239 @@
+//! Guardian's live activity feed for the security center.
+//!
+//! The on-disk journal stays digest-only. This feed is a short in-memory list
+//! for this session: each journal event with a category, severity and
+//! outcome from a fixed table, the responsible party when the subject names
+//! one, and a short preview of the affected resource. Previews that look
+//! sensitive are withheld. Nothing here is written to disk.
+use serde::Serialize;
+use std::collections::VecDeque;
+
+use super::talk::Severity;
+
+/// How many events the feed keeps.
+pub const KEEP: usize = 500;
+const PREVIEW: usize = 160;
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Activity {
+    pub seq: u64,
+    pub at_ms: u128,
+    pub event: String,
+    pub category: &'static str,
+    pub severity: Severity,
+    pub outcome: &'static str,
+    /// Who it concerns: an agent session label, "You" or "Spectra".
+    pub actor: String,
+    pub resource: String,
+}
+
+/// Category, severity and outcome for a journal event. Unknown events are
+/// shown as informational records rather than guessed at.
+pub fn describe(event: &str) -> (&'static str, Severity, &'static str) {
+    use Severity::*;
+    match event {
+        "operation-request" => ("Authorization", Info, "Requested"),
+        "operation-approved" => ("Authorization", Low, "Approved once"),
+        "operation-denied" => ("Authorization", Low, "Denied"),
+        "operation-expired" => ("Authorization", Low, "Expired"),
+        "operation-session-grant" => ("Authorization", Moderate, "Approved for the session"),
+        "operation-granted-use" => ("Authorization", Info, "Allowed by a session approval"),
+        "session-grants-revoked" => ("Authorization", Info, "Session approvals revoked"),
+        "launch-request" => ("Agent", Info, "Requested"),
+        "launch-approved" => ("Agent", Moderate, "Started"),
+        "launch-denied" => ("Agent", Low, "Denied"),
+        "process-success" => ("Agent", Info, "Completed"),
+        "process-failed" => ("Agent", Low, "Failed"),
+        "interrupt-exit" => ("Agent", Low, "Stopped"),
+        "relay-request" => ("Communication", Info, "Handoff requested"),
+        "relay-approved" => ("Communication", Moderate, "Delivered"),
+        "talk-request" => ("Communication", Info, "Conversation requested"),
+        "talk-denied" => ("Communication", Low, "Conversation denied"),
+        "talk-open" => ("Communication", Moderate, "Conversation approved"),
+        "talk-turn" => ("Communication", Info, "Message carried"),
+        "talk-turn-refused" => ("Communication", Moderate, "Turn refused"),
+        "talk-stopped" => ("Communication", Info, "Conversation stopped"),
+        "blocked" => ("Policy violation", High, "Blocked"),
+        "sharing-blocked" => ("Policy violation", High, "Blocked"),
+        "hold-high" => ("Incident", High, "Worktree held"),
+        "quarantine" => ("Quarantine", Critical, "Quarantined"),
+        "release-hold" => ("Recovery", Moderate, "Released"),
+        "worktree-paused" => ("Emergency stop", High, "Worktree stopped"),
+        "global-pause" => ("Emergency stop", High, "All agents stopped"),
+        "signal-sent" => ("Emergency stop", Info, "Stop signal sent"),
+        "signal-unconfirmed" => ("Emergency stop", Moderate, "Stop unconfirmed"),
+        "resume-consent" => ("Recovery", Moderate, "Dispatch resumed"),
+        "policy-consent" => ("Policy", Moderate, "Change approved"),
+        "policy-changed" => ("Policy", Moderate, "Changed"),
+        "controlled-request" | "cell-request" => ("Agent", Info, "Task requested"),
+        "controlled-consent" | "cell-consent" => ("Agent", Moderate, "Task approved"),
+        "controlled-denied" | "cell-denied" => ("Agent", Low, "Task denied"),
+        "cell-provider-call" => ("Resource access", Info, "Provider call"),
+        "cell-invalidated" => ("Agent", Moderate, "Task invalidated"),
+        "cell-checkpoint-intent" => ("Recovery", Info, "Checkpoint"),
+        "v2-start" => ("Audit", Info, "Audit log started"),
+        _ => ("Other", Info, "Recorded"),
+    }
+}
+
+/// An agent session label ("CL-01", "CX-02") if the subject names a session.
+/// `describe`, made specific where the live subject says more than the
+/// event name. Guardian policy changes record `{repo}/{action}/{capacity}`.
+fn refine(event: &str, subject: &str) -> (&'static str, Severity, &'static str) {
+    if event == "policy-changed" {
+        let action = subject.rsplit('/').nth(1).unwrap_or("");
+        match action {
+            "release" => return ("Recovery", Severity::Moderate, "Holds released"),
+            "monitored" => {
+                return (
+                    "Policy",
+                    Severity::High,
+                    "Monitored mode enabled (unsandboxed)",
+                )
+            }
+            "offline" => return ("Policy", Severity::Moderate, "Offline profile required"),
+            "capacity" => return ("Policy", Severity::Moderate, "Launch ceiling changed"),
+            _ => {}
+        }
+    }
+    describe(event)
+}
+
+pub fn actor(event: &str, subject: &str) -> String {
+    let provider = ["provider: \"", "provider:\""]
+        .iter()
+        .find_map(|k| subject.split_once(k).map(|(_, r)| r))
+        .and_then(|r| r.split('"').next());
+    let slot = subject.split_once("slot: ").and_then(|(_, r)| {
+        r.chars()
+            .take_while(char::is_ascii_digit)
+            .collect::<String>()
+            .parse::<u16>()
+            .ok()
+    });
+    if let (Some(p), Some(s)) = (provider, slot) {
+        let label = match p {
+            "codex" => "CX",
+            "claude-code" => "CL",
+            "codex-cell" | "claude-cell" => "Task",
+            "openai-api" | "anthropic-api" => "Review",
+            _ => "Agent",
+        };
+        return format!("{label}-{s:02}");
+    }
+    if let Some(rest) = subject.strip_prefix("talk ") {
+        if let Some((_, to)) = rest.split_once("→ ") {
+            return to.trim().to_owned();
+        }
+    }
+    match event {
+        e if e.starts_with("operation-")
+            || e.ends_with("-consent")
+            || e == "global-pause"
+            || e == "worktree-paused"
+            // Applied only after your approval, or by your own button.
+            || e == "policy-changed"
+            || e == "session-grants-revoked" =>
+        {
+            "You".into()
+        }
+        _ => "Spectra".into(),
+    }
+}
+
+/// A short preview of what the event concerns; withheld when it looks sensitive.
+pub fn resource(subject: &str) -> String {
+    if super::sensitive(subject) {
+        return "[withheld: looks sensitive]".into();
+    }
+    let one: String = subject.split_whitespace().collect::<Vec<_>>().join(" ");
+    if one.chars().count() > PREVIEW {
+        format!("{}…", one.chars().take(PREVIEW).collect::<String>())
+    } else {
+        one
+    }
+}
+
+#[derive(Default)]
+pub struct Feed {
+    seq: u64,
+    items: VecDeque<Activity>,
+}
+
+impl Feed {
+    pub fn push(&mut self, at_ms: u128, event: &str, subject: &str) {
+        let (category, severity, outcome) = refine(event, subject);
+        self.seq += 1;
+        if self.items.len() == KEEP {
+            self.items.pop_front();
+        }
+        self.items.push_back(Activity {
+            seq: self.seq,
+            at_ms,
+            event: event.into(),
+            category,
+            severity,
+            outcome,
+            actor: actor(event, subject),
+            resource: resource(subject),
+        });
+    }
+    /// Events newer than `after`, oldest first, at most `limit`.
+    pub fn since(&self, after: u64, limit: usize) -> Vec<Activity> {
+        let newer: Vec<_> = self.items.iter().filter(|a| a.seq > after).collect();
+        let skip = newer.len().saturating_sub(limit);
+        newer.into_iter().skip(skip).cloned().collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn events_get_a_fixed_category_severity_and_outcome() {
+        assert_eq!(
+            describe("quarantine"),
+            ("Quarantine", Severity::Critical, "Quarantined")
+        );
+        assert_eq!(describe("operation-denied").2, "Denied");
+        assert_eq!(refine("policy-changed", "r1/release/2").2, "Holds released");
+        assert_eq!(actor("policy-changed", "r1/release/2"), "You");
+        assert_eq!(refine("policy-changed", "r1/monitored/1").1, Severity::High);
+        assert_eq!(refine("policy-changed", "r1/other/1").2, "Changed");
+        assert_eq!(
+            describe("something-new"),
+            ("Other", Severity::Info, "Recorded")
+        );
+    }
+
+    #[test]
+    fn the_responsible_party_comes_from_the_subject() {
+        let s = r#"Session { repo: "r", provider: "codex", slot: 2 }"#;
+        assert_eq!(actor("launch-request", s), "CX-02");
+        assert_eq!(actor("quarantine", &format!("7/{s}")), "CX-02");
+        assert_eq!(actor("talk-turn", "talk 3 → CL-01"), "CL-01");
+        assert_eq!(actor("operation-approved", "\"/r\" save x"), "You");
+        assert_eq!(actor("v2-start", "local"), "Spectra");
+    }
+
+    #[test]
+    fn previews_are_short_and_sensitive_ones_withheld() {
+        assert_eq!(resource("token = abc"), "[withheld: looks sensitive]");
+        assert!(resource(&"a ".repeat(400)).ends_with('…'));
+        assert_eq!(resource("\"/r\"  save\n src/a.rs"), "\"/r\" save src/a.rs");
+    }
+
+    #[test]
+    fn the_feed_keeps_the_newest_and_reads_incrementally() {
+        let mut f = Feed::default();
+        for i in 0..(KEEP + 5) {
+            f.push(i as u128, "process-success", "x");
+        }
+        assert_eq!(f.since(0, 10_000).len(), KEEP);
+        let last = f.since(0, 1);
+        assert_eq!(last.len(), 1);
+        assert!(f.since(last[0].seq, 10).is_empty());
+    }
+}

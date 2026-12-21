@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useGuardian } from '../state/guardian';
 
 import { decide, refreshRelay, scope, useAgents } from '../state/agents';
@@ -23,13 +23,20 @@ export function EmergencyStop() {
   const [notice, setNotice] = useState('');
   useEffect(() => {
     let live = true;
-    void invoke<number | null>('agent_pause_state')
-      .then((value) => {
-        if (live) setEpoch(value);
-      })
-      .catch(() => setNotice('Pause status unavailable'));
+    // Polled, so every Stop control (sidebar, security center) shows the same state.
+    const read = () =>
+      void invoke<number | null>('agent_pause_state')
+        .then((value) => {
+          if (!live) return;
+          setEpoch(value);
+          if (value === null) setNotice((n) => (n === 'Dispatch paused' || n === 'Some interrupts unconfirmed' ? '' : n));
+        })
+        .catch(() => live && setNotice('Pause status unavailable'));
+    read();
+    const timer = setInterval(read, 2000);
     return () => {
       live = false;
+      clearInterval(timer);
     };
   }, [busy]);
   async function control(resume: boolean) {
@@ -173,7 +180,7 @@ export function Forward({ entry, onError }: { entry: Entry; onError: (s: string 
   );
 }
 
-function Talks({ repo }: { repo: string }) {
+export function Talks({ repo }: { repo: string }) {
   const [talks, setTalks] = useState<TalkInfo[]>([]);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -409,18 +416,7 @@ export function Guardian({ repo, open = false }: { repo: string; open?: boolean 
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [capacity, setCapacity] = useState(1);
-  const section = useRef<HTMLDetailsElement>(null);
-  const reveal = useGuardian((s) => s.reveal);
   const publish = useGuardian((s) => s.set);
-  const revealed = useGuardian((s) => s.revealed);
-  useEffect(() => {
-    // Opened from the Guardian sphere in the spatial view.
-    if (!reveal || !section.current) return;
-    revealed();
-    section.current.open = true;
-    section.current.scrollIntoView({ block: 'nearest' });
-    section.current.querySelector('summary')?.focus();
-  }, [reveal, revealed]);
   useEffect(() => {
     if (report) publish(repo, report);
   }, [report, repo, publish]);
@@ -467,7 +463,7 @@ export function Guardian({ repo, open = false }: { repo: string; open?: boolean 
   }
   return (
     <>
-      <details ref={section} open={open}>
+      <details open={open}>
         <summary>
           Agent Guardian ·{' '}
           {report

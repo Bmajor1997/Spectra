@@ -6,6 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub mod activity;
 pub mod cell;
 pub mod controlled;
 pub mod isolation;
@@ -27,6 +28,48 @@ pub enum Decision {
     Confirm,
     Deny,
 }
+
+/// Every operation Guardian knows, for the security center's policy table.
+pub const OPERATIONS: &[&str] = &[
+    "status",
+    "branches",
+    "trees",
+    "history",
+    "summary",
+    "review",
+    "diff",
+    "cached",
+    "fetch-target",
+    "pull-target",
+    "push-target",
+    "save",
+    "check",
+    "stage",
+    "unstage",
+    "commit",
+    "create",
+    "branch",
+    "switch",
+    "worktree",
+    "fetch",
+    "pull",
+    "push",
+    "rules",
+    "comments",
+    "protection",
+    "prs",
+    "runs",
+    "pr",
+    "patch",
+    "checks",
+    "create-pr",
+    "reviewer",
+    "code",
+    "prompt",
+    "relay",
+    "language-server",
+    "debugger",
+];
 
 pub fn classify(operation: &str) -> Decision {
     match operation {
@@ -352,7 +395,7 @@ impl Guardian {
             .iter()
             .filter(|(_, a)| a.session.repo == repo)
             .collect();
-        serde_json::json!({"monitored":self.monitored(repo),"capacity":self.capacity(),"paused":self.paused(repo),"incidents":incidents,"active":active,"epoch":self.epoch,"relayUsed":self.used.len(),"audit":self.journal.recent()})
+        serde_json::json!({"monitored":self.monitored(repo),"capacity":self.capacity(),"paused":self.paused(repo),"incidents":incidents,"active":active,"epoch":self.epoch,"relayUsed":self.used.len(),"audit":&self.journal.recent()[..self.journal.recent().len().min(24)]})
     }
     fn validate(&self, a: &Assignment, text: &str, resume: bool) -> Result<(), String> {
         let s = &a.session;

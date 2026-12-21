@@ -140,13 +140,13 @@ One small silver sphere sits beside the repository's root star. It is drawn only
 | Monitoring | Managed agent runs are under Guardian's control | A slow, restrained pulse |
 | Needs attention | A quarantine, or this worktree is stopped | A brief emphasis for a few seconds, then a brighter steady sphere until it is resolved |
 
-- **Clicking it** opens the Agents panel, expands the Guardian section and focuses its heading. Hovering shows the state in words, for example "Guardian · 1 quarantined · needs your review".
+- **Clicking it** opens the Guardian workspace at the security center's Overview. Hovering shows the state in words, for example "Guardian · 1 quarantined · needs your review".
 - **Motion.** With reduced motion or paused animation on, there is no pulse or emphasis; only brightness shows the state.
 - **What it does not add.** It adds no particles, beams, orbits or second sphere. It is a single object that doesn't depend on the star budget, so semantic zoom and density settings are unaffected.
 - **Tests.** Vitest covers how the report maps to a state and its wording.
 - **Linux desktop under Xvfb:**
   - the sphere showed idle;
-  - clicking it opened Guardian;
+  - clicking it opened Guardian; since the security center, it opens the center's Overview (checked again on the desktop);
   - **Stop this worktree** gave the brief emphasis and then the brighter steady state.
 - **Not shown on the desktop:** the monitoring pulse, because no agent CLI is signed in here.
 
@@ -221,4 +221,48 @@ Claude Code and Codex can talk to each other without the developer approving eve
 - In a second run, **Stop conversation** during a turn interrupted it (`interrupt-exit`), and no further turn started.
 - **Not tested** with signed-in Claude Code or Codex, in isolated mode, or on Windows or macOS.
 
-**Not yet done from the Guardian redesign brief.** The security center sections are separate work.
+## Security center
+
+![Security center overview](media/guardian-center-overview.png)
+
+The Guardian workspace is now the security center. A section list on the left holds the eight sections from the redesign brief; arrow keys move between them. Every value comes from a native command. With no desktop runtime, the page says so and shows nothing else.
+
+| Section | What it shows | Source |
+|---|---|---|
+| Overview | Protection status (with the global emergency stop when it is in force), managed runs and mode, open threats, pending authorizations, quarantined sessions, repository protection, conversation screening, and high or critical events from this session | `guardian_control` status, `agent_pause_state`, `guardian_pending`, `relay_talks`, `guardian_policies`, `guardian_activity` |
+| Live Activity | Every Guardian event since Spectra started, newest first: time, severity (word and glyph, never colour alone), category, who, outcome and the affected resource. Filters by category and minimum severity | `guardian_activity`, read every two seconds |
+| Threats and Incidents | Quarantined sessions with their reasons, held agent conversations with the rule and the matched text, and high or critical events | report, `relay_talks`, feed |
+| Authorizations | Requests waiting in a Guardian window, with risk, who asked and time left; session approvals in force with **Ask every time again**; authorization history | `guardian_pending`, report, feed |
+| Agent Monitoring | The existing Guardian controls (stop this worktree, monitored mode, capacity, audit) and agent conversations with Stop | existing components |
+| Audit History | The latest 200 receipts from the hash-linked journal, across sessions. The chain is verified again on each load; a broken chain shows the error instead of the list | `guardian_audit` |
+| Quarantine and Recovery | What is held in this worktree, **Review and release holds…**, the global emergency stop and its state, and the stop, quarantine and recovery history | report, `agent_pause_state`, feed |
+| Security Policies | Each operation's decision and whether "Approve for this session" is offered, the conversation screening rules with both severities and examples, protected path samples, and what is not enforced | `guardian_policies`, computed from `guardian::classify`, `guardian::scope`, `talk::rules` and `guardian::protected` |
+
+![Live Activity after a worktree stop, a release and Stop all agents](media/guardian-center-activity.png)
+
+**How the data is produced.**
+- Each journal append also goes into an in-memory feed of 500 entries (`guardian::activity`). A fixed table maps each event to a category, severity and outcome; unknown events show as "Other". Policy changes are made specific from their recorded action, for example "Holds released" or "Monitored mode enabled (unsandboxed)".
+- The responsible party is parsed from the recorded subject (CX-01, CL-02, "talk 3 → CX-01", You or Spectra). The affected resource is cut to 160 characters, and previews that look like credentials are withheld.
+- The feed is not written to disk. The journal stays digest-only, so Audit History shows event, time and a digest, not file names or prompts.
+- A test checks that every operation in the policy table is one `guardian::classify` knows, so the table can't list something the code doesn't enforce.
+
+**Nothing in the center approves anything.** Pending requests are answered only in their own window. Release, resume and session revocation use the same native commands and windows as before. The Stop controls in the sidebar and in the center now read the global stop state every two seconds, so both show the same state.
+
+**Tests.**
+- Rust: the activity mapping, actor and resource parsing, the feed's incremental reads and its limit, and the policy table check.
+- Vitest: merging and filtering the feed, and severity ordering.
+
+**Linux desktop under Xvfb, a disposable repository:**
+- Overview, Live Activity, Audit History (chain verified, 100+ receipts), Security Policies and Quarantine and Recovery rendered from native data.
+- **Stop all agents** appeared at once in the Overview and the feed as a high-severity emergency stop, and the Overview showed "Emergency stop in force".
+- **Resume dispatch** opened Guardian's window. While it was open, Authorizations listed it as high risk with its countdown, and the section showed a badge.
+- Approving it recorded `resume-consent`. The sidebar Stop control followed within two seconds.
+- **Stop this worktree** enabled **Review and release holds…**:
+  - Deny left the hold in place;
+  - Approve released it (`policy-consent`, `policy-changed`).
+- The feed showed the release as "Recovery · Holds released".
+- **Not shown on the desktop:** a quarantine incident or a held conversation in Threats (the same report data is checked by the tests above), a pending request from an agent, and Windows or macOS.
+
+**Limits.**
+- Activity covers events since Spectra started. Earlier sessions appear only in Audit History, as digests.
+- Guardian sees only what Spectra starts. Processes started elsewhere are not monitored, and the center doesn't claim they are.

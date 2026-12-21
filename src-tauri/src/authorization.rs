@@ -129,6 +129,26 @@ impl Pending {
         }
     }
 
+    /// Open requests, for the security center: title, risk, initiator, time left.
+    pub fn list(&self) -> Vec<(String, Risk, String, u64)> {
+        let now = Instant::now();
+        self.map
+            .lock()
+            .map(|m| {
+                m.values()
+                    .map(|s| {
+                        (
+                            s.ask.title.clone(),
+                            s.ask.risk,
+                            s.ask.initiator.clone(),
+                            s.expires.saturating_duration_since(now).as_millis() as u64,
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     /// The request shown in the window with this label.
     fn request(&self, label: &str) -> Result<(Ask, u64), String> {
         let id = id_of(label).ok_or("Not a Guardian window")?;

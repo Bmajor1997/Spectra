@@ -654,3 +654,34 @@ button.source__path { background: transparent; color: inherit; border: none; cur
 .debug__value { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .debug__output { margin: 0; padding: 6px 10px; white-space: pre-wrap; word-break: break-word; color: var(--text-2); }
 .debug__stderr { color: var(--error); }
+
+/* Guardian security center */
+.sc { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
+.sc-nav { display: flex; flex-direction: column; gap: 2px; position: sticky; top: 0; }
+.sc-tab { display: flex; justify-content: space-between; align-items: center; text-align: left; padding: 6px 10px; border: 1px solid transparent; border-left: 2px solid transparent; border-radius: var(--radius-sm, 4px); background: none; color: var(--text-2); font: inherit; font-size: var(--fs-md); cursor: pointer; }
+.sc-tab:hover { color: var(--text); background: var(--surface); }
+.sc-tab.is-active { color: var(--text); background: var(--surface); border-left-color: var(--guardian); }
+.sc-tab:focus-visible { outline: 2px solid var(--guardian); outline-offset: 1px; }
+.sc-badge { margin-left: var(--sp-2); color: var(--warning); font-size: var(--fs-sm); }
+.sc-panel { min-width: 0; }
+.sc-facts { display: grid; gap: var(--sp-2); margin: 0 0 var(--sp-3); }
+.sc-fact { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: var(--sp-2); }
+.sc-fact dt { color: var(--text-2); }
+.sc-fact dd { margin: 0; }
+.sc-link { margin-left: var(--sp-2) !important; font-size: var(--fs-sm); padding: 0 6px; }
+.sc-filters { display: flex; gap: var(--sp-3); margin-bottom: var(--sp-2); color: var(--text-2); }
+.sc-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+.sc-table th { text-align: left; color: var(--text-3); font-weight: 500; padding: 4px 8px 4px 0; border-bottom: 1px solid var(--line-2); }
+.sc-table td { padding: 4px 8px 4px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.sc-resource { max-width: 32ch; overflow-wrap: anywhere; }
+.sc-row { margin-bottom: var(--sp-2); }
+.sev { white-space: nowrap; }
+.sev--informational, .sev--low { color: var(--text-2); }
+.sev--moderate { color: var(--guardian); }
+.sev--high { color: var(--warning); }
+.sev--critical { color: var(--error); }
+@media (max-width: 900px) {
+  .sc { grid-template-columns: 1fr; }
+  .sc-nav { position: static; flex-direction: row; flex-wrap: wrap; }
+  .sc-fact { grid-template-columns: 1fr; }
+}

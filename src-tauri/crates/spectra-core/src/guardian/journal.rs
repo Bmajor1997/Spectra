@@ -9,6 +9,8 @@ use std::{
 
 const SEGMENT: u64 = 1024 * 1024;
 const MAX_ARCHIVES: usize = 8;
+/// Receipts kept in memory for Audit History.
+const RECENT: usize = 200;
 
 #[derive(Default)]
 pub struct Journal {
@@ -18,6 +20,8 @@ pub struct Journal {
     archives: usize,
     recent: Vec<String>,
     holds: std::collections::HashSet<String>,
+    /// This session's readable feed (memory only; see [`super::activity`]).
+    pub feed: super::activity::Feed,
 }
 impl Journal {
     pub fn held(&self, repo: &str) -> bool {
@@ -134,7 +138,7 @@ impl Journal {
         self.recent = text
             .lines()
             .rev()
-            .take(24)
+            .take(RECENT)
             .filter_map(|l| l.split_once(' ').map(|(_, s)| s.to_owned()))
             .collect();
         self.path = Some(path);
@@ -215,7 +219,8 @@ impl Journal {
         self.head = head;
         self.length += line.len() as u64;
         self.recent.insert(0, receipt);
-        self.recent.truncate(24);
+        self.recent.truncate(RECENT);
+        self.feed.push(now, event, subject);
         Ok(())
     }
 }

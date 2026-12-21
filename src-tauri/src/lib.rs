@@ -18,6 +18,7 @@
 
 mod agents;
 mod authorization;
+mod center;
 mod checks;
 mod controlled;
 mod dap;
@@ -735,6 +736,10 @@ pub fn run() {
             talks::relay_talk_open,
             talks::relay_talks,
             talks::relay_talk_stop,
+            center::guardian_activity,
+            center::guardian_pending,
+            center::guardian_audit,
+            center::guardian_policies,
             debug_available,
             debug_start,
             debug_send,

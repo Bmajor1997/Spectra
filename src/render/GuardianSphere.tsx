@@ -3,8 +3,9 @@ import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { bridge } from '../bridge';
 import type { SceneModel } from '../scene/model';
-import { useAgents } from '../state/agents';
+import { useCenter } from '../guardian/center';
 import { describeLevel, level, useGuardian, type GuardianSnapshot } from '../state/guardian';
+import { useShell } from '../state/shell';
 import { useSpectra } from '../state/store';
 
 /** Guardian's silver, distinct from agents and the amber network. */
@@ -85,8 +86,6 @@ const haloFragment = /* glsl */ `
 export function GuardianSphere({ model }: { model: SceneModel }) {
   useGuardianReport();
   const snapshot = useGuardian((s) => s.snapshot);
-  const open = useGuardian((s) => s.open);
-  const setConsole = useAgents((s) => s.setConsole);
   const reduced = useSpectra((s) => s.prefs.reducedMotion || s.prefs.pauseAnimation);
   const { gl } = useThree();
   const group = useRef<THREE.Group>(null!);
@@ -148,8 +147,9 @@ export function GuardianSphere({ model }: { model: SceneModel }) {
   const label = describeLevel(snapshot);
   const onClick = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
-    setConsole(true);
-    open();
+    // Open Guardian's security center at its overview.
+    useCenter.getState().go('Overview');
+    useShell.getState().go('guardian');
   };
   return (
     <group ref={group} position={position}>
