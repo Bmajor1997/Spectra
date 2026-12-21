@@ -31,9 +31,15 @@ export class Coalescer {
   ) {}
 
   push(paths: string[]) {
+    this.failures = 0; // A new burst gets its own retries.
     this.pending ??= { paths: new Set() };
     for (const p of paths) this.pending.paths.add(p);
     if (!this.running && !this.timer) void this.run();
+  }
+
+  private keep(paths: Iterable<string>) {
+    this.pending ??= { paths: new Set() };
+    for (const p of paths) this.pending.paths.add(p);
   }
 
   private async run() {
@@ -44,12 +50,11 @@ export class Coalescer {
     try {
       await this.refresh([...next.paths]);
       this.failures = 0;
-    } catch {
-      // Retry a few times (for example while another repository is loading); a new burst retries again.
-      if (++this.failures <= 3) {
-        this.pending ??= { paths: new Set() };
-        for (const p of next.paths) this.pending.paths.add(p);
-      }
+    } catch (e) {
+      // Another load in progress (the folder picker, a repository switch) is
+      // not a failure: wait for it, however long it takes.
+      if (e instanceof Busy) this.keep(next.paths);
+      else if (++this.failures <= 3) this.keep(next.paths);
     } finally {
       this.running = false;
       if (this.pending)
@@ -67,16 +72,20 @@ export class Coalescer {
   }
 }
 
+/** Thrown while another load runs; the burst waits instead of counting as a failure. */
+export class Busy extends Error {}
+
 async function rescan(repoId: string, paths: string[]) {
   const state = useSpectra.getState();
   if (state.repoId !== repoId) return;
-  if (state.loading) throw Error('busy'); // retried with the next burst
-  await state.openRepository(
-    bridge.rescan(repoId).then((scene) => ({ repoId, scene })),
-    true,
-  );
+  if (state.loading) throw new Busy('busy');
+  // A background refresh: an error is retried, never shown as a banner.
+  const scene = await bridge.rescan(repoId);
+  const now = useSpectra.getState();
+  if (now.repoId !== repoId) return;
+  if (now.loading) throw new Busy('busy'); // A newer load started meanwhile.
+  now.setRepository({ repoId, scene }, true);
   const after = useSpectra.getState();
-  if (after.repoId !== repoId) return;
   for (const p of paths) if (after.model?.byPath.has(p)) after.recordActivity(p, 'touch', 'system');
 }
 
@@ -85,13 +94,18 @@ export function connectWatcher(): () => void {
   if (!bridge.canWatch) return () => {};
   let coalescer: Coalescer | null = null;
   let watched: string | null = null;
+  let requests: Promise<boolean> = Promise.resolve(true);
   const follow = (repoId: string | null) => {
     if (repoId === watched) return;
     watched = repoId;
     coalescer?.stop();
     coalescer = repoId ? new Coalescer((paths) => rescan(repoId, paths)) : null;
-    bridge
-      .watchRepository(repoId)
+    // Requests go to the desktop shell one after another, so the last one
+    // sent is the one in effect (a stop and a start never swap places).
+    requests = requests
+      .catch(() => false)
+      .then(() => bridge.watchRepository(repoId));
+    requests
       .then((ok) => {
         if (watched === repoId) useWatch.setState({ state: !repoId ? 'off' : ok ? 'on' : 'failed' });
       })
@@ -108,6 +122,6 @@ export function connectWatcher(): () => void {
     unsubscribe();
     unlisten();
     coalescer?.stop();
-    void bridge.watchRepository(null).catch(() => {});
+    void requests.catch(() => false).then(() => bridge.watchRepository(null).catch(() => {}));
   };
 }

@@ -99,7 +99,9 @@ export function Comets({ model }: { model: SceneModel }) {
     const now = performance.now() / 1000;
     // Drop finished comets.
     for (let i = comets.length - 1; i >= 0; i--) {
-      if (now - comets[i].at > FLIGHT + FLARE || !model.nodes[comets[i].target]) {
+      const target = model.byPath.get(comets[i].path);
+      if (target !== undefined) comets[i].target = target;
+      if (now - comets[i].at > FLIGHT + FLARE || target === undefined) {
         launch.delete(comets[i]);
         comets.splice(i, 1);
       }

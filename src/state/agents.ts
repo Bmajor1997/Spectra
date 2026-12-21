@@ -11,7 +11,9 @@ import { useSpectra } from './store';
 /** A comet in flight toward a star. Consumed by render/Comets.tsx. */
 export interface Comet {
   actor: Actor;
+  /** Star index, refreshed from `path` each frame: a rescan can renumber stars. */
   target: number;
+  path: string;
   /** performance.now() / 1000 at launch. */
   at: number;
 }
@@ -169,7 +171,7 @@ export const useAgents = create<AgentsState>((set, get) => ({
         spectra.recordActivity(fx.path, fx.activity, fx.actor);
         const target = spectra.model.byPath.get(fx.path);
         if (fx.comet && target !== undefined && !spectra.prefs.reducedMotion) {
-          comets.push({ actor: fx.actor, target, at: performance.now() / 1000 });
+          comets.push({ actor: fx.actor, target, path: fx.path, at: performance.now() / 1000 });
           if (comets.length > 48) comets.shift();
         }
       }
@@ -189,7 +191,7 @@ export const useAgents = create<AgentsState>((set, get) => ({
     spectra.recordActivity(path, 'touch', 'human');
     const target = spectra.model.byPath.get(path);
     if (target !== undefined && !spectra.prefs.reducedMotion)
-      comets.push({ actor: 'human', target, at: performance.now() / 1000 });
+      comets.push({ actor: 'human', target, path, at: performance.now() / 1000 });
     const human = spectra.repoId + '/human';
     const others = overlap(get().conversations, spectra.repoId, human, path, Date.now());
     get().conversation(human).note('human', 'file', `saved ${path}`, path);
