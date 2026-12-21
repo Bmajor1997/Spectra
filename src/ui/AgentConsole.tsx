@@ -5,7 +5,7 @@ import { bridge, type AgentKind } from '../bridge';
 import { AGENT_NAME, type Entry } from '../agents/conversation';
 import { useAgents } from '../state/agents';
 import { useSpectra } from '../state/store';
-import { merged, useHistory } from '../state/history';
+import { toRecords, useHistory } from '../state/history';
 import { Replay } from './Replay';
 import type { HistoryRecord } from '../bridge';
 
@@ -293,7 +293,7 @@ export function AgentConsole() {
         {replaying === key ? (
           <Replay
             key={key}
-            records={merged(earlier, entries)}
+            records={[...earlier, ...toRecords(entries)]}
             title={participant(agent, slot)}
             known={(p) => !!model?.byPath.has(p)}
             show={show}
