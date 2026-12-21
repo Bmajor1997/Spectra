@@ -18,9 +18,55 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
+use std::time::{Duration, Instant, SystemTime};
 
-/// Writes run one at a time: each reads, merges and rewrites the file.
+/// A lock file held while one process reads, merges and rewrites a history file.
+struct FileLock(PathBuf);
+
+impl FileLock {
+    fn acquire(path: PathBuf) -> Result<Self, String> {
+        let start = Instant::now();
+        loop {
+            match fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+            {
+                Ok(_) => return Ok(Self(path)),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    let stale = fs::symlink_metadata(&path)
+                        .and_then(|m| m.modified())
+                        .ok()
+                        .and_then(|t| SystemTime::now().duration_since(t).ok())
+                        .is_some_and(|age| age > LOCK_STALE);
+                    if stale {
+                        let _ = fs::remove_file(&path);
+                        continue;
+                    }
+                    if start.elapsed() > LOCK_WAIT {
+                        return Err("Saved Relay history is busy in another Spectra window".into());
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                Err(_) => return Err("Cannot lock saved Relay history".into()),
+            }
+        }
+    }
+}
+
+impl Drop for FileLock {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+/// Writes run one at a time: each reads, merges and rewrites the file. Within
+/// this process by this lock, and across processes by a lock file.
 static WRITES: Mutex<()> = Mutex::new(());
+/// How long to wait for another Spectra process to finish its write.
+const LOCK_WAIT: Duration = Duration::from_secs(5);
+/// A lock file older than this was left by a process that ended mid-write.
+const LOCK_STALE: Duration = Duration::from_secs(30);
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// Guardian's check plus the stricter patterns the Relay renderer refuses:
@@ -181,14 +227,29 @@ impl Store {
             return Ok(());
         }
         let _one_at_a_time = WRITES.lock().map_err(|_| "Saved Relay history is busy")?;
+        let _other_processes = self.lock(repo)?;
         all.extend(self.load(repo)?);
         self.write(repo, &sanitize(all))
+    }
+
+    /// Wait for other Spectra processes writing this repository's history.
+    fn lock(&self, repo: &str) -> Result<FileLock, String> {
+        let file = self.file(repo)?;
+        fs::create_dir_all(&self.dir).map_err(|_| "Cannot create Relay history folder")?;
+        if fs::symlink_metadata(&self.dir).map_or(true, |m| m.file_type().is_symlink()) {
+            return Err("Unsafe Relay history location".into());
+        }
+        FileLock::acquire(file.with_extension("json.lock"))
     }
 
     /// Delete a repository's saved decisions.
     pub fn clear(&self, repo: &str) -> Result<(), String> {
         let _one_at_a_time = WRITES.lock().map_err(|_| "Saved Relay history is busy")?;
         let file = self.file(repo)?;
+        if !self.dir.exists() {
+            return Ok(());
+        }
+        let _other_processes = self.lock(repo)?;
         match fs::remove_file(&file) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -431,5 +492,35 @@ mod tests {
             t.join().unwrap();
         }
         assert_eq!(Store::new(dir).load(REPO).unwrap().len(), 8);
+    }
+
+    #[test]
+    fn waits_for_another_process_and_recovers_a_stale_lock() {
+        let d = tempfile::tempdir().unwrap();
+        let store = Store::new(d.path().to_path_buf());
+        let lock = d.path().join(format!("{REPO}.json.lock"));
+        // Another process holds the lock briefly.
+        fs::write(&lock, b"").unwrap();
+        let release = {
+            let lock = lock.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(200));
+                fs::remove_file(lock).unwrap();
+            })
+        };
+        let start = Instant::now();
+        store.record(REPO, vec![entry("e1", 1, "denied")]).unwrap();
+        assert!(start.elapsed() >= Duration::from_millis(150));
+        release.join().unwrap();
+        assert!(!lock.exists(), "released after the write");
+        // A process that ended mid-write left its lock behind.
+        let left = fs::File::create(&lock).unwrap();
+        left.set_modified(SystemTime::now() - Duration::from_secs(120))
+            .unwrap();
+        drop(left);
+        store.record(REPO, vec![entry("e2", 2, "denied")]).unwrap();
+        assert_eq!(store.load(REPO).unwrap().len(), 2);
+        store.clear(REPO).unwrap();
+        assert!(store.load(REPO).unwrap().is_empty() && !lock.exists());
     }
 }
