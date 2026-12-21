@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react';
 import type { SourceFile } from '../bridge';
 
 /**
@@ -14,6 +15,23 @@ interface Draft {
 
 const drafts = new Map<string, Draft>();
 
+// Which files have unsaved edits, observable for views such as the tab strip.
+// Bumped only when a file gains or loses its draft, not on every keystroke.
+let version = 0;
+const listeners = new Set<() => void>();
+const changed = () => {
+  version++;
+  listeners.forEach((l) => l());
+};
+const subscribe = (l: () => void) => {
+  listeners.add(l);
+  return () => listeners.delete(l);
+};
+/** Changes whenever any file gains or loses unsaved edits. */
+export const draftsVersion = () => version;
+/** Re-render when any file gains or loses unsaved edits. */
+export const useDraftsVersion = () => useSyncExternalStore(subscribe, draftsVersion);
+
 export const draftKey = (repoId: string, path: string) => `${repoId}\u0000${path}`;
 
 export function getDraft(key: string): Draft | undefined {
@@ -22,12 +40,14 @@ export function getDraft(key: string): Draft | undefined {
 
 /** Remember edits; text equal to the base clears the draft. */
 export function keepDraft(key: string, base: SourceFile, text: string) {
+  const had = drafts.has(key);
   if (text === base.text) drafts.delete(key);
   else drafts.set(key, { base, text });
+  if (had !== drafts.has(key)) changed();
 }
 
 export function clearDraft(key: string) {
-  drafts.delete(key);
+  if (drafts.delete(key)) changed();
 }
 
 export const hasDrafts = (repoId: string) =>
