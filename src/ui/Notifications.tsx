@@ -2,11 +2,15 @@ import { useAgents } from '../state/agents';
 import { useDiagnostics } from '../state/diagnostics';
 import { useNotifications, type Notice } from '../state/notifications';
 import { useSpectra } from '../state/store';
+import { surfaces } from './operating';
 
 const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 function show(n: Notice) {
   useNotifications.getState().setOpen(false);
+  // Ambient and Compact hide the console and Problems: switch to Workspace so the destination shows.
+  const spectra = useSpectra.getState();
+  if (!surfaces(spectra.prefs.operating).overlays) spectra.setPrefs({ operating: 'workspace' });
   if (n.target.kind === 'problems') useDiagnostics.getState().setPanel(true);
   else {
     const agents = useAgents.getState();
