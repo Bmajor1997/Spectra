@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { bridge, type AgentKind, type CheckEnded, type RunEnded } from '../bridge';
+import { bridge, type AgentKind, type CheckEnded, type RunEnded, type RunEvent } from '../bridge';
 import { AGENT_NAME } from '../agents/conversation';
 import { participant } from '../agents/participants';
 import { isSuperseded } from './diagnostics';
@@ -7,20 +7,62 @@ import type { Section } from '../guardian/center';
 
 /**
  * In-app notifications built only from events the desktop shell reported:
- * agent runs that ended and verification checks that finished. Nothing is
- * inferred or invented. While Spectra is in the background a short summary is
- * also shown as an operating-system notification (see desktopText). They are kept
- * for this launch only.
+ * agent runs that ended, permissions an agent was refused, verification checks,
+ * Guardian activity and launches refused at the ceiling. Nothing is inferred or
+ * invented. While Spectra is in the background a short summary is also shown as
+ * an operating-system notification (see desktopText). They are kept for this
+ * launch only.
  */
+export const CATEGORIES = [
+  'agent',
+  'assignment',
+  'assistance',
+  'test',
+  'build',
+  'check',
+  'resolution',
+  'security',
+  'incident',
+  'quarantine',
+  'runtime',
+  'resource',
+] as const;
+export type Category = (typeof CATEGORIES)[number];
+
+export const CATEGORY_LABEL: Record<Category, string> = {
+  agent: 'Agent runs',
+  assignment: 'Assignment completion',
+  assistance: 'Agent needs help',
+  test: 'Test failures',
+  build: 'Build failures',
+  check: 'Other checks',
+  resolution: 'Verified resolutions',
+  security: 'Security warnings',
+  incident: 'Guardian incidents',
+  quarantine: 'Quarantine',
+  runtime: 'Runtime',
+  resource: 'Resources',
+};
+
+/** Critical security categories: always listed, whatever the preferences (§31). */
+export const CRITICAL: ReadonlySet<Category> = new Set(['incident', 'quarantine']);
+
 export interface Notice {
   id: number;
   at: number;
   repoId: string;
   tone: 'ok' | 'warning' | 'error' | 'info';
+  category: Category;
+  /** Seen by the developer (Show, Mark read), or something they did themselves. */
+  read?: boolean;
   title: string;
   detail?: string;
   /** Where "Show" goes. */
-  target: { kind: 'session'; agent: AgentKind; slot: number } | { kind: 'problems' } | { kind: 'guardian'; section: Section };
+  target:
+    | { kind: 'session'; agent: AgentKind; slot: number }
+    | { kind: 'problems' }
+    | { kind: 'guardian'; section: Section }
+    | { kind: 'mission' };
   /** Notices with the same group within GROUP_MS are shown as one, with a count. */
   group?: string;
   count?: number;
@@ -40,7 +82,14 @@ export function addNotice(items: Notice[], n: Notice): { items: Notice[]; fresh:
   if (i < 0) return { items: [n, ...items].slice(0, MAX_NOTICES), fresh: true };
   const old = items[i];
   const louder = RANK[n.tone] > RANK[old.tone];
-  const merged: Notice = { ...(louder ? n : old), id: old.id, at: n.at, count: (old.count ?? 1) + 1 };
+  // A plain repeat keeps whether it was read; a louder one asks for attention again.
+  const merged: Notice = {
+    ...(louder ? n : old),
+    id: old.id,
+    at: n.at,
+    count: (old.count ?? 1) + 1,
+    read: louder ? n.read : old.read,
+  };
   return { items: [merged, ...items.filter((_, j) => j !== i)], fresh: louder };
 }
 
@@ -52,12 +101,17 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 export function fromRun(e: RunEnded, at = Date.now()): Notice | null {
   if (!e.slot) return null;
   const who = `${AGENT_NAME[e.agent]} ${participant(e.agent, e.slot)}`;
-  const [tone, verb]: [Notice['tone'], string] = e.stopped ? ['info', 'was stopped'] : e.ok ? ['ok', 'finished'] : ['error', 'failed'];
+  const [tone, verb]: [Notice['tone'], string] = e.stopped
+    ? ['info', 'was stopped']
+    : e.ok
+      ? ['ok', 'finished']
+      : ['error', 'failed'];
   return {
     id: ++seq,
     at,
     repoId: e.repoId,
     tone,
+    category: 'agent',
     title: `${who} ${verb}`,
     // The CLI's own exit report; review changes in Git before relying on them.
     detail: e.detail ?? (e.ok && !e.stopped ? 'Review its changes before relying on them.' : undefined),
@@ -65,7 +119,21 @@ export function fromRun(e: RunEnded, at = Date.now()): Notice | null {
   };
 }
 
-export function fromCheck(e: CheckEnded, at = Date.now()): Notice {
+const TEST = /\b(test|tests|pytest|unittest|jest|vitest|mocha|rspec|ctest|nextest|phpunit)\b/;
+const BUILD = /\b(build|compile|tsc|make|cmake|gradle|mvn|msbuild|webpack|rollup|esbuild|check)\b/;
+
+/** Whether a check command looks like tests or a build. Tests win: `make test` is a test run. */
+export function checkKind(command: string): 'test' | 'build' | 'check' {
+  const c = command.toLowerCase();
+  return TEST.test(c) ? 'test' : BUILD.test(c) ? 'build' : 'check';
+}
+
+/**
+ * A notice for a finished check. `failedBefore`: the previous finished run of
+ * the same command in this repository failed, so a pass now is a resolution
+ * that the check itself verified.
+ */
+export function fromCheck(e: CheckEnded, at = Date.now(), failedBefore = false): Notice {
   const errors = e.diagnostics.filter((d) => d.severity === 'error').length;
   const warnings = e.diagnostics.filter((d) => d.severity === 'warning').length;
   const found = [errors && plural(errors, 'error'), warnings && plural(warnings, 'warning')].filter(Boolean).join(', ');
@@ -73,12 +141,68 @@ export function fromCheck(e: CheckEnded, at = Date.now()): Notice {
   let title: string;
   if (e.timedOut) [tone, title] = ['error', `Check timed out: ${e.command}`];
   else if (e.exitCode === null) [tone, title] = ['info', `Check stopped: ${e.command}`];
-  else if (e.exitCode === 0 && !errors) [tone, title] = [warnings ? 'warning' : 'ok', `Check passed: ${e.command}`];
+  else if (e.exitCode === 0 && !errors)
+    [tone, title] = [
+      warnings ? 'warning' : 'ok',
+      `${failedBefore ? 'Check passes again' : 'Check passed'}: ${e.command}`,
+    ];
   else [tone, title] = ['error', `Check failed: ${e.command}`];
   const detail = [found, e.exitCode !== null ? `exit ${e.exitCode}` : '', `${(e.durationMs / 1000).toFixed(1)} s`]
     .filter(Boolean)
     .join(' · ');
-  return { id: ++seq, at, repoId: e.repoId, tone, title, detail, target: { kind: 'problems' } };
+  const passed = e.exitCode === 0 && !errors && !e.timedOut;
+  const category: Category = passed && failedBefore ? 'resolution' : checkKind(e.command);
+  return { id: ++seq, at, repoId: e.repoId, tone, category, title, detail, target: { kind: 'problems' } };
+}
+
+/** A check that ended in failure (for `failedBefore`). A stopped check says nothing either way. */
+const checkFailed = (e: CheckEnded) =>
+  e.timedOut || (e.exitCode !== null && (e.exitCode !== 0 || e.diagnostics.some((d) => d.severity === 'error')));
+
+/**
+ * The agent reported that it asked for, or was refused, a permission, or sent a
+ * notification (Claude Code hooks; print mode's `permission_denials`). Only the
+ * tool's name is kept, never its input.
+ */
+export function fromAgentEvent(e: RunEvent, at = Date.now()): Notice | null {
+  if (!e.slot) return null;
+  const k = e.event.kind;
+  const who = `${AGENT_NAME[e.event.agent]} ${participant(e.event.agent, e.slot)}`;
+  let title: string;
+  if (k.type === 'permissionRequested') title = `${who} is asking to use ${k.tool}`;
+  else if (k.type === 'permissionDenied') title = `${who} was not permitted to use ${k.tool}`;
+  else if (k.type === 'notification') title = `${who} is waiting for you`;
+  else return null;
+  return {
+    id: ++seq,
+    at,
+    repoId: e.repoId,
+    tone: 'warning',
+    category: 'assistance',
+    title,
+    detail:
+      k.type === 'permissionDenied'
+        ? 'Part of its work may be undone. Open the session to see what it needed.'
+        : 'Open the session to answer it.',
+    target: { kind: 'session', agent: e.event.agent, slot: e.slot },
+    group: `assist:${e.repoId}:${e.event.agent}:${e.slot}:${k.type}`,
+  };
+}
+
+/** A launch the desktop shell refused because the concurrent run ceiling was reached. */
+export function fromLaunchRefused(repoId: string, who: string, message: string, at = Date.now()): Notice | null {
+  if (!/^Launch ceiling reached/.test(message)) return null;
+  return {
+    id: ++seq,
+    at,
+    repoId,
+    tone: 'warning',
+    category: 'resource',
+    title: `${who} could not start: launch ceiling reached`,
+    detail: `${message.slice(0, 120)}. Wait for a run to end, or raise the ceiling in Guardian.`,
+    target: { kind: 'guardian', section: 'Live Activity' },
+    group: `ceiling:${repoId}`,
+  };
 }
 
 const DESKTOP_KEY = 'spectra.desktopNotices';
@@ -90,9 +214,54 @@ const DESKTOP_KEY = 'spectra.desktopNotices';
  */
 export function desktopText(n: Notice): { title: string; body?: string } {
   if (n.target.kind === 'problems') return { title: n.title.split(':')[0], body: n.detail };
+  if (n.category === 'assistance')
+    return {
+      title: n.title.replace(/ (is asking|was not permitted) to use .*/, ' needs your attention'),
+      body: 'Open Spectra to review it.',
+    };
   // Guardian notices name only the agent label; affected resources stay in the app.
   return { title: n.title, body: 'Open Spectra to review it.' };
 }
+
+interface CategoryPref {
+  /** Listed in the notification center (critical categories always are). */
+  show: boolean;
+  /** Also sent to the operating system, when desktop notifications are on. */
+  desktop: boolean;
+}
+export type Prefs = Record<Category, CategoryPref>;
+const PREFS_KEY = 'spectra.noticePrefs.v1';
+/** Passing checks and runs are listed but not sent to the desktop by default. */
+const QUIET_DESKTOP: ReadonlySet<Category> = new Set(['check', 'resolution', 'assignment']);
+const defaults = (): Prefs =>
+  Object.fromEntries(CATEGORIES.map((c) => [c, { show: true, desktop: !QUIET_DESKTOP.has(c) }])) as Prefs;
+
+/** Validate stored preferences; unknown or malformed entries fall back to the defaults. */
+export function parsePrefs(raw: string | null): Prefs {
+  const out = defaults();
+  try {
+    const v = JSON.parse(raw ?? '{}') as Record<string, Partial<CategoryPref>>;
+    for (const c of CATEGORIES) {
+      const p = v?.[c];
+      if (!p || typeof p !== 'object') continue;
+      if (typeof p.show === 'boolean') out[c].show = p.show || CRITICAL.has(c);
+      if (typeof p.desktop === 'boolean') out[c].desktop = p.desktop;
+    }
+  } catch {
+    /* unreadable: defaults */
+  }
+  return out;
+}
+
+function loadPrefs(): Prefs {
+  try {
+    return parsePrefs(localStorage.getItem(PREFS_KEY));
+  } catch {
+    return defaults();
+  }
+}
+
+const unreadOf = (items: readonly Notice[]) => items.filter((n) => !n.read).length;
 
 function loadDesktop(): boolean {
   try {
@@ -107,11 +276,14 @@ interface NotificationsState {
   /** Also show notices as operating-system notifications while Spectra is in the background. */
   desktop: boolean;
   setDesktop(on: boolean): void;
-  /** Ids not yet seen in the open panel. */
+  prefs: Prefs;
+  setPref(category: Category, pref: Partial<CategoryPref>): void;
+  /** Notices not yet read. */
   unread: number;
   open: boolean;
   push(n: Notice | null): void;
   setOpen(open: boolean): void;
+  markRead(id?: number): void;
   clear(): void;
 }
 
@@ -120,6 +292,18 @@ export const useNotifications = create<NotificationsState>((set, get) => ({
   unread: 0,
   open: false,
   desktop: loadDesktop(),
+  prefs: loadPrefs(),
+  setPref(category, pref) {
+    const next = { ...get().prefs[category], ...pref };
+    if (CRITICAL.has(category)) next.show = true;
+    const prefs = { ...get().prefs, [category]: next };
+    try {
+      localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+    } catch {
+      /* storage unavailable: the choice lasts for this launch */
+    }
+    set({ prefs });
+  },
   setDesktop(on) {
     try {
       localStorage.setItem(DESKTOP_KEY, on ? 'on' : 'off');
@@ -130,17 +314,23 @@ export const useNotifications = create<NotificationsState>((set, get) => ({
   },
   push(n) {
     if (!n) return;
+    const pref = get().prefs[n.category];
+    // Turned off by the developer: not listed and not sent (critical security always is).
+    if (!pref.show && !CRITICAL.has(n.category)) return;
     if (!n.id) n = { ...n, id: ++seq };
     const { items, fresh } = addNotice(get().items, n);
     // The desktop shell decides: only while its window is not focused, rate limited.
-    if (fresh && get().desktop) {
+    if (fresh && !n.read && get().desktop && pref.desktop) {
       const d = desktopText(n);
       void bridge.notifyDesktop(d.title, d.body).catch(() => false);
     }
-    const { open, unread } = get();
-    set({ items, unread: open ? 0 : fresh ? Math.min(MAX_NOTICES, unread + 1) : unread });
+    set({ items, unread: unreadOf(items) });
   },
-  setOpen: (open) => set(open ? { open, unread: 0 } : { open }),
+  setOpen: (open) => set({ open }),
+  markRead(id) {
+    const items = get().items.map((n) => (id === undefined || n.id === id ? { ...n, read: true } : n));
+    set({ items, unread: unreadOf(items) });
+  },
   clear: () => set({ items: [], unread: 0 }),
 }));
 
@@ -148,13 +338,51 @@ export const useNotifications = create<NotificationsState>((set, get) => ({
 export function connectNotifications(): () => void {
   const { push } = useNotifications.getState();
   const offRuns = bridge.onAgentEvents(
-    () => {},
+    (e) => push(fromAgentEvent(e)),
     (e) => push(fromRun(e)),
   );
+  // Whether the last finished run of each command failed, per repository.
+  const failed = new Map<string, boolean>();
   // A result the Problems panel ignores (a newer run of the same check started) gets no notice either.
-  const offChecks = bridge.onCheckEnded((e) => !isSuperseded(e) && push(fromCheck(e)));
+  const offChecks = bridge.onCheckEnded((e) => {
+    if (isSuperseded(e)) return;
+    const key = `${e.repoId}\n${e.command}`;
+    const before = failed.get(key) ?? false;
+    // A stopped check proves nothing: keep the earlier outcome.
+    if (e.timedOut || e.exitCode !== null) failed.set(key, checkFailed(e));
+    push(fromCheck(e, Date.now(), before));
+  });
   return () => {
     offRuns();
     offChecks();
   };
 }
+
+export interface NoticeFilter {
+  /** '' for every category. */
+  category: Category | '';
+  unreadOnly: boolean;
+  /** Only this repository's notices (and those that name none); null for all. */
+  repoId: string | null;
+}
+export const ANY: NoticeFilter = { category: '', unreadOnly: false, repoId: null };
+
+export const filterNotices = (items: readonly Notice[], f: NoticeFilter) =>
+  items.filter(
+    (n) =>
+      (!f.category || n.category === f.category) &&
+      (!f.unreadOnly || !n.read) &&
+      (f.repoId === null || !n.repoId || n.repoId === f.repoId),
+  );
+
+/** Notices by category, in CATEGORIES order, newest first within each. */
+export function byCategory(items: readonly Notice[]): [Category, Notice[]][] {
+  return CATEGORIES.map((c) => [c, items.filter((n) => n.category === c)] as [Category, Notice[]]).filter(
+    ([, list]) => list.length > 0,
+  );
+}
+
+/** Unread critical security notices: shown in every layout, including Compact and Ambient. */
+export const criticalUnread = (items: readonly Notice[]) =>
+  items.filter((n) => !n.read && (CRITICAL.has(n.category) || (n.category === 'security' && n.tone === 'error')))
+    .length;

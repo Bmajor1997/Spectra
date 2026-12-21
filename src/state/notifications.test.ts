@@ -1,6 +1,23 @@
 import { describe, expect, it, vi } from 'vitest';
 import { bridge, type CheckEnded, type RunEnded } from '../bridge';
-import { MAX_NOTICES, desktopText, fromCheck, fromRun, useNotifications } from './notifications';
+import {
+  CATEGORIES,
+  MAX_NOTICES,
+  ANY,
+  byCategory,
+  checkKind,
+  criticalUnread,
+  desktopText,
+  filterNotices,
+  fromAgentEvent,
+  fromCheck,
+  fromLaunchRefused,
+  fromRun,
+  parsePrefs,
+  useNotifications,
+  type Notice,
+} from './notifications';
+import type { RunEvent } from '../bridge';
 
 const run = (over: Partial<RunEnded> = {}): RunEnded => ({
   runId: 1,
@@ -23,13 +40,27 @@ const check = (over: Partial<CheckEnded> = {}): CheckEnded => ({
   outputTruncated: false,
   ...over,
 });
-const diag = (severity: 'error' | 'warning') => ({ path: 'a.ts', line: 1, column: 1, severity, message: 'm', code: null });
+const diag = (severity: 'error' | 'warning') => ({
+  path: 'a.ts',
+  line: 1,
+  column: 1,
+  severity,
+  message: 'm',
+  code: null,
+});
 
 describe('notifications', () => {
   it('describes how an agent run ended', () => {
     expect(fromRun(run())).toMatchObject({ tone: 'ok', title: 'Codex CX-01 finished' });
-    expect(fromRun(run({ ok: false, detail: 'exit 1' }))).toMatchObject({ tone: 'error', title: 'Codex CX-01 failed', detail: 'exit 1' });
-    expect(fromRun(run({ stopped: true, ok: false }))).toMatchObject({ tone: 'info', title: 'Codex CX-01 was stopped' });
+    expect(fromRun(run({ ok: false, detail: 'exit 1' }))).toMatchObject({
+      tone: 'error',
+      title: 'Codex CX-01 failed',
+      detail: 'exit 1',
+    });
+    expect(fromRun(run({ stopped: true, ok: false }))).toMatchObject({
+      tone: 'info',
+      title: 'Codex CX-01 was stopped',
+    });
     expect(fromRun(run({ slot: undefined }))).toBeNull();
   });
 
@@ -40,19 +71,25 @@ describe('notifications', () => {
       tone: 'error',
       detail: '2 errors · exit 1 · 1.2 s',
     });
-    expect(fromCheck(check({ exitCode: null, timedOut: true }))).toMatchObject({ tone: 'error', title: 'Check timed out: npm test' });
+    expect(fromCheck(check({ exitCode: null, timedOut: true }))).toMatchObject({
+      tone: 'error',
+      title: 'Check timed out: npm test',
+    });
     expect(fromCheck(check({ exitCode: null }))).toMatchObject({ tone: 'info', title: 'Check stopped: npm test' });
   });
 
-  it('counts unread until the panel opens and keeps a bounded list', () => {
+  it('keeps notices unread until read, and keeps a bounded list', () => {
     const s = useNotifications.getState();
     s.clear();
     s.push(fromRun(run()));
     s.push(fromRun(run()));
     expect(useNotifications.getState().unread).toBe(2);
+    // Opening the panel does not mark anything read; reading does.
     s.setOpen(true);
-    expect(useNotifications.getState().unread).toBe(0);
-    s.push(fromRun(run()));
+    expect(useNotifications.getState().unread).toBe(2);
+    s.markRead(useNotifications.getState().items[0].id);
+    expect(useNotifications.getState().unread).toBe(1);
+    s.markRead();
     expect(useNotifications.getState().unread).toBe(0);
     s.setOpen(false);
     for (let i = 0; i < MAX_NOTICES + 5; i++) s.push(fromRun(run()));
@@ -83,5 +120,127 @@ describe('desktopText', () => {
     expect(JSON.stringify(c)).not.toContain('sk-secret');
     const r = desktopText(fromRun(run({ ok: false, detail: 'token=abc leaked' }))!);
     expect(JSON.stringify(r)).not.toContain('token=abc');
+  });
+});
+
+const event = (kind: RunEvent['event']['kind'], slot: number | undefined = 2): RunEvent => ({
+  slot,
+  runId: 3,
+  repoId: 'r1',
+  relPath: null,
+  event: { agent: 'claude-code', sessionId: 's', provenance: 'verified', receivedAt: 0, kind },
+});
+
+describe('notification categories', () => {
+  it('tells tests from builds by the command, tests first', () => {
+    expect(checkKind('npm test')).toBe('test');
+    expect(checkKind('python3 -m pytest -q')).toBe('test');
+    expect(checkKind('make test')).toBe('test');
+    expect(checkKind('cargo build --release')).toBe('build');
+    expect(checkKind('npx tsc --noEmit')).toBe('build');
+    expect(checkKind('ruff .')).toBe('check');
+    expect(fromCheck(check({ command: 'npm run build', exitCode: 2 })).category).toBe('build');
+    expect(fromCheck(check({ exitCode: 1 })).category).toBe('test');
+  });
+
+  it('calls a pass after a failure a verified resolution, and only then', () => {
+    const again = fromCheck(check(), 0, true);
+    expect(again).toMatchObject({ category: 'resolution', tone: 'ok', title: 'Check passes again: npm test' });
+    expect(fromCheck(check(), 0, false).category).toBe('test');
+    expect(fromCheck(check({ exitCode: 1 }), 0, true).category).toBe('test');
+    expect(fromCheck(check({ exitCode: null, timedOut: true }), 0, true).category).toBe('test');
+  });
+
+  it('raises a help notice from permission reports, never with the tool input', () => {
+    expect(fromAgentEvent(event({ type: 'permissionDenied', tool: 'Bash' }))).toMatchObject({
+      category: 'assistance',
+      title: 'Claude Code CL-02 was not permitted to use Bash',
+      target: { kind: 'session', agent: 'claude-code', slot: 2 },
+    });
+    expect(fromAgentEvent(event({ type: 'permissionRequested', tool: 'Edit', summary: 'rm secrets' }))!.title).toBe(
+      'Claude Code CL-02 is asking to use Edit',
+    );
+    expect(
+      JSON.stringify(fromAgentEvent(event({ type: 'permissionRequested', tool: 'Edit', summary: 'rm secrets' }))),
+    ).not.toContain('secrets');
+    expect(fromAgentEvent(event({ type: 'agentMessage', text: 'hi' }))).toBeNull();
+    expect(fromAgentEvent({ ...event({ type: 'permissionDenied', tool: 'Bash' }), slot: undefined })).toBeNull();
+    expect(desktopText(fromAgentEvent(event({ type: 'permissionDenied', tool: 'Bash' }))!).title).toBe(
+      'Claude Code CL-02 needs your attention',
+    );
+  });
+
+  it('reports a launch refused at the ceiling as resource exhaustion, not a busy session', () => {
+    expect(fromLaunchRefused('r1', 'CL-01', 'Launch ceiling reached: 2 of 2 agent runs are active')).toMatchObject({
+      category: 'resource',
+      title: 'CL-01 could not start: launch ceiling reached',
+    });
+    expect(fromLaunchRefused('r1', 'CL-01', 'Session busy: this agent session is already running')).toBeNull();
+  });
+});
+
+describe('notification preferences', () => {
+  it('parse stored choices and never let critical security be hidden', () => {
+    const p = parsePrefs(JSON.stringify({ agent: { show: false, desktop: false }, quarantine: { show: false }, x: 1 }));
+    expect(p.agent).toEqual({ show: false, desktop: false });
+    expect(p.quarantine.show).toBe(true);
+    expect(p.incident.show).toBe(true);
+    expect(Object.keys(parsePrefs('not json'))).toEqual([...CATEGORIES]);
+    expect(parsePrefs(null).check.desktop).toBe(false);
+  });
+
+  it('drop hidden categories and keep desktop to the chosen ones', () => {
+    const spy = vi.spyOn(bridge, 'notifyDesktop').mockResolvedValue(true);
+    const s = useNotifications.getState();
+    s.clear();
+    s.setDesktop(true);
+    s.setPref('agent', { show: false });
+    s.push(fromRun(run()));
+    expect(useNotifications.getState().items).toHaveLength(0);
+    s.setPref('agent', { show: true, desktop: false });
+    s.push(fromRun(run()));
+    expect(useNotifications.getState().items).toHaveLength(1);
+    expect(spy).not.toHaveBeenCalled();
+    s.setPref('quarantine', { show: false });
+    expect(useNotifications.getState().prefs.quarantine.show).toBe(true);
+    // Something the developer did themselves arrives read and is never sent.
+    s.push({ ...fromRun(run())!, read: true });
+    expect(spy).not.toHaveBeenCalled();
+    s.setPref('agent', { show: true, desktop: true });
+    spy.mockRestore();
+  });
+});
+
+describe('filtering and grouping', () => {
+  const n = (over: Partial<Notice>): Notice => ({
+    id: 1,
+    at: 0,
+    repoId: 'r1',
+    tone: 'info',
+    category: 'agent',
+    title: 't',
+    target: { kind: 'problems' },
+    ...over,
+  });
+  const items = [
+    n({ id: 1, category: 'agent', read: true }),
+    n({ id: 2, category: 'quarantine', tone: 'error', repoId: '' }),
+    n({ id: 3, category: 'test', repoId: 'r2' }),
+    n({ id: 4, category: 'security', tone: 'error', read: true }),
+  ];
+
+  it('filters by category, unread and repository', () => {
+    expect(filterNotices(items, ANY)).toHaveLength(4);
+    expect(filterNotices(items, { ...ANY, category: 'test' }).map((x) => x.id)).toEqual([3]);
+    expect(filterNotices(items, { ...ANY, unreadOnly: true }).map((x) => x.id)).toEqual([2, 3]);
+    // Notices that name no repository stay with every repository.
+    expect(filterNotices(items, { ...ANY, repoId: 'r1' }).map((x) => x.id)).toEqual([1, 2, 4]);
+  });
+
+  it('groups in category order and counts unread critical security', () => {
+    expect(byCategory(items).map(([c]) => c)).toEqual(['agent', 'test', 'security', 'quarantine']);
+    expect(criticalUnread(items)).toBe(1);
+    expect(criticalUnread([...items, n({ id: 5, category: 'security', tone: 'error' })])).toBe(2);
+    expect(criticalUnread([n({ category: 'security', tone: 'warning' })])).toBe(0);
   });
 });

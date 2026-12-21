@@ -781,3 +781,36 @@ button.source__path { background: transparent; color: inherit; border: none; cur
 .rp-list li { overflow-wrap: anywhere; }
 .rp-talk { margin: 4px 0 0; padding-left: 16px; display: grid; gap: 4px; }
 .rp-on { text-decoration: underline; }
+
+/* Notification center (§31) */
+.notices-critical { color: var(--error); border-color: var(--error); }
+.notice--unread .notice__text strong { font-weight: 650; }
+.notices__foot { border-top: 1px solid var(--line-2); padding: 6px 12px; display: flex; justify-content: flex-end; }
+.nc { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 360px); gap: var(--sp-4); align-items: start; }
+.nc-main { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.nc-card { border: 1px solid var(--line-2); border-radius: 10px; padding: var(--sp-3); background: var(--surface); }
+.nc-h { margin: 0 0 8px; font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-2); font-weight: 500; }
+.nc-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.nc-list { border: 1px solid var(--line-2); border-radius: 10px; }
+.nc-list .notice { grid-template-columns: 10px 1fr auto auto; padding: 8px 12px; }
+.nc-list .notice + .notice { border-top: 1px solid var(--line-2); }
+.nc-unread { color: var(--brand); font-weight: 500; }
+.nc-meta { font-size: 11px; color: var(--text-3); }
+.nc-actions { display: inline-flex; gap: 4px; align-items: center; }
+.nc-group { display: flex; flex-direction: column; }
+.nc-empty { margin: var(--sp-3) 0; }
+.nc-pending { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 12.5px; }
+.nc-risk { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--warning); color: var(--warning); }
+.nc-risk--critical, .nc-risk--high { border-color: var(--error); color: var(--error); }
+.nc-prefs { position: sticky; top: 0; font-size: 12.5px; }
+.nc-note { font-size: 12px; line-height: 1.45; }
+.nc-table { width: 100%; border-collapse: collapse; margin: 8px 0; }
+.nc-table th, .nc-table td { padding: 6px 4px; border-top: 1px solid var(--line-2); text-align: left; vertical-align: top; }
+.nc-table thead th { border-top: 0; font-weight: 500; color: var(--text-3); font-size: 11px; }
+.nc-table tbody th { font-weight: 500; }
+.nc-source { display: block; font-weight: 400; color: var(--text-3); font-size: 11px; line-height: 1.35; margin-top: 2px; }
+.nc-table td { width: 56px; text-align: center; }
+@media (max-width: 1100px) { .nc { grid-template-columns: 1fr; } .nc-prefs { position: static; } }
+/* Narrower windows: the status bar would overflow its layout switch once the
+   Notifications button appears. Captions are decorative (the groups carry aria-labels). */
+@media (max-width: 1600px) { .statusbar { gap: 10px; } .statusbar .segmented__caption { display: none; } }

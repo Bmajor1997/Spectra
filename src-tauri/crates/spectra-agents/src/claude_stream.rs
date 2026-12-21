@@ -161,7 +161,7 @@ impl ClaudeStreamParser {
             (Some("result"), sub) => {
                 let failed = v.get("is_error").and_then(Value::as_bool).unwrap_or(false)
                     || sub.is_some_and(|x| x != "success");
-                if failed {
+                let end = if failed {
                     let detail = s(v, "result")
                         .or_else(|| {
                             v.get("errors").and_then(Value::as_array).map(|e| {
@@ -179,7 +179,24 @@ impl ClaudeStreamParser {
                     vec![EventKind::TurnCompleted {
                         last_message: s(v, "result").map(|r| clip(&r, 600)),
                     }]
-                }
+                };
+                // Tool uses that print mode refused for lack of permission: the agent
+                // could not do part of its work without the developer (names only).
+                let mut out: Vec<EventKind> = v
+                    .get("permission_denials")
+                    .and_then(Value::as_array)
+                    .map(|d| {
+                        d.iter()
+                            .filter_map(|x| s(x, "tool_name"))
+                            .take(20)
+                            .map(|tool| EventKind::PermissionDenied {
+                                tool: clip(&tool, 80),
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                out.extend(end);
+                out
             }
             _ => vec![],
         }
@@ -240,6 +257,23 @@ mod tests {
         ));
         assert!(kinds(&mut p, r#"{"type":"stream_event"}"#).is_empty());
         assert!(kinds(&mut p, "   ").is_empty());
+    }
+
+    #[test]
+    fn reports_permission_denials_before_the_result() {
+        let mut p = ClaudeStreamParser::new("pending");
+        let done = r#"{"type":"result","subtype":"success","is_error":false,"result":"Partly done.","session_id":"s","permission_denials":[{"tool_name":"Bash","tool_use_id":"t1","tool_input":{"command":"rm -rf build"}},{"tool_use_id":"t2"}]}"#;
+        let k = kinds(&mut p, done);
+        assert_eq!(k.len(), 2);
+        assert_eq!(
+            k[0],
+            EventKind::PermissionDenied {
+                tool: "Bash".into()
+            }
+        );
+        assert!(matches!(k[1], EventKind::TurnCompleted { .. }));
+        // The refused input is never carried.
+        assert!(!format!("{k:?}").contains("rm -rf"));
     }
 }
 

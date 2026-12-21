@@ -456,8 +456,15 @@ impl Guardian {
         {
             return Err("Invalid scope or sensitive prompt".into());
         }
-        if self.active.len() >= self.capacity() || self.active.values().any(|b| b.session == *s) {
-            return Err("Native capacity or session busy".into());
+        if self.active.values().any(|b| b.session == *s) {
+            return Err("Session busy: this agent session is already running".into());
+        }
+        if self.active.len() >= self.capacity() {
+            return Err(format!(
+                "Launch ceiling reached: {} of {} agent runs are active",
+                self.active.len(),
+                self.capacity()
+            ));
         }
         if resume
             && self

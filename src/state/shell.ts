@@ -21,7 +21,7 @@ export const WORKSPACES = [
 export type Workspace = (typeof WORKSPACES)[number];
 
 /** Workspaces that are not implemented yet. They open an honest status page. */
-export const PLANNED: ReadonlySet<Workspace> = new Set(['genesis', 'notifications']);
+export const PLANNED: ReadonlySet<Workspace> = new Set(['genesis']);
 
 /** Workspaces drawn over Live Explorer instead of using its stage. */
 export const isPage = (w: Workspace) => w !== 'explorer' && w !== 'communication' && w !== 'replay';

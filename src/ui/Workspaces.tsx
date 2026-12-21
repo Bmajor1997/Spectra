@@ -410,10 +410,6 @@ const PLANNED_TEXT: Record<string, { title: string; body: string }> = {
     title: 'Editor Genesis',
     body: 'Live creation views, a filesystem watcher and historical source inspection are not implemented yet. Today, source panels in Live Explorer poll the open files for external changes, and agent file events light stars as they happen.',
   },
-  notifications: {
-    title: 'Notifications',
-    body: 'A notification centre is not implemented yet. Agent unread markers, problem counts and Guardian status appear in the sidebar and status bar.',
-  },
 };
 
 export function PlannedPage({ workspace }: { workspace: Workspace }) {

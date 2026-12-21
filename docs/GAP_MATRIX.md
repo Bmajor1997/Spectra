@@ -48,7 +48,7 @@ This work ran in a **remote Linux cloud container**, not on the owner's Windows 
 | F | Diagnostics (checks, problem matchers, agent failures) | Verified | FEATURE_STATUS.md |
 | F | LSP, debugger | Missing | — |
 | G | Replay and timeline | Superseded | See the §29 and §30 rows below |
-| G | Notifications centre | Missing | Shown as "soon" |
+| G | Notification center (§31) | Verified (unit, desktop on Linux) | [NOTIFICATIONS.md](NOTIFICATIONS.md). Every §31 category from a real event, except GitHub activity (not available, stated). Unread, filters, grouping, navigation, per-category preferences, critical security in every layout. Kept for this launch only |
 | G | Command palette | Missing | — |
 | G | Onboarding | Partial | Welcome screen only |
 | G | Replay workspace (§30) | Verified (unit, desktop on Linux) | [REPLAY.md](REPLAY.md). Playback over the timeline with seek, speed, significant-event jumps, agent filter, file, run, check, incident and assignment inspection, marks in space and Return to Live. Past contents and positions are not reconstructed; gaps and gone files not exercised on the desktop |

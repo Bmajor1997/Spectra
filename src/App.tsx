@@ -10,6 +10,7 @@ import { Splitter } from './ui/Splitter';
 import { Inspector } from './ui/Inspector';
 import { connectAgentEvents, useAgents } from './state/agents';
 import { connectNotifications } from './state/notifications';
+import { NotificationCenter } from './ui/NotificationCenter';
 import { connectGuardianActivity } from './guardian/alerts';
 import { AgentConsole } from './ui/AgentConsole';
 import { Problems } from './ui/Problems';
@@ -325,6 +326,7 @@ export default function App() {
           {workspace === 'guardian' && <GuardianPage />}
           {workspace === 'agents' && <ConnectionsPage />}
           {workspace === 'timeline' && <TimelinePage />}
+          {workspace === 'notifications' && <NotificationCenter />}
           {PLANNED.has(workspace) && <PlannedPage workspace={workspace} />}
         </ErrorBoundary>
       </div>
