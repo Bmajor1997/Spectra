@@ -34,10 +34,12 @@ describe('Editor Genesis', () => {
 
   it('finds the previous captured version of the same file', () => {
     const changes = [change(3, 'a', 'modified', 'v3'), change(2, 'b', 'modified', 'b'), change(1, 'a', 'created', 'v1')];
-    expect(previousText(changes, changes[0])).toBe('v1');
+    expect(previousText(changes, changes[0])).toEqual({ text: 'v1' });
     expect(previousText(changes, changes[2])).toBeUndefined();
     const again = [change(5, 'a', 'created', 'new'), change(4, 'a', 'deleted', null)];
-    expect(previousText(again, again[0])).toBeNull();
+    expect(previousText(again, again[0])).toBe('deleted');
+    const uncaptured = [change(7, 'a', 'modified', 'v7'), change(6, 'a', 'modified', null)];
+    expect(previousText(uncaptured, uncaptured[0])).toBe('missing');
   });
 
   it('pauses the feed without dropping new changes, then returns to live', () => {

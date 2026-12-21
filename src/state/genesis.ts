@@ -40,11 +40,18 @@ export function classify(before: boolean, after: boolean): ChangeKind | null {
   return null;
 }
 
-/** The latest earlier captured text of the same path, to compare against. */
-export function previousText(changes: readonly Change[], change: Change): string | null | undefined {
+/**
+ * The latest earlier version of the same path, to compare against:
+ * `{ text }` for captured text, `'deleted'` when it was removed in between,
+ * `'missing'` when an earlier version exists but its text was not captured,
+ * and undefined when no earlier change was observed during this launch.
+ */
+export function previousText(changes: readonly Change[], change: Change): { text: string } | 'deleted' | 'missing' | undefined {
   for (let i = changes.indexOf(change) + 1; i < changes.length; i++) {
     const c = changes[i];
-    if (c.repoId === change.repoId && c.path === change.path) return c.kind === 'deleted' ? null : c.text;
+    if (c.repoId !== change.repoId || c.path !== change.path) continue;
+    if (c.kind === 'deleted') return 'deleted';
+    return c.text === null ? 'missing' : { text: c.text };
   }
   return undefined;
 }

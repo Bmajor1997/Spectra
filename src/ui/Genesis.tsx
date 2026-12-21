@@ -11,7 +11,8 @@ function Detail({ change, changes }: { change: Change; changes: readonly Change[
   const repoId = useSpectra((s) => s.repoId);
   const here = repoId === change.repoId && model?.byPath.get(change.path);
   const prev = previousText(changes, change);
-  const diff = !full && change.text !== null && typeof prev === 'string' ? diffLines(prev, change.text) : null;
+  const earlier = typeof prev === 'object' ? prev.text : null;
+  const diff = !full && change.text !== null && earlier !== null ? diffLines(earlier, change.text) : null;
   const show = () => {
     const s = useSpectra.getState();
     const i = s.model?.byPath.get(change.path);
@@ -35,7 +36,7 @@ function Detail({ change, changes }: { change: Change; changes: readonly Change[
             Open
           </button>
         )}
-        {change.text !== null && typeof prev === 'string' && (
+        {change.text !== null && earlier !== null && (
           <button className="btn btn--ghost" onClick={() => setFull(!full)}>
             {full ? 'Show changes' : 'Show full text'}
           </button>
@@ -43,10 +44,13 @@ function Detail({ change, changes }: { change: Change; changes: readonly Change[
       </div>
       {change.note && <p className="muted">{change.note}.</p>}
       {change.kind === 'deleted' && !change.folder && <p className="muted">Removed from the working tree.</p>}
-      {change.text !== null && prev === undefined && change.kind === 'modified' && (
-        <p className="muted">No earlier version was captured during this launch; this is the text after the change.</p>
+      {change.text !== null && (prev === undefined || prev === 'missing') && change.kind === 'modified' && (
+        <p className="muted">
+          {prev === 'missing' ? 'The earlier version’s text was not captured' : 'No earlier version was captured during this launch'}; this
+          is the text after the change.
+        </p>
       )}
-      {prev === null && change.text !== null && <p className="muted">Created again after it was removed.</p>}
+      {prev === 'deleted' && change.text !== null && <p className="muted">Created again after it was removed.</p>}
       {diff ? (
         <pre className="genesis__text">
           {diff.map((l, i) => (
@@ -60,7 +64,7 @@ function Detail({ change, changes }: { change: Change; changes: readonly Change[
       ) : (
         change.text !== null && (
           <>
-            {!full && typeof prev === 'string' && <p className="muted">Too large to compare here.</p>}
+            {!full && earlier !== null && <p className="muted">Too large to compare here.</p>}
             <pre className="genesis__text">{change.text}</pre>
           </>
         )
@@ -138,8 +142,8 @@ export function Genesis() {
             </div>
           )}
           <p className="muted genesis__note">
-            From the desktop file watcher. A change is attributed only when an agent&apos;s own console reported the same path in the
-            previous 15 seconds. Captured text stays in memory for this launch.
+            From the desktop file watcher. A change is attributed only when an agent&apos;s own console reported writing the same path in
+            the previous 15 seconds. Captured text stays in memory for this launch.
           </p>
         </section>
       )}

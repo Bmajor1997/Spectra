@@ -5,6 +5,8 @@ import type { useSpectra } from './store';
 
 type Model = NonNullable<ReturnType<typeof useSpectra.getState>['model']>;
 const MAX_READS = 32;
+/** Entries that report a file being written, not merely read or listed. */
+const WRITE = /^(create|edit|write|delete) /;
 
 /** The agent whose own console reported `path` most recently within the attribution window. */
 function reporter(repoId: string, path: string, now: number): Change['by'] {
@@ -15,7 +17,8 @@ function reporter(repoId: string, path: string, now: number): Change['by'] {
     for (let i = c.entries.length - 1; i >= 0; i--) {
       const e = c.entries[i];
       if (now - e.at > ATTRIBUTION_MS) break;
-      if (e.path === path && e.speaker !== 'human' && (!best || e.at > best.at)) best = { at: e.at, agent: e.speaker, slot };
+      if (e.kind === 'file' && e.path === path && WRITE.test(e.text) && e.speaker !== 'human' && (!best || e.at > best.at))
+        best = { at: e.at, agent: e.speaker, slot };
     }
   }
   return best && { agent: best.agent, slot: best.slot };
@@ -25,8 +28,19 @@ function reporter(repoId: string, path: string, now: number): Change['by'] {
  * Record what a rescan changed: compare the reported paths before and after,
  * attribute when an agent reported the same path, and capture current text.
  */
-export async function recordGenesis(repoId: string, before: Model | null, after: Model | null, paths: string[]) {
+export function recordGenesis(repoId: string, before: Model | null, after: Model | null, paths: string[]) {
+  // Serialized, and timed and ordered when observed, so a slow read cannot reorder the feed
+  // (ids are assigned when each capture is added, in queue order).
   const now = Date.now();
+  const run = queue.then(() => capture(repoId, before, after, paths, now));
+  queue = run.catch(() => {});
+  return run;
+}
+
+let queue: Promise<unknown> = Promise.resolve();
+
+async function capture(repoId: string, before: Model | null, after: Model | null, paths: string[], now: number) {
+  if (!after || after === before) return;
   let reads = 0;
   const changes: Omit<Change, 'id'>[] = [];
   // A new or removed folder is often reported alone: include what appeared or vanished inside it.
