@@ -116,9 +116,9 @@ See [isolated coding and Windows verification](EXECUTION.md) for opt-in Claude C
   - Rename is turned off, because it would change files that are not open and leave them unsaved.
   - Other languages get syntax highlighting only. External language servers (for example rust-analyzer or pyright) are not integrated: that would mean installing and launching extra software, which needs your approval first.
 - **Debugger.** Not implemented. The brief asks Spectra to avoid recreating a full IDE.
-- **Verification.** Unit tests cover import discovery and resolution. In Chromium through the dev bridge:
+- **Verification.** Unit tests cover import discovery and resolution. In Chromium through the dev bridge and in the Linux desktop app under Xvfb:
   - hover on an imported function showed its signature and doc comment from the other file;
   - F12 opened that file at line 40 in a new tab;
-  - no errors were shown in the editor and none on the page.
+  - in Chromium, no errors were shown in the editor and none on the page.
 
-  It has not been tested in the desktop app or on Windows.
+  It has not been tested on Windows.
