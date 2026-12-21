@@ -1,3 +1,4 @@
+import { bridge } from '../bridge';
 import { useAgents } from '../state/agents';
 import { useDiagnostics } from '../state/diagnostics';
 import { useNotifications, type Notice } from '../state/notifications';
@@ -22,6 +23,8 @@ export function Notifications() {
   const open = useNotifications((s) => s.open);
   const setOpen = useNotifications((s) => s.setOpen);
   const clear = useNotifications((s) => s.clear);
+  const desktop = useNotifications((s) => s.desktop);
+  const setDesktop = useNotifications((s) => s.setDesktop);
   const repoId = useSpectra((s) => s.repoId);
   // The status bar is crowded: the button appears once something has finished.
   if (!items.length && !open) return null;
@@ -41,6 +44,14 @@ export function Notifications() {
             <h2 className="panel__title panel__title--small">Notifications</h2>
             <span className="muted">this launch</span>
             <span className="spacer" />
+            {bridge.canRunAgents && (
+              <label
+                className="notices__desktop"
+                title="Show finished runs and checks as system notifications while Spectra is in the background"
+              >
+                <input type="checkbox" checked={desktop} onChange={(e) => setDesktop(e.target.checked)} /> Desktop
+              </label>
+            )}
             {items.length > 0 && (
               <button className="btn btn--ghost" onClick={clear}>
                 Clear

@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import type { CheckEnded, RunEnded } from '../bridge';
+import { describe, expect, it, vi } from 'vitest';
+import { bridge, type CheckEnded, type RunEnded } from '../bridge';
 import { MAX_NOTICES, fromCheck, fromRun, useNotifications } from './notifications';
 
 const run = (over: Partial<RunEnded> = {}): RunEnded => ({
@@ -57,5 +57,21 @@ describe('notifications', () => {
     s.setOpen(false);
     for (let i = 0; i < MAX_NOTICES + 5; i++) s.push(fromRun(run()));
     expect(useNotifications.getState().items).toHaveLength(MAX_NOTICES);
+  });
+});
+
+describe('desktop notifications', () => {
+  it('asks the desktop shell only while enabled', () => {
+    const spy = vi.spyOn(bridge, 'notifyDesktop').mockResolvedValue(true);
+    const store = useNotifications.getState();
+    store.setDesktop(true);
+    store.push(fromRun(run()));
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy.mock.calls[0][0]).toMatch(/finished$/);
+    store.setDesktop(false);
+    store.push(fromRun(run()));
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(useNotifications.getState().items.length).toBeGreaterThanOrEqual(2);
+    spy.mockRestore();
   });
 });

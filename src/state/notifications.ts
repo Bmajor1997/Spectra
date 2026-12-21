@@ -57,8 +57,21 @@ export function fromCheck(e: CheckEnded, at = Date.now()): Notice {
   return { id: ++seq, at, repoId: e.repoId, tone, title, detail, target: { kind: 'problems' } };
 }
 
+const DESKTOP_KEY = 'spectra.desktopNotices';
+
+function loadDesktop(): boolean {
+  try {
+    return localStorage.getItem(DESKTOP_KEY) !== 'off';
+  } catch {
+    return true;
+  }
+}
+
 interface NotificationsState {
   items: Notice[];
+  /** Also show notices as operating-system notifications while Spectra is in the background. */
+  desktop: boolean;
+  setDesktop(on: boolean): void;
   /** Ids not yet seen in the open panel. */
   unread: number;
   open: boolean;
@@ -71,8 +84,19 @@ export const useNotifications = create<NotificationsState>((set, get) => ({
   items: [],
   unread: 0,
   open: false,
+  desktop: loadDesktop(),
+  setDesktop(on) {
+    try {
+      localStorage.setItem(DESKTOP_KEY, on ? 'on' : 'off');
+    } catch {
+      /* storage unavailable: the choice lasts for this launch */
+    }
+    set({ desktop: on });
+  },
   push(n) {
     if (!n) return;
+    // The desktop shell decides: only while its window is not focused, rate limited.
+    if (get().desktop) void bridge.notifyDesktop(n.title, n.detail).catch(() => false);
     set({ items: [n, ...get().items].slice(0, MAX_NOTICES), unread: get().open ? 0 : Math.min(MAX_NOTICES, get().unread + 1) });
   },
   setOpen: (open) => set(open ? { open, unread: 0 } : { open }),

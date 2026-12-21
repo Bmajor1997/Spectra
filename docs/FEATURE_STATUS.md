@@ -98,4 +98,10 @@ See [isolated coding and Windows verification](EXECUTION.md) for opt-in Claude C
 
 ## Notifications
 
-The status bar shows **Notifications** once an agent run or a check finishes during this launch. Each notice comes from a real run or check event (finished, failed, stopped or timed out, with exit code and duration for checks); nothing is synthesized. **Show** opens the matching agent session or the Problems panel. Notices are in-app only, are kept for this launch (at most 100) and are not written to disk; there are no operating-system notifications. Verified in the Linux desktop build with a check run; not yet checked on Windows.
+The status bar shows **Notifications** once an agent run or a check finishes during this launch. Each notice comes from a real run or check event (finished, failed, stopped or timed out, with exit code and duration for checks); nothing is synthesized. **Show** opens the matching agent session or the Problems panel. Notices are kept for this launch (at most 100) and are not written to disk. Verified in the Linux desktop build with a check run; not yet checked on Windows.
+
+**Desktop notifications.** While the Spectra window is not focused, each notice is also shown as an operating-system notification, through the Tauri notification plugin. Each one has the notice's title and detail, cleaned of control characters and shortened. They are spaced at least two seconds apart, and the in-app list always keeps every notice. The webview gets no notification permission. It asks a Spectra command, and the desktop shell checks focus itself. Turn them off with the **Desktop** checkbox in the Notifications panel; the choice is remembered. Verified in the Linux desktop build under Xvfb with a D-Bus session monitor:
+- with another window focused, a finished check sent `Notify("Check passed: sleep 4", "exit 0 · 4.0 s")`;
+- with Spectra focused, a re-run added to the in-app list and sent nothing.
+
+No notification server was running, so how the notification looks was not checked. Not yet checked on Windows; unpackaged development builds may show it under a generic app name.
