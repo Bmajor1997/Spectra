@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { bridge, type RepositoryChanged } from '../bridge';
 import { useSpectra } from './store';
+import { recordGenesis } from './genesisCapture';
 
 /**
  * Live filesystem changes (desktop only). The native watcher reports bursts
@@ -71,6 +72,7 @@ async function rescan(repoId: string, paths: string[]) {
   const state = useSpectra.getState();
   if (state.repoId !== repoId) return;
   if (state.loading) throw Error('busy'); // retried with the next burst
+  const before = state.model;
   await state.openRepository(
     bridge.rescan(repoId).then((scene) => ({ repoId, scene })),
     true,
@@ -78,6 +80,7 @@ async function rescan(repoId: string, paths: string[]) {
   const after = useSpectra.getState();
   if (after.repoId !== repoId) return;
   for (const p of paths) if (after.model?.byPath.has(p)) after.recordActivity(p, 'touch', 'system');
+  void recordGenesis(repoId, before, after.model, paths).catch(() => {});
 }
 
 /** Watch the open repository and rescan it when files change. Call once. */

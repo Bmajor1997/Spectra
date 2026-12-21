@@ -433,3 +433,26 @@ button.source__path { background: transparent; color: inherit; border: none; cur
 .console summary { cursor: pointer; color: var(--champagne); }
 .console input[type=number] { width: 64px; }
 .statusbar { overflow-x: auto; white-space: nowrap; }
+
+.genesis { white-space: normal; position: fixed; right: 12px; bottom: 44px; width: min(920px, calc(100% - 24px)); height: min(520px, 70vh); z-index: 30; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--radius); box-shadow: 0 12px 40px rgb(0 0 0 / 0.45); }
+.genesis__head { display: flex; gap: 8px; align-items: center; }
+.genesis__head .btn:last-child { margin-left: auto; }
+.status-live { color: var(--verified); font-size: 12px; }
+.genesis__empty { margin: auto 0; text-align: center; }
+.genesis__body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(200px, 34%) 1fr; gap: 10px; }
+.genesis__list { list-style: none; margin: 0; padding: 0; overflow: auto; border-right: 1px solid var(--line); }
+.genesis__item { display: grid; grid-template-columns: 36px 1fr auto; gap: 6px; width: 100%; text-align: left; background: none; border: 0; color: var(--text); padding: 3px 6px; font-size: 12px; cursor: pointer; border-radius: 4px; }
+.genesis__item:hover, .genesis__item.is-on { background: var(--surface-2); }
+.genesis__path { font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.genesis__kind { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-3); }
+.genesis__kind--created { color: var(--verified); }
+.genesis__kind--deleted { color: var(--error); }
+.genesis__kind--modified { color: var(--amber); }
+.genesis__detail { min-width: 0; display: flex; flex-direction: column; gap: 4px; overflow: hidden; font-size: 12px; }
+.genesis__detail p { margin: 0; }
+.genesis__actions { display: flex; gap: 6px; }
+.genesis__text { flex: 1; overflow: auto; margin: 0; padding: 6px; background: var(--obsidian); border: 1px solid var(--line); border-radius: 4px; font-family: var(--mono); font-size: 11.5px; }
+.genesis__add { color: var(--verified); display: block; }
+.genesis__del { color: var(--error); display: block; text-decoration: line-through; text-decoration-color: rgb(255 255 255 / 0.2); }
+.genesis__same { color: var(--text-2); display: block; }
+.genesis__note { font-size: 11px; margin: 0; }

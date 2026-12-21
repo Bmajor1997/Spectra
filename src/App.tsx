@@ -11,6 +11,7 @@ import { Splitter } from './ui/Splitter';
 import { Inspector } from './ui/Inspector';
 import { connectAgentEvents, useAgents } from './state/agents';
 import { connectWatcher, useWatch } from './state/watch';
+import { Genesis } from './ui/Genesis';
 import { AgentConsole } from './ui/AgentConsole';
 import { Problems } from './ui/Problems';
 import { connectDiagnostics, useDiagnostics } from './state/diagnostics';
@@ -318,6 +319,7 @@ export default function App() {
           <span className="problems-toggle__w">▲ {problemCounts.split('/')[1]}</span>
           {checking ? ' · checking' : ''}
         </button>
+        {bridge.canWatch && repoId && <Genesis />}
         {bridge.kind === "tauri" && repoId && <SourceControl key={repoId} repoId={repoId} />}
         <button className={`btn btn--ghost agents-toggle${runningAgents ? ' is-live' : ''}`} onClick={() => setConsole(!consoleOpen)} aria-expanded={consoleOpen}>
           Agents{unread ? ` · ${unread} unread` : ''}{runningAgents ? ` · ${runningAgents} working` : ''}
