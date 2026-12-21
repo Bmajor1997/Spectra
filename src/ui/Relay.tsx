@@ -233,6 +233,7 @@ function SavedRelay({ repo, current }: { repo: string; current: ReadonlySet<stri
   const error = useRelayLog((s) => s.error);
   const load = useRelayLog((s) => s.load);
   const clear = useRelayLog((s) => s.clear);
+  const unreadable = useRelayLog((s) => s.unreadable);
   useEffect(() => {
     void load(repo);
   }, [repo, load]);
@@ -259,7 +260,8 @@ function SavedRelay({ repo, current }: { repo: string; current: ReadonlySet<stri
           </li>
         ))}
       </ul>
-      {saved.length > 0 && (
+      {/* Also offered when the file cannot be read: otherwise nothing could be saved again. */}
+      {(saved.length > 0 || unreadable) && (
         <button className="btn btn--ghost" onClick={() => void clear()}>
           Delete saved Relay history…
         </button>

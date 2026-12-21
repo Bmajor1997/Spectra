@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Assignment } from '../agents/relay';
 import { changedEntries, toEntry } from './relayLog';
 
@@ -40,5 +40,22 @@ describe('Relay decision log', () => {
     a.status = 'started';
     const second = changedEntries(records, sent);
     expect(second.get('r0123456789abcdef')?.map((e) => e.status)).toEqual(['started']);
+  });
+});
+
+describe('unreadable saved Relay history', () => {
+  it('stays deletable when the saved file cannot be read', async () => {
+    const { bridge } = await import('../bridge');
+    const { useRelayLog } = await import('./relayLog');
+    Object.defineProperty(bridge, 'canSaveRelayLog', { value: true, configurable: true });
+    const load = vi.spyOn(bridge, 'loadRelayLog').mockRejectedValue(new Error('invalid JSON; delete the saved history'));
+    const clear = vi.spyOn(bridge, 'clearRelayLog').mockResolvedValue();
+    await useRelayLog.getState().load('r1');
+    expect(useRelayLog.getState().unreadable).toBe(true);
+    await useRelayLog.getState().clear();
+    expect(clear).toHaveBeenCalledWith('r1');
+    expect(useRelayLog.getState()).toMatchObject({ unreadable: false, error: null, saved: [] });
+    load.mockRestore();
+    clear.mockRestore();
   });
 });

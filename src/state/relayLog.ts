@@ -44,6 +44,8 @@ interface RelayLogState {
   /** Saved decisions of the open repository, newest first. */
   saved: RelayLogEntry[];
   error: string | null;
+  /** The saved file exists but could not be read: deleting it is the way back to saving. */
+  unreadable: boolean;
   load(repoId: string | null): Promise<void>;
   clear(): Promise<void>;
 }
@@ -52,14 +54,15 @@ export const useRelayLog = create<RelayLogState>((set, get) => ({
   repoId: null,
   saved: [],
   error: null,
+  unreadable: false,
   async load(repoId) {
-    set({ repoId, saved: [], error: null });
+    set({ repoId, saved: [], error: null, unreadable: false });
     if (!repoId || !bridge.canSaveRelayLog) return;
     try {
       const saved = await bridge.loadRelayLog(repoId);
       if (get().repoId === repoId) set({ saved });
     } catch (error) {
-      if (get().repoId === repoId) set({ error: `Saved Relay history unavailable: ${String(error)}` });
+      if (get().repoId === repoId) set({ error: `Saved Relay history unavailable: ${String(error)}`, unreadable: true });
     }
   },
   async clear() {
@@ -67,7 +70,7 @@ export const useRelayLog = create<RelayLogState>((set, get) => ({
     if (!repoId) return;
     try {
       await bridge.clearRelayLog(repoId);
-      set({ saved: [], error: null });
+      set({ saved: [], error: null, unreadable: false });
     } catch (error) {
       if (String(error).includes('Cancelled')) return;
       set({ error: `Could not delete saved Relay history: ${String(error)}` });
