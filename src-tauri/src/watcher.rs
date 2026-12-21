@@ -37,6 +37,8 @@ pub struct RepositoryChanged {
     pub more: usize,
     /// Branch, index or refs changed (Git status may differ).
     pub git: bool,
+    /// The watch ended unexpectedly: no further changes are reported.
+    pub stopped: bool,
 }
 
 /// What a raw event path means for the scene, if anything.
@@ -173,6 +175,7 @@ fn report(app: &AppHandle, repo: &RepoId, paths: &mut BTreeSet<String>, git: &mu
         paths: std::mem::take(paths).into_iter().take(MAX_PATHS).collect(),
         more,
         git: std::mem::take(git),
+        stopped: false,
     };
     let _ = app.emit("repository-changed", event);
 }
@@ -333,7 +336,25 @@ pub async fn watch_repository(
     let (thread_app, thread_repo) = (app.clone(), repo_id.clone());
     std::thread::Builder::new()
         .name("spectra-watch".into())
-        .spawn(move || run(thread_app, thread_repo, root, external, rx))
+        .spawn(move || {
+            let (app, repo) = (thread_app.clone(), thread_repo.clone());
+            let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                run(thread_app, thread_repo, root, external, rx)
+            }));
+            if ran.is_err() {
+                // Say so, rather than leave the page reporting that changes are watched.
+                let _ = app.emit(
+                    "repository-changed",
+                    RepositoryChanged {
+                        repo_id: repo,
+                        paths: Vec::new(),
+                        more: 0,
+                        git: false,
+                        stopped: true,
+                    },
+                );
+            }
+        })
         .map_err(|_| CommandError::Internal)?;
     *current = Some((repo_id, watcher));
     Ok(true)
