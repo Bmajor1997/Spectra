@@ -98,7 +98,7 @@ See [isolated coding and Windows verification](EXECUTION.md) for opt-in Claude C
 
 ## Editor tabs and search within files
 
-- **Editor tabs.** The source panel shows a strip of up to 12 recently opened files, newest first. A tab with unsaved edits is marked with a dot. Its × is disabled until you open it and save or discard, so leaving the strip never drops an edit. Switching tabs restores unsaved drafts.
+- **Editor tabs.** The source panel shows a strip of up to 12 recently opened files, newest first. A tab with unsaved edits is marked with a dot. Its × is disabled while it has edits, and opening more files never pushes it off the strip (the oldest tab without edits leaves instead), so leaving the strip never drops an edit. Files kept open beside have no tab. Switching tabs restores unsaved drafts.
 - **Search within files.** Press Ctrl/Cmd+Shift+F or click Find in the statusbar to search for literal text, optionally case-sensitive, across the indexed files of the open repository. Search stops at 500 matches or 5,000 files. It skips binary, unreadable and too-large files and reports how many it skipped. Unsaved drafts are searched as they appear in the editor. Clicking a result opens the file and highlights the line. Search only reads files; it never writes them.
 - **Verification.** Unit tests cover the matcher. The flow was checked in Chromium through the dev bridge and in the Linux desktop app under Xvfb: search results, opening a file at a result's line, switching tabs, and keeping an unsaved tab with its draft restored. It has not been tested on Windows.
 
