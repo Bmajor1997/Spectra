@@ -1,6 +1,7 @@
 import type { Density } from '../scene/detail';
 import { useSpectra } from '../state/store';
 import { useOnboarding } from './Onboarding';
+import { surfaces } from './operating';
 
 const DENSITIES: { id: Density; label: string }[] = [
   { id: 'sparse', label: 'Sparse' },
@@ -60,9 +61,14 @@ export function Settings({ onClose }: { onClose: () => void }) {
         Apparent star size
         <input type="range" min={0.6} max={1.8} step={0.05} value={prefs.starScale} onChange={(e) => set({ starScale: +e.target.value })} />
       </label>
-      <button className="btn btn--ghost" onClick={() => useOnboarding.getState().show()}>
-        Show getting started
-      </button>
+      {/* Ambient and Compact hide overlays, so the card could not appear there. */}
+      {surfaces(prefs.operating).overlays ? (
+        <button className="btn btn--ghost" onClick={() => useOnboarding.getState().show()}>
+          Show getting started
+        </button>
+      ) : (
+        <p className="muted">Getting started is available in the Workspace and Focus layouts.</p>
+      )}
     </div>
   );
 }

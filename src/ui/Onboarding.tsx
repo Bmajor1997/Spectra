@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { create } from 'zustand';
 import { bridge } from '../bridge';
 import { useAgents } from '../state/agents';
@@ -14,9 +14,12 @@ function seen(): boolean {
 }
 
 /** Whether the getting-started card is shown (first run, or reopened from View settings). */
-export const useOnboarding = create<{ open: boolean; show(): void; dismiss(): void }>((set) => ({
+export const useOnboarding = create<{ open: boolean; step: number; setStep(step: number): void; show(): void; dismiss(): void }>((set) => ({
   open: !seen(),
-  show: () => set({ open: true }),
+  step: 0,
+  setStep: (step) => set({ step }),
+  // Reopening always starts from the first step.
+  show: () => set({ open: true, step: 0 }),
   dismiss: () => {
     try {
       localStorage.setItem(KEY, 'done');
@@ -38,7 +41,8 @@ export function Onboarding() {
   const dismiss = useOnboarding((s) => s.dismiss);
   const availability = useAgents((s) => s.availability);
   const refresh = useAgents((s) => s.refreshAvailability);
-  const [step, setStep] = useState(0);
+  const step = useOnboarding((s) => s.step);
+  const setStep = useOnboarding((s) => s.setStep);
   useEffect(() => {
     if (open && bridge.canRunAgents && availability === null) void refresh();
   }, [open, availability, refresh]);
@@ -91,7 +95,8 @@ export function Onboarding() {
   ];
   const last = step === steps.length - 1;
   return (
-    <section className="onboarding" aria-label="Getting started">
+    // Keys pressed on the card's buttons (Enter, Backspace…) must not also drive the scene.
+    <section className="onboarding" aria-label="Getting started" onKeyDown={(e) => e.stopPropagation()}>
       <header className="onboarding__head">
         <span className="onboarding__count">
           Getting started · {step + 1}/{steps.length}
