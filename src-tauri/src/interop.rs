@@ -57,7 +57,34 @@ fn reason(stderr: &str) -> String {
         .map(|l| l.strip_prefix("remote:").map_or(*l, str::trim))
         .collect::<Vec<_>>()
         .join("\n");
-    if spectra_core::guardian::sensitive(stderr) || spectra_core::guardian::sensitive(&server) {
+    // `sensitive` only reads the key before a line's first `=` or `:`, so
+    // "error: token=…" would pass. Check the word before every separator.
+    let keyed = |text: &str| {
+        let text = text.to_ascii_lowercase();
+        text.match_indices(['=', ':']).any(|(at, _)| {
+            let key = text[..at]
+                .trim_end()
+                .rsplit(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '-')))
+                .next()
+                .unwrap_or_default();
+            [
+                "password",
+                "passwd",
+                "token",
+                "secret",
+                "api_key",
+                "apikey",
+                "api-key",
+                "credential",
+            ]
+            .iter()
+            .any(|k| key.contains(k))
+        })
+    };
+    if spectra_core::guardian::sensitive(stderr)
+        || spectra_core::guardian::sensitive(&server)
+        || keyed(stderr)
+    {
         return format!(
             "{GENERIC} (Its message was withheld because it may contain a credential.)"
         );
@@ -463,8 +490,18 @@ pub fn run(root: &Path, op: &str, value: &str, proof: &str) -> Result<String, St
                     }
                     // The pull request is for what is on the remote, so that must be the reviewed HEAD.
                     let sha = head()?.trim().to_owned();
-                    let destination = origin(root, true)?;
-                    if remote_head(root, &destination, b)?.as_deref() != Some(sha.as_str()) {
+                    // The PR opens in the fetch repository with a same-repo head, so a
+                    // separate push URL (a fork) would leave the checked branch elsewhere.
+                    let pushed = origin(root, true)?;
+                    let same = |u: &str| {
+                        u.strip_prefix("https://github.com/")
+                            .or_else(|| u.strip_prefix("git@github.com:"))
+                            .map(|n| n.trim_end_matches(".git").to_ascii_lowercase())
+                    };
+                    if same(&pushed) != same(&url) {
+                        return Err("Origin pushes to a different repository than it fetches from. Open this pull request on GitHub.".into());
+                    }
+                    if remote_head(root, &url, b)?.as_deref() != Some(sha.as_str()) {
                         return Err(format!(
                             "The remote's {b} is not at this HEAD ({}). Push first.",
                             &sha[..sha.len().min(12)]
@@ -613,6 +650,10 @@ mod tests {
         );
         let r = reason("remote: token=hunter2\nerror: failed to push\n");
         assert!(r.contains("withheld") && !r.contains("hunter2"));
+        let r = reason("remote: error: token=hunter2\nerror: failed to push\n");
+        assert!(r.contains("withheld") && !r.contains("hunter2"));
+        let r = reason("fatal: rejected: password: hunter2\n");
+        assert!(r.contains("withheld") && !r.contains("hunter2"));
         let r = reason("fatal: could not read from https://user:hunter2@github.com/x/y\n");
         assert!(r.contains("withheld") && !r.contains("hunter2"));
         assert!(reason(&"x".repeat(2000)).ends_with('…'));
@@ -667,7 +708,11 @@ mod tests {
             ])
             .env("SPECTRA_HERMETIC_GIT", "1")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1");
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            // These override core.sshCommand and would reach the real github.com.
+            .env_remove("GIT_SSH_COMMAND")
+            .env_remove("GIT_SSH")
+            .env_remove("GIT_SSH_VARIANT");
         for (key, _) in std::env::vars_os() {
             if key.to_string_lossy().starts_with("GIT_CONFIG_")
                 && key != "GIT_CONFIG_GLOBAL"
