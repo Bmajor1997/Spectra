@@ -1557,13 +1557,19 @@ fn keep_tail(err: impl std::io::Read + Send + 'static) -> Arc<Mutex<Vec<u8>>> {
     tail
 }
 
+/// Windows' STATUS_DLL_NOT_FOUND: the program could not be loaded at all.
+const DLL_NOT_FOUND: u32 = 0xC000_0135;
+
 /// Why an adapter stopped before it answered: its exit status and the end of what it
 /// wrote to its error output.
 fn early_exit(kind: Kind, status: Option<std::process::ExitStatus>, tail: &[u8]) -> String {
     let mut why = format!("{} stopped before it answered", kind.name());
     match status {
         Some(s) => match s.code() {
-            // Windows reports a missing DLL as 0xC0000135.
+            Some(c) if c as u32 == DLL_NOT_FOUND => why.push_str(&format!(
+                ": Windows could not find a DLL it needs (0x{DLL_NOT_FOUND:08X}). Its installation is \
+                 incomplete; LLVM's lldb-dap, for example, also needs the Python DLL it was built with"
+            )),
             Some(c) => why.push_str(&format!(" (exit code {c}, 0x{:08X})", c as u32)),
             None => why.push_str(&format!(" ({s})")),
         },
@@ -2001,6 +2007,21 @@ mod tests {
     /// Drive a real adapter through Spectra's relay as the editor does: stop
     /// at a breakpoint in `twice`, check the frame, continue to the end.
     /// Skipped (and says so) without the compiler or the adapter.
+    #[cfg(windows)]
+    #[test]
+    fn a_missing_dll_is_named() {
+        use std::os::windows::process::ExitStatusExt;
+        let why = early_exit(
+            Kind::Lldb,
+            Some(std::process::ExitStatus::from_raw(DLL_NOT_FOUND)),
+            b"",
+        );
+        assert!(
+            why.starts_with("LLDB stopped before it answered: Windows could not find a DLL"),
+            "{why}"
+        );
+    }
+
     #[cfg(unix)]
     #[test]
     fn an_adapter_that_cannot_start_says_why() {
@@ -2047,6 +2068,17 @@ mod tests {
             eprintln!("skipped: no compiler or {} here", kind.name());
             return;
         };
+        // An adapter Windows cannot load (an LLVM missing its Python DLL, as on GitHub's
+        // Windows runner) is not installed for this purpose: skip, as when it is absent.
+        if let Ok(out) = std::process::Command::new(&adapter).arg("--help").output() {
+            if out.status.code().map(|c| c as u32) == Some(DLL_NOT_FOUND) {
+                eprintln!(
+                    "skipped: {} is installed but Windows cannot load a DLL it needs",
+                    kind.name()
+                );
+                return;
+            }
+        }
         let (_d, root) = repo();
         let write = |rel: &str, text: &str| {
             let p = root.join(rel);
