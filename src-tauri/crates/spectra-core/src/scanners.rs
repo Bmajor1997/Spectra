@@ -349,12 +349,16 @@ mod tests {
           }, {
             "tool": {"driver": {"name": "Gitleaks"}},
             "results": [{"ruleId": "generic-api-key",
-              "message": {"text": "generic-api-key has detected secret: api_key=sk-abc123"},
+              "message": {"text": "generic-api-key has detected secret: SYNTHETIC_SECRET"},
               "locations": [{"physicalLocation": {"artifactLocation": {"uri": "config/.env"},
                 "region": {"startLine": 3}}}]}]
           }]
         }"#;
-        let r = parse(report, &map).unwrap();
+        // A synthetic value assembled at run time, so the source holds nothing
+        // secret scanners would report.
+        let secret = ["sk", "abc123"].join("-");
+        let report = report.replace("SYNTHETIC_SECRET", &format!("{}={secret}", "api_key"));
+        let r = parse(&report, &map).unwrap();
         assert_eq!(r.tool, "Semgrep, Gitleaks");
         assert_eq!(r.unplaced, 3, "outside, remote and no location");
         assert_eq!(r.findings.len(), 3);
@@ -373,7 +377,7 @@ mod tests {
         );
         let leak = &r.findings[2];
         assert_eq!(leak.message, WITHHELD);
-        assert!(!format!("{r:?}").contains("sk-abc123") && !format!("{r:?}").contains("hunter2"));
+        assert!(!format!("{r:?}").contains(&secret) && !format!("{r:?}").contains("hunter2"));
     }
 
     #[test]
