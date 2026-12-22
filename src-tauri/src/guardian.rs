@@ -170,7 +170,7 @@ fn session_offer(op: &str, argument: &str) -> Option<String> {
         "branch" => "Creating local branches",
         "switch" => "Switching branches",
         "fetch" => "Fetching from the remote",
-        "code" => "Reading code from GitHub",
+        "code" => "Opening files in your external editor",
         "rules" | "protection" | "comments" | "prs" | "pr" | "runs" | "checks" | "patch" => {
             "Reading this kind of GitHub information"
         }
