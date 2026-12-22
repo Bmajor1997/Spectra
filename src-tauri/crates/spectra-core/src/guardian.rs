@@ -332,6 +332,10 @@ impl Guardian {
         }
         Ok(())
     }
+    /// Agent runs Guardian admitted that have not ended, across repositories.
+    pub fn running(&self) -> usize {
+        self.active.len()
+    }
     pub fn capacity(&self) -> usize {
         self.capacity.unwrap_or(1)
     }

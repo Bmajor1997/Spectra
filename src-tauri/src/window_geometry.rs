@@ -311,7 +311,9 @@ mod glue {
             WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
                 let maximized = win.is_maximized().unwrap_or(false);
                 let minimized = win.is_minimized().unwrap_or(false);
-                if minimized {
+                // Hidden in the tray, the window reports a placeholder size
+                // (640×640 under GTK); that is not the placement to restore.
+                if minimized || !win.is_visible().unwrap_or(true) {
                     return;
                 }
                 let mem = win.state::<WindowMemory>();

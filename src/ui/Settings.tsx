@@ -1,6 +1,7 @@
 import type { Density } from '../scene/detail';
 import { useSpectra } from '../state/store';
 import { SetupGuideButton } from './Onboarding';
+import { WindowBehaviorSettings } from './WindowBehavior';
 
 const DENSITIES: { id: Density; label: string }[] = [
   { id: 'sparse', label: 'Sparse' },
@@ -21,11 +22,19 @@ export function Settings({ onClose }: { onClose: () => void }) {
       </header>
       <SetupGuideButton className="btn btn--ghost settings__guide" onOpen={onClose} />
       <label className="field">
-        <input type="checkbox" checked={prefs.reducedMotion} onChange={(e) => set({ reducedMotion: e.target.checked })} />
+        <input
+          type="checkbox"
+          checked={prefs.reducedMotion}
+          onChange={(e) => set({ reducedMotion: e.target.checked })}
+        />
         Reduced motion
       </label>
       <label className="field">
-        <input type="checkbox" checked={prefs.pauseAnimation} onChange={(e) => set({ pauseAnimation: e.target.checked })} />
+        <input
+          type="checkbox"
+          checked={prefs.pauseAnimation}
+          onChange={(e) => set({ pauseAnimation: e.target.checked })}
+        />
         Pause visual animation <span className="muted">(agents keep working)</span>
       </label>
       <label className="field">
@@ -55,12 +64,27 @@ export function Settings({ onClose }: { onClose: () => void }) {
       </fieldset>
       <label className="field field--range">
         Glow intensity
-        <input type="range" min={0.3} max={1.6} step={0.05} value={prefs.glow} onChange={(e) => set({ glow: +e.target.value })} />
+        <input
+          type="range"
+          min={0.3}
+          max={1.6}
+          step={0.05}
+          value={prefs.glow}
+          onChange={(e) => set({ glow: +e.target.value })}
+        />
       </label>
       <label className="field field--range">
         Apparent star size
-        <input type="range" min={0.6} max={1.8} step={0.05} value={prefs.starScale} onChange={(e) => set({ starScale: +e.target.value })} />
+        <input
+          type="range"
+          min={0.6}
+          max={1.8}
+          step={0.05}
+          value={prefs.starScale}
+          onChange={(e) => set({ starScale: +e.target.value })}
+        />
       </label>
+      <WindowBehaviorSettings />
     </div>
   );
 }

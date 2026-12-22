@@ -236,7 +236,15 @@ export interface SpectraBridge {
   /** Delete the repository's timeline after a native confirmation; resolves to whether it was deleted. */
   clearTimeline(repoId: string): Promise<boolean>;
   /** Start an agent run with the user's prompt; resolves to the run id. */
-  startAgentRun(repoId: string, agent: AgentKind, prompt: string, continueConversation: boolean, slot: number, revision?: [string|null,string|null], relayFrom?: number): Promise<number>;
+  startAgentRun(
+    repoId: string,
+    agent: AgentKind,
+    prompt: string,
+    continueConversation: boolean,
+    slot: number,
+    revision?: [string | null, string | null],
+    relayFrom?: number,
+  ): Promise<number>;
   stopAgentRun(runId: number): Promise<boolean>;
   newAgentConversation(repoId: string, agent: AgentKind, slot: number): Promise<void>;
   /** Subscribe to run events; returns an unsubscribe function. */
@@ -251,4 +259,15 @@ export interface SpectraBridge {
   notifyDesktop(title: string, body?: string): Promise<boolean>;
   /** Resize the window to or from the compact monitor (desktop only; a no-op elsewhere). */
   setCompactWindow(compact: boolean, alwaysOnTop: boolean): Promise<void>;
+  /** What the main window's close and minimize buttons do; null outside the desktop app. */
+  windowBehavior(): Promise<WindowBehavior | null>;
+  setWindowBehavior(choice: Pick<WindowBehavior, 'onClose' | 'onMinimize'>): Promise<WindowBehavior>;
+}
+
+export interface WindowBehavior {
+  onClose: 'quit' | 'tray';
+  onMinimize: 'taskbar' | 'tray';
+  /** Whether Spectra's tray icon exists; tray choices are offered only then. */
+  trayAvailable: boolean;
+  trayError: string | null;
 }

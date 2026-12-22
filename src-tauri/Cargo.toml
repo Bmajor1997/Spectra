@@ -38,7 +38,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-dialog = "2"
 serde.workspace = true
 serde_json.workspace = true
@@ -51,5 +51,10 @@ tauri-plugin-notification = "2"
 
 # A job object that ends Spectra's child processes if Spectra ends (proc.rs).
 # Already in the dependency tree through Tauri.
+# Asks the session bus whether a tray host is running (background.rs); already
+# part of the GTK stack Tauri uses on Linux.
+[target.'cfg(target_os = "linux")'.dependencies]
+gio = "0.22"
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }

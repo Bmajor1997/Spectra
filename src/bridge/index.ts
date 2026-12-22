@@ -10,6 +10,7 @@ import type {
   Scene,
   SourceFile,
   SpectraBridge,
+  WindowBehavior,
   TimelineRead,
 } from './types';
 
@@ -60,6 +61,12 @@ abstract class NoAgents {
     return () => {};
   }
   async setCompactWindow() {}
+  async windowBehavior() {
+    return null;
+  }
+  async setWindowBehavior(): Promise<WindowBehavior> {
+    throw new Error('Window behavior needs the Spectra desktop app.');
+  }
 }
 
 const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -125,8 +132,24 @@ class TauriBridge implements SpectraBridge {
   clearTimeline(repoId: string) {
     return this.invoke<boolean>('timeline_clear', { repoId });
   }
-  startAgentRun(repoId: string, agent: AgentKind, prompt: string, continueConversation: boolean, slot: number, revision?: [string|null,string|null], relayFrom?: number) {
-    return this.invoke<number>('start_agent_run', { repoId, agent, prompt, continueConversation, slot, revision, relayFrom });
+  startAgentRun(
+    repoId: string,
+    agent: AgentKind,
+    prompt: string,
+    continueConversation: boolean,
+    slot: number,
+    revision?: [string | null, string | null],
+    relayFrom?: number,
+  ) {
+    return this.invoke<number>('start_agent_run', {
+      repoId,
+      agent,
+      prompt,
+      continueConversation,
+      slot,
+      revision,
+      relayFrom,
+    });
   }
   stopAgentRun(runId: number) {
     return this.invoke<boolean>('stop_agent_run', { runId });
@@ -155,6 +178,12 @@ class TauriBridge implements SpectraBridge {
   }
   setCompactWindow(compact: boolean, alwaysOnTop: boolean) {
     return this.invoke<void>('set_compact_window', { compact, alwaysOnTop });
+  }
+  windowBehavior() {
+    return this.invoke<WindowBehavior>('get_window_behavior');
+  }
+  setWindowBehavior(behavior: Pick<WindowBehavior, 'onClose' | 'onMinimize'>) {
+    return this.invoke<WindowBehavior>('set_window_behavior', { behavior });
   }
 }
 
@@ -246,7 +275,9 @@ class DevBridge extends NoAgents implements SpectraBridge {
     this.save(s);
   }
   async openWorktree(): Promise<OpenedRepository> {
-    throw new Error('Opening other worktrees needs the desktop app; add the worktree to SPECTRA_DEV_REPOS to browse it here.');
+    throw new Error(
+      'Opening other worktrees needs the desktop app; add the worktree to SPECTRA_DEV_REPOS to browse it here.',
+    );
   }
   rescan(repoId: string) {
     return this.get<Scene>(`/scene?repo=${encodeURIComponent(repoId)}`);

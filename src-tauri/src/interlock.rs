@@ -6,6 +6,9 @@ pub struct Interlock {
     paused: bool,
 }
 impl Interlock {
+    pub fn is_paused(&self) -> bool {
+        self.paused
+    }
     pub fn human_epoch(&self) -> u64 {
         self.epoch
     }

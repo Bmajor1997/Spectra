@@ -2984,6 +2984,7 @@ dependencies = [
 name = "spectra"
 version = "0.1.0"
 dependencies = [
+ "gio",
  "serde",
  "serde_json",
  "spectra-agents",

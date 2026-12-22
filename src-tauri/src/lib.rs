@@ -19,6 +19,7 @@
 mod agents;
 mod assignments;
 mod authorization;
+mod background;
 mod center;
 mod checks;
 mod connections;
@@ -924,7 +925,9 @@ pub fn run() {
                 source_file_version,
                 run_check,
                 stop_check,
-                set_compact_window
+                set_compact_window,
+                background::glue::get_window_behavior,
+                background::glue::set_window_behavior
             ];
             move |invoke: tauri::ipc::Invoke<tauri::Wry>| {
                 if !window_may_call(invoke.message.webview().label(), invoke.message.command()) {
@@ -945,7 +948,11 @@ pub fn run() {
         .manage(dap::Sessions::default())
         .manage(authorization::Pending::default())
         .manage(window_geometry::WindowMemory::default())
-        .on_window_event(window_geometry::on_event)
+        .manage(background::Background::default())
+        .on_window_event(|win, event| {
+            window_geometry::on_event(win, event);
+            background::on_event(win, event);
+        })
         .setup(|app| {
             if let Ok(dir) = app.path().app_config_dir() {
                 if let Ok(mut lib) = app.state::<AppState>().library.lock() {
@@ -958,6 +965,7 @@ pub fn run() {
                 // (or restore a still-visible saved placement), then show it.
                 window_geometry::apply(&w);
             }
+            background::setup(app);
             Ok(())
         })
         .build(tauri::generate_context!())

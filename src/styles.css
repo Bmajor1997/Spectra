@@ -861,3 +861,8 @@ button.source__path { background: transparent; color: inherit; border: none; cur
 .palette__empty { padding: 12px 10px; color: var(--text-3); font-size: 13px; }
 .palette__foot { padding: 8px 14px; font-size: 11px; color: var(--text-3); border-top: 1px solid var(--line-2); }
 .palette__detail { grid-column: 2; font-size: 11.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb { display: flex; flex-direction: column; align-items: stretch; gap: 6px; margin-top: 6px; }
+.wb .field { display: flex; flex-direction: column; align-items: stretch; gap: 3px; }
+.wb select { font: inherit; background: var(--surface-2); color: var(--text); border: 1px solid var(--line-2); border-radius: 6px; padding: 4px 6px; }
+.wb__note { font-size: 11.5px; margin: 0; }
+.wb__error { font-size: 11.5px; margin: 0; color: var(--red, #e06c6c); }
