@@ -77,7 +77,10 @@ pub enum Outcome {
 struct Slot {
     ask: Ask,
     answer: mpsc::Sender<bool>,
-    opened: Instant,
+    /// When the window first read the request, i.e. when it could be on screen.
+    /// Building the window and loading its page can outlast [`SETTLE`], so the
+    /// time it was opened says nothing about how long it has been visible.
+    shown: Option<Instant>,
     expires: Instant,
 }
 
@@ -102,7 +105,7 @@ impl Pending {
                 Slot {
                     ask,
                     answer,
-                    opened: now,
+                    shown: None,
                     expires: now + TTL,
                 },
             );
@@ -119,9 +122,11 @@ impl Pending {
     /// The request shown in the window with this label.
     fn request(&self, label: &str) -> Result<(Ask, u64), String> {
         let id = id_of(label).ok_or("Not a Guardian window")?;
-        let m = self.map.lock().map_err(|_| "Guardian unavailable")?;
-        let s = m.get(&id).ok_or("Request is no longer open")?;
-        let left = s.expires.saturating_duration_since(Instant::now());
+        let mut m = self.map.lock().map_err(|_| "Guardian unavailable")?;
+        let s = m.get_mut(&id).ok_or("Request is no longer open")?;
+        let now = Instant::now();
+        s.shown.get_or_insert(now);
+        let left = s.expires.saturating_duration_since(now);
         Ok((s.ask.clone(), left.as_millis() as u64))
     }
 
@@ -130,7 +135,10 @@ impl Pending {
         let id = id_of(label).ok_or("Not a Guardian window")?;
         let m = self.map.lock().map_err(|_| "Guardian unavailable")?;
         let s = m.get(&id).ok_or("Request is no longer open")?;
-        if approve && at.duration_since(s.opened) < SETTLE {
+        if approve
+            && s.shown
+                .is_none_or(|shown| at.duration_since(shown) < SETTLE)
+        {
             return Err("Too soon".into());
         }
         if approve && at >= s.expires {
@@ -262,7 +270,7 @@ mod tests {
     fn only_the_matching_window_can_answer() {
         let p = Pending::default();
         let (id, rx) = p.open(sample());
-        let later = Instant::now() + SETTLE;
+        let later = Instant::now() + SETTLE * 2;
         for label in [
             "main",
             "guardian-",
@@ -285,6 +293,10 @@ mod tests {
         let p = Pending::default();
         let (id, rx) = p.open(sample());
         let label = format!("{PREFIX}{id}");
+        // Never shown: not approvable however long it has been open.
+        assert!(p.decide(&label, true, Instant::now() + SETTLE).is_err());
+        // Opened long ago but only now on screen: still too soon.
+        p.request(&label).unwrap();
         assert!(p.decide(&label, true, Instant::now()).is_err());
         p.decide(&label, false, Instant::now()).unwrap();
         assert_eq!(wait(&rx), Outcome::Denied);
