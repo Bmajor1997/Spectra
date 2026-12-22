@@ -115,7 +115,8 @@ None merged. Codex review not requested (paused at your request).
 | #14, #15, #21, #24, #26, #27 | Contained in the stack; can be closed once the stack lands |
 | #16 OS file watcher | Folded into the stack (PR for `feature/watcher-fold`) |
 | #56 persistent star positions (built on #16) | **Not in the stack** |
-| #22 hunk staging, #23 worktree removal | **Not in the stack**, and the stack has no equivalent |
+| #22 hunk staging | Folded into the stack (PR for `feature/fold-rest`) |
+| #23 worktree removal | **Not in the stack**, and the stack has no equivalent |
 | #41 never overwrite an unreadable repository library | Folded into the stack (PR for `feature/fold-rest`), and the same protection added for saved layouts (`panels.json`) |
 | #17 command palette, #18 onboarding, #25 earlier Editor Genesis | Superseded by the stack's own versions (#47, #46, #66); worth comparing before closing |
 

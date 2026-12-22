@@ -13,7 +13,7 @@ Baseline 5a367fe45fc708e3ffc1c8128c447686132eac92 includes #5, #6 and #7. At ins
 | Summaries | Raw messages and activity | Conversation tests | No concise provenance | Derive from assignments and run IDs | None |
 | Live panels | Monaco, drafts, polling | Store and save tests | Fourth file displaces first | Responsive grid and expansion | None |
 | Provider breadth | Two CLIs and ACP transport | Parser fixtures and SDK peer | No authenticated additional peer | Verify before enabling | None |
-| Git and editor | Whole files, worktrees, remote guards, launcher | Temporary Git fixtures | No hunk transaction or authenticated external buffer channel | Isolate future native changes | #8 tests interop |
+| Git and editor | Whole files, worktrees, remote guards, launcher | Temporary Git fixtures | Single changes (hunks) stage and unstage through Guardian (#22); no authenticated external buffer channel | Isolate future native changes | #8 tests interop |
 | Visualization | Spatial activity and diagnostics | Scene tests | Startup evidence pending | Reuse existing effects | #8 owns regression gates |
 
 ## Local operation
