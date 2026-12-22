@@ -156,7 +156,7 @@ One small silver sphere sits beside the repository's root star. It is drawn only
 
 ![Approving a conversation once](media/guardian-conversation-approval.png)
 
-Claude Code and Codex can talk to each other without the developer approving every message.
+Claude Code and Codex can talk to each other without the developer approving every message. The developer can also write to a group of two to four agents that take turns: see [GROUP_CONVERSATIONS.md](GROUP_CONVERSATIONS.md).
 
 **Starting one.** Open **Relay** under a finished reply and choose **Let them talk…**: the other agent's slot, a purpose, an objective and a budget of 2, 4, 6 or 8 turns. Guardian's window asks once. It quotes the reply the conversation starts from and says whether the runs are isolated or unsandboxed.
 

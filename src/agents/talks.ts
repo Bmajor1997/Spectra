@@ -1,8 +1,19 @@
+import type { AgentKind } from '../bridge';
+
 /**
- * Scoped agent conversations (Guardian §6–§7). The native side carries every
- * turn; this module only shows them. See src-tauri/src/talks.rs.
+ * Scoped agent conversations (Guardian §6–§7): pairs started from a reply in
+ * Relay, and groups started from the developer's own message. The native side
+ * carries every turn; this module only shows them. See src-tauri/src/talks.rs.
  */
 export const BUDGETS = [2, 4, 6, 8] as const;
+/** Rounds a group can be given at a time: each round is one turn per agent. */
+export const ROUNDS = [1, 2, 3] as const;
+/** Agents in a group, besides the developer (spectra-core `talk::GROUP_SIZES`). */
+export const GROUP_SIZE = { min: 2, max: 4 } as const;
+/** Longest developer message in a group (spectra-core `talk::GROUP_MESSAGE`). */
+export const GROUP_MESSAGE = 6000;
+/** Who the developer is in a group's turns (spectra-core `talk::DEVELOPER`). */
+export const DEVELOPER = 'You (the developer)';
 
 interface Finding {
   rule: string;
@@ -17,8 +28,10 @@ interface Turn {
 }
 export interface TalkInfo {
   id: number;
-  first: string;
-  second: string;
+  /** Agent labels in turn order (CL-01, CX-01, …). */
+  members: string[];
+  /** Started from the developer's message, who takes part. */
+  group: boolean;
   purpose: string;
   objective: string;
   turns: number;
@@ -30,6 +43,8 @@ export interface TalkInfo {
   log: Turn[];
   held: Finding[];
   current: number | null;
+  /** The developer's messages, each with the number of turns before it. */
+  notes: [number, string][];
 }
 export interface TurnStarted {
   repoId: string;
@@ -52,7 +67,7 @@ export function talkSummary(t: TalkInfo): [string, string][] {
         ? 'Review the held message; nothing more is carried'
         : `Ended: ${t.reason ?? 'no reason recorded'}`;
   return [
-    ['Who', `${t.first} and ${t.second}`],
+    ['Who', t.group ? `You, ${t.members.join(', ')}` : t.members.join(' and ')],
     ['What', `${t.purpose}, ${t.used} of ${t.turns} turns`],
     ['Why', t.objective],
     ['Where', `This worktree, ${t.isolated ? 'isolated offline runs' : 'unsandboxed runs'}`],
@@ -64,4 +79,63 @@ export function talkSummary(t: TalkInfo): [string, string][] {
     ],
     ["What's next", next],
   ];
+}
+
+/** "CL-01" → Claude Code slot 1. */
+export function parseLabel(label: string): { agent: AgentKind; slot: number } | null {
+  const m = /^(CL|CX)-(\d{2,3})$/.exec(label);
+  if (!m) return null;
+  return { agent: m[1] === 'CX' ? 'codex' : 'claude-code', slot: Number(m[2]) };
+}
+
+export type ThreadItem =
+  | { kind: 'developer'; text: string }
+  | {
+      kind: 'turn';
+      run: number;
+      /** The agent that answered in this turn. */
+      by: string;
+      findings: Finding[];
+      replies: string[];
+      state: 'working' | 'answered' | 'silent';
+    };
+
+/**
+ * A group's thread in order: the developer's messages where they were sent,
+ * then each agent's turn with what it replied. Replies come from that agent's
+ * own transcript (`reply(label, run)`); nothing is invented.
+ */
+export function groupThread(
+  t: TalkInfo,
+  reply: (label: string, run: number) => { texts: string[]; running: boolean },
+): ThreadItem[] {
+  const out: ThreadItem[] = [];
+  const notesAt = (i: number) =>
+    t.notes.filter(([at]) => at === i).forEach(([, text]) => out.push({ kind: 'developer', text }));
+  t.log.forEach((turn, i) => {
+    notesAt(i);
+    const r = reply(turn.to, turn.run);
+    out.push({
+      kind: 'turn',
+      run: turn.run,
+      by: turn.to,
+      findings: turn.findings,
+      replies: r.texts,
+      state: r.running ? 'working' : r.texts.length ? 'answered' : 'silent',
+    });
+  });
+  notesAt(t.log.length);
+  return out;
+}
+
+/** The next free slot numbers for a new group's members, avoiding `taken` labels. */
+export function freeSlots(agents: AgentKind[], taken: Set<string>): { agent: AgentKind; slot: number }[] {
+  const used = new Set(taken);
+  return agents.map((agent) => {
+    let slot = 1;
+    const label = () => `${agent === 'codex' ? 'CX' : 'CL'}-${String(slot).padStart(2, '0')}`;
+    while (used.has(label()) && slot < 999) slot++;
+    used.add(label());
+    return { agent, slot };
+  });
 }

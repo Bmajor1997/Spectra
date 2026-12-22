@@ -479,23 +479,33 @@ impl Guardian {
             return Err("Start fresh after changing revision or isolation".into());
         }
         if talk::imitates_envelope(text) {
-            let parent = a.parent.ok_or("Missing conversation source")?;
             let t = self
                 .talks
                 .values()
                 .find(|t| {
                     t.state == talk::State::Active
                         && t.next.as_ref().is_some_and(|(to, p, prompt)| {
-                            to == s && *p == parent && prompt == text
+                            to == s && *p == a.parent && prompt == text
                         })
                 })
                 .ok_or("Unprepared conversation turn")?;
-            let origin = self
-                .completed
-                .iter()
-                .find(|(id, _, _)| *id == parent)
-                .map(|(_, o, _)| o)
-                .ok_or("Missing or expired native response")?;
+            // A turn carries either the previous speaker's completed reply or,
+            // in a group, the developer's approved message.
+            let source_ok = match a.parent {
+                Some(parent) => {
+                    let origin = self
+                        .completed
+                        .iter()
+                        .find(|(id, _, _)| *id == parent)
+                        .map(|(_, o, _)| o)
+                        .ok_or("Missing or expired native response")?;
+                    Some(&origin.session) == t.before(s)
+                }
+                None => t.group && t.members.first() == Some(s),
+            };
+            if !source_ok {
+                return Err("Conversation turn outside its authorization".into());
+            }
             if t.epoch != self.epoch
                 || t.opened.elapsed() >= talk::LIFETIME
                 || t.used() >= t.turns
@@ -503,7 +513,6 @@ impl Guardian {
                 || t.revision != a.revision
                 || t.isolated != a.isolated
                 || resume != t.spoken.contains(s)
-                || Some(&origin.session) != t.peer(s)
             {
                 return Err("Conversation turn outside its authorization".into());
             }
@@ -594,11 +603,14 @@ impl Guardian {
         self.validate(&a, text, resume)?;
         let conversation = talk::imitates_envelope(text);
         if conversation {
-            let peer = self
-                .completed
-                .iter()
-                .find(|(c, _, _)| Some(*c) == a.parent)
-                .map(|(_, o, _)| o.session.clone());
+            let peer = match a.parent {
+                Some(parent) => self
+                    .completed
+                    .iter()
+                    .find(|(c, _, _)| *c == parent)
+                    .map(|(_, o, _)| talk::label(&o.session)),
+                None => Some(talk::DEVELOPER.to_owned()),
+            };
             if let Some(t) = self.talks.values_mut().find(|t| {
                 t.next
                     .as_ref()
@@ -607,7 +619,7 @@ impl Guardian {
                 let findings = std::mem::take(&mut t.pending);
                 t.log.push(talk::Turn {
                     run: id,
-                    from: peer.as_ref().map(talk::label).unwrap_or_default(),
+                    from: peer.unwrap_or_default(),
                     to: talk::label(&a.session),
                     findings,
                 });
@@ -689,7 +701,11 @@ impl Guardian {
     fn advance(&mut self, t: u64, id: u64, success: bool, from: &Session) -> Option<talk::Next> {
         let epoch = self.epoch;
         let paused = self.paused(&from.repo) || self.incidents.contains_key(from);
-        let text = self.responses.get(&id).cloned();
+        let text = self
+            .responses
+            .get(&id)
+            .cloned()
+            .filter(|t| !t.trim().is_empty() && t.len() <= talk::MAX_MESSAGE);
         let talk = self.talks.get_mut(&t)?;
         talk.current = None;
         if !success {
@@ -699,20 +715,16 @@ impl Guardian {
                 talk::State::Ended,
                 "Guardian stopped, paused or quarantined",
             );
-        } else if talk.opened.elapsed() >= talk::LIFETIME {
-            talk.end(talk::State::Ended, "Time limit reached");
-        } else if talk.used() >= talk.turns {
-            talk.end(talk::State::Ended, "Turn budget used");
         }
         if talk.state != talk::State::Active {
             return None;
         }
-        let Some(text) = text.filter(|t| !t.trim().is_empty() && t.len() <= talk::MAX_MESSAGE)
-        else {
+        let Some(text) = text else {
             talk.end(talk::State::Ended, "No reply to carry");
             return None;
         };
-        let to = talk.peer(from)?.clone();
+        // Every reply is screened, the last one too: a group keeps it for the
+        // developer's next message, and a dangerous one must not be carried then.
         let findings = talk::screen(&text, talk.isolated);
         if talk::holds(&findings) {
             // Journaled so the hold appears in the audit history and as a notice.
@@ -728,22 +740,27 @@ impl Guardian {
             let _ = self.journal.append("talk-held", &subject);
             return None;
         }
-        let prompt = talk::envelope(
-            talk.id,
-            talk.used() + 1,
-            talk.turns,
-            &talk.purpose,
-            &talk.objective,
-            from,
-            &text,
-        );
+        if talk.group {
+            talk.said.push((talk::label(from), text.clone()));
+            talk.heard_all(from);
+        }
+        if talk.opened.elapsed() >= talk::LIFETIME {
+            talk.end(talk::State::Ended, "Time limit reached");
+        } else if talk.used() >= talk.turns {
+            talk.end(talk::State::Ended, "Turn budget used");
+        }
+        if talk.state != talk::State::Active {
+            return None;
+        }
+        let to = talk.after(from)?.clone();
+        let prompt = talk.prompt_for(&to, from, &text);
         talk.pending = findings;
-        talk.next = Some((to.clone(), id, prompt.clone()));
+        talk.next = Some((to.clone(), Some(id), prompt.clone()));
         Some(talk::Next {
             talk: t,
             resume: talk.spoken.contains(&to),
             to,
-            parent: id,
+            parent: Some(id),
             prompt,
         })
     }
@@ -801,11 +818,7 @@ impl Guardian {
         if self.paused(&from.repo) || self.incidents.contains_key(&from) {
             return Err("Guardian hold. Inspect the incident and release it first.".into());
         }
-        if self
-            .talks
-            .values()
-            .any(|t| t.state == talk::State::Active && t.first.repo == from.repo)
-        {
+        if self.talking(&from.repo) {
             return Err(
                 "A conversation is already running in this worktree. Stop it first.".into(),
             );
@@ -844,8 +857,8 @@ impl Guardian {
             id,
             talk::Talk {
                 id,
-                first: from.clone(),
-                second: to.clone(),
+                members: vec![from.clone(), to.clone()],
+                group: false,
                 purpose: purpose.into(),
                 objective: objective.trim().into(),
                 turns,
@@ -857,21 +870,204 @@ impl Guardian {
                 state: talk::State::Active,
                 reason: None,
                 log: vec![],
-                next: Some((to.clone(), source_run, prompt.clone())),
+                next: Some((to.clone(), Some(source_run), prompt.clone())),
                 current: None,
                 // The source agent's next turn continues the session it replied in.
                 spoken: vec![from_session],
                 pending: findings,
                 held: vec![],
+                said: vec![],
+                heard: vec![],
+                notes: vec![],
             },
         );
         Ok(talk::Next {
             talk: id,
             to,
-            parent: source_run,
+            parent: Some(source_run),
             prompt,
             resume: false,
         })
+    }
+
+    fn talking(&self, repo: &str) -> bool {
+        self.talks
+            .values()
+            .any(|t| t.state == talk::State::Active && t.members[0].repo == repo)
+    }
+
+    /// Checks shared by opening and continuing a group.
+    pub fn group_check(
+        &self,
+        repo: &str,
+        members: &[Session],
+        purpose: &str,
+        objective: &str,
+        rounds: u8,
+        message: &str,
+    ) -> Result<(), String> {
+        let distinct = members
+            .iter()
+            .enumerate()
+            .all(|(i, m)| !members[..i].contains(m));
+        if !talk::GROUP_SIZES.contains(&members.len())
+            || !distinct
+            || members.iter().any(|m| {
+                m.repo != repo
+                    || !(1..=999).contains(&m.slot)
+                    || !matches!(m.provider.as_str(), "codex" | "claude-code")
+            })
+            || !talk::PURPOSES.contains(&purpose)
+            || objective.trim().is_empty()
+            || objective.chars().count() > 160
+            || objective.contains(['\n', '\r'])
+            || sensitive(objective)
+            || !talk::ROUNDS.contains(&rounds)
+        {
+            return Err("Invalid group conversation request".into());
+        }
+        if message.trim().is_empty() || message.chars().count() > talk::GROUP_MESSAGE {
+            return Err(format!(
+                "Write a message of up to {} characters",
+                talk::GROUP_MESSAGE
+            ));
+        }
+        if sensitive(message) {
+            return Err(
+                "That message looks like it contains a secret; Spectra will not send it".into(),
+            );
+        }
+        if self.paused(repo) || members.iter().any(|m| self.incidents.contains_key(m)) {
+            return Err("Guardian hold. Inspect the incident and release it first.".into());
+        }
+        if self.talking(repo) {
+            return Err(
+                "A conversation is already running in this worktree. Stop it first.".into(),
+            );
+        }
+        if self.active.values().any(|a| members.contains(&a.session)) {
+            return Err("One of these agents is busy. Wait for its run to end or stop it.".into());
+        }
+        Ok(())
+    }
+
+    /// Authorize a group: the developer's message goes to each agent in turn,
+    /// and each reply to the agents after it, for `rounds` rounds. Call only
+    /// after the developer approved it in Guardian's window.
+    #[allow(clippy::too_many_arguments)]
+    pub fn open_group(
+        &mut self,
+        repo: &str,
+        members: Vec<Session>,
+        purpose: &str,
+        objective: &str,
+        rounds: u8,
+        message: &str,
+        revision: &str,
+        opened_at_ms: u128,
+    ) -> Result<talk::Next, String> {
+        self.group_check(repo, &members, purpose, objective, rounds, message)?;
+        self.next_talk += 1;
+        let id = self.next_talk;
+        let n = members.len();
+        let mut t = talk::Talk {
+            id,
+            members,
+            group: true,
+            purpose: purpose.into(),
+            objective: objective.trim().into(),
+            turns: rounds * n as u8,
+            revision: revision.into(),
+            isolated: !self.monitored(repo),
+            epoch: self.epoch,
+            opened: Instant::now(),
+            opened_at_ms,
+            state: talk::State::Active,
+            reason: None,
+            log: vec![],
+            next: None,
+            current: None,
+            spoken: vec![],
+            pending: vec![],
+            held: vec![],
+            said: vec![(talk::DEVELOPER.into(), message.trim().into())],
+            heard: vec![0; n],
+            notes: vec![(0, message.trim().into())],
+        };
+        let next = Self::developer_turn(&mut t);
+        self.talks.insert(id, t);
+        Ok(next)
+    }
+
+    /// Give an ended group the developer's next message and more rounds.
+    /// Call only after the developer approved it in Guardian's window.
+    pub fn continue_group(
+        &mut self,
+        repo: &str,
+        id: u64,
+        rounds: u8,
+        message: &str,
+        revision: &str,
+    ) -> Result<talk::Next, String> {
+        let members = self.continue_check(repo, id, rounds, message, revision)?;
+        let epoch = self.epoch;
+        let t = self.talks.get_mut(&id).ok_or("No such conversation")?;
+        t.turns += rounds * members as u8;
+        t.state = talk::State::Active;
+        t.reason = None;
+        t.epoch = epoch;
+        t.opened = Instant::now();
+        t.said.push((talk::DEVELOPER.into(), message.trim().into()));
+        t.notes.push((t.used(), message.trim().into()));
+        Ok(Self::developer_turn(t))
+    }
+
+    /// Whether an ended group may take the developer's next message; returns
+    /// how many agents it has.
+    pub fn continue_check(
+        &self,
+        repo: &str,
+        id: u64,
+        rounds: u8,
+        message: &str,
+        revision: &str,
+    ) -> Result<usize, String> {
+        let t = self.talks.get(&id).ok_or("No such conversation")?;
+        if !t.group || t.members[0].repo != repo {
+            return Err("No such group conversation".into());
+        }
+        if t.state != talk::State::Ended {
+            return Err(if t.state == talk::State::Held {
+                "Guardian held a message in this group. Start a new group instead.".into()
+            } else {
+                "This group is still talking. Wait for it to finish or stop it.".into()
+            });
+        }
+        if t.revision != revision || t.isolated == self.monitored(repo) {
+            return Err(
+                "The worktree's branch, commit or protection changed since this group last talked. Start a new group.".into(),
+            );
+        }
+        self.group_check(repo, &t.members, &t.purpose, &t.objective, rounds, message)?;
+        // Turn counts are u8 and a group's transcript is kept in memory: cap its length.
+        if t.turns as usize + rounds as usize * t.members.len() > talk::GROUP_TURNS {
+            return Err("This group has used its turns. Start a new group.".into());
+        }
+        Ok(t.members.len())
+    }
+
+    /// The turn that carries the developer's latest message to the first agent.
+    fn developer_turn(t: &mut talk::Talk) -> talk::Next {
+        let to = t.members[0].clone();
+        let prompt = t.prompt_for(&to, &to, "");
+        t.next = Some((to.clone(), None, prompt.clone()));
+        talk::Next {
+            talk: t.id,
+            resume: t.spoken.contains(&to),
+            to,
+            parent: None,
+            prompt,
+        }
     }
     /// The kept reply of a completed run, for review before a conversation starts.
     pub fn response(&self, run: u64) -> Option<&str> {
@@ -903,7 +1099,7 @@ impl Guardian {
         let mut out: Vec<_> = self
             .talks
             .values_mut()
-            .filter(|t| t.first.repo == repo)
+            .filter(|t| t.members[0].repo == repo)
             .map(|t| {
                 if t.state == talk::State::Active && t.current.is_none() {
                     if t.epoch != epoch {

@@ -901,6 +901,8 @@ pub fn run() {
                 talks::relay_talk_open,
                 talks::relay_talks,
                 talks::relay_talk_stop,
+                talks::relay_group_open,
+                talks::relay_group_continue,
                 center::guardian_activity,
                 assignments::assignments_list,
                 assignments::assignment_create,

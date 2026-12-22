@@ -59,7 +59,7 @@ pub fn start_turn(app: &AppHandle, repo_id: RepoId, root: PathBuf, next: Next) {
     let agent = agent_of(&next.to.provider);
     let revision = Some(spectra_core::git::revision(&root));
     let mut assignment =
-        guardian::assignment(&repo_id, agent, next.to.slot, &revision, Some(next.parent));
+        guardian::assignment(&repo_id, agent, next.to.slot, &revision, next.parent);
     let subject = format!("talk {} → {}", next.talk, talk::label(&next.to));
     let admitted = (|| {
         let gate = runs.gate.lock().map_err(|_| "Guardian unavailable")?;
@@ -75,7 +75,11 @@ pub fn start_turn(app: &AppHandle, repo_id: RepoId, root: PathBuf, next: Next) {
         slot: next.to.slot,
     };
     // The assignment the conversation's runs belong to decides whether it may go on.
-    let within = crate::assignments::talk_allowed(app, repo_id.key(), next.parent, &to);
+    // A developer's message in a group carries no run, so no assignment's.
+    let within = match next.parent {
+        Some(parent) => crate::assignments::talk_allowed(app, repo_id.key(), parent, &to),
+        None => Ok(None),
+    };
     let started = admitted
         .and_then(|admitted| within.map(|w| (admitted, w)))
         .and_then(|((ticket, permit), within)| {
@@ -123,8 +127,10 @@ pub fn start_turn(app: &AppHandle, repo_id: RepoId, root: PathBuf, next: Next) {
         }
         Err(e) => {
             if let Ok(mut gate) = runs.gate.lock() {
-                gate.guardian
-                    .talk_failed(next.talk, "Guardian did not start the next turn");
+                gate.guardian.talk_failed(
+                    next.talk,
+                    &format!("Guardian did not start the next turn: {e}"),
+                );
             }
             let _ = guardian::record(app, "talk-turn-refused", &format!("{subject}: {e}"));
             let _ = app.emit("relay-turn-refused", next.talk);
@@ -306,4 +312,230 @@ pub fn relay_talk_stop(
     }
     guardian::record(&app, "talk-stopped", &format!("{talk}/{}", repo_id.key()))
         .map_err(CommandError::Agent)
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Member {
+    provider: String,
+    slot: u16,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenGroup {
+    members: Vec<Member>,
+    purpose: String,
+    objective: String,
+    rounds: u8,
+    message: String,
+}
+
+fn now_ms() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or_default()
+}
+
+/// What the developer is asked before a group's message goes out.
+#[allow(clippy::too_many_arguments)]
+fn group_ask(
+    members: &[String],
+    turns: usize,
+    isolated: bool,
+    purpose: &str,
+    objective: &str,
+    message: &str,
+    root: &std::path::Path,
+    continuing: Option<u64>,
+) -> Ask {
+    Ask {
+        title: "Group conversation authorization required".into(),
+        summary: format!(
+            "Spectra is requesting permission to send your message to {} and let them talk with you for up to {turns} turns.",
+            members.join(", ")
+        ),
+        initiator: "You, from the Communication workspace".into(),
+        action: format!(
+            "Send your message to {} first, then carry each reply to the agents after it, in turn, without asking for each message. Purpose: {purpose}. Objective: {objective}",
+            members[0]
+        ),
+        why: "Each turn starts an agent run, so the conversation as a whole needs your approval.".into(),
+        resources: vec![
+            format!("Up to {turns} agent runs in this worktree, one at a time"),
+            if isolated {
+                "Each run is isolated: offline, with no access to your worktree".into()
+            } else {
+                "Each run is unsandboxed: the agents' own tools and permission settings apply".into()
+            },
+        ],
+        risk: if isolated { Risk::High } else { Risk::Critical },
+        execution: if isolated {
+            "Isolated: offline, Linux only.".into()
+        } else {
+            "Not sandboxed: Guardian monitors the conversation but does not contain the runs.".into()
+        },
+        privileges: "No new privileges. A message grants no permission: what an agent may do is still decided by its own settings and by Guardian for each operation.".into(),
+        approve: format!(
+            "Up to {turns} turns run automatically within 30 minutes. Guardian screens every agent reply and holds the group if one looks dangerous. Stop ends it at any time."
+        ),
+        deny: "Nothing is sent.".into(),
+        policy: "Guardian §6: communication is authorized separately from execution. Any stop, pause or quarantine ends the conversation.".into(),
+        quote: Some(message.to_owned()),
+        session: None,
+        technical: vec![
+            ("Agents, in turn order".into(), members.join(", ")),
+            (
+                "Group".into(),
+                continuing.map_or("New".into(), |id| format!("Continuing conversation {id}")),
+            ),
+            ("Worktree".into(), root.display().to_string()),
+            ("Screening".into(), "Fixed rules in spectra-core guardian::talk::screen".into()),
+            ("Assignment".into(), "None: group turns are not linked to an assignment".into()),
+        ],
+    }
+}
+
+/// Ask the developer, once, to send their message to a group of agents and
+/// let them talk; then start the first turn.
+#[tauri::command]
+pub async fn relay_group_open(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    repo_id: RepoId,
+    request: OpenGroup,
+) -> Result<u64, CommandError> {
+    let root = root_of(&state, &repo_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let runs = app.state::<Runs>();
+        let members: Vec<spectra_core::guardian::Session> = request
+            .members
+            .iter()
+            .map(|m| spectra_core::guardian::Session {
+                repo: repo_id.key().to_owned(),
+                provider: m.provider.clone(),
+                slot: m.slot,
+            })
+            .collect();
+        let revision = revision_key(&root);
+        let (isolated, ticket) = {
+            let gate = runs.gate.lock().map_err(|_| "Guardian unavailable")?;
+            // Checked before asking, so an invalid request never reaches the dialog.
+            gate.guardian.group_check(
+                repo_id.key(),
+                &members,
+                &request.purpose,
+                &request.objective,
+                request.rounds,
+                &request.message,
+            )?;
+            (!gate.guardian.monitored(repo_id.key()), gate.human_epoch())
+        };
+        let labels: Vec<String> = members.iter().map(talk::label).collect();
+        let ask = group_ask(
+            &labels,
+            request.rounds as usize * members.len(),
+            isolated,
+            &request.purpose,
+            request.objective.trim(),
+            request.message.trim(),
+            &root,
+            None,
+        );
+        guardian::record(&app, "group-request", repo_id.key())?;
+        if !guardian::confirm(&app, ask) {
+            guardian::record(&app, "group-denied", repo_id.key())?;
+            return Err("Cancelled".into());
+        }
+        let next = {
+            let mut gate = runs.gate.lock().map_err(|_| "Guardian unavailable")?;
+            if gate.human_epoch() != ticket {
+                return Err("Stop state changed. Ask again.".into());
+            }
+            if revision_key(&root) != revision {
+                return Err("The worktree changed while you were deciding. Ask again.".into());
+            }
+            gate.guardian.open_group(
+                repo_id.key(),
+                members,
+                &request.purpose,
+                &request.objective,
+                request.rounds,
+                &request.message,
+                &revision,
+                now_ms(),
+            )?
+        };
+        let id = next.talk;
+        guardian::record(&app, "group-open", &format!("{id}/{}", repo_id.key()))?;
+        start_turn(&app, repo_id, root, next);
+        Ok(id)
+    })
+    .await
+    .map_err(|_| CommandError::Internal)?
+    .map_err(CommandError::Agent)
+}
+
+/// Ask the developer, once, to send their next message to an ended group and
+/// give it more rounds; then start the first turn.
+#[tauri::command]
+pub async fn relay_group_continue(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    repo_id: RepoId,
+    talk: u64,
+    rounds: u8,
+    message: String,
+) -> Result<(), CommandError> {
+    let root = root_of(&state, &repo_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let runs = app.state::<Runs>();
+        let revision = revision_key(&root);
+        let (info, isolated, ticket) = {
+            let mut gate = runs.gate.lock().map_err(|_| "Guardian unavailable")?;
+            gate.guardian
+                .continue_check(repo_id.key(), talk, rounds, &message, &revision)?;
+            let info = gate
+                .guardian
+                .talks(repo_id.key())
+                .into_iter()
+                .find(|t| t.id == talk && t.group)
+                .ok_or("No such group conversation")?;
+            (
+                info,
+                !gate.guardian.monitored(repo_id.key()),
+                gate.human_epoch(),
+            )
+        };
+        let ask = group_ask(
+            &info.members,
+            rounds as usize * info.members.len(),
+            isolated,
+            &info.purpose,
+            &info.objective,
+            message.trim(),
+            &root,
+            Some(talk),
+        );
+        guardian::record(&app, "group-request", repo_id.key())?;
+        if !guardian::confirm(&app, ask) {
+            guardian::record(&app, "group-denied", repo_id.key())?;
+            return Err("Cancelled".into());
+        }
+        let next = {
+            let mut gate = runs.gate.lock().map_err(|_| "Guardian unavailable")?;
+            if gate.human_epoch() != ticket {
+                return Err("Stop state changed. Ask again.".into());
+            }
+            gate.guardian
+                .continue_group(repo_id.key(), talk, rounds, &message, &revision)?
+        };
+        guardian::record(&app, "group-continue", &format!("{talk}/{}", repo_id.key()))?;
+        start_turn(&app, repo_id, root, next);
+        Ok(())
+    })
+    .await
+    .map_err(|_| CommandError::Internal)?
+    .map_err(CommandError::Agent)
 }

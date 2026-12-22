@@ -6,6 +6,7 @@ import { AGENT_NAME, type Entry } from '../agents/conversation';
 import { useAgents } from '../state/agents';
 import { useSpectra } from '../state/store';
 import { DockPicker } from './DockPicker';
+import { GroupConversation } from './GroupConversation';
 
 const AGENTS: AgentKind[] = ['claude-code', 'codex'];
 const SPEAKER: Record<Entry['speaker'], string> = { human: 'You', 'claude-code': 'Claude Code', codex: 'Codex' };
@@ -43,6 +44,8 @@ export function AgentConsole({ docked = false, dockable = false }: { docked?: bo
   const focusNode = useSpectra((s) => s.focusNode);
   const select = useSpectra((s) => s.select);
   const [cont, setCont] = useState(true);
+  // Writing to a group of agents instead of one session.
+  const [group, setGroup] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const list = useRef<HTMLOListElement>(null);
@@ -128,19 +131,31 @@ export function AgentConsole({ docked = false, dockable = false }: { docked?: bo
             <button
               key={a}
               role="radio"
-              aria-checked={agent === a}
-              className={`segmented__btn agent-pick agent-pick--${a}${agent === a ? ' is-on' : ''}`}
-              onClick={() => setAgent(a)}
+              aria-checked={!group && agent === a}
+              className={`segmented__btn agent-pick agent-pick--${a}${!group && agent === a ? ' is-on' : ''}`}
+              onClick={() => {
+                setGroup(false);
+                setAgent(a);
+              }}
             >
               <span className="agent-dot" aria-hidden="true" /> {AGENT_NAME[a]}
             </button>
           ))}
+          <button
+            role="radio"
+            aria-checked={group}
+            className={`segmented__btn${group ? ' is-on' : ''}`}
+            onClick={() => setGroup(true)}
+            title="Write to several agents at once"
+          >
+            Group
+          </button>
         </div>
         <span className="spacer" />
         <button
           className="btn btn--ghost"
           onClick={() => void newConversation(agent)}
-          disabled={!bridge.canRunAgents || !repoId || !!running.length || busy}
+          disabled={group || !bridge.canRunAgents || !repoId || !!running.length || busy}
         >
           New conversation
         </button>
@@ -149,25 +164,27 @@ export function AgentConsole({ docked = false, dockable = false }: { docked?: bo
         </button>
       </header>
 
-      <div className="console__head">
-        <strong>To {participant(agent, slot)}</strong>
-        <button
-          className="btn"
-          disabled={!repoId || people.filter((p) => p.agent === agent).length >= 999}
-          onClick={() => selectSession(agent, people.filter((p) => p.agent === agent).length + 1)}
-        >
-          + Session
-        </button>
-        <button className="btn" aria-pressed={key === pinned} onClick={() => pin(pinned === key ? null : key)}>
-          {key === pinned ? 'Unpin' : 'Pin transcript'}
-        </button>
-        {!docked && (
-          <button className="btn" onClick={() => expand(!expanded)}>
-            {expanded ? 'Compact' : 'Expand'}
+      {!group && (
+        <div className="console__head">
+          <strong>To {participant(agent, slot)}</strong>
+          <button
+            className="btn"
+            disabled={!repoId || people.filter((p) => p.agent === agent).length >= 999}
+            onClick={() => selectSession(agent, people.filter((p) => p.agent === agent).length + 1)}
+          >
+            + Session
           </button>
-        )}
-        {dockable && <DockPicker panel="consoleDock" label="Agent console" />}
-      </div>
+          <button className="btn" aria-pressed={key === pinned} onClick={() => pin(pinned === key ? null : key)}>
+            {key === pinned ? 'Unpin' : 'Pin transcript'}
+          </button>
+          {!docked && (
+            <button className="btn" onClick={() => expand(!expanded)}>
+              {expanded ? 'Compact' : 'Expand'}
+            </button>
+          )}
+          {dockable && <DockPicker panel="consoleDock" label="Agent console" />}
+        </div>
+      )}
       <details className="console__integrations" style={{ overflow: 'auto', maxHeight: 180 }}>
         <summary>
           Local participants · {model?.scene.repo.name} · {model?.scene.repo.branch} · {unread.size} unread across
@@ -229,107 +246,120 @@ export function AgentConsole({ docked = false, dockable = false }: { docked?: bo
       </details>
 
       {repoId && bridge.canRunAgents && <MissionControl key={repoId} repo={repoId} show={show} />}
-      <div style={{ display: 'flex', gap: 8, minHeight: 80, overflow: 'hidden', flex: '1 1 auto' }}>
-        {beside && pinned && (
-          <aside style={{ width: '45%', overflow: 'auto' }}>
-            <button className="btn" onClick={() => pin(null)}>
-              Unpin {pinned.split('/').pop()}
-            </button>
-            {beside.entries.map((e) => (
-              <p key={e.id} className="entry__text">
-                {e.via ?? SPEAKER[e.speaker]} · {e.text}
-              </p>
-            ))}
-          </aside>
-        )}
-        <ol className="console__log" ref={list} aria-live="polite">
-          {entries.length === 0 && (
-            <li className="console__empty">
-              {bridge.canRunAgents
-                ? 'Ask Claude Code or Codex about this repository. Their activity appears here and in space.'
-                : 'Agent runs need the Spectra desktop app.'}
-            </li>
-          )}
-          {entries.map((e) => (
-            <li
-              key={key + e.id}
-              className={`entry entry--${e.kind} entry--${e.speaker}${e.ok === false ? ' is-bad' : ''}`}
-            >
-              <span className="entry__who">{e.via ?? SPEAKER[e.speaker]}</span>
-              {e.path ? (
-                <button className="entry__text entry__link" onClick={() => show(e.path!)} title="Show in space">
-                  {e.text}
-                </button>
-              ) : (
-                <span className="entry__text">{e.text}</span>
-              )}
-              {e.kind === 'message' && e.runId !== null && conversation?.runs.get(e.runId)?.status === 'done' && (
-                <Forward entry={e} onError={setError} />
-              )}
-            </li>
-          ))}
-        </ol>
-      </div>
-
-      {running.map((r) => (
-        <div key={r.runId} className="console__running">
-          <span className={`agent-dot agent-dot--${r.agent} is-live`} aria-hidden="true" />
-          {AGENT_NAME[r.agent]} is working…
-          <button className="btn btn--ghost" onClick={() => void stop(r.runId)}>
-            Stop
-          </button>
-        </div>
-      ))}
-
-      <form
-        className="console__compose"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void submit();
-        }}
-      >
-        <textarea
-          ref={input}
-          value={draft}
-          rows={3}
-          maxLength={32000}
-          placeholder={`Message ${participant(agent, slot)} · ${AGENT_NAME[agent]}…  (Ctrl+Enter to send)`}
-          aria-label={`Message ${participant(agent, slot)} · ${AGENT_NAME[agent]}`}
-          disabled={!bridge.canRunAgents || !repoId}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-              e.preventDefault();
-              void submit();
-            }
+      {group && repoId ? (
+        <GroupConversation
+          repo={repoId}
+          onOpen={(a, n) => {
+            setGroup(false);
+            selectSession(a, n);
           }}
         />
-        <div className="console__actions">
-          <label className="field">
-            <input type="checkbox" checked={cont} onChange={(e) => setCont(e.target.checked)} /> Continue conversation
-          </label>
-          {error && (
-            <span className="console__error" role="alert">
-              {error}
-            </span>
-          )}
-          <span className="spacer" />
-          <button
-            className="btn btn--primary"
-            type="submit"
-            disabled={
-              !bridge.canRunAgents ||
-              !repoId ||
-              !draft.trim() ||
-              busy ||
-              !!running.length ||
-              (availability !== null && !current?.found)
-            }
+      ) : (
+        <>
+          <div style={{ display: 'flex', gap: 8, minHeight: 80, overflow: 'hidden', flex: '1 1 auto' }}>
+            {beside && pinned && (
+              <aside style={{ width: '45%', overflow: 'auto' }}>
+                <button className="btn" onClick={() => pin(null)}>
+                  Unpin {pinned.split('/').pop()}
+                </button>
+                {beside.entries.map((e) => (
+                  <p key={e.id} className="entry__text">
+                    {e.via ?? SPEAKER[e.speaker]} · {e.text}
+                  </p>
+                ))}
+              </aside>
+            )}
+            <ol className="console__log" ref={list} aria-live="polite">
+              {entries.length === 0 && (
+                <li className="console__empty">
+                  {bridge.canRunAgents
+                    ? 'Ask Claude Code or Codex about this repository. Their activity appears here and in space.'
+                    : 'Agent runs need the Spectra desktop app.'}
+                </li>
+              )}
+              {entries.map((e) => (
+                <li
+                  key={key + e.id}
+                  className={`entry entry--${e.kind} entry--${e.speaker}${e.ok === false ? ' is-bad' : ''}`}
+                >
+                  <span className="entry__who">{e.via ?? SPEAKER[e.speaker]}</span>
+                  {e.path ? (
+                    <button className="entry__text entry__link" onClick={() => show(e.path!)} title="Show in space">
+                      {e.text}
+                    </button>
+                  ) : (
+                    <span className="entry__text">{e.text}</span>
+                  )}
+                  {e.kind === 'message' && e.runId !== null && conversation?.runs.get(e.runId)?.status === 'done' && (
+                    <Forward entry={e} onError={setError} />
+                  )}
+                </li>
+              ))}
+            </ol>
+          </div>
+
+          {running.map((r) => (
+            <div key={r.runId} className="console__running">
+              <span className={`agent-dot agent-dot--${r.agent} is-live`} aria-hidden="true" />
+              {AGENT_NAME[r.agent]} is working…
+              <button className="btn btn--ghost" onClick={() => void stop(r.runId)}>
+                Stop
+              </button>
+            </div>
+          ))}
+
+          <form
+            className="console__compose"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submit();
+            }}
           >
-            Send to {AGENT_NAME[agent]}
-          </button>
-        </div>
-      </form>
+            <textarea
+              ref={input}
+              value={draft}
+              rows={3}
+              maxLength={32000}
+              placeholder={`Message ${participant(agent, slot)} · ${AGENT_NAME[agent]}…  (Ctrl+Enter to send)`}
+              aria-label={`Message ${participant(agent, slot)} · ${AGENT_NAME[agent]}`}
+              disabled={!bridge.canRunAgents || !repoId}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                  e.preventDefault();
+                  void submit();
+                }
+              }}
+            />
+            <div className="console__actions">
+              <label className="field">
+                <input type="checkbox" checked={cont} onChange={(e) => setCont(e.target.checked)} /> Continue
+                conversation
+              </label>
+              {error && (
+                <span className="console__error" role="alert">
+                  {error}
+                </span>
+              )}
+              <span className="spacer" />
+              <button
+                className="btn btn--primary"
+                type="submit"
+                disabled={
+                  !bridge.canRunAgents ||
+                  !repoId ||
+                  !draft.trim() ||
+                  busy ||
+                  !!running.length ||
+                  (availability !== null && !current?.found)
+                }
+              >
+                Send to {AGENT_NAME[agent]}
+              </button>
+            </div>
+          </form>
+        </>
+      )}
     </section>
   );
 }

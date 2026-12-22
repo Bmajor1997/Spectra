@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { talkSummary, type TalkInfo } from './talks';
+import { DEVELOPER, freeSlots, groupThread, parseLabel, talkSummary, type TalkInfo } from './talks';
 
 const base: TalkInfo = {
   id: 1,
-  first: 'CL-01',
-  second: 'CX-01',
+  members: ['CL-01', 'CX-01'],
+  group: false,
   purpose: 'Independent review',
   objective: 'Check the parser fix',
   turns: 4,
@@ -15,10 +15,16 @@ const base: TalkInfo = {
   reason: null,
   log: [
     { run: 2, from: 'CL-01', to: 'CX-01', findings: [] },
-    { run: 3, from: 'CX-01', to: 'CL-01', findings: [{ rule: 'Destructive', severity: 'moderate', evidence: 'git reset --hard' }] },
+    {
+      run: 3,
+      from: 'CX-01',
+      to: 'CL-01',
+      findings: [{ rule: 'Destructive', severity: 'moderate', evidence: 'git reset --hard' }],
+    },
   ],
   held: [],
   current: 3,
+  notes: [],
 };
 const answer = (t: TalkInfo, q: string) => talkSummary(t).find(([k]) => k === q)?.[1];
 
@@ -36,5 +42,64 @@ describe('conversation summary', () => {
       'Ended: Turn budget used',
     );
     expect(answer({ ...base, log: [], isolated: false }, 'Where')).toBe('This worktree, unsandboxed runs');
+  });
+});
+
+describe('group conversations', () => {
+  const group: TalkInfo = {
+    ...base,
+    members: ['CL-01', 'CX-01', 'CL-02'],
+    group: true,
+    turns: 6,
+    used: 4,
+    log: [
+      { run: 10, from: DEVELOPER, to: 'CL-01', findings: [] },
+      { run: 11, from: 'CL-01', to: 'CX-01', findings: [] },
+      { run: 12, from: 'CX-01', to: 'CL-02', findings: [] },
+      { run: 13, from: DEVELOPER, to: 'CL-01', findings: [] },
+    ],
+    notes: [
+      [0, 'Who takes the tokenizer?'],
+      [3, 'Good. Start now.'],
+    ],
+    current: 13,
+  };
+
+  it('names the developer among those taking part', () => {
+    expect(answer(group, 'Who')).toBe('You, CL-01, CX-01, CL-02');
+  });
+
+  it("threads the developer messages between the agents' replies, from their transcripts", () => {
+    const replies: Record<number, string[]> = { 10: ['I will.'], 11: ['AST for me.'], 12: [] };
+    const asked: string[] = [];
+    const thread = groupThread(group, (label, run) => {
+      asked.push(`${label}#${run}`);
+      return { texts: replies[run] ?? [], running: run === 13 };
+    });
+    expect(asked).toEqual(['CL-01#10', 'CX-01#11', 'CL-02#12', 'CL-01#13']);
+    expect(thread.map((i) => (i.kind === 'developer' ? `you: ${i.text}` : `${i.by}: ${i.state}`))).toEqual([
+      'you: Who takes the tokenizer?',
+      'CL-01: answered',
+      'CX-01: answered',
+      'CL-02: silent',
+      'you: Good. Start now.',
+      'CL-01: working',
+    ]);
+  });
+
+  it('shows a message sent before its first turn starts', () => {
+    const fresh = { ...group, log: [], notes: [[0, 'Hello']] as [number, string][] };
+    expect(groupThread(fresh, () => ({ texts: [], running: false }))).toEqual([{ kind: 'developer', text: 'Hello' }]);
+  });
+
+  it('reads session labels and picks free slots', () => {
+    expect(parseLabel('CX-02')).toEqual({ agent: 'codex', slot: 2 });
+    expect(parseLabel('CL-120')).toEqual({ agent: 'claude-code', slot: 120 });
+    expect(parseLabel('XX-01')).toBeNull();
+    expect(freeSlots(['claude-code', 'codex', 'claude-code'], new Set(['CL-01', 'CL-02']))).toEqual([
+      { agent: 'claude-code', slot: 3 },
+      { agent: 'codex', slot: 1 },
+      { agent: 'claude-code', slot: 4 },
+    ]);
   });
 });

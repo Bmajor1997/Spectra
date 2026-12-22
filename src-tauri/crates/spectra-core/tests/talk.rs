@@ -28,7 +28,7 @@ fn direct(g: &mut Guardian, id: u64, text: &str) {
 }
 /// Start the prepared turn as run `id`.
 fn start(g: &mut Guardian, id: u64, next: &Next) {
-    let a = assignment(next.to.clone(), Some(next.parent));
+    let a = assignment(next.to.clone(), next.parent);
     let permit = g.request(a, &next.prompt, next.resume).unwrap();
     g.admit(id, permit, &next.prompt, next.resume).unwrap();
 }
@@ -129,7 +129,7 @@ fn a_stop_ends_the_conversation_and_its_prepared_turn() {
     g.invalidate();
     assert!(g
         .request(
-            assignment(next.to.clone(), Some(next.parent)),
+            assignment(next.to.clone(), next.parent),
             &next.prompt,
             false
         )

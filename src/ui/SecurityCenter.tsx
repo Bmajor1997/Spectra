@@ -171,7 +171,7 @@ function Threats({ report, talks, feed }: { report: GuardianReport | null; talks
           ))}
           {held.map((t) => (
             <li key={t.id}>
-              <Sev s="high" /> Conversation {t.id} ({t.first} and {t.second}) held:{' '}
+              <Sev s="high" /> Conversation {t.id} ({t.members.join(', ')}) held:{' '}
               {t.held.map((f) => `${f.rule} (“${f.evidence}”)`).join('; ')}
             </li>
           ))}
@@ -538,7 +538,10 @@ export function SecurityCenter({ repo }: { repo: string }) {
             <Block title="Agent conversations">
               <Talks repo={repo} />
               {!talks.length && (
-                <p className="muted">No conversations yet. Start one from Relay under an agent's reply.</p>
+                <p className="muted">
+                  No conversations yet. Start a pair from Relay under an agent's reply, or a group from Communication
+                  (Group).
+                </p>
               )}
             </Block>
           </div>

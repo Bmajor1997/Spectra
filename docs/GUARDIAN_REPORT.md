@@ -289,8 +289,8 @@ Each item lists its security implication and the work needed to resolve it.
 3. **Persistent conversation history** is not in this stack.
    - Implication: conversations and Relay decisions are lost when Spectra closes; only digests remain in the journal.
    - Work: merge #15 and #21 and connect conversations to them with redaction and retention.
-4. **Group conversations** (three or more agents, or human to many) are not implemented.
-   - Work: extend `Talk` to N participants, with a per-participant scope and budget.
+4. **Group conversations** are implemented ([GROUP_CONVERSATIONS.md](GROUP_CONVERSATIONS.md)): the developer and two to four agents take turns, approved once per developer message.
+   - Remaining: agents speak in a fixed rotation and cannot address one another directly. The developer cannot add a message while the group is talking. There is no per-participant scope or budget.
 5. **Screening is fixed-rule matching.**
    - Implication: paraphrased or encoded attempts can pass.
    - This is deliberate, because critical decisions stay deterministic. Execution still needs its own approval whatever a message says.

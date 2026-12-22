@@ -968,3 +968,32 @@ body.is-resizing { user-select: none; -webkit-user-select: none; }
 .sc-table td:first-child { white-space: nowrap; }
 .card:has(> .sc-table) { overflow-x: auto; }
 .inspector__empty { margin: 0; padding: 4px 2px; }
+
+/* Group conversations in the agent console. */
+.group { display: flex; flex-direction: column; gap: var(--sp-2); min-height: 0; flex: 1 1 auto; overflow: hidden; }
+.group__bar { display: flex; align-items: center; gap: var(--sp-2); }
+.group__new { display: flex; flex-direction: column; gap: var(--sp-2); overflow: auto; }
+.group__new p { margin: 0; }
+.group__members { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 0; }
+.group__members legend { color: var(--text-2); padding: 0 4px; }
+.group__member { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.group__member input[type='number'] { width: 64px; }
+.group__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.group__objective { flex: 1 1 240px; }
+.group__objective input { width: 100%; }
+.group__new textarea, .group .console__compose textarea { width: 100%; resize: vertical; }
+.group__thread { flex: 1 1 auto; min-height: 80px; }
+.group__open {
+  display: block; padding: 0; margin-top: 2px; border: 0; background: none; color: var(--text-3);
+  font: inherit; font-size: var(--fs-xs); text-decoration: underline; cursor: pointer;
+}
+.group__open:hover, .group__open:focus-visible { color: var(--text); }
+.group__findings { color: var(--warning); }
+.group__state--active { color: var(--verified); }
+.group__state--held { color: var(--error); font-weight: 600; }
+.group__note { margin: 0; font-size: 12px; }
+.group__members > .btn { align-self: flex-start; }
+.group__held { display: block; color: var(--error); font-weight: 600; }
+/* Controls keep their size; the counters give way first, with an ellipsis. */
+.statusbar > * { flex-shrink: 0; }
+.statusbar > .statusbar__minor { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
