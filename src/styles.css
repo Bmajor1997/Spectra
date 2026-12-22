@@ -134,9 +134,12 @@ button { font: inherit; color: inherit; }
 
 .crumbs { min-width: 0; flex: 0 1 auto; overflow: hidden; }
 .crumbs ol { display: flex; list-style: none; margin: 0; padding: 0; gap: 2px; align-items: center; min-width: 0; overflow: hidden; }
-.crumbs li { display: flex; align-items: center; white-space: nowrap; }
+.crumbs li { display: flex; align-items: center; white-space: nowrap; min-width: 0; flex: 0 1 auto; }
+/* In a narrow bar the outer folders give way first; the current item keeps its name longest. */
+.crumbs li:last-child { flex-shrink: 0; max-width: 70%; }
 .crumbs li + li::before { content: '/'; color: var(--text-3); margin: 0 3px; }
-.crumb { background: none; border: 0; padding: 3px 6px; border-radius: 6px; cursor: pointer; color: var(--text-2); }
+.crumb { background: none; border: 0; padding: 3px 6px; border-radius: 6px; cursor: pointer; color: var(--text-2); display: flex; min-width: 0; max-width: 100%; }
+.crumb__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .crumb:hover { background: var(--surface-2); color: var(--text); }
 .crumb[aria-current] { color: var(--champagne); }
 
@@ -157,11 +160,11 @@ button { font: inherit; color: inherit; }
 .search__path { font-family: var(--mono); font-size: 12px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .search__path mark { background: none; color: var(--champagne); }
 
-.repo-meta { display: flex; gap: 8px; align-items: center; min-width: 0; flex: 0 1 auto; }
+.repo-meta { display: flex; gap: 8px; align-items: center; min-width: 0; flex: 0 0 auto; } /* chips have their own max-width */
 .repo-meta .chip { min-width: 0; overflow: hidden; text-overflow: ellipsis; max-width: 240px; }
 .icon-btn.is-on { color: var(--champagne); }
 /* Narrow windows (small displays, high DPI scaling): drop secondary text first. */
-@media (max-width: 1020px) {
+@media (max-width: 1100px) {
   .repo-meta .chip__label, .repo-meta .chip--worktrees { display: none; }
   .repo-meta .chip { max-width: 150px; }
 }
@@ -253,8 +256,9 @@ button { font: inherit; color: inherit; }
 
 /* ---------- Source ---------- */
 .source { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface); border-left: 1px solid var(--line); }
-.source__head { display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 8px 0 12px; border-bottom: 1px solid var(--line); }
-.source__path { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
+.source__head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 38px; padding: 4px 8px 4px 12px; border-bottom: 1px solid var(--line); }
+/* In a narrow pane the controls wrap to a second row rather than falling outside it. */
+.source__path { flex: 1 1 8em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
 .source__body { flex: 1; min-height: 0; position: relative; }
 .source__msg { padding: 18px; color: var(--text-2); }
 .source__msg--error { color: var(--error); }
@@ -364,7 +368,11 @@ button { font: inherit; color: inherit; }
   display: flex; flex-direction: column; gap: 8px; padding: 10px 12px;
   background: #141619f2; border: 1px solid var(--line-2); border-radius: var(--radius); box-shadow: 0 18px 40px #0009;
 }
-.console__head { display: flex; align-items: center; gap: 8px; }
+.console__head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+/* A narrow explorer: the console keeps a usable width and wraps its controls instead of spilling past its edge. */
+.console { min-width: min(320px, calc(100% - 24px)); }
+.console > * { min-width: 0; }
+.console > :not(.console__log) { flex-shrink: 0; }
 .agent-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .agent-pick--claude-code .agent-dot, .agent-dot--claude-code { color: var(--claude); }
 .agent-pick--codex .agent-dot, .agent-dot--codex { color: var(--codex); }
@@ -393,7 +401,7 @@ button { font: inherit; color: inherit; }
   background: var(--surface); color: var(--text); font: inherit; font-size: 13px;
 }
 .console__compose textarea:focus { outline: 1px solid var(--silk); }
-.console__actions { display: flex; align-items: center; gap: 8px; }
+.console__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 .console__actions .field { padding: 0; font-size: 12px; color: var(--text-2); }
 .console__error { color: var(--error); font-size: 12px; }
 .agents-toggle.is-live { color: var(--champagne); }
@@ -439,14 +447,14 @@ button { font: inherit; color: inherit; }
 .problem__sev { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); align-self: center; }
 .problem--error .problem__sev { background: var(--error); }
 .problem--warning .problem__sev { background: var(--warning); border-radius: 1px; transform: rotate(45deg); }
-.ci { margin: 6px 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; display: grid; gap: 4px; font-size: 12px; }
+.ci { margin: 6px 0; padding: 6px 8px; border: 1px solid var(--line-2); border-radius: 8px; display: grid; gap: 4px; font-size: 12px; }
 .ci__head, .ci__row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .ci__note { margin: 0; color: var(--text-2); }
 .ci__jobs { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .ci__name { font-weight: 500; }
 .ci__step code { font-size: 11px; }
 .ci__url { font-size: 11px; color: var(--text-3); user-select: text; overflow-wrap: anywhere; }
-.problem__tag { font-size: 10px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-2); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; margin-right: 6px; display: inline-block; white-space: nowrap; }
+.problem__tag { font-size: 10px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-2); border: 1px solid var(--line-2); border-radius: 4px; padding: 0 4px; margin-right: 6px; display: inline-block; white-space: nowrap; }
 .problems__filter.is-on { background: #ba854b22; color: var(--champagne); }
 .problem__msg { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .problem.is-open .problem__msg { white-space: normal; overflow-wrap: anywhere; }
@@ -534,8 +542,10 @@ button.source__path { background: transparent; color: inherit; border: none; cur
 .find__match { text-align: left; background: none; border: 0; color: var(--text-2); font-family: var(--mono); font-size: 11.5px; padding: 2px 6px; cursor: pointer; border-radius: 3px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .find__match:hover { background: var(--surface-2); color: var(--text); }
 .source__lsp { font-size: 11px; white-space: nowrap; }
-.debug-native { position: relative; display: inline-flex; }
-.debug-native__pop { position: absolute; top: 100%; right: 0; z-index: 20; margin-top: 4px; display: grid; gap: 6px; min-width: 280px; max-width: 420px; padding: 8px; background: var(--panel, #15171b); border: 1px solid var(--border); border-radius: 8px; font-size: 12px; box-shadow: 0 8px 24px #0008; }
+/* The pop-up spans the source header, so a narrow source pane never cuts it off. */
+.debug-native { display: inline-flex; }
+.source__head { position: relative; }
+.debug-native__pop { position: absolute; top: 100%; left: 8px; right: 8px; z-index: 20; margin-top: 4px; display: grid; gap: 6px; max-width: 420px; margin-left: auto; padding: 8px; background: var(--surface); border: 1px solid var(--line-2); border-radius: 8px; font-size: 12px; box-shadow: 0 8px 24px #0008; }
 .debug-native__pop label { display: grid; gap: 2px; color: var(--text-2); }
 .debug-native__pop select { max-width: 100%; }
 .source__lsp.is-live { color: var(--verified); }
@@ -679,7 +689,9 @@ button.source__path { background: transparent; color: inherit; border: none; cur
 .debug__error { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .debug__program { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .debug__spacer { flex: 1; }
-.debug__body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(160px, 1fr) minmax(200px, 1.3fr) minmax(200px, 1.3fr); gap: 1px; background: var(--line); }
+/* Call stack, variables and output side by side when there is room, stacked in a narrow pane
+   (fixed minimum widths here used to push the pane under the inspector). */
+.debug__body { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); grid-auto-rows: minmax(120px, 1fr); gap: 1px; background: var(--line); }
 .debug__col, .debug__output { min-height: 0; overflow: auto; background: var(--surface); }
 .debug__title { position: sticky; top: 0; padding: 4px 10px; color: var(--text-3); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; background: var(--surface); }
 .debug__empty { padding: 4px 10px; }
@@ -808,8 +820,10 @@ button.source__path { background: transparent; color: inherit; border: none; cur
 .tl-line:hover { background: var(--surface); }
 /* Narrow (a detached window, a small screen): the summary takes its own line. */
 .tl-list { container-type: inline-size; }
-@container (max-width: 720px) {
-  .tl-line { grid-template-columns: auto auto minmax(0, 1fr); row-gap: 2px; }
+@container (max-width: 860px) {
+  /* Fixed first columns keep category and outcome aligned from row to row. */
+  .tl-line { grid-template-columns: 96px 80px minmax(0, 1fr); row-gap: 2px; }
+  .tl-outcome { grid-column: 2 / -1; }
   .tl-summary { grid-column: 1 / -1; }
 }
 .tl-row--severe .tl-line { box-shadow: inset 2px 0 0 var(--warning); }
@@ -817,7 +831,7 @@ button.source__path { background: transparent; color: inherit; border: none; cur
 .tl-cat { color: var(--text-2); }
 .tl-actor { color: var(--text); }
 .tl-summary { min-width: 0; overflow-wrap: anywhere; color: var(--text-2); }
-.tl-source { display: inline-block; font-size: 10px; letter-spacing: 0.04em; padding: 1px 6px; border-radius: 99px; border: 1px solid var(--line-2); color: var(--text-2); }
+.tl-source { display: inline-block; justify-self: start; font-size: 10px; letter-spacing: 0.04em; padding: 1px 6px; border-radius: 99px; border: 1px solid var(--line-2); color: var(--text-2); }
 .tl-source--reported { border-style: dashed; color: var(--text-3); }
 .tl-source--verified { border-color: var(--verified); color: var(--verified); }
 .tl-link { background: none; border: 0; padding: 0; color: var(--champagne); cursor: pointer; text-align: left; font-size: 12px; }

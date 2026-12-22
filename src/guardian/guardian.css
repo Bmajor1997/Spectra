@@ -7,7 +7,7 @@
   --line-2: #ffffff1f;
   --text: #e8e6e1;
   --text-2: #a5a39d;
-  --text-3: #6d6c68;
+  --text-3: #8f8e89; /* at least 5.3:1 on every surface here */
   --silver: #b0b7bc;
   --platinum: #dfe3e6;
   --warning: #eab308;
@@ -64,3 +64,7 @@ h1 { margin: 0; font-size: 17px; font-weight: 600; color: var(--platinum); }
 .g-btn--approve { background: var(--silver); border-color: var(--silver); color: #0b0d10; font-weight: 600; }
 .g-btn--approve:hover:not(:disabled) { background: var(--platinum); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+/* Spectra's own settings (View → High contrast, Reduce motion), as in the main window. */
+:root.reduce-motion * { transition: none !important; animation: none !important; }
+:root.hc { --text: #ffffff; --text-2: #d6d9db; --text-3: #c0c4c7; --line: #ffffff3d; --line-2: #ffffff66; }
+:root.hc :focus-visible { outline: 2px solid var(--platinum); outline-offset: 2px; }

@@ -24,9 +24,10 @@ function Breadcrumbs() {
             <button
               className="crumb"
               aria-current={k === trail.length - 1 ? 'location' : undefined}
+              title={model.nodes[i].name}
               onClick={() => focusNode(i)}
             >
-              {model.nodes[i].kind === 'root' ? model.nodes[i].name : model.nodes[i].name}
+              <span className="crumb__name">{model.nodes[i].name}</span>
             </button>
           </li>
         ))}

@@ -7,6 +7,7 @@ import { draftKey, getDraft } from './drafts';
 import { ActivityField } from '../scene/activity';
 import type { Density, VizMode } from '../scene/detail';
 import { SceneModel } from '../scene/model';
+import { PREF_KEY } from './displayPrefs';
 
 export interface Preferences {
   reducedMotion: boolean;
@@ -25,7 +26,6 @@ export interface Preferences {
   alwaysOnTop: boolean;
 }
 
-const PREF_KEY = 'spectra.preferences.v1';
 
 function systemReducedMotion(): boolean {
   return typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;

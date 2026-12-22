@@ -71,6 +71,44 @@ Windows and macOS were not run. No screen reader was used.
   camera are kept), and the same steps take 0.35 s and 0.09 s. Returning to
   Live Explorer resumes drawing, checked at about 20 fps in the browser build.
 
+## Second pass (`feature/ux-audit`)
+
+Run on the desktop app on Linux (Xvfb, no window manager) at 1024×640, with
+the newer surfaces open: the debugger, the agent console, the Activity
+Timeline, the Guardian approval window, a detached window. Every finding
+below was seen in a screenshot of the running app, fixed, and seen again
+fixed in the same app.
+
+| Seen at 1024×640 | Fix |
+| --- | --- |
+| The breadcrumb cut the current file name mid-letter ("main.c" showed as "r"), with no ellipsis. | Outer folders give way first and end in an ellipsis; the current item keeps its full name. Each segment has its full name as a tooltip. |
+| The branch chip cut "master" to "m" with no ellipsis. | The chip's label hides below 1100 px wide; the chip keeps its width. |
+| The source header's controls (Debug, Edit, the close button) ran out of the pane. | The header wraps onto more rows. |
+| The Debug pop-up's left edge was under the pane's edge, hiding its labels. | The pop-up spans the source header, inside the pane. |
+| With the debugger open, its fixed column widths pushed the source pane under the inspector. | Call stack, variables and output sit side by side when there is room and stack when there is not. |
+| The floating agent console's buttons ran past its right edge, and a section was squeezed to a sliver. | The console keeps at least 320 px, wraps its controls, and scrolls instead of squeezing a section. |
+| Activity Timeline rows in a narrow window put the outcome and summary in 60–100 px columns. | The narrow layout starts at 860 px (it was 720); its first columns are fixed so rows line up. |
+| Borders of the Debug pop-up, CI cards and problem tags used an undefined colour variable, so they had no visible border. | They use the theme's border colour. A script found no other undefined variable. |
+
+Found by reading the styles, checked in the app:
+
+- **Guardian window contrast.** Its tertiary text (`#6d6c68`) was 3.3–3.8:1
+  on its backgrounds, under the 4.5:1 that WCAG AA needs. It is now
+  `#8f8e89` (at least 5.3:1).
+- **Detached windows and Guardian's window** ignored the in-app
+  high-contrast and reduced-motion settings. They now apply them when they
+  open and follow changes made in the main window while they are open.
+  Checked in the desktop app: turning high contrast off in the main window
+  dimmed the detached Activity Timeline's secondary text in place.
+
+![Live Explorer with the agent console at 1024×640](media/ux-1024-explorer.png)
+![The debugger in a narrow source pane](media/ux-1024-debugger.png)
+![The Guardian approval window with high contrast on](media/ux-guardian-high-contrast.png)
+
+Not done in this pass: a conversation filled to its 600-entry limit, forced
+loading and error states, re-triggered security alerts and recovery, large
+displays and several monitors, Windows, macOS and a screen reader.
+
 ## Not checked, or limited
 
 - **Screen readers.** No NVDA, JAWS, VoiceOver or Orca session was run. The
@@ -79,9 +117,10 @@ Windows and macOS were not run. No screen reader was used.
 - **Windows and macOS**, including Windows' forced-colours mode and macOS
   "Increase contrast". The in-app high-contrast setting was checked on Linux
   only.
-- **Detached windows.** The Activity Timeline and security activity windows,
-  and Guardian's own window, do not yet take the in-app high-contrast and
-  reduced-motion settings. They follow the system settings only.
+- **Detached windows** now take the in-app high-contrast and reduced-motion
+  settings (second pass, below). Checked on Linux for the Activity Timeline
+  window. The Guardian approval window was seen with high contrast on, but
+  not compared side by side with standard contrast.
 - **The Guardian tabs in the browser build.** Guardian is desktop-only, so
   axe never ran on it. It was reviewed from desktop screenshots.
 - **GPU performance.** Every frame rate here comes from software rendering in
