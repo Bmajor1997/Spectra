@@ -66,8 +66,8 @@ This work ran in a **remote Linux cloud container**, not on the owner's Windows 
 | G | Developer interoperability (§27): observing Claude Code and Codex sessions started outside Spectra | Verified (unit, desktop on Linux with live Claude Code 2.1.355); Codex with schema-shaped payloads only | [EXTERNAL_SESSIONS.md](EXTERNAL_SESSIONS.md). Observation only: Guardian does not control these sessions. Editor selection and workspace sync need an IDE extension and are not implemented |
 | H | Entitlements, billing | Missing | Must not be activated without approval |
 | H | Teams / Enterprise | Missing | Roadmap only |
-| H | Packaging | Unverified | CI builds installers on Windows, macOS and Linux; not signed (certificates need purchase approval) |
-| H | Website | Missing | Needs hosting/domain approval |
+| H | Packaging and distribution (§37) | Partial | [DISTRIBUTION.md](DISTRIBUTION.md). Install, upgrade and uninstall checked in CI for the Windows MSI and NSIS and the Linux .deb (Linux also verified locally); draft-release workflow with checksums and provenance attestations (not run); not signed (certificates need purchase approval); no auto-update (needs the owner's updater key) |
+| H | Website (§37) | Partial | Static page in `website/` (purpose, agents, features, Guardian capabilities and limits, platforms, plans, download); not deployed: hosting and domain need approval |
 | I | Verification and report | Partial | Per pull request |
 
 ## Order of work

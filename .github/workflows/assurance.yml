@@ -122,7 +122,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xvfb xdotool
       - run: npm ci --ignore-scripts
       - name: Native workspace tests
         working-directory: src-tauri
@@ -144,6 +144,36 @@ jobs:
             macOS) test -x macos/*.app/Contents/MacOS/spectra ;;
             Linux) test -s deb/*.deb ;;
           esac
+      - name: Build the next patch version for the upgrade check
+        if: runner.os != 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          next="$(node -p "const v=require('./src-tauri/tauri.conf.json').version.split('.'); v[2]=String(Number(v[2])+1); v.join('.')")"
+          case "$RUNNER_OS" in
+            Windows) targets=msi,nsis ;;
+            Linux) targets=deb ;;
+          esac
+          npm run tauri -- build --debug --bundles "$targets" --config "{\"version\":\"$next\"}"
+      - name: Linux install, upgrade and uninstall
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          old="$(node -p "require('./src-tauri/tauri.conf.json').version")"
+          next="$(node -p "const v='$old'.split('.'); v[2]=String(Number(v[2])+1); v.join('.')")"
+          sudo bash scripts/verify-install-linux.sh "src-tauri/target/debug/bundle/deb/Spectra_${old}_amd64.deb" "src-tauri/target/debug/bundle/deb/Spectra_${next}_amd64.deb"
+      - name: Windows install, upgrade and uninstall (MSI and NSIS)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $old = (Get-Content -Raw src-tauri/tauri.conf.json | ConvertFrom-Json).version
+          $v = $old.Split('.'); $v[2] = [string]([int]$v[2] + 1); $next = $v -join '.'
+          $bundle = 'src-tauri/target/debug/bundle'
+          ./scripts/verify-install-windows.ps1 `
+            -OldMsi "$bundle/msi/Spectra_${old}_x64_en-US.msi" -NewMsi "$bundle/msi/Spectra_${next}_x64_en-US.msi" `
+            -OldSetup "$bundle/nsis/Spectra_${old}_x64-setup.exe" -NewSetup "$bundle/nsis/Spectra_${next}_x64-setup.exe" `
+            -OldVersion $old -NewVersion $next
       - name: Windows desktop launch smoke
         if: runner.os == 'Windows'
         shell: pwsh

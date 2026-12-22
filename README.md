@@ -28,6 +28,7 @@ See [`docs/FEATURE_STATUS.md`](docs/FEATURE_STATUS.md) for exactly what works an
 * [Integrations](docs/INTEGRATIONS.md)
 * [Security](docs/SECURITY.md)
 * [Development](docs/DEVELOPMENT.md)
+* [Desktop distribution](docs/DISTRIBUTION.md)
 * [Benchmarks](docs/BENCHMARKS.md)
 * [CI/CD coordination](docs/COORDINATION.md)
 

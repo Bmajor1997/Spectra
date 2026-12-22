@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Spectra · Intelligence in motion</title>
+  <meta name="description" content="A desktop spatial development environment for working with Claude Code and Codex, with Agent Guardian.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <link rel="icon" href="media/emblem.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="top">
+    <a class="brand" href="#main"><img src="media/emblem.svg" alt="" width="28" height="28"> <span>SPECTRA</span></a>
+    <nav aria-label="Sections">
+      <a href="#features">Features</a>
+      <a href="#guardian">Guardian</a>
+      <a href="#plans">Plans</a>
+      <a href="#download">Download</a>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <p class="eyebrow">Desktop · Development build</p>
+      <h1>Intelligence in motion.</h1>
+      <p class="lead">Spectra shows a repository as a living star map and lets you direct, watch, review and debug the work of Claude Code, Codex and yourself from one desktop app, next to the editor and terminal you already use.</p>
+      <p class="actions"><a class="btn btn--primary" href="#download">Download</a> <a class="btn" href="#guardian">How Guardian works</a></p>
+      <figure class="shot">
+        <img src="media/overview.png" alt="Spectra showing a repository as stars joined by amber silk, with the navigator and inspector beside it" width="1440" height="900">
+      </figure>
+    </section>
+
+    <section id="agents" aria-labelledby="agents-title">
+      <h2 id="agents-title">Supported coding agents</h2>
+      <div class="cards">
+        <article class="card"><h3><span class="who who--claude">Claude Code</span></h3><p>Runs through Anthropic's official <code>claude</code> CLI, signed in with your own account. Spectra never reads its credentials.</p></article>
+        <article class="card"><h3><span class="who who--codex">Codex</span></h3><p>Runs through OpenAI's official <code>codex</code> CLI, signed in with your own account. Live Codex runs are less tested than Claude Code's; see the feature status.</p></article>
+      </div>
+      <p class="note">Spectra does not include either agent or an account for it. Agent usage counts against your own plan with each provider.</p>
+    </section>
+
+    <section id="features" aria-labelledby="features-title">
+      <h2 id="features-title">Core features</h2>
+      <ul class="grid">
+        <li><strong>Live Explorer.</strong> Every repository gets its own geometry from its real structure. Agent activity arrives as comets on the files they touch.</li>
+        <li><strong>Agent console and Mission Control.</strong> Several Claude Code and Codex sessions side by side, with stop, continue and resource usage.</li>
+        <li><strong>Source and review.</strong> Conflict-safe editing, diffs, tabs, search, Git staging and commits, and GitHub status.</li>
+        <li><strong>Diagnostics.</strong> Checks, language servers, CI failures and security scanner results linked to the code.</li>
+        <li><strong>Debuggers.</strong> Python, C, C++, Rust, Go and JavaScript over the Debug Adapter Protocol, when the debugger is installed.</li>
+        <li><strong>Timeline and replay.</strong> A persistent record of what happened in a repository, and who did it.</li>
+        <li><strong>Assignments.</strong> Scoped work for each agent, with autonomy levels you choose.</li>
+        <li><strong>Works beside your IDE.</strong> Observe agent sessions started in your own terminal (observation only), and open files in VS Code.</li>
+      </ul>
+    </section>
+
+    <section id="guardian" aria-labelledby="guardian-title">
+      <h2 id="guardian-title">Agent Guardian: what it does, and what it does not</h2>
+      <div class="split">
+        <div>
+          <h3>Enforced for runs Spectra starts</h3>
+          <ul>
+            <li>Native approval windows for consequential actions: saving, commits, remote writes, debuggers, agent settings.</li>
+            <li>Emergency stop, pause, quarantine, and limits on run time and memory.</li>
+            <li>An offline, sandboxed profile on Linux (Bubblewrap).</li>
+            <li>A hash-chained local journal of approvals and decisions.</li>
+          </ul>
+          <h3>Limits, stated plainly</h3>
+          <ul>
+            <li>Signed-in agents run as monitored runs: not sandboxed, with your account's permissions, on every platform. Spectra labels them that way and asks before each one.</li>
+            <li>Agent sessions started outside Spectra can be observed, not controlled.</li>
+            <li>Stopping a run does not undo what it already did.</li>
+            <li>Guardian's decisions come from fixed rules, not from an AI model.</li>
+          </ul>
+        </div>
+        <figure class="shot shot--small"><img src="media/guardian.png" alt="Guardian's security center overview in Spectra" width="1440" height="900"></figure>
+      </div>
+      <p class="note">Every Guardian protection is the same on every plan.</p>
+    </section>
+
+    <section id="platforms" aria-labelledby="platforms-title">
+      <h2 id="platforms-title">Supported platforms</h2>
+      <table>
+        <thead><tr><th scope="col">Platform</th><th scope="col">Status</th></tr></thead>
+        <tbody>
+          <tr><td>Windows 10 and 11 (x64)</td><td>First target. MSI and per-user installers; install, upgrade and uninstall are checked in CI. Not yet code-signed.</td></tr>
+          <tr><td>Linux (Debian, Ubuntu)</td><td>Development builds (.deb); install, upgrade and uninstall checked. The offline Guardian profile is Linux-only.</td></tr>
+          <tr><td>macOS</td><td>Built in CI, not yet tested or notarised.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="plans" aria-labelledby="plans-title">
+      <h2 id="plans-title">Plans</h2>
+      <p>Plans are planned, not on sale. There are no accounts or payments yet, and every install currently lets you choose any of the concurrency limits below. A plan's number counts independent agent instances you can run at once: two Claude Code sessions count as two.</p>
+      <table>
+        <thead><tr><th scope="col">Plan</th><th scope="col">Concurrent agents</th></tr></thead>
+        <tbody>
+          <tr><td>Free</td><td>1</td></tr>
+          <tr><td>Plus</td><td>2</td></tr>
+          <tr><td>Pro</td><td>3</td></tr>
+          <tr><td>Max</td><td>6</td></tr>
+          <tr><td>Teams</td><td>Planned: the supported fleet, within verified capacity and organization policy</td></tr>
+          <tr><td>Enterprise</td><td>Planned: configurable capacity and organization policy</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="download" aria-labelledby="download-title">
+      <h2 id="download-title">Download and setup</h2>
+      <ol class="steps">
+        <li>Download an installer from the project's <a href="https://github.com/Bmajor1997/Spectra/releases">GitHub Releases</a>. Builds are development builds and are <strong>not code-signed</strong>, so Windows SmartScreen warns before opening them.</li>
+        <li>Verify the download against <code>SHA256SUMS</code>, or with <code>gh attestation verify &lt;file&gt; --repo Bmajor1997/Spectra</code>.</li>
+        <li>Install: the MSI installs for every user, the <code>-setup.exe</code> for you only. On Linux: <code>sudo apt install ./Spectra_&lt;version&gt;_amd64.deb</code>.</li>
+        <li>Install and sign in to Claude Code or Codex (you need only one), then open a repository in Spectra. The setup guide walks you through Guardian.</li>
+      </ol>
+      <p class="note">Running Spectra does not need Rust, Node.js or build tools. Windows needs the WebView2 Runtime, which Windows 11 includes.</p>
+    </section>
+  </main>
+
+  <footer class="foot"><p>Spectra is in development. What works, and how it was verified, is listed in the project's feature status.</p></footer>
+</body>
+</html>
