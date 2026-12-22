@@ -15,7 +15,7 @@ import { useSpectra } from '../state/store';
 import { palette } from '../theme';
 import { loadContext, modelPath, releaseForEditor, retainAfterEditor, setupLanguages } from './languageService';
 import DebugPanel, { DebugButton } from './DebugPanel';
-import { bpKey, currentLine, useDebug } from './debugClient';
+import { bpKey, currentLine, NATIVE_SOURCE, useDebug } from './debugClient';
 import { useContextMenu } from './ContextMenu';
 import { codeMenu } from './menus';
 import { useLsp } from './lspClient';
@@ -403,8 +403,8 @@ function SourceEditor({
   }, [path]);
   useEffect(applyReveal, [reveal, applyReveal]);
 
-  // Breakpoints (gutter) and the paused line, for Python files in the desktop app.
-  const debuggable = bridge.kind === 'tauri' && !!repoId && path.endsWith('.py');
+  // Breakpoints (gutter) and the paused line, for Python and native source files in the desktop app.
+  const debuggable = bridge.kind === 'tauri' && !!repoId && (path.endsWith('.py') || NATIVE_SOURCE.test(path));
   const lines = useDebug((s) => (repoId ? s.breakpoints.get(bpKey(repoId, path)) : undefined));
   const here = useDebug((s) => {
     const c = currentLine(s.session);

@@ -60,7 +60,7 @@ this environment.
 | Diagnostics | Python debugger over DAP (debugpy already installed; breakpoints, stepping, call stack, variables, output) | ✅ | U (allowlist, launch, path confinement, routing), D (Linux) |
 | Diagnostics | Security scanner results: SARIF (Semgrep, Trivy, Gitleaks, Checkov, CodeQL…) and `npm audit --json` run as checks become located Security problems; secrets in findings withheld ([SECURITY_SCANNERS.md](SECURITY_SCANNERS.md)) | ✅ | U (SARIF, npm audit, withholding, confinement), D (Linux: real npm audit; SARIF file) |
 | Diagnostics | CI failures linked to source: GitHub check runs for HEAD, annotations and job logs placed on tracked files; resolved only when CI completes without them ([CI_FAILURES.md](CI_FAILURES.md)) | ✅ | U (check runs, annotations, path mapping, real Windows log, merge rules), D (Linux: real Spectra CI for c5c9e08) |
-| Diagnostics | Debuggers for other languages | ⬜ | — |
+| Diagnostics | Debuggers for other languages: C, C++, Rust and other native programs under GDB 14+ or LLDB (`lldb-dap`), when installed | ✅ | U (program discovery, launch configurations), I (live GDB and LLDB sessions on a C program), D (Linux, Rust under GDB) |
 | Operating modes | Ambient / Workspace / Focus / Compact, state preserved across switches | ✅ | U (`operating.test.ts`), D |
 | Operating modes | Compact window + user-controlled always-on-top (native, no new webview permission) | ✅ | U (geometry), D (resize/restore) |
 | Accessibility | Reduced motion, glow/size controls, high contrast, accessible navigator, ARIA | ✅ | axe audit (browser) and desktop review on Linux: [ACCESSIBILITY_AUDIT.md](ACCESSIBILITY_AUDIT.md); screen readers not checked |
@@ -130,7 +130,7 @@ See [isolated coding and Windows verification](EXECUTION.md) for opt-in Claude C
   - Type errors are not shown in the editor, because they would be guesses. Syntax errors are still shown. The repository's own checks remain the source of truth for types.
   - Rename is turned off, because it would change files that are not open and leave them unsaved.
   - Python, Rust, Go and C/C++ can use a language server already on PATH, started with approval (next section). Other languages get syntax highlighting only. Spectra does not install language servers.
-- **Debugger.** Python only, through debugpy's Debug Adapter Protocol adapter (next sections).
+- **Debugger.** Python through debugpy, and native programs (C, C++, Rust…) through GDB or LLDB, all over the Debug Adapter Protocol (next sections). Go (Delve) and JavaScript (js-debug) are not supported: Spectra installs no debuggers.
 - **Verification.** Unit tests cover import discovery and resolution. In Chromium through the dev bridge and in the Linux desktop app under Xvfb:
   - hover on an imported function showed its signature and doc comment from the other file;
   - F12 opened that file at line 40 in a new tab;
@@ -171,6 +171,40 @@ See [isolated coding and Windows verification](EXECUTION.md) for opt-in Claude C
     - Globals expanded;
     - Stop and closing the window left no debugpy or program process;
     - cancelling the approval showed "Cancelled".
+  - Not tested on Windows or macOS.
+
+## Native debuggers (GDB and LLDB, Debug Adapter Protocol)
+
+![Rust program paused under GDB](media/native-debugger.png)
+
+- **What works.** In the desktop app, a C, C++, Rust, Objective-C, Zig, Swift, Fortran, D, Nim or Odin source file has **Debug…** when GDB or LLDB is installed.
+  - Breakpoints are set in the gutter as for Python.
+  - **Debug…** lists the programs built in the repository and the debuggers found. **Start** runs the chosen program under that debugger.
+  - The panel is the same as for Python: stepping, call stack, variables by scope (Arguments, Locals, Registers), output, Stop (also Shift+F5). The header names the debugger.
+- **Requirements.** Spectra installs nothing.
+  - GDB 14 or later (it has the `-i dap` interpreter), or `lldb-dap` (also found as `lldb-dap-14` … `lldb-dap-24`, `lldb-vscode`, or inside Xcode on macOS).
+  - The program must already be built with debug information (`cc -g`, `cargo build`). Spectra does not build it.
+  - Starting asks for Guardian's native approval (operation `debugger`). The dialog names the program and the debugger.
+- **Which programs are offered.** Native executables (ELF, PE or Mach-O, and executable on Unix) are listed from:
+  - the repository root;
+  - the build folders `target/debug`, `target/release`, `build`, `out`, `bin`, `cmake-build-*`, `Debug`, `Release`, `x64/Debug` and `zig-out/bin`, up to two levels deep, at the root and in each top-level folder (a workspace such as `native/target/debug`).
+
+  Libraries, Cargo's `deps` and `incremental` folders and CMake's internals are skipped. Symbolic links are not followed. At most 50 programs are listed.
+- **Limits that keep it controlled.**
+  - The launch configuration is built natively. The program must be a native executable inside the repository. It runs in the repository root with no arguments. No command, argument or environment comes from the web view.
+  - The same request allowlist as for Python applies: no expressions, watches, console input, setting variables, conditions or log messages. Adapter requests such as `runInTerminal` are refused.
+  - GDB is started with `-nx`. Auto-loading of `.gdbinit` files and Python scripts from the repository or its libraries is turned off, so opening a repository cannot run its GDB scripts. `debuginfod` downloads are turned off. One consequence is that Rust's pretty-printers are not loaded: a `String` or `Vec` shows its fields, not its text.
+  - LLDB runs with a temporary empty home folder as its working directory, so no `.lldbinit` is read. The program still gets your real home folder in its environment.
+  - GDB 15 cannot launch a program whose path contains spaces. Spectra refuses such a program under GDB and suggests LLDB.
+  - Break on thrown C++ exceptions is not turned on.
+- **Verification.**
+  - Rust unit tests cover program discovery (build folders, libraries skipped, non-executables skipped, nested workspaces) and the native launch configurations.
+  - Live tests drive GDB 15.1 and lldb-dap 18 over the protocol on a C program compiled by the test (including a repository path with spaces): stop at a breakpoint, check the stack frame and line, continue, exit. They are skipped when the compiler or debugger is missing.
+  - Linux desktop app under Xvfb with a Rust program built by Cargo in a subfolder:
+    - **Debug…** listed both programs found;
+    - Guardian named the program and GDB;
+    - the breakpoint stopped in `rusty::total` on line 10 with `sum` 0, then 700 after Continue, and the first order's `quantity` 2 and `price_cents` 350;
+    - Stop ended the session and left no GDB or program process.
   - Not tested on Windows or macOS.
 
 ## Observatory shell

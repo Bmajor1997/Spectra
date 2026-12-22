@@ -1,14 +1,23 @@
-//! Debugging Python programs through debugpy's Debug Adapter Protocol adapter.
+//! Debugging through Debug Adapter Protocol adapters already on this computer:
 //!
-//! Spectra installs nothing and is not a debugger itself: it starts
-//! `python -m debugpy.adapter` from the Python on PATH, once Guardian's native
-//! dialog approves running the chosen program, and relays a subset of the
-//! protocol between the adapter and the editor:
+//! - **Python**: `python -m debugpy.adapter` from the Python on PATH, for a
+//!   `.py` file of the repository.
+//! - **GDB** (14 or later, `gdb -i dap`) and **LLDB** (`lldb-dap`), for a native
+//!   executable built inside the repository (C, C++, Rust and other compiled
+//!   languages). Breakpoints are set in its source files.
 //!
-//! - The launch configuration is built here: the program is a `.py` file inside
-//!   the repository, the working directory is the repository root, output goes
-//!   to the debug console, and no arguments, environment or interpreter come
-//!   from the web view.
+//! Spectra installs nothing and is not a debugger itself: it starts the
+//! adapter once Guardian's native dialog approves running the chosen program,
+//! and relays a subset of the protocol between the adapter and the editor:
+//!
+//! - The launch configuration is built here: the program is inside the
+//!   repository, the working directory is the repository root, output goes
+//!   to the debug console, and no arguments, environment, interpreter or
+//!   debugger commands come from the web view.
+//! - The native debuggers read no init files or scripts: GDB runs with `-nx`,
+//!   with auto-loaded scripts and debuginfod downloads off; lldb-dap runs from
+//!   an empty home folder, so no `.lldbinit` is read (the program still gets
+//!   the real `HOME`).
 //! - Only stepping and inspection requests reach the adapter. Expressions are
 //!   not evaluated (no `evaluate`, `setVariable`, or breakpoint conditions and
 //!   log messages), so the web view cannot run code through the debugger.
@@ -68,16 +77,47 @@ const EVENTS: &[&str] = &[
     "thread",
     "breakpoint",
 ];
-const EXCEPTION_FILTERS: &[&str] = &["raised", "uncaught", "userUnhandled"];
+/// Which adapter debugs a session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Python,
+    Gdb,
+    Lldb,
+}
+
+impl Kind {
+    fn exception_filters(self) -> &'static [&'static str] {
+        match self {
+            Kind::Python => &["raised", "uncaught", "userUnhandled"],
+            Kind::Gdb => &["throw", "rethrow", "catch"],
+            Kind::Lldb => &["cpp_throw", "cpp_catch"],
+        }
+    }
+    fn name(self) -> &'static str {
+        match self {
+            Kind::Python => "debugpy",
+            Kind::Gdb => "GDB",
+            Kind::Lldb => "LLDB",
+        }
+    }
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DebuggerInfo {
     /// A Python interpreter was found on PATH (looked up only; nothing is executed).
     python: Option<String>,
+    /// GDB on PATH (its version is checked only when a session starts).
+    gdb: Option<String>,
+    /// lldb-dap on PATH or in Xcode's tools.
+    lldb: Option<String>,
 }
 
 struct Session {
+    kind: Kind,
+    /// lldb-dap's empty home and working folder, removed with the session.
+    _scratch: Option<tempfile::TempDir>,
     repo_id: String,
     /// The repository root as registered (sent to the adapter).
     root: PathBuf,
@@ -155,10 +195,170 @@ fn python() -> Option<PathBuf> {
     })
 }
 
+fn executable(name: &str) -> Option<PathBuf> {
+    crate::agents::locate(name)
+        .filter(|p| !cfg!(windows) || p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")))
+}
+
+fn gdb() -> Option<PathBuf> {
+    executable("gdb")
+}
+
+/// lldb-dap (older releases: lldb-vscode), unversioned or versioned as Linux
+/// distributions install it, or Xcode's on macOS.
+fn lldb_dap() -> Option<PathBuf> {
+    let versioned = (14..=24).rev().map(|v| format!("lldb-dap-{v}"));
+    std::iter::once("lldb-dap".to_owned())
+        .chain(versioned)
+        .chain(std::iter::once("lldb-vscode".to_owned()))
+        .find_map(|n| executable(&n))
+        .or_else(|| {
+            cfg!(target_os = "macos")
+                .then(|| {
+                    [
+                        "/Applications/Xcode.app/Contents/Developer/usr/bin/lldb-dap",
+                        "/Library/Developer/CommandLineTools/usr/bin/lldb-dap",
+                    ]
+                    .into_iter()
+                    .map(PathBuf::from)
+                    .find(|p| p.is_file())
+                })
+                .flatten()
+        })
+}
+
 pub fn available() -> DebuggerInfo {
+    let show = |p: Option<PathBuf>| p.map(|p| p.display().to_string());
     DebuggerInfo {
-        python: python().map(|p| p.display().to_string()),
+        python: show(python()),
+        gdb: show(gdb()),
+        lldb: show(lldb_dap()),
     }
+}
+
+/// Whether the file starts like a native executable: ELF, PE (`MZ`) or Mach-O
+/// (thin, or universal on macOS); on Unix it must also be executable.
+fn native_executable(path: &Path) -> bool {
+    use std::io::Read;
+    let mut head = [0u8; 4];
+    let read = std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut head));
+    if read.is_err() {
+        return false;
+    }
+    let magic = head == *b"\x7fELF"
+        || head[..2] == *b"MZ"
+        || matches!(head, [0xcf, 0xfa, 0xed, 0xfe] | [0xce, 0xfa, 0xed, 0xfe])
+        || (cfg!(target_os = "macos") && head == [0xca, 0xfe, 0xba, 0xbe]);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        magic
+            && std::fs::metadata(path)
+                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    }
+    #[cfg(not(unix))]
+    {
+        magic
+            && path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("exe"))
+    }
+}
+
+/// Folders where builds usually put executables, searched two levels deep.
+const BUILD_DIRS: &[&str] = &[
+    "target/debug",
+    "target/release",
+    "build",
+    "out",
+    "bin",
+    "cmake-build-debug",
+    "cmake-build-release",
+    "Debug",
+    "Release",
+    "x64/Debug",
+    "zig-out/bin",
+];
+/// Build-system internals that hold no program to run.
+const SKIP_DIRS: &[&str] = &["deps", "incremental", ".fingerprint", "CMakeFiles", "obj"];
+const LIBRARIES: &[&str] = &["so", "dylib", "dll", "o", "a", "rlib", "d", "lib", "pdb"];
+/// Most programs listed.
+pub const MAX_PROGRAMS: usize = 50;
+
+/// Native executables built inside the repository, repository-relative.
+/// Symbolic links are not followed.
+pub fn programs(root: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut looked = 0;
+    let mut visit = |dir: &Path, depth: u8, out: &mut Vec<String>| {
+        fn walk(root: &Path, dir: &Path, depth: u8, out: &mut Vec<String>, looked: &mut usize) {
+            let Ok(entries) = std::fs::read_dir(dir) else {
+                return;
+            };
+            let mut entries: Vec<_> = entries.flatten().collect();
+            entries.sort_by_key(|e| e.file_name());
+            for e in entries {
+                if out.len() >= MAX_PROGRAMS || *looked >= 2000 {
+                    return;
+                }
+                *looked += 1;
+                let Ok(t) = e.file_type() else { continue };
+                let path = e.path();
+                let name = e.file_name().to_string_lossy().into_owned();
+                if t.is_dir()
+                    && depth > 0
+                    && !SKIP_DIRS.contains(&name.as_str())
+                    && !name.starts_with('.')
+                {
+                    walk(root, &path, depth - 1, out, looked);
+                } else if t.is_file()
+                    && !path
+                        .extension()
+                        .and_then(|x| x.to_str())
+                        .is_some_and(|x| LIBRARIES.contains(&x) || x.starts_with("so"))
+                    && !name.contains(".so.")
+                    && native_executable(&path)
+                {
+                    if let Some(rel) = relative(root, &path.to_string_lossy()) {
+                        if !out.contains(&rel) {
+                            out.push(rel);
+                        }
+                    }
+                }
+            }
+        }
+        walk(root, dir, depth, out, &mut looked);
+    };
+    visit(root, 0, &mut out);
+    // Build folders at the root, then in each top-level project folder
+    // (a workspace such as `src-tauri/target/debug`).
+    let mut bases = vec![root.to_path_buf()];
+    if let Ok(entries) = std::fs::read_dir(root) {
+        let mut subs: Vec<PathBuf> = entries
+            .flatten()
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+            .filter(|e| {
+                let n = e.file_name().to_string_lossy().into_owned();
+                !n.starts_with('.')
+                    && n != "node_modules"
+                    && !BUILD_DIRS
+                        .iter()
+                        .any(|b| b.split('/').next() == Some(n.as_str()))
+            })
+            .map(|e| e.path())
+            .collect();
+        subs.sort();
+        bases.extend(subs);
+    }
+    for base in bases {
+        for d in BUILD_DIRS {
+            let dir = d.split('/').fold(base.clone(), |p, c| p.join(c));
+            if std::fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
+                visit(&dir, 2, &mut out);
+            }
+        }
+    }
+    out
 }
 
 /// A repository-relative path as plain components (no `..`, roots, drives or separators other than `/`).
@@ -242,8 +442,13 @@ fn args(msg: &mut Value) -> Result<&mut Map<String, Value>, String> {
     a.as_object_mut().ok_or_else(|| "Invalid arguments".into())
 }
 
+#[cfg(test)]
+fn prepare(root: &Path, program: &Path, msg: Value) -> Result<Value, String> {
+    prepare_for(Kind::Python, root, program, msg)
+}
+
 /// Check one request from the editor and rewrite it for the adapter.
-fn prepare(root: &Path, program: &Path, mut msg: Value) -> Result<Value, String> {
+fn prepare_for(kind: Kind, root: &Path, program: &Path, mut msg: Value) -> Result<Value, String> {
     if msg.get("type").and_then(Value::as_str) != Some("request") {
         return Err("Only requests can be sent".into());
     }
@@ -258,7 +463,14 @@ fn prepare(root: &Path, program: &Path, mut msg: Value) -> Result<Value, String>
     match command.as_str() {
         "initialize" => {
             let a = args(&mut msg)?;
-            a.insert("adapterID".into(), json!("python"));
+            a.insert(
+                "adapterID".into(),
+                json!(match kind {
+                    Kind::Python => "python",
+                    Kind::Gdb => "gdb",
+                    Kind::Lldb => "lldb-dap",
+                }),
+            );
             a.insert("clientID".into(), json!("spectra"));
             a.insert("pathFormat".into(), json!("path"));
             a.insert("supportsRunInTerminalRequest".into(), json!(false));
@@ -266,7 +478,7 @@ fn prepare(root: &Path, program: &Path, mut msg: Value) -> Result<Value, String>
         }
         "launch" => {
             // Decided here, not by the web view.
-            *args(&mut msg)? = launch(root, program);
+            *args(&mut msg)? = launch_for(kind, root, program);
         }
         "setBreakpoints" => {
             let a = args(&mut msg)?;
@@ -276,11 +488,18 @@ fn prepare(root: &Path, program: &Path, mut msg: Value) -> Result<Value, String>
                 .and_then(Value::as_str)
                 .ok_or("Missing source path")?;
             let path = confine(root, rel)?;
+            // GDB cannot resolve an absolute path with spaces in it; it matches a
+            // relative one against the end of each compiled file's full name,
+            // which also covers builds run from a subfolder.
+            let given = match kind {
+                Kind::Gdb => rel.to_owned(),
+                _ => path.to_string_lossy().into_owned(),
+            };
             a.insert(
                 "source".into(),
-                json!({ "path": path.to_string_lossy(), "name": path.file_name().map(|n| n.to_string_lossy()) }),
+                json!({ "path": given, "name": path.file_name().map(|n| n.to_string_lossy()) }),
             );
-            // Conditions and log messages are Python expressions: they are not sent.
+            // Conditions and log messages are expressions: they are not sent.
             let lines: Vec<u64> = a
                 .get("breakpoints")
                 .and_then(Value::as_array)
@@ -303,7 +522,10 @@ fn prepare(root: &Path, program: &Path, mut msg: Value) -> Result<Value, String>
                 .and_then(Value::as_array)
                 .map(|f| {
                     f.iter()
-                        .filter(|x| x.as_str().is_some_and(|s| EXCEPTION_FILTERS.contains(&s)))
+                        .filter(|x| {
+                            x.as_str()
+                                .is_some_and(|s| kind.exception_filters().contains(&s))
+                        })
                         .cloned()
                         .collect()
                 })
@@ -316,20 +538,54 @@ fn prepare(root: &Path, program: &Path, mut msg: Value) -> Result<Value, String>
     Ok(msg)
 }
 
-fn launch(root: &Path, program: &Path) -> Map<String, Value> {
-    let v = json!({
-        "name": "Spectra",
-        "type": "python",
-        "request": "launch",
-        "program": program.to_string_lossy(),
-        "cwd": root.to_string_lossy(),
-        "args": [],
-        "console": "internalConsole",
-        "redirectOutput": true,
-        "justMyCode": true,
-        "stopOnEntry": false,
-        "subProcess": false,
-    });
+/// The variables that name the user's home folder: lldb-dap runs with an
+/// empty one, the program gets the real one.
+const HOME_VARS: &[&str] = &["HOME", "USERPROFILE"];
+
+fn launch_for(kind: Kind, root: &Path, program: &Path) -> Map<String, Value> {
+    let v = match kind {
+        Kind::Gdb => json!({
+            "name": "Spectra",
+            "type": "gdb",
+            "request": "launch",
+            // GDB 15 cannot launch a program whose absolute path has a space:
+            // it starts in the repository root, so the relative path is given
+            // (with `./`, so PATH is never searched). `start` refuses a
+            // relative path with a space.
+            "program": relative(root, &program.to_string_lossy())
+                .map_or_else(|| program.to_string_lossy().into_owned(), |r| format!("./{r}")),
+            "cwd": root.to_string_lossy(),
+            "args": [],
+            "stopAtBeginningOfMainSubprogram": false,
+        }),
+        Kind::Lldb => json!({
+            "name": "Spectra",
+            "type": "lldb-dap",
+            "request": "launch",
+            "program": program.to_string_lossy(),
+            "cwd": root.to_string_lossy(),
+            "args": [],
+            "env": HOME_VARS
+                .iter()
+                .filter_map(|k| Some(format!("{k}={}", std::env::var(k).ok()?)))
+                .collect::<Vec<_>>(),
+            "stopOnEntry": false,
+            "runInTerminal": false,
+        }),
+        Kind::Python => json!({
+            "name": "Spectra",
+            "type": "python",
+            "request": "launch",
+            "program": program.to_string_lossy(),
+            "cwd": root.to_string_lossy(),
+            "args": [],
+            "console": "internalConsole",
+            "redirectOutput": true,
+            "justMyCode": true,
+            "stopOnEntry": false,
+            "subProcess": false,
+        }),
+    };
     match v {
         Value::Object(m) => m,
         _ => Map::new(),
@@ -395,18 +651,57 @@ fn flags_for(python: &Path, root: &Path) -> Option<&'static str> {
     })
 }
 
+/// GDB with no init files, auto-loaded scripts or symbol downloads, speaking DAP.
+const GDB_ARGS: &[&str] = &[
+    "-nx",
+    "-q",
+    "-iex",
+    "set auto-load gdb-scripts off",
+    "-iex",
+    "set auto-load python-scripts off",
+    "-iex",
+    "set auto-load local-gdbinit off",
+    "-iex",
+    "set debuginfod enabled off",
+    "-i",
+    "dap",
+];
+
+/// GDB's major version, from `gdb --version` ("GNU gdb (…) 15.1").
+fn gdb_major(version: &str) -> Option<u32> {
+    let first = version.lines().next()?;
+    let v = first.rsplit(' ').next()?;
+    v.split('.').next()?.parse().ok()
+}
+
 pub fn start(
     app: &AppHandle,
     sessions: &Sessions,
     repo_id: &str,
     root: &Path,
     program: &str,
+    kind: Kind,
 ) -> Result<u64, String> {
-    let python = python().ok_or("Python was not found on PATH.")?;
-    if !program.ends_with(".py") {
-        return Err("Only Python files can be debugged".into());
-    }
+    let adapter = match kind {
+        Kind::Python => python().ok_or("Python was not found on PATH.")?,
+        Kind::Gdb => gdb().ok_or("GDB was not found on PATH. Spectra does not install it.")?,
+        Kind::Lldb => lldb_dap().ok_or("lldb-dap was not found. Spectra does not install it.")?,
+    };
     let path = confine(root, program)?;
+    match kind {
+        Kind::Python if !program.ends_with(".py") => {
+            return Err("Only Python files can be debugged with debugpy".into())
+        }
+        Kind::Gdb | Kind::Lldb if !native_executable(&path) => {
+            return Err(format!(
+            "{program} is not a native executable. Build it first, then choose the built program."
+        ))
+        }
+        Kind::Gdb if program.contains(char::is_whitespace) => {
+            return Err("GDB cannot start a program whose path contains a space. Use LLDB, or build it to a path without spaces.".into())
+        }
+        _ => {}
+    }
     if sessions
         .map
         .lock()
@@ -419,14 +714,34 @@ pub fn start(
         );
     }
     let name = program.rsplit('/').next().unwrap_or(program);
+    let (summary, action, adapter_line) = match kind {
+        Kind::Python => (
+            format!("Spectra is requesting permission to debug \u{201c}{name}\u{201d} using the local Python environment."),
+            format!("Run {program} under debugpy and stop at your breakpoints"),
+            "python -m debugpy.adapter".to_owned(),
+        ),
+        Kind::Gdb => (
+            format!("Spectra is requesting permission to run the program \u{201c}{name}\u{201d} under GDB."),
+            format!("Run {program} under GDB and stop at your breakpoints"),
+            "gdb -nx -i dap (no init files, auto-loaded scripts or debuginfod)".to_owned(),
+        ),
+        Kind::Lldb => (
+            format!("Spectra is requesting permission to run the program \u{201c}{name}\u{201d} under LLDB."),
+            format!("Run {program} under LLDB and stop at your breakpoints"),
+            "lldb-dap from an empty home folder (no .lldbinit)".to_owned(),
+        ),
+    };
     let ask = crate::authorization::Ask {
         title: "Debugger authorization required".into(),
-        summary: format!("Spectra is requesting permission to debug \u{201c}{name}\u{201d} using the local Python environment."),
+        summary,
         initiator: "You, from the editor".into(),
-        action: format!("Run {program} under debugpy and stop at your breakpoints"),
+        action,
         why: "Debugging runs the program, and running repository code needs your approval.".into(),
         resources: vec![
-            format!("{program} and the code it imports"),
+            match kind {
+                Kind::Python => format!("{program} and the code it imports"),
+                _ => format!("{program}, built from this repository, and the libraries it loads"),
+            },
             "Anything the program itself reads, writes or connects to".into(),
         ],
         risk: crate::authorization::Risk::High,
@@ -438,27 +753,73 @@ pub fn start(
         quote: None,
         session: None,
         technical: vec![
-            ("Interpreter".into(), python.display().to_string()),
-            ("Adapter".into(), "python -m debugpy.adapter".into()),
+            (
+                match kind {
+                    Kind::Python => "Interpreter",
+                    _ => "Debugger",
+                }
+                .into(),
+                adapter.display().to_string(),
+            ),
+            ("Adapter".into(), adapter_line),
             ("Program".into(), path.display().to_string()),
         ],
     };
-    crate::guardian::authorize_ask(app, root, "debugger", program, ask)?;
-    let flag = flags_for(&python, root).ok_or_else(|| {
-        format!(
-            "debugpy is not installed for {}. Spectra does not install it (pip install debugpy).",
-            python.display()
-        )
-    })?;
-    let mut child = crate::proc::command(&python)
-        .args([flag, "-m", "debugpy.adapter"])
-        .current_dir(root)
+    // Session approval covers exactly this program with this debugger.
+    let argument = match kind {
+        Kind::Python => program.to_owned(),
+        _ => format!("{program} under {}", kind.name()),
+    };
+    crate::guardian::authorize_ask(app, root, "debugger", &argument, ask)?;
+    let mut scratch = None;
+    let mut cmd = crate::proc::command(&adapter);
+    match kind {
+        Kind::Python => {
+            let flag = flags_for(&adapter, root).ok_or_else(|| {
+                format!(
+                    "debugpy is not installed for {}. Spectra does not install it (pip install debugpy).",
+                    adapter.display()
+                )
+            })?;
+            cmd.args([flag, "-m", "debugpy.adapter"]).current_dir(root);
+        }
+        Kind::Gdb => {
+            let version = crate::proc::command(&adapter)
+                .args(["-nx", "--version"])
+                .stdin(Stdio::null())
+                .stderr(Stdio::null())
+                .output()
+                .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+                .unwrap_or_default();
+            match gdb_major(&version) {
+                Some(v) if v >= 14 => {}
+                _ => {
+                    return Err(format!(
+                    "GDB 14 or later is needed (it speaks the Debug Adapter Protocol); found {}.",
+                    version.lines().next().unwrap_or("an unknown version")
+                ))
+                }
+            }
+            cmd.args(GDB_ARGS)
+                .env_remove("DEBUGINFOD_URLS")
+                .current_dir(root);
+        }
+        Kind::Lldb => {
+            let home = tempfile::tempdir().map_err(|e| format!("No scratch folder: {e}"))?;
+            for k in HOME_VARS {
+                cmd.env(k, home.path());
+            }
+            cmd.current_dir(home.path());
+            scratch = Some(home);
+        }
+    }
+    let mut child = cmd
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .inspect(crate::proc::guard)
-        .map_err(|e| format!("Could not start debugpy: {e}"))?;
+        .map_err(|e| format!("Could not start {}: {e}", kind.name()))?;
     let stdin = Arc::new(Mutex::new(child.stdin.take().ok_or("No stdin")?));
     let stdout = child.stdout.take().ok_or("No stdout")?;
     let sid = sessions.next.fetch_add(1, Ordering::Relaxed) + 1;
@@ -467,6 +828,8 @@ pub fn start(
     sessions.map.lock().map_err(|_| "Lock unavailable")?.insert(
         sid,
         Session {
+            kind,
+            _scratch: scratch,
             repo_id: repo_id.to_owned(),
             root: root.to_path_buf(),
             program: path,
@@ -525,12 +888,12 @@ pub fn start(
 }
 
 pub fn send(sessions: &Sessions, session: u64, message: Value) -> Result<(), String> {
-    let (root, program, stdin) = {
+    let (kind, root, program, stdin) = {
         let map = sessions.map.lock().map_err(|_| "Lock unavailable")?;
         let s = map.get(&session).ok_or("Debug session is not running")?;
-        (s.root.clone(), s.program.clone(), s.stdin.clone())
+        (s.kind, s.root.clone(), s.program.clone(), s.stdin.clone())
     };
-    let msg = prepare(&root, &program, message)?;
+    let msg = prepare_for(kind, &root, &program, message)?;
     let mut w = stdin.lock().map_err(|_| "Lock unavailable")?;
     write_frame(&mut *w, &msg).map_err(|_| "Debug session stopped".into())
 }
@@ -738,5 +1101,247 @@ mod tests {
             ),
             Route::Editor(_)
         ));
+    }
+
+    // Uses /bin/true as an ELF program and Unix permission bits.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn built_programs_are_found_and_libraries_skipped() {
+        let (_d, root) = repo();
+        let elf = std::fs::read("/bin/true").unwrap();
+        let put = |rel: &str, bytes: &[u8], exec: bool| {
+            let p = rel.split('/').fold(root.clone(), |p, c| p.join(c));
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, bytes).unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let mode = if exec { 0o755 } else { 0o644 };
+                std::fs::set_permissions(&p, std::fs::Permissions::from_mode(mode)).unwrap();
+            }
+        };
+        put("target/debug/app", &elf, true);
+        put("target/debug/examples/demo", &elf, true);
+        put("target/debug/deps/app-0123abcd", &elf, true);
+        put("target/debug/libapp.so", &elf, true);
+        put("build/tool", &elf, true);
+        put("build/CMakeFiles/probe", &elf, true);
+        put("build/run.sh", b"#!/bin/sh\n", true);
+        put("a.out", &elf, true);
+        put("bin/not-executable", &elf, false);
+        put("native/target/debug/inner", &elf, true);
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("/bin/true", root.join("build/linked")).unwrap();
+        let found = programs(&root);
+        if cfg!(unix) {
+            assert_eq!(
+                found,
+                [
+                    "a.out",
+                    "target/debug/app",
+                    "target/debug/examples/demo",
+                    "build/tool",
+                    "native/target/debug/inner"
+                ]
+            );
+        }
+        assert!(gdb_major("GNU gdb (Ubuntu 15.1-1ubuntu1~24.04.1) 15.1\nCopyright") == Some(15));
+        assert!(gdb_major("GNU gdb (GDB) 12.1") == Some(12));
+    }
+
+    #[test]
+    fn native_launches_are_built_natively_too() {
+        let (_d, root) = repo();
+        let program = root.join("src/app.py");
+        for kind in [Kind::Gdb, Kind::Lldb] {
+            let msg = req(
+                "launch",
+                json!({"program":"/bin/sh","args":["-c","id"],"env":["LD_PRELOAD=/tmp/x.so"],"initCommands":["shell id"],"launchCommands":["process launch"],"cwd":"/"}),
+            );
+            let out = prepare_for(kind, &root, &program, msg).unwrap();
+            let a = &out["arguments"];
+            let expected = if kind == Kind::Gdb {
+                json!("./src/app.py")
+            } else {
+                json!(program.to_string_lossy())
+            };
+            assert_eq!(a["program"], expected);
+            assert_eq!(a["cwd"], json!(root.to_string_lossy()));
+            assert_eq!(a["args"], json!([]));
+            assert!(a.get("initCommands").is_none() && a.get("launchCommands").is_none());
+            let env = a
+                .get("env")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            assert!(env.iter().all(|e| e
+                .as_str()
+                .is_some_and(|e| e.starts_with("HOME=") || e.starts_with("USERPROFILE="))));
+            // Python's filters do not reach a native debugger; its own do.
+            let f = prepare_for(
+                kind,
+                &root,
+                &program,
+                req(
+                    "setExceptionBreakpoints",
+                    json!({"filters":["uncaught","cpp_throw","throw"]}),
+                ),
+            )
+            .unwrap();
+            let expected = if kind == Kind::Gdb {
+                json!(["throw"])
+            } else {
+                json!(["cpp_throw"])
+            };
+            assert_eq!(f["arguments"]["filters"], expected);
+            assert!(prepare_for(
+                kind,
+                &root,
+                &program,
+                req("evaluate", json!({"expression":"shell id"}))
+            )
+            .is_err());
+        }
+    }
+
+    /// Drive a real adapter: stop at a breakpoint in a small C program, read the
+    /// stack, then let it finish. Skipped (and says so) without cc or the adapter.
+    fn drive(kind: Kind) {
+        let (Some(cc), Some(adapter)) = (
+            crate::agents::locate("cc"),
+            match kind {
+                Kind::Gdb => gdb(),
+                _ => lldb_dap(),
+            },
+        ) else {
+            eprintln!("skipped: no C compiler or {} here", kind.name());
+            return;
+        };
+        let (_d, root) = repo();
+        std::fs::write(
+            root.join("src/main.c"),
+            "#include <stdio.h>\nint twice(int x) {\n  int y = x * 2;\n  return y;\n}\nint main(void) {\n  printf(\"%d\\n\", twice(21));\n  return 0;\n}\n",
+        )
+        .unwrap();
+        std::fs::create_dir_all(root.join("build")).unwrap();
+        let built = std::process::Command::new(cc)
+            .args(["-g", "-O0", "-o", "build/demo", "src/main.c"])
+            .current_dir(&root)
+            .status()
+            .unwrap();
+        assert!(built.success());
+        assert_eq!(programs(&root), ["build/demo"]);
+        let program = confine(&root, "build/demo").unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let mut cmd = std::process::Command::new(&adapter);
+        match kind {
+            Kind::Gdb => {
+                cmd.args(GDB_ARGS)
+                    .env_remove("DEBUGINFOD_URLS")
+                    .current_dir(&root);
+            }
+            _ => {
+                for k in HOME_VARS {
+                    cmd.env(k, home.path());
+                }
+                cmd.current_dir(home.path());
+            }
+        }
+        let mut child = cmd
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut w = child.stdin.take().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let out = child.stdout.take().unwrap();
+        let reader = std::thread::spawn(move || {
+            let mut input = BufReader::new(out);
+            while let Ok(Some(m)) = read_frame(&mut input) {
+                if tx.send(m).is_err() {
+                    break;
+                }
+            }
+        });
+        let mut seq = 0;
+        let mut send = |w: &mut ChildStdin, command: &str, arguments: Value| {
+            seq += 1;
+            let msg = prepare_for(
+                kind,
+                &root,
+                &program,
+                json!({"seq": seq, "type": "request", "command": command, "arguments": arguments}),
+            )
+            .unwrap();
+            write_frame(w, &msg).unwrap();
+        };
+        let until = |pred: &dyn Fn(&Value) -> bool| -> Value {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+            loop {
+                let left = deadline.saturating_duration_since(std::time::Instant::now());
+                let m = rx.recv_timeout(left).expect("adapter answered in time");
+                if let Route::Editor(m) = route(&root, m) {
+                    if pred(&m) {
+                        return m;
+                    }
+                }
+            }
+        };
+        send(
+            &mut w,
+            "initialize",
+            json!({"clientID":"spectra","linesStartAt1":true,"columnsStartAt1":true}),
+        );
+        until(&|m| m["command"] == "initialize");
+        send(&mut w, "launch", json!({}));
+        until(&|m| {
+            m["event"] == "initialized" || (m["command"] == "launch" && m["success"] == true)
+        });
+        send(
+            &mut w,
+            "setBreakpoints",
+            json!({"source":{"path":"src/main.c"},"breakpoints":[{"line":3}]}),
+        );
+        let bp = until(&|m| m["command"] == "setBreakpoints");
+        assert_eq!(bp["success"], true, "{bp}");
+        send(
+            &mut w,
+            "setExceptionBreakpoints",
+            json!({"filters":["uncaught"]}),
+        );
+        send(&mut w, "configurationDone", json!({}));
+        let stopped = until(&|m| m["event"] == "stopped");
+        let thread = stopped["body"]["threadId"].as_u64().unwrap_or(1);
+        send(&mut w, "stackTrace", json!({"threadId": thread}));
+        let st = until(&|m| m["command"] == "stackTrace");
+        let top = &st["body"]["stackFrames"][0];
+        assert_eq!(top["line"], 3, "{st}");
+        assert_eq!(
+            top["source"]["path"], "src/main.c",
+            "repository-relative: {st}"
+        );
+        assert!(top["name"].as_str().unwrap_or("").contains("twice"), "{st}");
+        send(&mut w, "continue", json!({"threadId": thread}));
+        until(&|m| m["event"] == "exited" || m["event"] == "terminated");
+        send(&mut w, "disconnect", json!({"terminateDebuggee": true}));
+        drop(w);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while matches!(child.try_wait(), Ok(None)) && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = reader.join();
+    }
+
+    #[test]
+    fn gdb_stops_at_a_breakpoint_in_c() {
+        drive(Kind::Gdb);
+    }
+
+    #[test]
+    fn lldb_stops_at_a_breakpoint_in_c() {
+        drive(Kind::Lldb);
     }
 }

@@ -34,10 +34,17 @@ interface Scope {
 
 /** `authorizing`: waiting for Guardian's decision; nothing runs yet. `denied`: not approved. */
 type Status = 'authorizing' | 'starting' | 'running' | 'paused' | 'ended' | 'failed' | 'denied';
+/** Which adapter runs a session (dap::Kind). */
+export type DebugKind = 'python' | 'gdb' | 'lldb';
+export const DEBUGGER_NAME: Record<DebugKind, string> = { python: 'debugpy', gdb: 'GDB', lldb: 'LLDB' };
+/** Source files whose breakpoints a native debugger (GDB, LLDB) can hit. */
+export const NATIVE_SOURCE = /\.(c|cc|cpp|cxx|c\+\+|h|hh|hpp|hxx|m|mm|rs|zig|swift|f90|f|d|nim|odin)$/i;
+
 export interface DebugSession {
   id: number;
   repoId: string;
   program: string;
+  kind: DebugKind;
   status: Status;
   error?: string;
   exitCode?: number;
@@ -51,6 +58,9 @@ export interface DebugSession {
 interface DebugState {
   /** The Python interpreter found on PATH, if any; undefined until loaded. */
   python: string | null | undefined;
+  /** GDB and lldb-dap found, if any (null until loaded or when absent). */
+  gdb: string | null;
+  lldb: string | null;
   /** Breakpoint lines by `${repoId}/${path}`. */
   breakpoints: Map<string, number[]>;
   session: DebugSession | null;
@@ -59,7 +69,7 @@ interface DebugState {
   output: { category: string; text: string }[];
   load(): Promise<void>;
   toggle(repoId: string, path: string, line: number): void;
-  start(repoId: string, program: string): Promise<void>;
+  start(repoId: string, program: string, kind?: DebugKind): Promise<void>;
   control(command: 'continue' | 'next' | 'stepIn' | 'stepOut' | 'pause'): void;
   stop(): Promise<void>;
   dismiss(): void;
@@ -118,14 +128,18 @@ export const useDebug = create<DebugState>((set, get) => {
     }).catch(() => {});
   return {
     python: undefined,
+    gdb: null,
+    lldb: null,
     breakpoints: new Map(),
     session: null,
     variables: new Map(),
     output: [],
     async load() {
       if (bridge.kind !== 'tauri' || get().python !== undefined) return;
-      const info = await invoke<{ python: string | null }>('debug_available').catch(() => ({ python: null }));
-      set({ python: info.python });
+      const info = await invoke<{ python: string | null; gdb?: string | null; lldb?: string | null }>(
+        'debug_available',
+      ).catch(() => ({ python: null, gdb: null, lldb: null }));
+      set({ python: info.python, gdb: info.gdb ?? null, lldb: info.lldb ?? null });
     },
     toggle(repoId, path, line) {
       const k = bpKey(repoId, path);
@@ -138,18 +152,18 @@ export const useDebug = create<DebugState>((set, get) => {
       const s = live();
       if (s && s.repoId === repoId && s.status !== 'starting') void sendBreakpoints(s, path);
     },
-    async start(repoId, program) {
+    async start(repoId, program, kind = 'python') {
       if (live()) return;
       await listen();
       set({
-        session: { id: 0, repoId, program, status: 'authorizing', frames: [], scopes: [] },
+        session: { id: 0, repoId, program, kind, status: 'authorizing', frames: [], scopes: [] },
         variables: new Map(),
         output: [],
       });
       let id = 0;
       try {
         try {
-          id = await invoke<number>('debug_start', { repoId, program });
+          id = await invoke<number>('debug_start', { repoId, program, kind });
         } catch (e) {
           const m = message(e);
           // Guardian's decision, not a failure of the debugger.
@@ -175,8 +189,14 @@ export const useDebug = create<DebugState>((set, get) => {
         for (const [k] of get().breakpoints) {
           if (k.startsWith(`${repoId}/`)) await sendBreakpoints(s, k.slice(repoId.length + 1));
         }
-        await request(id, 'setExceptionBreakpoints', { filters: ['uncaught'] });
-        await request(id, 'configurationDone');
+        // GDB 15 answers these two with "notStopped" while the program it has
+        // already started runs; that is not a failure of the session.
+        const running = (e: unknown) => {
+          if (kind === 'gdb' && message(e) === 'notStopped') return;
+          throw e;
+        };
+        await request(id, 'setExceptionBreakpoints', { filters: kind === 'python' ? ['uncaught'] : [] }).catch(running);
+        await request(id, 'configurationDone').catch(running);
         await launched;
         if (get().session?.status === 'starting') patch({ status: 'running' });
       } catch (e) {

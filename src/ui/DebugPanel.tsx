@@ -1,14 +1,115 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSpectra } from '../state/store';
-import { useDebug, type Variable } from './debugClient';
+import { DEBUGGER_NAME, NATIVE_SOURCE, useDebug, type DebugKind, type Variable } from './debugClient';
 
-/** Start the debugger for a Python file (desktop app only; asks Guardian for approval). */
+/** The last program and debugger chosen per repository, for this run of Spectra. */
+const lastNative = new Map<string, { program: string; kind: DebugKind }>();
+
+/**
+ * Start GDB or LLDB on a program built in the repository, from one of its
+ * source files (C, C++, Rust…). The breakpoints are set in the source; the
+ * program is chosen from the executables Spectra finds in build folders.
+ */
+function NativeDebug({ repoId, busy }: { repoId: string; busy: boolean }) {
+  const gdb = useDebug((s) => s.gdb);
+  const lldb = useDebug((s) => s.lldb);
+  const [open, setOpen] = useState(false);
+  const [programs, setPrograms] = useState<string[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const kinds = (['gdb', 'lldb'] as const).filter((k) => (k === 'gdb' ? gdb : lldb));
+  const last = lastNative.get(repoId);
+  const [program, setProgram] = useState(last?.program ?? '');
+  const [kind, setKind] = useState<DebugKind>(last?.kind ?? kinds[0] ?? 'gdb');
+  if (!kinds.length)
+    return (
+      <span className="muted source__lsp" title="Neither GDB 14+ nor lldb-dap was found. Spectra does not install debuggers.">
+        Debug: no GDB or LLDB
+      </span>
+    );
+  const show = () => {
+    setOpen(!open);
+    if (open) return;
+    setError(null);
+    void (async () => {
+      const core = await import('@tauri-apps/api/core');
+      const list = await core.invoke<string[]>('debug_programs', { repoId });
+      setPrograms(list);
+      if (!list.includes(program)) setProgram(list[0] ?? '');
+    })().catch((e: unknown) => setError(String(e)));
+  };
+  return (
+    <span className="debug-native">
+      <button
+        className="btn btn--ghost source__lsp"
+        disabled={busy}
+        aria-expanded={open}
+        onClick={show}
+        title="Run a program built from this repository under GDB or LLDB, stopping at the breakpoints set in its sources"
+      >
+        Debug…
+      </button>
+      {open && (
+        <span className="debug-native__pop" role="group" aria-label="Debug a built program">
+          {error && <span className="console__error">{error}</span>}
+          {programs?.length === 0 && (
+            <span className="muted">
+              No built program found (looked in the repository root, target/debug, build, out, bin and similar folders).
+              Build it with debug information first.
+            </span>
+          )}
+          {programs && programs.length > 0 && (
+            <>
+              <label>
+                Program{' '}
+                <select className="mono" value={program} onChange={(e) => setProgram(e.target.value)}>
+                  {programs.map((p) => (
+                    <option key={p} value={p}>
+                      {p}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Debugger{' '}
+                <select value={kind} onChange={(e) => setKind(e.target.value as DebugKind)}>
+                  {kinds.map((k) => (
+                    <option key={k} value={k}>
+                      {DEBUGGER_NAME[k]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                className="btn btn--primary"
+                disabled={!program || busy}
+                title="Guardian asks first unless you approved this program for the session; the program runs with your account's privileges."
+                onClick={() => {
+                  lastNative.set(repoId, { program, kind });
+                  setOpen(false);
+                  void useDebug.getState().start(repoId, program, kind);
+                }}
+              >
+                Start
+              </button>
+            </>
+          )}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** Start the debugger: a Python file directly, or a built program from a native source file (desktop app only; asks Guardian first). */
 export function DebugButton({ repoId, path, disabled }: { repoId: string; path: string; disabled?: boolean }) {
   const python = useDebug((s) => s.python);
   const load = useDebug((s) => s.load);
   const session = useDebug((s) => s.session);
   useEffect(() => void load(), [load]);
   if (python === undefined) return null;
+  if (NATIVE_SOURCE.test(path)) {
+    const busy = !!session && ['authorizing', 'starting', 'running', 'paused'].includes(session.status);
+    return <NativeDebug repoId={repoId} busy={busy || !!disabled} />;
+  }
   if (python === null)
     return (
       <span
@@ -101,6 +202,11 @@ export default function DebugPanel() {
       const d = useDebug.getState();
       const s = d.session;
       if (!s || !['running', 'paused'].includes(s.status)) return;
+      if (e.key === 'F5' && e.shiftKey) {
+        e.preventDefault();
+        void d.stop();
+        return;
+      }
       const map: Record<string, Parameters<typeof d.control>[0]> = {
         F5: s.status === 'paused' ? 'continue' : 'pause',
         F10: 'next',
@@ -126,6 +232,7 @@ export default function DebugPanel() {
         <span className="mono debug__program" title={session.program}>
           {session.program}
         </span>
+        <span className="muted">{DEBUGGER_NAME[session.kind]}</span>
         {paused && session.reason && <span className="muted">on {session.reason}</span>}
         {session.status === 'ended' && session.exitCode !== undefined && !Number.isNaN(session.exitCode) && (
           <span className="muted">exit code {session.exitCode}</span>
@@ -174,7 +281,7 @@ export default function DebugPanel() {
             >
               Step out
             </button>
-            <button className="btn btn--ghost" onClick={() => void d.stop()} title="Stop the program and the debugger">
+            <button className="btn btn--ghost" onClick={() => void d.stop()} title="Stop the program and the debugger (Shift+F5)">
               Stop
             </button>
           </>

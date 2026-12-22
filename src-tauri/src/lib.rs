@@ -493,13 +493,25 @@ fn lsp_stop(
     lsp::stop(&sessions, repo_id.key(), session).map_err(CommandError::Source)
 }
 
-/// A Python interpreter on PATH for the debugger (looked up, never executed).
+/// The debug adapters on PATH (looked up, never executed).
 #[tauri::command]
 fn debug_available() -> dap::DebuggerInfo {
     dap::available()
 }
 
-/// Debug a Python file of a repository with debugpy after native approval.
+/// Native executables built inside a repository, for GDB or LLDB to run.
+#[tauri::command]
+async fn debug_programs(
+    state: State<'_, AppState>,
+    repo_id: RepoId,
+) -> Result<Vec<String>, CommandError> {
+    let root = root_of(&state, &repo_id)?;
+    tauri::async_runtime::spawn_blocking(move || dap::programs(&root))
+        .await
+        .map_err(|_| CommandError::Internal)
+}
+
+/// Debug a Python file (debugpy) or a built executable (GDB, LLDB) after native approval.
 /// Adapter output arrives as `dap-message` events; `dap-exit` when it stops.
 #[tauri::command]
 async fn debug_start(
@@ -507,11 +519,19 @@ async fn debug_start(
     state: State<'_, AppState>,
     repo_id: RepoId,
     program: String,
+    kind: Option<dap::Kind>,
 ) -> Result<u64, CommandError> {
     let root = root_of(&state, &repo_id)?;
     tauri::async_runtime::spawn_blocking(move || {
         let sessions = app.state::<dap::Sessions>();
-        dap::start(&app, &sessions, repo_id.key(), &root, &program)
+        dap::start(
+            &app,
+            &sessions,
+            repo_id.key(),
+            &root,
+            &program,
+            kind.unwrap_or(dap::Kind::Python),
+        )
     })
     .await
     .map_err(|_| CommandError::Internal)?
@@ -919,6 +939,7 @@ pub fn run() {
                 center::guardian_audit,
                 center::guardian_policies,
                 debug_available,
+                debug_programs,
                 debug_start,
                 debug_send,
                 debug_stop,

@@ -48,7 +48,7 @@ This work ran in a **remote Linux cloud container**, not on the owner's Windows 
 | F | Diagnostics (checks, problem matchers, agent failures) | Verified | FEATURE_STATUS.md |
 | F | CI failures linked to source (§28): GitHub check runs for HEAD | Verified on Linux against real Spectra CI; GitHub Actions logs only, other CI services by annotation | CI_FAILURES.md |
 | F | Security scanner results (§28): SARIF and npm audit reports as located findings | Verified on Linux (npm audit, SARIF file); Semgrep/Trivy/Gitleaks themselves not run | SECURITY_SCANNERS.md |
-| F | LSP, debugger | Missing | — |
+| F | LSP, debugger | Language servers on PATH; Python (debugpy), GDB and LLDB debuggers | — |
 | G | Replay and timeline | Superseded | See the §29 and §30 rows below |
 | G | Notification center (§31) | Verified (unit, desktop on Linux) | [NOTIFICATIONS.md](NOTIFICATIONS.md). Every §31 category from a real event, except GitHub activity (not available, stated). Unread, filters, grouping, navigation, per-category preferences, critical security in every layout. Kept for this launch only |
 | G | Group conversations (§13, §17, Guardian §6) | Verified (unit, desktop on Linux with stub CLIs) | [GROUP_CONVERSATIONS.md](GROUP_CONVERSATIONS.md). The developer and two to four agents take turns; one approval per developer message; each agent hears everything since its last turn; screened, held, stopped and continued. Not tried with signed-in CLIs, on Windows or macOS |
