@@ -2080,6 +2080,10 @@ mod tests {
             }
         }
         let (_d, root) = repo();
+        // Spectra opens a repository by its real path (the registry canonicalizes it). A
+        // temporary folder is not one on macOS (/var is a link to /private/var), and LLDB
+        // matches breakpoints against the path the compiler recorded, not the file.
+        let root = root.canonicalize().unwrap();
         let write = |rel: &str, text: &str| {
             let p = root.join(rel);
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
