@@ -1,115 +1,146 @@
-import { sourceColumns } from './layout';
-import Editor, { DiffEditor, loader, type OnMount } from '@monaco-editor/react';
-import * as monaco from 'monaco-editor';
-import EditorWorker from 'monaco-editor/editor/editor.worker?worker';
-import CssWorker from 'monaco-editor/language/css/css.worker?worker';
-import HtmlWorker from 'monaco-editor/language/html/html.worker?worker';
-import JsonWorker from 'monaco-editor/language/json/json.worker?worker';
-import TsWorker from 'monaco-editor/language/typescript/ts.worker?worker';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { bridge, type SourceFile } from '../bridge';
-import { useAgents } from '../state/agents';
-import { useDiagnostics } from '../state/diagnostics';
-import { clearDraft, draftKey, getDraft, keepDraft, useDraftsVersion } from '../state/drafts';
-import { useSpectra } from '../state/store';
-import { palette } from '../theme';
-import { loadContext, modelPath, releaseForEditor, retainAfterEditor, setupLanguages } from './languageService';
-import DebugPanel, { DebugButton } from './DebugPanel';
-import { bpKey, currentLine, NATIVE_SOURCE, useDebug } from './debugClient';
-import { useContextMenu } from './ContextMenu';
-import { codeMenu } from './menus';
-import { useLsp } from './lspClient';
+import { sourceColumns } from "./layout";
+import Editor, { DiffEditor, loader, type OnMount } from "@monaco-editor/react";
+import * as monaco from "monaco-editor";
+import EditorWorker from "monaco-editor/editor/editor.worker?worker";
+import CssWorker from "monaco-editor/language/css/css.worker?worker";
+import HtmlWorker from "monaco-editor/language/html/html.worker?worker";
+import JsonWorker from "monaco-editor/language/json/json.worker?worker";
+import TsWorker from "monaco-editor/language/typescript/ts.worker?worker";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { bridge, type SourceFile } from "../bridge";
+import { useAgents } from "../state/agents";
+import { useDiagnostics } from "../state/diagnostics";
+import {
+  clearDraft,
+  draftKey,
+  getDraft,
+  keepDraft,
+  useDraftsVersion,
+} from "../state/drafts";
+import { useSpectra } from "../state/store";
+import { palette } from "../theme";
+import {
+  loadContext,
+  modelPath,
+  releaseForEditor,
+  retainAfterEditor,
+  setupLanguages,
+} from "./languageService";
+import DebugPanel, { DebugButton } from "./DebugPanel";
+import {
+  bpKey,
+  currentLine,
+  GO_SOURCE,
+  JS_SOURCE,
+  NATIVE_SOURCE,
+  useDebug,
+} from "./debugClient";
+import { useContextMenu } from "./ContextMenu";
+import { codeMenu } from "./menus";
+import { useLsp } from "./lspClient";
 
 // Bundle Monaco locally: no CDN loading (CSP: script-src 'self').
-(self as unknown as { MonacoEnvironment: monaco.Environment }).MonacoEnvironment = {
+(
+  self as unknown as { MonacoEnvironment: monaco.Environment }
+).MonacoEnvironment = {
   getWorker: (_id: string, label: string) => {
-    if (label === 'json') return new JsonWorker();
-    if (label === 'css' || label === 'scss' || label === 'less') return new CssWorker();
-    if (label === 'html' || label === 'handlebars' || label === 'razor') return new HtmlWorker();
-    if (label === 'typescript' || label === 'javascript') return new TsWorker();
+    if (label === "json") return new JsonWorker();
+    if (label === "css" || label === "scss" || label === "less")
+      return new CssWorker();
+    if (label === "html" || label === "handlebars" || label === "razor")
+      return new HtmlWorker();
+    if (label === "typescript" || label === "javascript") return new TsWorker();
     return new EditorWorker();
   },
 };
 loader.config({ monaco });
 setupLanguages();
 
-monaco.editor.defineTheme('spectra-obsidian', {
-  base: 'vs-dark',
+monaco.editor.defineTheme("spectra-obsidian", {
+  base: "vs-dark",
   inherit: true,
   rules: [
-    { token: 'comment', foreground: '6b7280', fontStyle: 'italic' },
-    { token: 'keyword', foreground: 'E4B67C' },
-    { token: 'string', foreground: 'c9b79c' },
-    { token: 'number', foreground: 'FFB54A' },
-    { token: 'type', foreground: 'd6c3a5' },
+    { token: "comment", foreground: "6b7280", fontStyle: "italic" },
+    { token: "keyword", foreground: "E4B67C" },
+    { token: "string", foreground: "c9b79c" },
+    { token: "number", foreground: "FFB54A" },
+    { token: "type", foreground: "d6c3a5" },
   ],
   colors: {
-    'editor.background': palette.surface,
-    'editor.lineHighlightBackground': '#16181d',
-    'editorLineNumber.foreground': '#3a3f49',
-    'editorLineNumber.activeForeground': '#BA854B',
-    'editor.selectionBackground': '#64401E88',
-    'editorCursor.foreground': '#E4B67C',
-    'scrollbarSlider.background': '#ffffff14',
+    "editor.background": palette.surface,
+    "editor.lineHighlightBackground": "#16181d",
+    "editorLineNumber.foreground": "#3a3f49",
+    "editorLineNumber.activeForeground": "#BA854B",
+    "editor.selectionBackground": "#64401E88",
+    "editorCursor.foreground": "#E4B67C",
+    "scrollbarSlider.background": "#ffffff14",
   },
 });
 
 const LANG: Record<string, string> = {
-  ts: 'typescript',
-  tsx: 'typescript',
-  mts: 'typescript',
-  cts: 'typescript',
-  js: 'javascript',
-  jsx: 'javascript',
-  mjs: 'javascript',
-  cjs: 'javascript',
-  json: 'json',
-  md: 'markdown',
-  rs: 'rust',
-  py: 'python',
-  go: 'go',
-  java: 'java',
-  kt: 'kotlin',
-  cs: 'csharp',
-  cpp: 'cpp',
-  cc: 'cpp',
-  h: 'cpp',
-  hpp: 'cpp',
-  c: 'c',
-  css: 'css',
-  scss: 'scss',
-  less: 'less',
-  html: 'html',
-  xml: 'xml',
-  svg: 'xml',
-  yml: 'yaml',
-  yaml: 'yaml',
-  toml: 'ini',
-  ini: 'ini',
-  sh: 'shell',
-  bash: 'shell',
-  ps1: 'powershell',
-  sql: 'sql',
-  swift: 'swift',
-  rb: 'ruby',
-  php: 'php',
-  dart: 'dart',
-  lua: 'lua',
-  r: 'r',
-  graphql: 'graphql',
-  dockerfile: 'dockerfile',
-  vue: 'html',
+  ts: "typescript",
+  tsx: "typescript",
+  mts: "typescript",
+  cts: "typescript",
+  js: "javascript",
+  jsx: "javascript",
+  mjs: "javascript",
+  cjs: "javascript",
+  json: "json",
+  md: "markdown",
+  rs: "rust",
+  py: "python",
+  go: "go",
+  java: "java",
+  kt: "kotlin",
+  cs: "csharp",
+  cpp: "cpp",
+  cc: "cpp",
+  h: "cpp",
+  hpp: "cpp",
+  c: "c",
+  css: "css",
+  scss: "scss",
+  less: "less",
+  html: "html",
+  xml: "xml",
+  svg: "xml",
+  yml: "yaml",
+  yaml: "yaml",
+  toml: "ini",
+  ini: "ini",
+  sh: "shell",
+  bash: "shell",
+  ps1: "powershell",
+  sql: "sql",
+  swift: "swift",
+  rb: "ruby",
+  php: "php",
+  dart: "dart",
+  lua: "lua",
+  r: "r",
+  graphql: "graphql",
+  dockerfile: "dockerfile",
+  vue: "html",
 };
 
 /**
  * Start or stop a language server already on PATH for this file's language.
  * Shown only in the desktop app, for languages Spectra knows a server for.
  */
-function LanguageServer({ repoId, language }: { repoId: string; language: string }) {
+function LanguageServer({
+  repoId,
+  language,
+}: {
+  repoId: string;
+  language: string;
+}) {
   const servers = useLsp((s) => s.servers);
   const load = useLsp((s) => s.load);
   const server = servers?.find((s) => s.languages.includes(language));
-  const session = useLsp((s) => (server ? s.sessions.get(`${repoId}/${server.id}`) : undefined));
+  const session = useLsp((s) =>
+    server ? s.sessions.get(`${repoId}/${server.id}`) : undefined,
+  );
   useEffect(() => void load(), [load]);
   if (!server) return null;
   if (!server.found)
@@ -121,23 +152,26 @@ function LanguageServer({ repoId, language }: { repoId: string; language: string
         {server.name}: not found
       </span>
     );
-  const running = session?.status === 'running' || session?.status === 'starting';
+  const running =
+    session?.status === "running" || session?.status === "starting";
   return (
     <button
-      className={`btn btn--ghost source__lsp${session?.status === 'running' ? ' is-live' : ''}`}
-      disabled={session?.status === 'starting'}
+      className={`btn btn--ghost source__lsp${session?.status === "running" ? " is-live" : ""}`}
+      disabled={session?.status === "starting"}
       title={
-        session?.status === 'failed'
+        session?.status === "failed"
           ? `${server.name} could not start: ${session.error}`
           : running
             ? `Stop ${server.name} for this repository`
             : `Start ${server.name} from PATH for hover, definitions, references and its diagnostics (asks for approval). ${server.note}`
       }
       onClick={() =>
-        void (running ? useLsp.getState().stop(repoId, server.id) : useLsp.getState().start(repoId, server.id))
+        void (running
+          ? useLsp.getState().stop(repoId, server.id)
+          : useLsp.getState().start(repoId, server.id))
       }
     >
-      {session?.status === 'starting'
+      {session?.status === "starting"
         ? `Starting ${server.name}…`
         : running
           ? `${server.name} on`
@@ -147,10 +181,10 @@ function LanguageServer({ repoId, language }: { repoId: string; language: string
 }
 
 function languageFor(path: string): string {
-  const base = path.split('/').pop()!.toLowerCase();
-  if (base === 'dockerfile') return 'dockerfile';
-  const ext = base.includes('.') ? base.split('.').pop()! : '';
-  return LANG[ext] ?? 'plaintext';
+  const base = path.split("/").pop()!.toLowerCase();
+  if (base === "dockerfile") return "dockerfile";
+  const ext = base.includes(".") ? base.split(".").pop()! : "";
+  return LANG[ext] ?? "plaintext";
 }
 
 /**
@@ -158,7 +192,11 @@ function languageFor(path: string): string {
  * mount, again shortly after edits (new imports) and every 30 s (files changed
  * on disk); when the editor closes, keep its last text for files importing it.
  */
-function watchContext(editor: monaco.editor.IStandaloneCodeEditor, repoId: string, path: string) {
+function watchContext(
+  editor: monaco.editor.IStandaloneCodeEditor,
+  repoId: string,
+  path: string,
+) {
   let text = editor.getValue();
   let edit = 0;
   const load = () => void loadContext(repoId, path, text);
@@ -180,12 +218,12 @@ function watchContext(editor: monaco.editor.IStandaloneCodeEditor, repoId: strin
 const EDITOR_OPTIONS = {
   minimap: { enabled: false },
   // Show problems in Review mode too (Monaco hides them in read-only editors by default).
-  renderValidationDecorations: 'on' as const,
+  renderValidationDecorations: "on" as const,
   fontSize: 13,
   lineHeight: 20,
   fontFamily: "'JetBrains Mono', 'Cascadia Code', Consolas, monospace",
   scrollBeyondLastLine: false,
-  renderLineHighlight: 'line' as const,
+  renderLineHighlight: "line" as const,
   smoothScrolling: true,
   folding: true,
   automaticLayout: true,
@@ -195,7 +233,7 @@ const EDITOR_OPTIONS = {
 /** How often an open file is checked for changes made outside Spectra. */
 const POLL_MS = 2000;
 
-type Mode = 'review' | 'edit' | 'diff';
+type Mode = "review" | "edit" | "diff";
 
 /**
  * One source panel. Review is read-only. Editing is explicit (Edit), saves
@@ -227,14 +265,16 @@ function SourceEditor({
   }
   const humanEdited = useAgents((s) => s.humanEdited);
   // Unsaved edits survive remounts (moved beside, reopened, other layouts).
-  const key = draftKey(repoId ?? '', path);
+  const key = draftKey(repoId ?? "", path);
   const [restored] = useState(() => getDraft(key));
   const [base, setBase] = useState(restored?.base ?? initial); // what is on disk, as last loaded/saved
   const [draft, setDraft] = useState(restored?.text ?? initial.text);
-  const [mode, setMode] = useState<Mode>(restored ? 'edit' : 'review');
+  const [mode, setMode] = useState<Mode>(restored ? "edit" : "review");
   const [disk, setDisk] = useState<SourceFile | null>(null); // a newer version found on disk while editing
   const [compareDisk, setCompareDisk] = useState(false);
-  const [note, setNote] = useState<string | null>(restored ? 'Restored your unsaved changes.' : null);
+  const [note, setNote] = useState<string | null>(
+    restored ? "Restored your unsaved changes." : null,
+  );
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const dirty = draft !== base.text;
@@ -246,7 +286,7 @@ function SourceEditor({
   const state = useRef({ dirty, base, saving });
   state.current = { dirty, base, saving };
 
-  const [objective, setObjective] = useState('');
+  const [objective, setObjective] = useState("");
   const [executing, setExecuting] = useState(false);
   const [planning, setPlanning] = useState(false);
   const agent = useAgents((s) => s.agent);
@@ -256,22 +296,42 @@ function SourceEditor({
     setExecuting(true);
     setError(null);
     try {
-      const { invoke } = await import('@tauri-apps/api/core');
-      const candidate = await invoke<string>('execute_task', {
+      const { invoke } = await import("@tauri-apps/api/core");
+      const candidate = await invoke<string>("execute_task", {
         repoId,
-        task: { path, version: base.version, goal: objective, agent: agent === 'codex' ? 'codex' : 'claude', slot },
+        task: {
+          path,
+          version: base.version,
+          goal: objective,
+          agent: agent === "codex" ? "codex" : "claude",
+          slot,
+        },
       });
       const current = state.current;
-      if (current.dirty || current.saving || current.base.version !== base.version)
-        throw Error('Local edits preserved. Run again against the latest saved file.');
+      if (
+        current.dirty ||
+        current.saving ||
+        current.base.version !== base.version
+      )
+        throw Error(
+          "Local edits preserved. Run again against the latest saved file.",
+        );
       setDraft(candidate);
       setCompareDisk(false);
-      setMode('diff');
+      setMode("diff");
       setPlanning(false);
-      setObjective('');
-      setNote('Untrusted agent draft. Test process exited successfully. Review code and tests before saving.');
+      setObjective("");
+      setNote(
+        "Untrusted agent draft. Test process exited successfully. Review code and tests before saving.",
+      );
     } catch (e) {
-      setError(e instanceof Error ? e.message : typeof e === 'string' ? e : JSON.stringify(e));
+      setError(
+        e instanceof Error
+          ? e.message
+          : typeof e === "string"
+            ? e
+            : JSON.stringify(e),
+      );
     } finally {
       setExecuting(false);
     }
@@ -280,15 +340,27 @@ function SourceEditor({
   async function compareCheckpoint() {
     if (!repoId || dirty || saving) return;
     try {
-      const { invoke } = await import('@tauri-apps/api/core');
-      const prior = await invoke<string>('checkpoint', { repoId, path, version: base.version });
+      const { invoke } = await import("@tauri-apps/api/core");
+      const prior = await invoke<string>("checkpoint", {
+        repoId,
+        path,
+        version: base.version,
+      });
       const current = state.current;
-      if (current.saving || current.dirty || current.base.version !== base.version)
-        throw Error('Editor changed. Review your draft before loading a checkpoint.');
+      if (
+        current.saving ||
+        current.dirty ||
+        current.base.version !== base.version
+      )
+        throw Error(
+          "Editor changed. Review your draft before loading a checkpoint.",
+        );
       setDraft(prior);
       setCompareDisk(false);
-      setMode('diff');
-      setNote('Previous local save loaded as an unsaved comparison. Inspect before saving.');
+      setMode("diff");
+      setNote(
+        "Previous local save loaded as an unsaved comparison. Inspect before saving.",
+      );
     } catch (reason) {
       setError(String(reason));
     }
@@ -309,7 +381,7 @@ function SourceEditor({
       else {
         setBase(fresh);
         setDraft(fresh.text);
-        setNote('Updated from disk.');
+        setNote("Updated from disk.");
       }
     };
     const id = window.setInterval(() => void tick(), POLL_MS);
@@ -326,17 +398,22 @@ function SourceEditor({
       setError(null);
       try {
         const submitted = draft;
-        const saved = await bridge.writeSource(repoId, path, submitted, expected);
+        const saved = await bridge.writeSource(
+          repoId,
+          path,
+          submitted,
+          expected,
+        );
         setBase(saved);
         // Keystrokes typed while the save was in flight stay as unsaved edits.
         setDraft((cur) => (cur === submitted ? saved.text : cur));
         setDisk(null);
         setCompareDisk(false);
-        setNote('Saved.');
+        setNote("Saved.");
         humanEdited(path);
       } catch (e) {
         const msg = String((e as Error).message ?? e);
-        if (msg.includes('changed on disk')) {
+        if (msg.includes("changed on disk")) {
           const fresh = await bridge.readSource(repoId, path).catch(() => null);
           if (fresh) setDisk(fresh);
         } else setError(msg);
@@ -349,18 +426,27 @@ function SourceEditor({
 
   // Destructive choices are confirmed inline: native dialogs are not shown
   // consistently by every platform's webview.
-  const [ask, setAsk] = useState<{ message: string; label: string; run: () => void } | null>(null);
+  const [ask, setAsk] = useState<{
+    message: string;
+    label: string;
+    run: () => void;
+  } | null>(null);
   const confirmThen = (message: string, label: string, run: () => void) =>
     dirty ? setAsk({ message, label, run }) : run();
 
   const discardNow = () => {
     setDraft(base.text);
-    setMode('review');
+    setMode("review");
     setDisk(null);
     setCompareDisk(false);
   };
 
-  const discard = () => confirmThen(`Discard your unsaved changes to ${path}?`, 'Discard changes', discardNow);
+  const discard = () =>
+    confirmThen(
+      `Discard your unsaved changes to ${path}?`,
+      "Discard changes",
+      discardNow,
+    );
 
   const reloadNow = () => {
     if (!disk) return;
@@ -370,7 +456,11 @@ function SourceEditor({
     setCompareDisk(false);
   };
   const reloadFromDisk = () =>
-    confirmThen('Replace your unsaved changes with the version on disk?', 'Reload from disk', reloadNow);
+    confirmThen(
+      "Replace your unsaved changes with the version on disk?",
+      "Reload from disk",
+      reloadNow,
+    );
 
   // The editor registers Ctrl+S once, at mount: route it through a ref so it
   // always saves the current draft, never the text from the first render.
@@ -379,7 +469,9 @@ function SourceEditor({
   // Show a location chosen in the problems list (path, line and column).
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const revealed = useRef(0);
-  const highlight = useRef<monaco.editor.IEditorDecorationsCollection | null>(null);
+  const highlight = useRef<monaco.editor.IEditorDecorationsCollection | null>(
+    null,
+  );
   const reveal = useDiagnostics((s) => s.reveal);
   const applyReveal = useCallback(() => {
     const ed = editorRef.current;
@@ -395,23 +487,33 @@ function SourceEditor({
         range: new monaco.Range(r.line, 1, r.line, 1),
         options: {
           isWholeLine: true,
-          className: 'source-reveal-line',
-          linesDecorationsClassName: 'source-reveal-glyph',
+          className: "source-reveal-line",
+          linesDecorationsClassName: "source-reveal-glyph",
         },
       },
     ]);
   }, [path]);
   useEffect(applyReveal, [reveal, applyReveal]);
 
-  // Breakpoints (gutter) and the paused line, for Python and native source files in the desktop app.
-  const debuggable = bridge.kind === 'tauri' && !!repoId && (path.endsWith('.py') || NATIVE_SOURCE.test(path));
-  const lines = useDebug((s) => (repoId ? s.breakpoints.get(bpKey(repoId, path)) : undefined));
+  // Breakpoints (gutter) and the paused line, for debuggable source files in the desktop app.
+  const debuggable =
+    bridge.kind === "tauri" &&
+    !!repoId &&
+    (path.endsWith(".py") ||
+      NATIVE_SOURCE.test(path) ||
+      GO_SOURCE.test(path) ||
+      JS_SOURCE.test(path));
+  const lines = useDebug((s) =>
+    repoId ? s.breakpoints.get(bpKey(repoId, path)) : undefined,
+  );
   const here = useDebug((s) => {
     const c = currentLine(s.session);
     return c && c.repoId === repoId && c.path === path ? c.line : null;
   });
   const [mounted, setMounted] = useState(0);
-  const debugMarks = useRef<monaco.editor.IEditorDecorationsCollection | null>(null);
+  const debugMarks = useRef<monaco.editor.IEditorDecorationsCollection | null>(
+    null,
+  );
   useEffect(() => {
     const ed = editorRef.current;
     if (!ed || !debuggable) return;
@@ -420,8 +522,8 @@ function SourceEditor({
       ...(lines ?? []).map((line) => ({
         range: new monaco.Range(line, 1, line, 1),
         options: {
-          glyphMarginClassName: 'debug-breakpoint',
-          glyphMarginHoverMessage: { value: 'Breakpoint (click to remove)' },
+          glyphMarginClassName: "debug-breakpoint",
+          glyphMarginHoverMessage: { value: "Breakpoint (click to remove)" },
           stickiness: 1,
         },
       })),
@@ -431,8 +533,8 @@ function SourceEditor({
               range: new monaco.Range(here, 1, here, 1),
               options: {
                 isWholeLine: true,
-                className: 'debug-current-line',
-                glyphMarginClassName: 'debug-current-glyph',
+                className: "debug-current-line",
+                glyphMarginClassName: "debug-current-glyph",
               },
             },
           ]
@@ -446,7 +548,11 @@ function SourceEditor({
     setMounted((n) => n + 1);
     if (debuggable)
       editor.onMouseDown((e) => {
-        if (e.target.type !== m.editor.MouseTargetType.GUTTER_GLYPH_MARGIN || !e.target.position) return;
+        if (
+          e.target.type !== m.editor.MouseTargetType.GUTTER_GLYPH_MARGIN ||
+          !e.target.position
+        )
+          return;
         useDebug.getState().toggle(repoId!, path, e.target.position.lineNumber);
       });
     editor.onDidDispose(() => {
@@ -457,9 +563,9 @@ function SourceEditor({
     // In the editor's own context menu (right-click or Shift+F10): Spectra's agent actions for the
     // selection, or for the cursor's line when nothing is selected.
     editor.addAction({
-      id: 'spectra.askAgent',
-      label: 'Ask an agent about this…',
-      contextMenuGroupId: 'navigation',
+      id: "spectra.askAgent",
+      label: "Ask an agent about this…",
+      contextMenuGroupId: "navigation",
       contextMenuOrder: 0,
       run: (ed) => {
         const model = ed.getModel();
@@ -469,7 +575,10 @@ function SourceEditor({
           ? model
               .getFullModelRange()
               .setStartPosition(sel.startLineNumber, 1)
-              .setEndPosition(sel.startLineNumber, model.getLineMaxColumn(sel.startLineNumber))
+              .setEndPosition(
+                sel.startLineNumber,
+                model.getLineMaxColumn(sel.startLineNumber),
+              )
           : sel;
         const text = model.getValueInRange(range);
         const at = ed.getScrolledVisiblePosition(range.getStartPosition());
@@ -478,7 +587,12 @@ function SourceEditor({
         const y = (box?.top ?? 0) + (at?.top ?? 0) + (at?.height ?? 18);
         useContextMenu
           .getState()
-          .open(x, y, `Lines in ${path}`, codeMenu(path, range.startLineNumber, range.endLineNumber, text));
+          .open(
+            x,
+            y,
+            `Lines in ${path}`,
+            codeMenu(path, range.startLineNumber, range.endLineNumber, text),
+          );
       },
     });
     editor.addCommand(m.KeyMod.CtrlCmd | m.KeyCode.KeyS, () => {
@@ -495,58 +609,91 @@ function SourceEditor({
 
   const canEdit = base.editable && bridge.canWrite;
   const editReason = !bridge.canWrite
-    ? 'Saving needs the Spectra desktop app'
+    ? "Saving needs the Spectra desktop app"
     : !base.editable
-      ? 'This file cannot be edited here (binary, over 2 MB, not UTF-8, a symbolic link or inside .git)'
-      : 'Edit this file';
+      ? "This file cannot be edited here (binary, over 2 MB, not UTF-8, a symbolic link or inside .git)"
+      : "Edit this file";
 
   return (
     <section
-      className={`source${zoom ? ' is-expanded' : ''}${dirty ? ' is-dirty' : ''}`}
+      className={`source${zoom ? " is-expanded" : ""}${dirty ? " is-dirty" : ""}`}
       aria-label={`Source of ${path}`}
     >
       <header className="source__head">
-        <span className={`mode-pill${mode !== 'review' ? ' mode-pill--edit' : ''}`}>
-          {mode === 'review' ? 'Review' : mode === 'edit' ? 'Editing' : 'Changes'}
+        <span
+          className={`mode-pill${mode !== "review" ? " mode-pill--edit" : ""}`}
+        >
+          {mode === "review"
+            ? "Review"
+            : mode === "edit"
+              ? "Editing"
+              : "Changes"}
         </span>
-        <button className="mono source__path" onClick={locate} title={root + ' · Locate ' + path}>
+        <button
+          className="mono source__path"
+          onClick={locate}
+          title={root + " · Locate " + path}
+        >
           {path}
-          {dirty ? ' •' : ''}
+          {dirty ? " •" : ""}
         </button>
-        <button className="icon-btn" aria-label={zoom ? 'Restore grid' : 'Expand file'} onClick={() => setZoom(!zoom)}>
-          {zoom ? '−' : '⤢'}
+        <button
+          className="icon-btn"
+          aria-label={zoom ? "Restore grid" : "Expand file"}
+          onClick={() => setZoom(!zoom)}
+        >
+          {zoom ? "−" : "⤢"}
         </button>
-        {base.truncated && <span className="badge badge--modified">truncated at 2 MB</span>}
-        {bridge.kind === 'tauri' && repoId && <LanguageServer repoId={repoId} language={languageFor(path)} />}
-        {debuggable && <DebugButton repoId={repoId!} path={path} disabled={dirty || saving} />}
-        {mode === 'review' ? (
-          <button className="btn btn--ghost" onClick={() => setMode('edit')} disabled={!canEdit} title={editReason}>
+        {base.truncated && (
+          <span className="badge badge--modified">truncated at 2 MB</span>
+        )}
+        {bridge.kind === "tauri" && repoId && (
+          <LanguageServer repoId={repoId} language={languageFor(path)} />
+        )}
+        {debuggable && (
+          <DebugButton
+            repoId={repoId!}
+            path={path}
+            disabled={dirty || saving}
+          />
+        )}
+        {mode === "review" ? (
+          <button
+            className="btn btn--ghost"
+            onClick={() => setMode("edit")}
+            disabled={!canEdit}
+            title={editReason}
+          >
             Edit
           </button>
         ) : (
           <>
             <button
               className="btn btn--ghost"
-              onClick={() => setMode(mode === 'diff' ? 'edit' : 'diff')}
-              disabled={!dirty && mode !== 'diff'}
+              onClick={() => setMode(mode === "diff" ? "edit" : "diff")}
+              disabled={!dirty && mode !== "diff"}
             >
-              {mode === 'diff' ? 'Back to editing' : 'Review changes'}
+              {mode === "diff" ? "Back to editing" : "Review changes"}
             </button>
             <button className="btn btn--ghost" onClick={discard}>
               Discard
             </button>
-            <button className="btn btn--primary" onClick={() => void save(base.version)} disabled={!dirty || saving}>
-              {saving ? 'Saving…' : 'Save'}
+            <button
+              className="btn btn--primary"
+              onClick={() => void save(base.version)}
+              disabled={!dirty || saving}
+            >
+              {saving ? "Saving…" : "Save"}
             </button>
           </>
         )}
-        {bridge.canWrite && canEdit && path.endsWith('.py') && (
+        {bridge.canWrite && canEdit && path.endsWith(".py") && (
           <button
             className="btn"
             disabled={dirty || saving || !!disk || executing}
             onClick={() => setPlanning(!planning)}
           >
-            {executing ? 'Running…' : 'Controlled task'}
+            {executing ? "Running…" : "Controlled task"}
           </button>
         )}
         {bridge.canWrite && canEdit && !dirty && !saving && (
@@ -571,7 +718,13 @@ function SourceEditor({
         )}
         <button
           className="icon-btn"
-          onClick={() => confirmThen(`Close ${path} and discard unsaved changes?`, 'Close and discard', closeNow)}
+          onClick={() =>
+            confirmThen(
+              `Close ${path} and discard unsaved changes?`,
+              "Close and discard",
+              closeNow,
+            )
+          }
           aria-label={`Close ${path}`}
         >
           ×
@@ -580,8 +733,11 @@ function SourceEditor({
       {disk && (
         <div className="source__banner" role="alert">
           <span>This file changed on disk while you were editing.</span>
-          <button className="btn btn--ghost" onClick={() => setCompareDisk((c) => !c)}>
-            {compareDisk ? 'Hide comparison' : 'Compare'}
+          <button
+            className="btn btn--ghost"
+            onClick={() => setCompareDisk((c) => !c)}
+          >
+            {compareDisk ? "Hide comparison" : "Compare"}
           </button>
           <button className="btn btn--ghost" onClick={reloadFromDisk}>
             Reload from disk
@@ -590,8 +746,8 @@ function SourceEditor({
             className="btn btn--ghost"
             onClick={() =>
               setAsk({
-                message: 'Overwrite the version on disk with your edits?',
-                label: 'Overwrite',
+                message: "Overwrite the version on disk with your edits?",
+                label: "Overwrite",
                 run: () => void save(disk.version),
               })
             }
@@ -601,7 +757,11 @@ function SourceEditor({
         </div>
       )}
       {ask && (
-        <div className="source__banner source__banner--confirm" role="alertdialog" aria-label={ask.message}>
+        <div
+          className="source__banner source__banner--confirm"
+          role="alertdialog"
+          aria-label={ask.message}
+        >
           <span>{ask.message}</span>
           <button
             className="btn btn--primary"
@@ -612,7 +772,11 @@ function SourceEditor({
           >
             {ask.label}
           </button>
-          <button className="btn btn--ghost" onClick={() => setAsk(null)} autoFocus>
+          <button
+            className="btn btn--ghost"
+            onClick={() => setAsk(null)}
+            autoFocus
+          >
             Cancel
           </button>
         </div>
@@ -620,7 +784,8 @@ function SourceEditor({
       {planning && (
         <div className="source__banner">
           <label>
-            Supervised · {agent} #{slot} · paid API · single-file Python with unittest
+            Supervised · {agent} #{slot} · paid API · single-file Python with
+            unittest
             <input
               aria-label="Coding objective"
               maxLength={320}
@@ -631,14 +796,20 @@ function SourceEditor({
           </label>
           <button
             className="btn"
-            disabled={!objective.trim() || dirty || saving || !!disk || executing}
+            disabled={
+              !objective.trim() || dirty || saving || !!disk || executing
+            }
             onClick={() => void execute()}
           >
-            {executing ? 'Stop in Guardian' : 'Review scope'}
+            {executing ? "Stop in Guardian" : "Review scope"}
           </button>
         </div>
       )}
-      {(note || error) && <div className={`source__note${error ? ' source__note--error' : ''}`}>{error ?? note}</div>}
+      {(note || error) && (
+        <div className={`source__note${error ? " source__note--error" : ""}`}>
+          {error ?? note}
+        </div>
+      )}
       <div className="source__body">
         {base.binary ? (
           <div className="source__msg">Binary file — not displayed.</div>
@@ -648,15 +819,23 @@ function SourceEditor({
             modified={draft}
             language={languageFor(path)}
             theme="spectra-obsidian"
-            options={{ ...EDITOR_OPTIONS, readOnly: true, renderSideBySide: false }}
+            options={{
+              ...EDITOR_OPTIONS,
+              readOnly: true,
+              renderSideBySide: false,
+            }}
           />
-        ) : mode === 'diff' ? (
+        ) : mode === "diff" ? (
           <DiffEditor
             original={base.text}
             modified={draft}
             language={languageFor(path)}
             theme="spectra-obsidian"
-            options={{ ...EDITOR_OPTIONS, readOnly: true, renderSideBySide: false }}
+            options={{
+              ...EDITOR_OPTIONS,
+              readOnly: true,
+              renderSideBySide: false,
+            }}
           />
         ) : (
           <Editor
@@ -666,12 +845,12 @@ function SourceEditor({
             language={languageFor(path)}
             theme="spectra-obsidian"
             onMount={onMount}
-            onChange={(v) => mode === 'edit' && setDraft(v ?? '')}
+            onChange={(v) => mode === "edit" && setDraft(v ?? "")}
             options={{
               ...EDITOR_OPTIONS,
               glyphMargin: debuggable,
-              readOnly: mode !== 'edit',
-              domReadOnly: mode !== 'edit',
+              readOnly: mode !== "edit",
+              domReadOnly: mode !== "edit",
             }}
           />
         )}
@@ -692,9 +871,12 @@ function Tabs({ active }: { active: string }) {
   const model = useSpectra((s) => s.model);
   const closeTab = useSpectra((s) => s.closeTab);
   const beside = useSpectra((s) => s.beside);
-  const shown = tabs.filter((t) => model?.byPath.has(t) && !beside.some((b) => b.path === t));
+  const shown = tabs.filter(
+    (t) => model?.byPath.has(t) && !beside.some((b) => b.path === t),
+  );
   // One tab is only worth showing when it is not the file in view (a way back to it).
-  if (shown.length === 0 || (shown.length === 1 && shown[0] === active)) return null;
+  if (shown.length === 0 || (shown.length === 1 && shown[0] === active))
+    return null;
   const open = (path: string) => {
     const s = useSpectra.getState();
     const i = s.model?.byPath.get(path);
@@ -705,22 +887,35 @@ function Tabs({ active }: { active: string }) {
   return (
     <div className="source-tabs" role="tablist" aria-label="Open files">
       {shown.map((t) => {
-        const unsaved = !!getDraft(draftKey(repoId ?? '', t));
-        const name = t.split('/').pop();
+        const unsaved = !!getDraft(draftKey(repoId ?? "", t));
+        const name = t.split("/").pop();
         return (
-          <div key={t} className={`source-tab${t === active ? ' is-active' : ''}`} role="presentation">
-            <button role="tab" aria-selected={t === active} title={t} onClick={() => open(t)}>
+          <div
+            key={t}
+            className={`source-tab${t === active ? " is-active" : ""}`}
+            role="presentation"
+          >
+            <button
+              role="tab"
+              aria-selected={t === active}
+              title={t}
+              onClick={() => open(t)}
+            >
               {name}
-              {unsaved ? ' •' : ''}
+              {unsaved ? " •" : ""}
             </button>
             <button
               className="source-tab__x"
               aria-label={`Remove ${name} from tabs`}
               disabled={unsaved}
-              title={unsaved ? 'Unsaved changes: save or discard them first' : 'Remove from tabs'}
+              title={
+                unsaved
+                  ? "Unsaved changes: save or discard them first"
+                  : "Remove from tabs"
+              }
               onClick={() => {
                 // The active editor's edits may be newer than this render.
-                if (!getDraft(draftKey(repoId ?? '', t))) closeTab(t);
+                if (!getDraft(draftKey(repoId ?? "", t))) closeTab(t);
               }}
             >
               ×
@@ -745,7 +940,9 @@ export default function SourcePanel() {
   const grid = (
     <div
       className="source-grid"
-      style={{ gridTemplateColumns: `repeat(${sourceColumns(count)}, minmax(${count === 1 ? 0 : 420}px, 1fr))` }}
+      style={{
+        gridTemplateColumns: `repeat(${sourceColumns(count)}, minmax(${count === 1 ? 0 : 420}px, 1fr))`,
+      }}
     >
       {beside.map((b) => (
         <SourceEditor
@@ -759,14 +956,20 @@ export default function SourcePanel() {
         <div className="source-slot">
           <Tabs active={source.path} />
           {source.loading && <div className="source__msg">Loading…</div>}
-          {source.error && <div className="source__msg source__msg--error">{source.error}</div>}
+          {source.error && (
+            <div className="source__msg source__msg--error">{source.error}</div>
+          )}
           {source.file && (
             <SourceEditor
               key={`${source.repoId}:${source.path}:${source.requestId}`}
               path={source.path}
               initial={source.file}
               onClose={() => setSource(null)}
-              onKeep={beside.some((b) => b.path === source.path) ? undefined : keepBeside}
+              onKeep={
+                beside.some((b) => b.path === source.path)
+                  ? undefined
+                  : keepBeside
+              }
             />
           )}
         </div>

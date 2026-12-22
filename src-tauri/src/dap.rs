@@ -5,6 +5,12 @@
 //! - **GDB** (14 or later, `gdb -i dap`) and **LLDB** (`lldb-dap`), for a native
 //!   executable built inside the repository (C, C++, Rust and other compiled
 //!   languages). Breakpoints are set in its source files.
+//! - **Delve** (`dlv dap`), for a Go main package of the repository: Delve
+//!   builds it into a scratch folder and dials in to a port Spectra listens on
+//!   (127.0.0.1 only).
+//! - **js-debug** (`dapDebugServer.js`, run by the Node.js on PATH), for a
+//!   JavaScript file. js-debug listens on 127.0.0.1 and runs the program in a
+//!   second session, which Spectra opens itself (`startDebugging`, once).
 //!
 //! Spectra installs nothing and is not a debugger itself: it starts the
 //! adapter once Guardian's native dialog approves running the chosen program,
@@ -22,7 +28,7 @@
 //!   not evaluated (no `evaluate`, `setVariable`, or breakpoint conditions and
 //!   log messages), so the web view cannot run code through the debugger.
 //! - Requests the adapter sends back (`runInTerminal`, `startDebugging`) are
-//!   refused here.
+//!   refused here, apart from js-debug's first `startDebugging`.
 //! - Source paths are repository-relative in the web view. Breakpoint paths are
 //!   confined to the repository; frames outside it (the standard library,
 //!   installed packages) keep their name and lose their path.
@@ -32,9 +38,10 @@
 
 use std::{
     collections::HashMap,
-    io::BufReader,
+    io::{BufRead, BufReader, Read, Write},
+    net::{Ipv4Addr, TcpListener, TcpStream},
     path::{Component, Path, PathBuf},
-    process::{Child, ChildStdin, Stdio},
+    process::{Child, Stdio},
     sync::{
         atomic::{AtomicU64, Ordering},
         Arc, Mutex,
@@ -84,6 +91,10 @@ pub enum Kind {
     Python,
     Gdb,
     Lldb,
+    /// Go, through Delve (`dlv dap`).
+    Delve,
+    /// JavaScript under Node.js, through js-debug's DAP server.
+    Node,
 }
 
 impl Kind {
@@ -92,6 +103,8 @@ impl Kind {
             Kind::Python => &["raised", "uncaught", "userUnhandled"],
             Kind::Gdb => &["throw", "rethrow", "catch"],
             Kind::Lldb => &["cpp_throw", "cpp_catch"],
+            Kind::Delve => &[],
+            Kind::Node => &["all", "uncaught"],
         }
     }
     fn name(self) -> &'static str {
@@ -99,6 +112,8 @@ impl Kind {
             Kind::Python => "debugpy",
             Kind::Gdb => "GDB",
             Kind::Lldb => "LLDB",
+            Kind::Delve => "Delve",
+            Kind::Node => "js-debug",
         }
     }
 }
@@ -112,18 +127,31 @@ pub struct DebuggerInfo {
     gdb: Option<String>,
     /// lldb-dap on PATH or in Xcode's tools.
     lldb: Option<String>,
+    /// Delve (`dlv`) on PATH or in Go's default install folder.
+    delve: Option<String>,
+    /// js-debug's DAP server script, with Node.js on PATH.
+    node: Option<String>,
 }
+
+/// Where requests to the adapter are written: its stdin, or a socket. For
+/// js-debug it is switched to the program's own session once that exists.
+type Writer = Arc<Mutex<Box<dyn Write + Send>>>;
 
 struct Session {
     kind: Kind,
-    /// lldb-dap's empty home and working folder, removed with the session.
+    /// A scratch folder removed with the session: lldb-dap's and js-debug's
+    /// empty home and working folder, Delve's build output.
     _scratch: Option<tempfile::TempDir>,
+    /// Delve's build output path; js-debug's Node.js.
+    extra: Option<PathBuf>,
     repo_id: String,
     /// The repository root as registered (sent to the adapter).
     root: PathBuf,
     /// The program's absolute path.
     program: PathBuf,
-    stdin: Arc<Mutex<ChildStdin>>,
+    writer: Writer,
+    /// GDB's launch, held until the editor's configuration is done.
+    held: Arc<Mutex<Option<Value>>>,
     child: Arc<Mutex<Child>>,
     /// The program's process id, from the adapter's `process` event. debugpy starts the
     /// program in a process of its own, outside the adapter's process tree.
@@ -132,8 +160,8 @@ struct Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
-        // Ask debugpy to end the program, give it a moment, then make sure.
-        if let Ok(mut w) = self.stdin.lock() {
+        // Ask the adapter to end the program, give it a moment, then make sure.
+        if let Ok(mut w) = self.writer.lock() {
             let _ = write_frame(
                 &mut *w,
                 &json!({"seq": 0, "type": "request", "command": "disconnect", "arguments": {"terminateDebuggee": true}}),
@@ -227,13 +255,132 @@ fn lldb_dap() -> Option<PathBuf> {
         })
 }
 
+/// The user's home folder.
+fn home() -> Option<PathBuf> {
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+}
+
+/// Delve on PATH, or where `go install` puts it by default (`GOPATH/bin`, `~/go/bin`).
+fn dlv() -> Option<PathBuf> {
+    let file = if cfg!(windows) { "dlv.exe" } else { "dlv" };
+    executable("dlv").or_else(|| {
+        std::env::var_os("GOPATH")
+            .map(PathBuf::from)
+            .into_iter()
+            .chain(home().map(|h| h.join("go")))
+            .map(|g| g.join("bin").join(file))
+            .find(|p| p.is_file())
+    })
+}
+
+/// js-debug's DAP server (`dapDebugServer.js` from the `js-debug-dap` release),
+/// unpacked into the user's local data folder, or installed by Mason; and the
+/// Node.js on PATH that runs it.
+fn js_debug() -> Option<(PathBuf, PathBuf)> {
+    let node = executable("node")?;
+    let data = if cfg!(windows) {
+        std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+    } else if cfg!(target_os = "macos") {
+        home().map(|h| h.join("Library/Application Support"))
+    } else {
+        std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .or_else(|| home().map(|h| h.join(".local/share")))
+    }?;
+    let mason = if cfg!(windows) { "nvim-data" } else { "nvim" };
+    let script = [
+        data.join("js-debug"),
+        data.join(mason)
+            .join("mason/packages/js-debug-adapter/js-debug"),
+    ]
+    .into_iter()
+    .map(|d| d.join("src").join("dapDebugServer.js"))
+    .find(|p| p.is_file())?;
+    Some((node, script))
+}
+
 pub fn available() -> DebuggerInfo {
     let show = |p: Option<PathBuf>| p.map(|p| p.display().to_string());
     DebuggerInfo {
         python: show(python()),
         gdb: show(gdb()),
         lldb: show(lldb_dap()),
+        delve: show(dlv()),
+        node: show(js_debug().map(|(_, s)| s)),
     }
+}
+
+/// Folders skipped when looking for Go programs.
+const GO_SKIP: &[&str] = &["vendor", "testdata", "node_modules"];
+
+/// Whether a folder holds a Go `main` package (a non-test `.go` file that
+/// declares `package main`).
+fn go_main_package(dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    entries.flatten().take(500).any(|e| {
+        let name = e.file_name().to_string_lossy().into_owned();
+        name.ends_with(".go")
+            && !name.ends_with("_test.go")
+            && e.file_type().is_ok_and(|t| t.is_file())
+            && std::fs::File::open(e.path()).is_ok_and(|f| {
+                BufReader::new(f.take(64 * 1024))
+                    .lines()
+                    .map_while(Result::ok)
+                    .map(|l| l.trim().to_owned())
+                    .find(|l| l.starts_with("package "))
+                    .is_some_and(|l| l.split_whitespace().nth(1) == Some("main"))
+            })
+    })
+}
+
+/// Go `main` packages in the repository (repository-relative folders, `.` for
+/// the root), four levels deep at most, for Delve to build and run.
+pub fn go_programs(root: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut seen = 0usize;
+    let mut queue = std::collections::VecDeque::from([(root.to_path_buf(), String::new(), 0usize)]);
+    while let Some((dir, rel, depth)) = queue.pop_front() {
+        if out.len() >= MAX_PROGRAMS || seen > 2000 {
+            break;
+        }
+        if go_main_package(&dir) {
+            out.push(if rel.is_empty() {
+                ".".to_owned()
+            } else {
+                rel.clone()
+            });
+        }
+        if depth >= 4 {
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        let mut subs: Vec<(PathBuf, String)> = entries
+            .flatten()
+            .inspect(|_| seen += 1)
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+            .map(|e| (e.path(), e.file_name().to_string_lossy().into_owned()))
+            .filter(|(_, n)| {
+                !n.starts_with('.') && !n.starts_with('_') && !GO_SKIP.contains(&n.as_str())
+            })
+            .collect();
+        subs.sort();
+        for (p, n) in subs {
+            let r = if rel.is_empty() {
+                n
+            } else {
+                format!("{rel}/{n}")
+            };
+            queue.push_back((p, r, depth + 1));
+        }
+    }
+    out
 }
 
 /// Whether the file starts like a native executable: ELF, PE (`MZ`) or Mach-O
@@ -385,6 +532,22 @@ fn confine(root: &Path, rel: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
+/// The absolute path of a Go package folder inside the repository (`.` is the root).
+fn confine_dir(root: &Path, rel: &str) -> Result<PathBuf, String> {
+    let path = if rel == "." {
+        root.to_path_buf()
+    } else {
+        let parts = components(rel).ok_or("Invalid path")?;
+        parts.iter().fold(root.to_path_buf(), |p, c| p.join(c))
+    };
+    let real = path.canonicalize().map_err(|_| "Folder not found")?;
+    let real_root = root.canonicalize().map_err(|_| "Repository not found")?;
+    if !real.starts_with(&real_root) || !real.is_dir() {
+        return Err("Folder is outside this repository".into());
+    }
+    Ok(path)
+}
+
 /// A path the adapter reported, relative to the repository with `/` separators; None outside it.
 fn relative(root: &Path, path: &str) -> Option<String> {
     let p = Path::new(path);
@@ -429,6 +592,16 @@ fn incoming(root: &Path, v: &mut Value) {
                 }
                 incoming(root, x);
             }
+            // js-debug names a source by its absolute path: keep the file name.
+            if o.contains_key("path") {
+                if let Some(Value::String(n)) = o.get_mut("name") {
+                    if Path::new(n.as_str()).is_absolute() {
+                        if let Some(f) = Path::new(n.as_str()).file_name() {
+                            *n = f.to_string_lossy().into_owned();
+                        }
+                    }
+                }
+            }
         }
         _ => {}
     }
@@ -444,11 +617,17 @@ fn args(msg: &mut Value) -> Result<&mut Map<String, Value>, String> {
 
 #[cfg(test)]
 fn prepare(root: &Path, program: &Path, msg: Value) -> Result<Value, String> {
-    prepare_for(Kind::Python, root, program, msg)
+    prepare_for(Kind::Python, root, program, None, msg)
 }
 
 /// Check one request from the editor and rewrite it for the adapter.
-fn prepare_for(kind: Kind, root: &Path, program: &Path, mut msg: Value) -> Result<Value, String> {
+fn prepare_for(
+    kind: Kind,
+    root: &Path,
+    program: &Path,
+    extra: Option<&Path>,
+    mut msg: Value,
+) -> Result<Value, String> {
     if msg.get("type").and_then(Value::as_str) != Some("request") {
         return Err("Only requests can be sent".into());
     }
@@ -469,16 +648,23 @@ fn prepare_for(kind: Kind, root: &Path, program: &Path, mut msg: Value) -> Resul
                     Kind::Python => "python",
                     Kind::Gdb => "gdb",
                     Kind::Lldb => "lldb-dap",
+                    Kind::Delve => "go",
+                    Kind::Node => "pwa-node",
                 }),
             );
             a.insert("clientID".into(), json!("spectra"));
             a.insert("pathFormat".into(), json!("path"));
             a.insert("supportsRunInTerminalRequest".into(), json!(false));
-            a.insert("supportsStartDebuggingRequest".into(), json!(false));
+            // js-debug runs the program in a session of its own, which it asks
+            // for with `startDebugging`; Spectra opens it (and only that one).
+            a.insert(
+                "supportsStartDebuggingRequest".into(),
+                json!(kind == Kind::Node),
+            );
         }
         "launch" => {
             // Decided here, not by the web view.
-            *args(&mut msg)? = launch_for(kind, root, program);
+            *args(&mut msg)? = launch_for(kind, root, program, extra);
         }
         "setBreakpoints" => {
             let a = args(&mut msg)?;
@@ -542,8 +728,38 @@ fn prepare_for(kind: Kind, root: &Path, program: &Path, mut msg: Value) -> Resul
 /// empty one, the program gets the real one.
 const HOME_VARS: &[&str] = &["HOME", "USERPROFILE"];
 
-fn launch_for(kind: Kind, root: &Path, program: &Path) -> Map<String, Value> {
+fn launch_for(kind: Kind, root: &Path, program: &Path, extra: Option<&Path>) -> Map<String, Value> {
     let v = match kind {
+        // Delve builds the package (`go build`) into Spectra's scratch folder,
+        // not the repository, and relays the program's output.
+        Kind::Delve => json!({
+            "name": "Spectra",
+            "type": "go",
+            "request": "launch",
+            "mode": "debug",
+            "program": program.to_string_lossy(),
+            "cwd": root.to_string_lossy(),
+            "output": extra.map(|p| p.to_string_lossy().into_owned()),
+            "args": [],
+            "buildFlags": "",
+            "stopOnEntry": false,
+            "outputMode": "remote",
+        }),
+        Kind::Node => json!({
+            "name": "Spectra",
+            "type": "pwa-node",
+            "request": "launch",
+            "program": program.to_string_lossy(),
+            "cwd": root.to_string_lossy(),
+            "args": [],
+            "runtimeExecutable": extra.map(|p| p.to_string_lossy().into_owned()),
+            "runtimeArgs": [],
+            "console": "internalConsole",
+            "outputCapture": "std",
+            "autoAttachChildProcesses": false,
+            "skipFiles": ["<node_internals>/**"],
+            "stopOnEntry": false,
+        }),
         Kind::Gdb => json!({
             "name": "Spectra",
             "type": "gdb",
@@ -612,6 +828,17 @@ fn route(root: &Path, mut msg: Value) -> Route {
             "message": "Not supported by Spectra",
         })),
         Some("response") => {
+            // Delve and js-debug put the reason for a failure in the body.
+            if msg.get("success") == Some(&Value::Bool(false)) {
+                if let Some(detail) = msg
+                    .pointer("/body/error/format")
+                    .and_then(Value::as_str)
+                    .filter(|f| !f.contains('{'))
+                    .map(str::to_owned)
+                {
+                    msg["message"] = json!(detail);
+                }
+            }
             incoming(root, &mut msg);
             Route::Editor(msg)
         }
@@ -674,6 +901,150 @@ fn gdb_major(version: &str) -> Option<u32> {
     v.split('.').next()?.parse().ok()
 }
 
+/// A started adapter and its connection.
+struct Spawned {
+    child: Child,
+    scratch: Option<tempfile::TempDir>,
+    extra: Option<PathBuf>,
+    reader: Box<dyn Read + Send>,
+    /// Answers the adapter's own requests.
+    adapter: Writer,
+    /// Carries the editor's requests (for js-debug, moved to the program's session later).
+    editor: Writer,
+    /// js-debug's port.
+    port: u16,
+}
+
+/// Start the adapter for `kind` and connect to it.
+fn spawn_adapter(kind: Kind, adapter: &Path, root: &Path) -> Result<Spawned, String> {
+    let mut scratch = None;
+    let mut extra = None;
+    let mut cmd = crate::proc::command(adapter);
+    // Delve dials in to this listener; it is closed once Delve is connected.
+    let mut listener = None;
+    match kind {
+        Kind::Python => {
+            let flag = flags_for(adapter, root).ok_or_else(|| {
+                format!(
+                    "debugpy is not installed for {}. Spectra does not install it (pip install debugpy).",
+                    adapter.display()
+                )
+            })?;
+            cmd.args([flag, "-m", "debugpy.adapter"]).current_dir(root);
+        }
+        Kind::Gdb => {
+            let version = crate::proc::command(adapter)
+                .args(["-nx", "--version"])
+                .stdin(Stdio::null())
+                .stderr(Stdio::null())
+                .output()
+                .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+                .unwrap_or_default();
+            match gdb_major(&version) {
+                Some(v) if v >= 14 => {}
+                _ => {
+                    return Err(format!(
+                    "GDB 14 or later is needed (it speaks the Debug Adapter Protocol); found {}.",
+                    version.lines().next().unwrap_or("an unknown version")
+                ))
+                }
+            }
+            cmd.args(GDB_ARGS)
+                .env_remove("DEBUGINFOD_URLS")
+                .current_dir(root);
+        }
+        Kind::Lldb => {
+            let home = tempfile::tempdir().map_err(|e| format!("No scratch folder: {e}"))?;
+            for k in HOME_VARS {
+                cmd.env(k, home.path());
+            }
+            cmd.current_dir(home.path());
+            scratch = Some(home);
+        }
+        Kind::Delve => {
+            let out = tempfile::tempdir().map_err(|e| format!("No scratch folder: {e}"))?;
+            extra = Some(out.path().join(if cfg!(windows) {
+                "spectra-debug.exe"
+            } else {
+                "spectra-debug"
+            }));
+            scratch = Some(out);
+            let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+                .map_err(|e| format!("Could not listen for Delve: {e}"))?;
+            let port = l.local_addr().map_err(|e| e.to_string())?.port();
+            // go build runs in the repository (go.mod); no toolchain is downloaded.
+            cmd.args(["dap", "--client-addr", &format!("127.0.0.1:{port}")])
+                .env("GOTOOLCHAIN", "local")
+                .current_dir(root);
+            listener = Some(l);
+        }
+        Kind::Node => {
+            let (_, script) = js_debug().ok_or("js-debug was not found")?;
+            let dir = tempfile::tempdir().map_err(|e| format!("No scratch folder: {e}"))?;
+            cmd.arg(script)
+                .args(["0", "127.0.0.1"])
+                .current_dir(dir.path());
+            extra = Some(adapter.to_path_buf());
+            scratch = Some(dir);
+        }
+    }
+    let stdio = kind == Kind::Python || kind == Kind::Gdb || kind == Kind::Lldb;
+    let mut child = cmd
+        .stdin(if stdio { Stdio::piped() } else { Stdio::null() })
+        .stdout(if stdio || kind == Kind::Node {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stderr(Stdio::null())
+        .spawn()
+        .inspect(crate::proc::guard)
+        .map_err(|e| format!("Could not start {}: {e}", kind.name()))?;
+    let connected = match connect(kind, &mut child, listener) {
+        Ok(c) => c,
+        Err(e) => {
+            crate::proc::kill_tree(&mut child);
+            let _ = child.wait();
+            crate::proc::reaped(child.id());
+            return Err(e);
+        }
+    };
+    let clone = |s: &TcpStream| {
+        s.try_clone()
+            .map_err(|e| format!("Debugger connection failed: {e}"))
+    };
+    // `adapter` answers the adapter's own requests; `editor` carries the
+    // editor's requests (for js-debug, moved to the program's session later).
+    let (reader, writer, editor, port): (Box<dyn Read + Send>, Writer, Writer, u16) =
+        match connected {
+            Some((stream, port)) => {
+                let reader = Box::new(clone(&stream)?);
+                let writer: Writer = Arc::new(Mutex::new(Box::new(clone(&stream)?)));
+                let editor: Writer = if kind == Kind::Node {
+                    Arc::new(Mutex::new(Box::new(stream)))
+                } else {
+                    writer.clone()
+                };
+                (reader, writer, editor, port)
+            }
+            None => {
+                let w: Writer =
+                    Arc::new(Mutex::new(Box::new(child.stdin.take().ok_or("No stdin")?)));
+                let r = Box::new(child.stdout.take().ok_or("No stdout")?);
+                (r, w.clone(), w, 0)
+            }
+        };
+    Ok(Spawned {
+        child,
+        scratch,
+        extra,
+        reader,
+        adapter: writer,
+        editor,
+        port,
+    })
+}
+
 pub fn start(
     app: &AppHandle,
     sessions: &Sessions,
@@ -686,11 +1057,24 @@ pub fn start(
         Kind::Python => python().ok_or("Python was not found on PATH.")?,
         Kind::Gdb => gdb().ok_or("GDB was not found on PATH. Spectra does not install it.")?,
         Kind::Lldb => lldb_dap().ok_or("lldb-dap was not found. Spectra does not install it.")?,
+        Kind::Delve => dlv().ok_or("Delve (dlv) was not found. Spectra does not install it.")?,
+        Kind::Node => js_debug()
+            .map(|(node, _)| node)
+            .ok_or("js-debug or Node.js was not found. Spectra does not install them.")?,
     };
-    let path = confine(root, program)?;
+    let path = match kind {
+        Kind::Delve => confine_dir(root, program)?,
+        _ => confine(root, program)?,
+    };
     match kind {
         Kind::Python if !program.ends_with(".py") => {
             return Err("Only Python files can be debugged with debugpy".into())
+        }
+        Kind::Node if ![".js", ".mjs", ".cjs"].iter().any(|e| program.ends_with(e)) => {
+            return Err("Only JavaScript files (.js, .mjs, .cjs) can be debugged with js-debug".into())
+        }
+        Kind::Delve if !go_main_package(&path) => {
+            return Err(format!("{program} is not a Go main package"))
         }
         Kind::Gdb | Kind::Lldb if !native_executable(&path) => {
             return Err(format!(
@@ -730,6 +1114,16 @@ pub fn start(
             format!("Run {program} under LLDB and stop at your breakpoints"),
             "lldb-dap from an empty home folder (no .lldbinit)".to_owned(),
         ),
+        Kind::Delve => (
+            format!("Spectra is requesting permission to build and run the Go program \u{201c}{program}\u{201d} under Delve."),
+            format!("Build {program} with go build, then run it under Delve and stop at your breakpoints"),
+            "dlv dap, connecting to Spectra on this computer only (GOTOOLCHAIN=local: no toolchain downloads)".to_owned(),
+        ),
+        Kind::Node => (
+            format!("Spectra is requesting permission to run \u{201c}{name}\u{201d} with Node.js under js-debug."),
+            format!("Run {program} with Node.js and stop at your breakpoints"),
+            "js-debug's DAP server on 127.0.0.1, from an empty folder".to_owned(),
+        ),
     };
     let ask = crate::authorization::Ask {
         title: "Debugger authorization required".into(),
@@ -739,7 +1133,8 @@ pub fn start(
         why: "Debugging runs the program, and running repository code needs your approval.".into(),
         resources: vec![
             match kind {
-                Kind::Python => format!("{program} and the code it imports"),
+                Kind::Python | Kind::Node => format!("{program} and the code it imports"),
+                Kind::Delve => format!("The package {program}, its dependencies and any build steps go build runs (cgo)"),
                 _ => format!("{program}, built from this repository, and the libraries it loads"),
             },
             "Anything the program itself reads, writes or connects to".into(),
@@ -755,7 +1150,7 @@ pub fn start(
         technical: vec![
             (
                 match kind {
-                    Kind::Python => "Interpreter",
+                    Kind::Python | Kind::Node => "Interpreter",
                     _ => "Debugger",
                 }
                 .into(),
@@ -771,57 +1166,15 @@ pub fn start(
         _ => format!("{program} under {}", kind.name()),
     };
     crate::guardian::authorize_ask(app, root, "debugger", &argument, ask)?;
-    let mut scratch = None;
-    let mut cmd = crate::proc::command(&adapter);
-    match kind {
-        Kind::Python => {
-            let flag = flags_for(&adapter, root).ok_or_else(|| {
-                format!(
-                    "debugpy is not installed for {}. Spectra does not install it (pip install debugpy).",
-                    adapter.display()
-                )
-            })?;
-            cmd.args([flag, "-m", "debugpy.adapter"]).current_dir(root);
-        }
-        Kind::Gdb => {
-            let version = crate::proc::command(&adapter)
-                .args(["-nx", "--version"])
-                .stdin(Stdio::null())
-                .stderr(Stdio::null())
-                .output()
-                .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-                .unwrap_or_default();
-            match gdb_major(&version) {
-                Some(v) if v >= 14 => {}
-                _ => {
-                    return Err(format!(
-                    "GDB 14 or later is needed (it speaks the Debug Adapter Protocol); found {}.",
-                    version.lines().next().unwrap_or("an unknown version")
-                ))
-                }
-            }
-            cmd.args(GDB_ARGS)
-                .env_remove("DEBUGINFOD_URLS")
-                .current_dir(root);
-        }
-        Kind::Lldb => {
-            let home = tempfile::tempdir().map_err(|e| format!("No scratch folder: {e}"))?;
-            for k in HOME_VARS {
-                cmd.env(k, home.path());
-            }
-            cmd.current_dir(home.path());
-            scratch = Some(home);
-        }
-    }
-    let mut child = cmd
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .inspect(crate::proc::guard)
-        .map_err(|e| format!("Could not start {}: {e}", kind.name()))?;
-    let stdin = Arc::new(Mutex::new(child.stdin.take().ok_or("No stdin")?));
-    let stdout = child.stdout.take().ok_or("No stdout")?;
+    let Spawned {
+        child,
+        scratch,
+        extra,
+        reader,
+        adapter,
+        editor,
+        port,
+    } = spawn_adapter(kind, &adapter, root)?;
     let sid = sessions.next.fetch_add(1, Ordering::Relaxed) + 1;
     let debuggee = Arc::new(Mutex::new(None));
     // Registered before the reader starts, so an adapter that exits at once is removed too.
@@ -830,51 +1183,38 @@ pub fn start(
         Session {
             kind,
             _scratch: scratch,
+            extra,
             repo_id: repo_id.to_owned(),
             root: root.to_path_buf(),
             program: path,
-            stdin: stdin.clone(),
+            writer: editor.clone(),
+            held: Arc::default(),
             child: Arc::new(Mutex::new(child)),
             debuggee: debuggee.clone(),
         },
     );
-    let (reply, app2, root2) = (stdin, app.clone(), root.to_path_buf());
+    let app1 = app.clone();
+    let link = Arc::new(Link {
+        sink: Box::new(move |message| {
+            let _ = app1.emit(
+                "dap-message",
+                Incoming {
+                    session: sid,
+                    message,
+                },
+            );
+        }),
+        root: root.to_path_buf(),
+        debuggee,
+        node: (kind == Kind::Node).then(|| NodeLink {
+            port,
+            editor,
+            state: Mutex::new(NodeState::default()),
+        }),
+    });
+    let app2 = app.clone();
     std::thread::spawn(move || {
-        let mut input = BufReader::new(stdout);
-        while let Ok(Some(msg)) = read_frame(&mut input) {
-            if msg.get("event").and_then(Value::as_str) == Some("process") {
-                if let Some(pid) = msg
-                    .pointer("/body/systemProcessId")
-                    .and_then(Value::as_u64)
-                    .and_then(|p| u32::try_from(p).ok())
-                    .filter(|p| *p > 1)
-                {
-                    *debuggee.lock().unwrap_or_else(|e| e.into_inner()) = Some(pid);
-                }
-            }
-            // The program ended: its process id may be reused, so it is no longer killed.
-            if msg.get("event").and_then(Value::as_str) == Some("exited") {
-                *debuggee.lock().unwrap_or_else(|e| e.into_inner()) = None;
-            }
-            match route(&root2, msg) {
-                Route::Reply(r) => {
-                    let mut w = reply.lock().unwrap_or_else(|e| e.into_inner());
-                    if write_frame(&mut *w, &r).is_err() {
-                        break;
-                    }
-                }
-                Route::Editor(message) => {
-                    let _ = app2.emit(
-                        "dap-message",
-                        Incoming {
-                            session: sid,
-                            message,
-                        },
-                    );
-                }
-                Route::Drop => {}
-            }
-        }
+        pump(&link, reader, &adapter, Side::Adapter);
         let ended = app2
             .state::<Sessions>()
             .map
@@ -887,15 +1227,318 @@ pub fn start(
     Ok(sid)
 }
 
+/// Sequence numbers of requests Spectra itself sends (js-debug's handshake);
+/// their responses are not relayed.
+const OWN_SEQ: u64 = 1 << 40;
+
+/// Connect to an adapter that speaks over a socket: Delve dials in to
+/// Spectra's listener; js-debug's server prints the port it listens on.
+/// None for adapters on stdin and stdout.
+fn connect(
+    kind: Kind,
+    child: &mut Child,
+    listener: Option<TcpListener>,
+) -> Result<Option<(TcpStream, u16)>, String> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    match kind {
+        Kind::Delve => {
+            let l = listener.ok_or("No listener for Delve")?;
+            l.set_nonblocking(true).map_err(|e| e.to_string())?;
+            loop {
+                match l.accept() {
+                    Ok((stream, _)) => {
+                        stream.set_nonblocking(false).map_err(|e| e.to_string())?;
+                        return Ok(Some((stream, 0)));
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        if matches!(child.try_wait(), Ok(Some(_))) {
+                            return Err("Delve exited before connecting.".into());
+                        }
+                        if std::time::Instant::now() > deadline {
+                            return Err("Delve did not connect.".into());
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                    }
+                    Err(e) => return Err(format!("Delve could not connect: {e}")),
+                }
+            }
+        }
+        Kind::Node => {
+            let out = child.stdout.take().ok_or("No output from js-debug")?;
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let mut r = BufReader::new(out);
+                let mut line = String::new();
+                let _ = r.read_line(&mut line);
+                let _ = tx.send(line);
+                // Keep reading so js-debug never blocks on a full pipe.
+                let _ = std::io::copy(&mut r, &mut std::io::sink());
+            });
+            let line = rx
+                .recv_timeout(deadline - std::time::Instant::now())
+                .map_err(|_| "js-debug did not start.")?;
+            let port = js_debug_port(&line)
+                .ok_or_else(|| format!("Unexpected js-debug output: {}", line.trim()))?;
+            let stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port))
+                .map_err(|e| format!("Could not connect to js-debug: {e}"))?;
+            Ok(Some((stream, port)))
+        }
+        _ => Ok(None),
+    }
+}
+
+/// The port in js-debug's "Debug server listening at 127.0.0.1:PORT".
+fn js_debug_port(line: &str) -> Option<u16> {
+    let at = line.trim().strip_prefix("Debug server listening at ")?;
+    let (host, port) = at.rsplit_once(':')?;
+    (host == "127.0.0.1").then_some(())?;
+    port.parse().ok().filter(|p| *p > 0)
+}
+
+/// What one adapter connection's reader needs.
+struct Link {
+    /// Where messages for the editor go.
+    sink: Box<dyn Fn(Value) + Send + Sync>,
+    root: PathBuf,
+    debuggee: Arc<Mutex<Option<u32>>>,
+    node: Option<NodeLink>,
+}
+
+/// js-debug runs the program in a second session it asks for with
+/// `startDebugging`. Spectra answers the first such request by opening that
+/// session itself and moving the editor onto it, so the editor sees one
+/// session: breakpoints, stops and variables are the program's, output comes
+/// from both.
+struct NodeLink {
+    port: u16,
+    /// Where the editor's requests go (moved to the program's session).
+    editor: Writer,
+    state: Mutex<NodeState>,
+}
+
+#[derive(Default)]
+struct NodeState {
+    /// The program's session was opened (later requests are refused: child
+    /// processes and workers are not debugged).
+    opened: bool,
+    /// The program's session announced `initialized` to the editor.
+    ready: bool,
+    /// The launch response, held until the program's session is ready.
+    held: Option<Value>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Side {
+    /// The adapter's own connection.
+    Adapter,
+    /// js-debug's session for the program.
+    Program,
+}
+
+fn write_to(w: &Writer, msg: &Value) -> bool {
+    let mut w = w.lock().unwrap_or_else(|e| e.into_inner());
+    write_frame(&mut *w, msg).is_ok()
+}
+
+fn own_request(seq: u64, command: &str, arguments: Value) -> Value {
+    json!({"seq": OWN_SEQ + seq, "type": "request", "command": command, "arguments": arguments})
+}
+
+/// Relay to the editor (or answer the adapter) as `route` decides.
+fn deliver(link: &Link, reply: &Writer, msg: Value) -> bool {
+    match route(&link.root, msg) {
+        Route::Reply(r) => write_to(reply, &r),
+        Route::Editor(message) => {
+            (link.sink)(message);
+            true
+        }
+        Route::Drop => true,
+    }
+}
+
+/// Read one adapter connection until it closes.
+fn pump(link: &Arc<Link>, reader: Box<dyn Read + Send>, reply: &Writer, side: Side) {
+    let mut input = BufReader::new(reader);
+    while let Ok(Some(msg)) = read_frame(&mut input) {
+        if msg.get("event").and_then(Value::as_str) == Some("process") {
+            if let Some(pid) = msg
+                .pointer("/body/systemProcessId")
+                .and_then(Value::as_u64)
+                .and_then(|p| u32::try_from(p).ok())
+                .filter(|p| *p > 1)
+            {
+                *link.debuggee.lock().unwrap_or_else(|e| e.into_inner()) = Some(pid);
+            }
+        }
+        // The program ended: its process id may be reused, so it is no longer killed.
+        if msg.get("event").and_then(Value::as_str) == Some("exited") {
+            *link.debuggee.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        }
+        let msg = match &link.node {
+            Some(node) => match node_step(link, node, msg, reply, side) {
+                Some(m) => m,
+                None => continue,
+            },
+            None => msg,
+        };
+        if !deliver(link, reply, msg) {
+            break;
+        }
+    }
+}
+
+/// js-debug's handshake; the message back when it is relayed as usual.
+fn node_step(
+    link: &Arc<Link>,
+    node: &NodeLink,
+    msg: Value,
+    reply: &Writer,
+    side: Side,
+) -> Option<Value> {
+    let kind = msg.get("type").and_then(Value::as_str).unwrap_or_default();
+    let name = |k: &str| {
+        msg.get(k)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    if kind == "response"
+        && msg
+            .get("request_seq")
+            .and_then(Value::as_u64)
+            .is_some_and(|s| s >= OWN_SEQ)
+    {
+        // Spectra's own requests: only a failure is shown.
+        if msg.get("success") == Some(&Value::Bool(false)) {
+            let text = format!(
+                "js-debug: {} failed: {}\n",
+                name("command"),
+                name("message")
+            );
+            deliver(
+                link,
+                reply,
+                json!({"type": "event", "event": "output", "body": {"category": "stderr", "output": text}}),
+            );
+        }
+        return None;
+    }
+    let mut state = node.state.lock().unwrap_or_else(|e| e.into_inner());
+    match (side, kind, name("command").as_str(), name("event").as_str()) {
+        (Side::Adapter, "request", "startDebugging", _) if !state.opened => {
+            state.opened = true;
+            drop(state);
+            let answer = |ok: bool| {
+                json!({"seq": 0, "type": "response", "request_seq": msg.get("seq").cloned().unwrap_or(Value::Null),
+                       "command": "startDebugging", "success": ok})
+            };
+            let opened = TcpStream::connect((Ipv4Addr::LOCALHOST, node.port)).and_then(|s| {
+                let r = s.try_clone()?;
+                let w = s.try_clone()?;
+                Ok((s, r, w))
+            });
+            let Ok((stream, read, write)) = opened else {
+                write_to(reply, &answer(false));
+                return None;
+            };
+            write_to(reply, &answer(true));
+            // Only js-debug's own target id and name are passed on.
+            let config: Map<String, Value> = msg
+                .pointer("/arguments/configuration")
+                .and_then(Value::as_object)
+                .map(|c| {
+                    c.iter()
+                        .filter(|(k, _)| k.starts_with("__") || *k == "type" || *k == "name")
+                        .map(|(k, v)| (k.clone(), v.clone()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let program: Writer = Arc::new(Mutex::new(Box::new(write)));
+            write_to(
+                &program,
+                &own_request(
+                    1,
+                    "initialize",
+                    json!({"clientID": "spectra", "adapterID": "pwa-node", "pathFormat": "path",
+                           "linesStartAt1": true, "columnsStartAt1": true, "supportsVariableType": true,
+                           "supportsRunInTerminalRequest": false, "supportsStartDebuggingRequest": false}),
+                ),
+            );
+            let mut launch = config;
+            launch.insert("request".into(), json!("launch"));
+            write_to(&program, &own_request(2, "launch", Value::Object(launch)));
+            *node.editor.lock().unwrap_or_else(|e| e.into_inner()) = Box::new(stream);
+            let link = link.clone();
+            std::thread::spawn(move || pump(&link, Box::new(read), &program, Side::Program));
+            None
+        }
+        (Side::Adapter, "event", _, "initialized") => {
+            // The adapter's own configuration is done at once; the editor
+            // configures the program's session.
+            write_to(reply, &own_request(3, "configurationDone", json!({})));
+            None
+        }
+        (Side::Adapter, "response", "launch", _)
+            if !state.ready && msg.get("success") != Some(&Value::Bool(false)) =>
+        {
+            state.held = Some(msg);
+            None
+        }
+        (Side::Program, "event", _, "initialized") => {
+            if state.ready {
+                return None;
+            }
+            state.ready = true;
+            let held = state.held.take();
+            drop(state);
+            deliver(link, reply, msg);
+            if let Some(h) = held {
+                deliver(link, reply, h);
+            }
+            None
+        }
+        _ => Some(msg),
+    }
+}
+
 pub fn send(sessions: &Sessions, session: u64, message: Value) -> Result<(), String> {
-    let (kind, root, program, stdin) = {
+    let (kind, root, program, extra, writer, held) = {
         let map = sessions.map.lock().map_err(|_| "Lock unavailable")?;
         let s = map.get(&session).ok_or("Debug session is not running")?;
-        (s.kind, s.root.clone(), s.program.clone(), s.stdin.clone())
+        (
+            s.kind,
+            s.root.clone(),
+            s.program.clone(),
+            s.extra.clone(),
+            s.writer.clone(),
+            s.held.clone(),
+        )
     };
-    let msg = prepare_for(kind, &root, &program, message)?;
-    let mut w = stdin.lock().map_err(|_| "Lock unavailable")?;
-    write_frame(&mut *w, &msg).map_err(|_| "Debug session stopped".into())
+    let msg = prepare_for(kind, &root, &program, extra.as_deref(), message)?;
+    let mut w = writer.lock().map_err(|_| "Lock unavailable")?;
+    for m in outgoing(kind, &held, msg) {
+        write_frame(&mut *w, &m).map_err(|_| "Debug session stopped")?;
+    }
+    Ok(())
+}
+
+/// What is written for one request. GDB (14, 15) runs the program as soon as
+/// it is launched, before the editor's breakpoints are set; its launch is
+/// held until `configurationDone`, and breakpoints set before it are pending
+/// until the program is loaded.
+fn outgoing(kind: Kind, held: &Mutex<Option<Value>>, msg: Value) -> Vec<Value> {
+    if kind != Kind::Gdb {
+        return vec![msg];
+    }
+    let mut held = held.lock().unwrap_or_else(|e| e.into_inner());
+    match msg.get("command").and_then(Value::as_str) {
+        Some("launch") => {
+            *held = Some(msg);
+            vec![]
+        }
+        Some("configurationDone") => held.take().into_iter().chain([msg]).collect(),
+        _ => vec![msg],
+    }
 }
 
 /// Stop one session, or every session of a repository when `session` is None.
@@ -1158,7 +1801,7 @@ mod tests {
                 "launch",
                 json!({"program":"/bin/sh","args":["-c","id"],"env":["LD_PRELOAD=/tmp/x.so"],"initCommands":["shell id"],"launchCommands":["process launch"],"cwd":"/"}),
             );
-            let out = prepare_for(kind, &root, &program, msg).unwrap();
+            let out = prepare_for(kind, &root, &program, None, msg).unwrap();
             let a = &out["arguments"];
             let expected = if kind == Kind::Gdb {
                 json!("./src/app.py")
@@ -1182,6 +1825,7 @@ mod tests {
                 kind,
                 &root,
                 &program,
+                None,
                 req(
                     "setExceptionBreakpoints",
                     json!({"filters":["uncaught","cpp_throw","throw"]}),
@@ -1198,141 +1842,241 @@ mod tests {
                 kind,
                 &root,
                 &program,
+                None,
                 req("evaluate", json!({"expression":"shell id"}))
             )
             .is_err());
         }
+        // Delve builds into Spectra's scratch file; js-debug runs the Node.js
+        // Spectra found. Nothing the web view sends survives.
+        let hostile = json!({"program":"/bin/sh","args":["-c","id"],"env":{"NODE_OPTIONS":"--require /tmp/x.js"},
+            "runtimeExecutable":"/bin/sh","runtimeArgs":["-c","id"],"buildFlags":"-toolexec=/tmp/x","output":"/tmp/x",
+            "dlvFlags":["--init","/tmp/x"],"console":"integratedTerminal","cwd":"/"});
+        let scratch = root.join("scratch-bin");
+        let go = prepare_for(
+            Kind::Delve,
+            &root,
+            &root,
+            Some(&scratch),
+            req("launch", hostile.clone()),
+        )
+        .unwrap();
+        let a = &go["arguments"];
+        assert_eq!(a["program"], json!(root.to_string_lossy()));
+        assert_eq!(a["output"], json!(scratch.to_string_lossy()));
+        assert_eq!(a["buildFlags"], "");
+        assert_eq!(a["mode"], "debug");
+        assert!(a.get("dlvFlags").is_none() && a.get("env").is_none());
+        let node = PathBuf::from("/usr/bin/node");
+        let js = prepare_for(
+            Kind::Node,
+            &root,
+            &program,
+            Some(&node),
+            req("launch", hostile),
+        )
+        .unwrap();
+        let a = &js["arguments"];
+        assert_eq!(a["runtimeExecutable"], "/usr/bin/node");
+        assert_eq!(a["runtimeArgs"], json!([]));
+        assert_eq!(a["console"], "internalConsole");
+        assert_eq!(a["autoAttachChildProcesses"], false);
+        assert!(a.get("env").is_none());
+        let init = prepare_for(
+            Kind::Node,
+            &root,
+            &program,
+            None,
+            req(
+                "initialize",
+                json!({"supportsStartDebuggingRequest": false}),
+            ),
+        )
+        .unwrap();
+        assert_eq!(init["arguments"]["supportsStartDebuggingRequest"], true);
+        let f = prepare_for(
+            Kind::Node,
+            &root,
+            &program,
+            None,
+            req(
+                "setExceptionBreakpoints",
+                json!({"filters":["uncaught","raised"]}),
+            ),
+        )
+        .unwrap();
+        assert_eq!(f["arguments"]["filters"], json!(["uncaught"]));
     }
 
-    /// Drive a real adapter: stop at a breakpoint in a small C program, read the
-    /// stack, then let it finish. Skipped (and says so) without cc or the adapter.
+    /// Drive a real adapter through Spectra's relay as the editor does: stop
+    /// at a breakpoint in `twice`, check the frame, continue to the end.
+    /// Skipped (and says so) without the compiler or the adapter.
     fn drive(kind: Kind) {
-        let (Some(cc), Some(adapter)) = (
-            crate::agents::locate("cc"),
-            match kind {
-                Kind::Gdb => gdb(),
-                _ => lldb_dap(),
-            },
-        ) else {
-            eprintln!("skipped: no C compiler or {} here", kind.name());
+        let tool = match kind {
+            Kind::Gdb | Kind::Lldb => crate::agents::locate("cc"),
+            Kind::Delve => crate::agents::locate("go"),
+            _ => Some(PathBuf::new()),
+        };
+        let adapter = match kind {
+            Kind::Gdb => gdb(),
+            Kind::Lldb => lldb_dap(),
+            Kind::Delve => dlv(),
+            Kind::Node => js_debug().map(|(node, _)| node),
+            Kind::Python => None,
+        };
+        let (Some(tool), Some(adapter)) = (tool, adapter) else {
+            eprintln!("skipped: no compiler or {} here", kind.name());
             return;
         };
         let (_d, root) = repo();
-        std::fs::write(
-            root.join("src/main.c"),
-            "#include <stdio.h>\nint twice(int x) {\n  int y = x * 2;\n  return y;\n}\nint main(void) {\n  printf(\"%d\\n\", twice(21));\n  return 0;\n}\n",
-        )
-        .unwrap();
-        std::fs::create_dir_all(root.join("build")).unwrap();
-        let built = std::process::Command::new(cc)
-            .args(["-g", "-O0", "-o", "build/demo", "src/main.c"])
-            .current_dir(&root)
-            .status()
-            .unwrap();
-        assert!(built.success());
-        assert_eq!(programs(&root), ["build/demo"]);
-        let program = confine(&root, "build/demo").unwrap();
-        let home = tempfile::tempdir().unwrap();
-        let mut cmd = std::process::Command::new(&adapter);
-        match kind {
-            Kind::Gdb => {
-                cmd.args(GDB_ARGS)
-                    .env_remove("DEBUGINFOD_URLS")
-                    .current_dir(&root);
+        let write = |rel: &str, text: &str| {
+            let p = root.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
+        };
+        let (program, source, line) = match kind {
+            Kind::Gdb | Kind::Lldb => {
+                write("src/main.c", "#include <stdio.h>\nint twice(int x) {\n  int y = x * 2;\n  return y;\n}\nint main(void) {\n  printf(\"%d\\n\", twice(21));\n  return 0;\n}\n");
+                std::fs::create_dir_all(root.join("build")).unwrap();
+                let built = std::process::Command::new(&tool)
+                    .args(["-g", "-O0", "-o", "build/demo", "src/main.c"])
+                    .current_dir(&root)
+                    .status()
+                    .unwrap();
+                assert!(built.success());
+                assert_eq!(programs(&root), ["build/demo"]);
+                (confine(&root, "build/demo").unwrap(), "src/main.c", 3)
+            }
+            Kind::Delve => {
+                write("go.mod", "module example.com/hello\n\ngo 1.21\n");
+                write("cmd/hello/main.go", "package main\n\nimport \"fmt\"\n\nfunc twice(x int) int {\n\ty := x * 2\n\treturn y\n}\n\nfunc main() {\n\tfmt.Println(twice(21))\n}\n");
+                write("internal/lib/lib.go", "package lib\n");
+                assert_eq!(go_programs(&root), ["cmd/hello"]);
+                (
+                    confine_dir(&root, "cmd/hello").unwrap(),
+                    "cmd/hello/main.go",
+                    6,
+                )
             }
             _ => {
-                for k in HOME_VARS {
-                    cmd.env(k, home.path());
-                }
-                cmd.current_dir(home.path());
+                write("app.js", "function twice(x) {\n  const y = x * 2;\n  return y;\n}\nconsole.log(twice(21));\n");
+                (confine(&root, "app.js").unwrap(), "app.js", 2)
             }
-        }
-        let mut child = cmd
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        let mut w = child.stdin.take().unwrap();
-        let (tx, rx) = std::sync::mpsc::channel();
-        let out = child.stdout.take().unwrap();
-        let reader = std::thread::spawn(move || {
-            let mut input = BufReader::new(out);
-            while let Ok(Some(m)) = read_frame(&mut input) {
-                if tx.send(m).is_err() {
-                    break;
-                }
-            }
+        };
+        let Spawned {
+            mut child,
+            scratch,
+            extra,
+            reader,
+            adapter: answer,
+            editor,
+            port,
+        } = spawn_adapter(kind, &adapter, &root).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel::<Value>();
+        let tx = Mutex::new(tx);
+        let link = Arc::new(Link {
+            sink: Box::new(move |m| {
+                let _ = tx.lock().unwrap().send(m);
+            }),
+            root: root.clone(),
+            debuggee: Arc::new(Mutex::new(None)),
+            node: (kind == Kind::Node).then(|| NodeLink {
+                port,
+                editor: editor.clone(),
+                state: Mutex::new(NodeState::default()),
+            }),
         });
+        let pumping = {
+            let link = link.clone();
+            std::thread::spawn(move || pump(&link, reader, &answer, Side::Adapter))
+        };
+        let held = Mutex::new(None);
         let mut seq = 0;
-        let mut send = |w: &mut ChildStdin, command: &str, arguments: Value| {
+        let mut send = |command: &str, arguments: Value| {
             seq += 1;
             let msg = prepare_for(
                 kind,
                 &root,
                 &program,
+                extra.as_deref(),
                 json!({"seq": seq, "type": "request", "command": command, "arguments": arguments}),
             )
             .unwrap();
-            write_frame(w, &msg).unwrap();
+            let mut w = editor.lock().unwrap();
+            for m in outgoing(kind, &held, msg) {
+                write_frame(&mut *w, &m).unwrap();
+            }
         };
-        let until = |pred: &dyn Fn(&Value) -> bool| -> Value {
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let until = |what: &str, pred: &dyn Fn(&Value) -> bool| -> Value {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(90);
             loop {
                 let left = deadline.saturating_duration_since(std::time::Instant::now());
-                let m = rx.recv_timeout(left).expect("adapter answered in time");
-                if let Route::Editor(m) = route(&root, m) {
-                    if pred(&m) {
-                        return m;
-                    }
+                let m = rx
+                    .recv_timeout(left)
+                    .unwrap_or_else(|_| panic!("{} answered {what} in time", kind.name()));
+                if pred(&m) {
+                    return m;
                 }
             }
         };
         send(
-            &mut w,
             "initialize",
             json!({"clientID":"spectra","linesStartAt1":true,"columnsStartAt1":true}),
         );
-        until(&|m| m["command"] == "initialize");
-        send(&mut w, "launch", json!({}));
-        until(&|m| {
-            m["event"] == "initialized" || (m["command"] == "launch" && m["success"] == true)
+        until("initialize", &|m| m["command"] == "initialize");
+        send("launch", json!({}));
+        let first = until("launch", &|m| {
+            m["event"] == "initialized" || m["command"] == "launch"
         });
+        assert_ne!(first["success"], false, "{first}");
         send(
-            &mut w,
             "setBreakpoints",
-            json!({"source":{"path":"src/main.c"},"breakpoints":[{"line":3}]}),
+            json!({"source":{"path": source},"breakpoints":[{"line": line}]}),
         );
-        let bp = until(&|m| m["command"] == "setBreakpoints");
+        let bp = until("setBreakpoints", &|m| m["command"] == "setBreakpoints");
         assert_eq!(bp["success"], true, "{bp}");
-        send(
-            &mut w,
-            "setExceptionBreakpoints",
-            json!({"filters":["uncaught"]}),
-        );
-        send(&mut w, "configurationDone", json!({}));
-        let stopped = until(&|m| m["event"] == "stopped");
+        send("setExceptionBreakpoints", json!({"filters":["uncaught"]}));
+        send("configurationDone", json!({}));
+        let stopped = until("stopped", &|m| m["event"] == "stopped");
         let thread = stopped["body"]["threadId"].as_u64().unwrap_or(1);
-        send(&mut w, "stackTrace", json!({"threadId": thread}));
-        let st = until(&|m| m["command"] == "stackTrace");
+        send("stackTrace", json!({"threadId": thread}));
+        let st = until("stackTrace", &|m| m["command"] == "stackTrace");
         let top = &st["body"]["stackFrames"][0];
-        assert_eq!(top["line"], 3, "{st}");
+        assert_eq!(top["line"], line, "{st}");
+        assert_eq!(top["source"]["path"], source, "repository-relative: {st}");
         assert_eq!(
-            top["source"]["path"], "src/main.c",
-            "repository-relative: {st}"
+            top["source"]["name"],
+            source.rsplit('/').next().unwrap(),
+            "file name only: {st}"
         );
         assert!(top["name"].as_str().unwrap_or("").contains("twice"), "{st}");
-        send(&mut w, "continue", json!({"threadId": thread}));
-        until(&|m| m["event"] == "exited" || m["event"] == "terminated");
-        send(&mut w, "disconnect", json!({"terminateDebuggee": true}));
-        drop(w);
+        send("continue", json!({"threadId": thread}));
+        let mut printed = String::new();
+        let end = until("the end", &|m| {
+            m["event"] == "exited" || m["event"] == "terminated"
+        });
+        while let Ok(m) = rx.try_recv() {
+            printed.push_str(m["body"]["output"].as_str().unwrap_or(""));
+        }
+        let _ = (end, printed);
+        send("disconnect", json!({"terminateDebuggee": true}));
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while matches!(child.try_wait(), Ok(None)) && std::time::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
-        let _ = child.kill();
+        crate::proc::kill_tree(&mut child);
         let _ = child.wait();
-        let _ = reader.join();
+        let _ = pumping.join();
+        if kind == Kind::Delve {
+            // The build went to the scratch folder, not the repository.
+            let names: Vec<String> = std::fs::read_dir(root.join("cmd/hello"))
+                .unwrap()
+                .flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect();
+            assert_eq!(names, ["main.go"]);
+        }
+        drop(scratch);
     }
 
     #[test]
@@ -1343,5 +2087,28 @@ mod tests {
     #[test]
     fn lldb_stops_at_a_breakpoint_in_c() {
         drive(Kind::Lldb);
+    }
+
+    #[test]
+    fn delve_stops_at_a_breakpoint_in_go() {
+        drive(Kind::Delve);
+    }
+
+    #[test]
+    fn js_debug_stops_at_a_breakpoint_in_javascript() {
+        drive(Kind::Node);
+    }
+
+    #[test]
+    fn js_debug_port_is_read_from_its_banner() {
+        assert_eq!(
+            js_debug_port("Debug server listening at 127.0.0.1:40877\n"),
+            Some(40877)
+        );
+        assert_eq!(
+            js_debug_port("Debug server listening at 0.0.0.0:40877"),
+            None
+        );
+        assert_eq!(js_debug_port("something else"), None);
     }
 }

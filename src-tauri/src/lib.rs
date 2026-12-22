@@ -499,19 +499,25 @@ fn debug_available() -> dap::DebuggerInfo {
     dap::available()
 }
 
-/// Native executables built inside a repository, for GDB or LLDB to run.
+/// Programs a debugger can run: native executables built inside a repository
+/// (GDB, LLDB), or Go main packages (Delve).
 #[tauri::command]
 async fn debug_programs(
     state: State<'_, AppState>,
     repo_id: RepoId,
+    kind: Option<dap::Kind>,
 ) -> Result<Vec<String>, CommandError> {
     let root = root_of(&state, &repo_id)?;
-    tauri::async_runtime::spawn_blocking(move || dap::programs(&root))
-        .await
-        .map_err(|_| CommandError::Internal)
+    tauri::async_runtime::spawn_blocking(move || match kind {
+        Some(dap::Kind::Delve) => dap::go_programs(&root),
+        _ => dap::programs(&root),
+    })
+    .await
+    .map_err(|_| CommandError::Internal)
 }
 
-/// Debug a Python file (debugpy) or a built executable (GDB, LLDB) after native approval.
+/// Debug a Python file (debugpy), a built executable (GDB, LLDB), a Go package
+/// (Delve) or a JavaScript file (js-debug) after native approval.
 /// Adapter output arrives as `dap-message` events; `dap-exit` when it stops.
 #[tauri::command]
 async fn debug_start(

@@ -60,7 +60,7 @@ this environment.
 | Diagnostics | Python debugger over DAP (debugpy already installed; breakpoints, stepping, call stack, variables, output) | ✅ | U (allowlist, launch, path confinement, routing), D (Linux) |
 | Diagnostics | Security scanner results: SARIF (Semgrep, Trivy, Gitleaks, Checkov, CodeQL…) and `npm audit --json` run as checks become located Security problems; secrets in findings withheld ([SECURITY_SCANNERS.md](SECURITY_SCANNERS.md)) | ✅ | U (SARIF, npm audit, withholding, confinement), D (Linux: real npm audit; SARIF file) |
 | Diagnostics | CI failures linked to source: GitHub check runs for HEAD, annotations and job logs placed on tracked files; resolved only when CI completes without them ([CI_FAILURES.md](CI_FAILURES.md)) | ✅ | U (check runs, annotations, path mapping, real Windows log, merge rules), D (Linux: real Spectra CI for c5c9e08) |
-| Diagnostics | Debuggers for other languages: C, C++, Rust and other native programs under GDB 14+ or LLDB (`lldb-dap`), when installed | ✅ | U (program discovery, launch configurations), I (live GDB and LLDB sessions on a C program), D (Linux, Rust under GDB) |
+| Diagnostics | Debuggers for other languages, when installed: C, C++, Rust and other native programs under GDB 14+ or LLDB (`lldb-dap`); Go under Delve; JavaScript under js-debug | ✅ | U (program and package discovery, launch configurations), I (live GDB, LLDB, Delve and js-debug sessions through Spectra's relay), D (Linux: Rust under GDB, Go under Delve, JavaScript under js-debug) |
 | Operating modes | Ambient / Workspace / Focus / Compact, state preserved across switches | ✅ | U (`operating.test.ts`), D |
 | Operating modes | Compact window + user-controlled always-on-top (native, no new webview permission) | ✅ | U (geometry), D (resize/restore) |
 | Accessibility | Reduced motion, glow/size controls, high contrast, accessible navigator, ARIA | ✅ | axe audit (browser) and desktop review on Linux: [ACCESSIBILITY_AUDIT.md](ACCESSIBILITY_AUDIT.md); screen readers not checked |
@@ -130,7 +130,7 @@ See [isolated coding and Windows verification](EXECUTION.md) for opt-in Claude C
   - Type errors are not shown in the editor, because they would be guesses. Syntax errors are still shown. The repository's own checks remain the source of truth for types.
   - Rename is turned off, because it would change files that are not open and leave them unsaved.
   - Python, Rust, Go and C/C++ can use a language server already on PATH, started with approval (next section). Other languages get syntax highlighting only. Spectra does not install language servers.
-- **Debugger.** Python through debugpy, and native programs (C, C++, Rust…) through GDB or LLDB, all over the Debug Adapter Protocol (next sections). Go (Delve) and JavaScript (js-debug) are not supported: Spectra installs no debuggers.
+- **Debugger.** Python through debugpy, native programs (C, C++, Rust…) through GDB or LLDB, Go through Delve and JavaScript through js-debug, all over the Debug Adapter Protocol (next sections). Spectra installs no debuggers.
 - **Verification.** Unit tests cover import discovery and resolution. In Chromium through the dev bridge and in the Linux desktop app under Xvfb:
   - hover on an imported function showed its signature and doc comment from the other file;
   - F12 opened that file at line 40 in a new tab;
@@ -205,6 +205,44 @@ See [isolated coding and Windows verification](EXECUTION.md) for opt-in Claude C
     - Guardian named the program and GDB;
     - the breakpoint stopped in `rusty::total` on line 10 with `sum` 0, then 700 after Continue, and the first order's `quantity` 2 and `price_cents` 350;
     - Stop ended the session and left no GDB or program process.
+  - Not tested on Windows or macOS.
+- **GDB's launch order.** GDB 14 and 15 start the program as soon as it is launched, before the editor's breakpoints arrive, so a short program could finish before stopping. Spectra holds GDB's launch until the editor's configuration is done. Breakpoints set before it are pending and are resolved when the program loads, so the first breakpoint is always hit.
+
+## Go debugger (Delve) and JavaScript debugger (js-debug)
+
+![Go program paused under Delve](media/go-debugger.png)
+
+![JavaScript paused under js-debug](media/js-debugger.png)
+
+- **What works.** In the desktop app:
+  - a `.go` file has **Debug…**, which lists the Go main packages of the repository (folders with a non-test `.go` file declaring `package main`, four levels deep at most; `vendor`, `testdata`, hidden folders and folders starting with `_` are skipped) and runs the chosen one under Delve;
+  - a `.js`, `.mjs` or `.cjs` file has **Debug**, which runs it with Node.js under js-debug.
+
+  Breakpoints, stepping, call stack, variables, output and Stop work as for the other debuggers.
+- **Requirements.** Spectra installs nothing.
+  - Delve: `dlv` on PATH, or in `GOPATH/bin` or `~/go/bin` where `go install` puts it, and `go` on PATH. A Delve release supports a range of Go versions. If they do not match, Spectra shows Delve's own message (for example "Go version go1.24.7 is too old for this version of Delve").
+  - js-debug: `dapDebugServer.js` from the `js-debug-dap` release of microsoft/vscode-js-debug. Spectra looks for it in these places:
+    - unpacked as `js-debug` in the local data folder: `~/.local/share/js-debug` on Linux (or `$XDG_DATA_HOME/js-debug`), `~/Library/Application Support/js-debug` on macOS, `%LOCALAPPDATA%\js-debug` on Windows;
+    - installed by Mason (`js-debug-adapter`).
+
+    Node.js must be on PATH.
+- **How they run.**
+  - Delve builds the package with `go build` in the repository (its `go.mod`). The binary goes to a temporary folder that is removed with the session, never into the repository. `GOTOOLCHAIN=local` stops Go from downloading another toolchain, and the program sees that variable too. Delve dials in to a port Spectra listens on (127.0.0.1, one connection). The program's output is relayed (`outputMode: remote`).
+  - js-debug runs from an empty temporary folder and listens on 127.0.0.1 on a port it picks. It runs the program in a second session, which it asks for with `startDebugging`. Spectra opens that session itself, once. It passes on only js-debug's target id and name, and moves the editor onto that session. The editor sees one session, with the program's breakpoints, stops and variables and output from both. Further `startDebugging` requests (child processes, workers) are refused.
+  - The launch configurations are built natively. For Delve that means mode `debug`, no build flags, no arguments, and the output path set by Spectra. For js-debug it means the Node.js Spectra found, no runtime arguments, the internal console, and child processes not attached. Nothing from the web view reaches them.
+- **Limits.**
+  - While a js-debug session runs, any program on this computer can connect to its port. Programs of other users can too, on a shared computer. The same holds for Delve's listening port until Delve connects.
+  - Building a Go package can run compilers that cgo calls, and the approval dialog says so.
+  - TypeScript is not run directly: debug the compiled JavaScript.
+- **Verification.**
+  - Rust unit tests cover:
+    - Go package discovery;
+    - js-debug's port banner;
+    - the Delve and js-debug launch configurations, with hostile fields from the web view dropped.
+  - Live tests run all four native adapters (GDB 15.1, lldb-dap 18, Delve 1.25.2 with Go 1.24, js-debug 1.151.0 with Node.js 22) through Spectra's relay as the editor drives it, in a repository path with a space. Each test stops at a breakpoint in `twice` and checks the line, the repository-relative path and the file name, then continues to the end. The Delve test also checks that the build left nothing in the package folder. The tests are skipped when the tools are missing.
+  - Linux desktop app under Xvfb, with Delve and js-debug installed for this test:
+    - JavaScript: `tool.mjs` stopped on line 4 in `total` with `p` 350, then `p` 275 and `sum` 350 after Continue. The output showed `total 625` and the session ended with no js-debug or Node.js process left.
+    - Go: `cmd/hello` was listed and Guardian named the build. The program stopped in `main.twice` on line 6 with `x` 21, and `y` was 42 after Step over. Stop left no Delve or program process, and the package folder held only `main.go`.
   - Not tested on Windows or macOS.
 
 ## Observatory shell
