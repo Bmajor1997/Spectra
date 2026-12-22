@@ -136,7 +136,7 @@ button { font: inherit; color: inherit; }
 .crumbs ol { display: flex; list-style: none; margin: 0; padding: 0; gap: 2px; align-items: center; min-width: 0; overflow: hidden; }
 .crumbs li { display: flex; align-items: center; white-space: nowrap; min-width: 0; flex: 0 1 auto; }
 /* In a narrow bar the outer folders give way first; the current item keeps its name longest. */
-.crumbs li:last-child { flex-shrink: 0; max-width: 70%; }
+.crumbs li:last-child { flex-shrink: 0; max-width: 100%; }
 .crumbs li + li::before { content: '/'; color: var(--text-3); margin: 0 3px; }
 .crumb { background: none; border: 0; padding: 3px 6px; border-radius: 6px; cursor: pointer; color: var(--text-2); display: flex; min-width: 0; max-width: 100%; }
 .crumb__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

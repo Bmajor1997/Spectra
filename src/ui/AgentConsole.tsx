@@ -25,6 +25,9 @@ function explain(why: string): string {
   if (why === 'Cancelled') return 'Not sent: the request was denied or closed in Guardian.';
   if (why.startsWith('Offline mode requires'))
     return `Not sent: ${why}. This CLI is installed elsewhere; Agent Guardian above has monitored mode.`;
+  // Guardian's journal no longer verifies: it refuses every run rather than work without its record.
+  if (/^(Audit|Broken audit|Incomplete audit|Invalid audit|Incomplete archive)/.test(why))
+    return `Not sent: ${why}. Guardian's audit journal failed its check, so no agent can start. Spectra does not repair it; keep its files (guardian-v1.log and those beside it) for inspection.`;
   return why;
 }
 

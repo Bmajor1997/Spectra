@@ -419,7 +419,11 @@ export function Guardian({ repo, open = false }: { repo: string; open?: boolean 
   const [report, setReport] = useState<GuardianReport>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [capacity, setCapacity] = useState(1);
+  // The limit chosen but not yet applied; until then the selector shows the ceiling in force.
+  const [choice, setChoice] = useState<number | null>(null);
+  const capacity = choice ?? report?.capacity ?? 1;
+  // Re-read as soon as a run starts or ends (a stop, Stop all agents), not only on the timer.
+  const running = useAgents((s) => [...s.conversations.values()].reduce((n, c) => n + c.running().length, 0));
   useEffect(() => {
     let live = true;
     async function refresh() {
@@ -441,7 +445,7 @@ export function Guardian({ repo, open = false }: { repo: string; open?: boolean 
       live = false;
       clearInterval(timer);
     };
-  }, [repo]);
+  }, [repo, running]);
   async function act(action: string) {
     setError('');
     setBusy(true);
@@ -450,9 +454,14 @@ export function Guardian({ repo, open = false }: { repo: string; open?: boolean 
         relay.revoke();
         refreshRelay();
       }
-      setReport(
-        await invoke<GuardianReport>('guardian_control', { repoId: repo, action, capacity, epoch: report?.epoch ?? 0 }),
-      );
+      const next = await invoke<GuardianReport>('guardian_control', {
+        repoId: repo,
+        action,
+        capacity,
+        epoch: report?.epoch ?? 0,
+      });
+      setReport(next);
+      if (action === 'capacity' && next.capacity === capacity) setChoice(null);
       // The page headline and sidebar chip poll separately; bring them up to date now.
       refreshGuardian();
     } catch (e) {
@@ -513,7 +522,7 @@ export function Guardian({ repo, open = false }: { repo: string; open?: boolean 
             )}
             <label>
               Global limit{' '}
-              <select value={capacity} onChange={(e) => setCapacity(Number(e.target.value))}>
+              <select value={capacity} onChange={(e) => setChoice(Number(e.target.value))}>
                 {[1, 2, 3, 6].map((n) => (
                   <option key={n}>{n}</option>
                 ))}
