@@ -38,7 +38,7 @@ The work ran in a **Linux cloud container**, not on your Windows PC.
 | Feature | Evidence | Main limits |
 |---|---|---|
 | Spatial view: stars, silk, semantic zoom, incremental layout | Unit, browser smoke, Linux desktop | Frame-time is measured, not gated |
-| Observatory branding in the app (palette, emblem, typography) | Linux desktop screenshots | Packaged app icon still the old set (being replaced) |
+| Observatory branding (palette, emblem, typography, packaged app icon) | Linux desktop screenshots; the icon is in `main` and packaged by CI on all three systems | At 16 px the icon reduces to the tile, the star and a faint orbit |
 | UI/UX redesign: sidebar, workspaces, palette, layouts, menus, shortcuts, detached panels, tray | Unit, Linux desktop; accessibility gate in CI | Windows and macOS shells not driven by hand |
 | Claude Code and Codex integration (official CLIs, stream parsing, console, comets) | Unit with recorded streams; CI runs the pinned binaries against offline replies | No Spectra-driven run with a signed-in account |
 | Relay, pair and group conversations, ongoing collaboration | Unit, integration, Linux desktop with stand-in CLIs | Not tried with two signed-in CLIs |

@@ -37,7 +37,7 @@ This work ran in a **remote Linux cloud container**, not on the owner's Windows 
 | C | Persistent communication history | Verified (unit, desktop on Linux) | Folded in from #15, #21 and #24: console transcripts and Relay decisions are saved per repository (owner-only files) and shown read-only under "Earlier" after a restart; the console's Replay steps through them. See FEATURE_STATUS.md, "Conversation history" |
 | D | Observatory palette, tokens, typography, spacing, motion | Verified (desktop screenshots, browser smoke) | `src/styles.css` `:root` tokens, `src/theme.ts` |
 | D | Orbital emblem in the app | Verified (desktop screenshots) | `src/ui/Emblem.tsx`, sidebar and welcome |
-| D | Orbital emblem as packaged app icon | Missing | `src-tauri/icons` still hold the previous icon set |
+| D | Orbital emblem as packaged app icon | Verified (in `main`, packaged in CI) | `src-tauri/icons/emblem.svg` is the source of `icon.png` and `icon.ico` (every Windows size from 16 to 256 px); regeneration steps in DEVELOPMENT.md, "App icon" |
 | D | Persistent collapsible sidebar with groups, repository, runtime, Guardian status, emergency stop | Verified (unit, desktop screenshots) | `src/ui/Sidebar.tsx`, `src/state/shell.ts` |
 | D | Overview, Mission Control, Guardian, Source Control, Communication workspaces | Verified (desktop screenshots) | `src/ui/Workspaces.tsx`. All data comes from observed state |
 | D | Navigation never stops or restarts agents | Verified (code path) | Pages overlay the stage; the scene, console and runs stay mounted |

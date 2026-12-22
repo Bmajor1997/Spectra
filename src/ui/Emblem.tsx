@@ -1,7 +1,8 @@
 /**
  * The Spectra orbital emblem: two intersecting orbital paths, a central star
  * and one restrained satellite. Drawn from a 64-unit grid so it stays legible
- * down to 16 px. The packaged app icons are not regenerated from it yet.
+ * down to 16 px. The packaged app icon is the same emblem on an Obsidian tile
+ * (src-tauri/icons/emblem.svg).
  */
 export function Emblem({ size = 28, title }: { size?: number; title?: string }) {
   return (
