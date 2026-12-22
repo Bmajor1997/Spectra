@@ -913,6 +913,8 @@ struct Spawned {
     editor: Writer,
     /// js-debug's port.
     port: u16,
+    /// The end of the adapter's error output.
+    stderr: Arc<Mutex<Vec<u8>>>,
 }
 
 /// Start the adapter for `kind` and connect to it.
@@ -996,10 +998,11 @@ fn spawn_adapter(kind: Kind, adapter: &Path, root: &Path) -> Result<Spawned, Str
         } else {
             Stdio::null()
         })
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()
         .inspect(crate::proc::guard)
         .map_err(|e| format!("Could not start {}: {e}", kind.name()))?;
+    let stderr = keep_tail(child.stderr.take().ok_or("No stderr")?);
     let connected = match connect(kind, &mut child, listener) {
         Ok(c) => c,
         Err(e) => {
@@ -1036,6 +1039,7 @@ fn spawn_adapter(kind: Kind, adapter: &Path, root: &Path) -> Result<Spawned, Str
         };
     Ok(Spawned {
         child,
+        stderr,
         scratch,
         extra,
         reader,
@@ -1168,6 +1172,7 @@ pub fn start(
     crate::guardian::authorize_ask(app, root, "debugger", &argument, ask)?;
     let Spawned {
         child,
+        stderr,
         scratch,
         extra,
         reader,
@@ -1214,15 +1219,30 @@ pub fn start(
     });
     let app2 = app.clone();
     std::thread::spawn(move || {
-        pump(&link, reader, &adapter, Side::Adapter);
+        let answered = pump(&link, reader, &adapter, Side::Adapter);
         let ended = app2
             .state::<Sessions>()
             .map
             .lock()
             .ok()
             .and_then(|mut m| m.remove(&sid));
+        // An adapter that stops before its first message failed to start: say why.
+        let detail = match (&ended, answered) {
+            (Some(e), false) => Some(early_exit(
+                kind,
+                exit_status(&e.child),
+                &stderr.lock().unwrap_or_else(|e| e.into_inner()),
+            )),
+            _ => None,
+        };
         drop(ended); // Stops the program and reaps the adapter.
-        let _ = app2.emit("dap-exit", sid);
+        let _ = app2.emit(
+            "dap-exit",
+            Exited {
+                session: sid,
+                detail,
+            },
+        );
     });
     Ok(sid)
 }
@@ -1357,9 +1377,12 @@ fn deliver(link: &Link, reply: &Writer, msg: Value) -> bool {
 }
 
 /// Read one adapter connection until it closes.
-fn pump(link: &Arc<Link>, reader: Box<dyn Read + Send>, reply: &Writer, side: Side) {
+/// Relay one side's messages until it closes; true when at least one arrived.
+fn pump(link: &Arc<Link>, reader: Box<dyn Read + Send>, reply: &Writer, side: Side) -> bool {
     let mut input = BufReader::new(reader);
+    let mut answered = false;
     while let Ok(Some(msg)) = read_frame(&mut input) {
+        answered = true;
         if msg.get("event").and_then(Value::as_str) == Some("process") {
             if let Some(pid) = msg
                 .pointer("/body/systemProcessId")
@@ -1385,6 +1408,7 @@ fn pump(link: &Arc<Link>, reader: Box<dyn Read + Send>, reply: &Writer, side: Si
             break;
         }
     }
+    answered
 }
 
 /// js-debug's handshake; the message back when it is relayed as usual.
@@ -1499,6 +1523,72 @@ fn node_step(
         }
         _ => Some(msg),
     }
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Exited {
+    session: u64,
+    /// Set when the adapter stopped before it answered.
+    detail: Option<String>,
+}
+
+/// How much of an adapter's error output is kept, from its end.
+const STDERR_TAIL: usize = 4000;
+
+/// Drain an adapter's error output on its own thread (so the adapter never blocks on a
+/// full pipe) and keep only its last `STDERR_TAIL` bytes.
+fn keep_tail(err: impl std::io::Read + Send + 'static) -> Arc<Mutex<Vec<u8>>> {
+    let tail = Arc::new(Mutex::new(Vec::new()));
+    let keep = tail.clone();
+    std::thread::spawn(move || {
+        let mut err = err;
+        let mut buf = [0u8; 4096];
+        while let Ok(n) = std::io::Read::read(&mut err, &mut buf) {
+            if n == 0 {
+                break;
+            }
+            let mut t = keep.lock().unwrap_or_else(|e| e.into_inner());
+            t.extend_from_slice(&buf[..n]);
+            let over = t.len().saturating_sub(STDERR_TAIL);
+            t.drain(..over);
+        }
+    });
+    tail
+}
+
+/// Why an adapter stopped before it answered: its exit status and the end of what it
+/// wrote to its error output.
+fn early_exit(kind: Kind, status: Option<std::process::ExitStatus>, tail: &[u8]) -> String {
+    let mut why = format!("{} stopped before it answered", kind.name());
+    match status {
+        Some(s) => match s.code() {
+            // Windows reports a missing DLL as 0xC0000135.
+            Some(c) => why.push_str(&format!(" (exit code {c}, 0x{:08X})", c as u32)),
+            None => why.push_str(&format!(" ({s})")),
+        },
+        None => why.push_str(" (still exiting)"),
+    }
+    let text = String::from_utf8_lossy(tail);
+    let text = text.trim();
+    if text.is_empty() {
+        why.push_str(". It wrote nothing to its error output.");
+    } else {
+        why.push_str(": ");
+        why.push_str(text);
+    }
+    why
+}
+
+/// The adapter's exit status, waiting up to a second for it to finish exiting.
+fn exit_status(child: &Mutex<Child>) -> Option<std::process::ExitStatus> {
+    for _ in 0..20 {
+        if let Ok(Some(s)) = child.lock().unwrap_or_else(|e| e.into_inner()).try_wait() {
+            return Some(s);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    None
 }
 
 pub fn send(sessions: &Sessions, session: u64, message: Value) -> Result<(), String> {
@@ -1911,6 +2001,35 @@ mod tests {
     /// Drive a real adapter through Spectra's relay as the editor does: stop
     /// at a breakpoint in `twice`, check the frame, continue to the end.
     /// Skipped (and says so) without the compiler or the adapter.
+    #[cfg(unix)]
+    #[test]
+    fn an_adapter_that_cannot_start_says_why() {
+        let mut child = std::process::Command::new("sh")
+            .args([
+                "-c",
+                "echo 'error: python311.dll was not found' >&2; exit 3",
+            ])
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let tail = keep_tail(child.stderr.take().unwrap());
+        let child = Mutex::new(child);
+        let status = exit_status(&child);
+        // The reader thread may finish just after the process does.
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let why = early_exit(Kind::Lldb, status, &tail.lock().unwrap());
+        assert!(
+            why.starts_with("LLDB stopped before it answered (exit code 3"),
+            "{why}"
+        );
+        assert!(why.ends_with("python311.dll was not found"), "{why}");
+        assert_eq!(
+            early_exit(Kind::Lldb, None, b""),
+            "LLDB stopped before it answered (still exiting). It wrote nothing to its error output."
+        );
+    }
+
     fn drive(kind: Kind) {
         let tool = match kind {
             Kind::Gdb | Kind::Lldb => crate::agents::locate("cc"),
@@ -1966,7 +2085,8 @@ mod tests {
             }
         };
         let Spawned {
-            mut child,
+            child,
+            stderr,
             scratch,
             extra,
             reader,
@@ -1974,6 +2094,7 @@ mod tests {
             editor,
             port,
         } = spawn_adapter(kind, &adapter, &root).unwrap();
+        let child = Mutex::new(child);
         let (tx, rx) = std::sync::mpsc::channel::<Value>();
         let tx = Mutex::new(tx);
         let link = Arc::new(Link {
@@ -2015,6 +2136,12 @@ mod tests {
             loop {
                 let left = deadline.saturating_duration_since(std::time::Instant::now());
                 let m = rx.recv_timeout(left).unwrap_or_else(|_| {
+                    if seen.borrow().is_empty() {
+                        if let Ok(Some(st)) = child.lock().unwrap().try_wait() {
+                            // It exited without a word: it could not start. Say why.
+                            panic!("{}", early_exit(kind, Some(st), &stderr.lock().unwrap()))
+                        }
+                    }
                     panic!(
                         "{} did not answer {what} in time; it sent: {}",
                         kind.name(),
@@ -2086,6 +2213,7 @@ mod tests {
         let _ = (end, printed);
         send("disconnect", json!({"terminateDebuggee": true}));
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let mut child = child.into_inner().unwrap();
         while matches!(child.try_wait(), Ok(None)) && std::time::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
