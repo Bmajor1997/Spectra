@@ -105,7 +105,9 @@ impl Sample {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Reported {
+    /// Input tokens not read from or written to the prompt cache.
     pub input_tokens: u64,
+    /// Input tokens read from or written to the prompt cache.
     pub cached_input_tokens: u64,
     pub output_tokens: u64,
     /// Claude Code's own cost estimate in US dollars; Codex reports none.
@@ -130,11 +132,19 @@ pub fn reported(line: &str) -> Option<Reported> {
             .and_then(serde_json::Value::as_u64)
             .unwrap_or(0)
     };
+    // Claude Code's `input_tokens` excludes its cache tokens; Codex's
+    // `input_tokens` already includes its `cached_input_tokens`.
+    let cached = n("cached_input_tokens")
+        + n("cache_read_input_tokens")
+        + n("cache_creation_input_tokens");
+    let input = if kind == "turn.completed" {
+        n("input_tokens").saturating_sub(n("cached_input_tokens"))
+    } else {
+        n("input_tokens")
+    };
     Some(Reported {
-        input_tokens: n("input_tokens"),
-        cached_input_tokens: n("cached_input_tokens")
-            + n("cache_read_input_tokens")
-            + n("cache_creation_input_tokens"),
+        input_tokens: input,
+        cached_input_tokens: cached,
         output_tokens: n("output_tokens"),
         cost_usd: v
             .get("total_cost_usd")
@@ -248,6 +258,9 @@ mod tests {
         );
         let codex = r#"{"type":"turn.completed","usage":{"input_tokens":5,"cached_input_tokens":2,"output_tokens":7}}"#;
         assert_eq!(reported(codex).unwrap().cost_usd, None);
+        // Codex counts its cached tokens inside input_tokens: not twice here.
+        let c = reported(codex).unwrap();
+        assert_eq!((c.input_tokens, c.cached_input_tokens), (3, 2));
         assert_eq!(reported(r#"{"type":"assistant","usage":{}}"#), None);
         assert_eq!(
             reported(r#"{"type":"result","total_cost_usd":-1,"usage":{}}"#)

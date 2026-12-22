@@ -528,6 +528,9 @@ pub async fn relay_group_continue(
             if gate.human_epoch() != ticket {
                 return Err("Stop state changed. Ask again.".into());
             }
+            if revision_key(&root) != revision {
+                return Err("The worktree changed while you were deciding. Ask again.".into());
+            }
             gate.guardian
                 .continue_group(repo_id.key(), talk, rounds, &message, &revision)?
         };
