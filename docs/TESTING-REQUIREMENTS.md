@@ -19,3 +19,5 @@ Add deterministic CI fixtures alongside each capability. Use disposable reposito
 | Subscriptions and Teams | When implemented, test entitlements and agent limits server-side and in the UI for each tier, downgrade, expiry and restore. For the deferred Teams roadmap, additionally exercise workspace isolation, membership changes, synchronization, billing roles and enterprise identity. |
 
 For current protections, require Assurance and the existing Review readiness status on the final PR head. The policy tests execute the review evaluator with current and stale reviews, unresolved threads, bot identity and authenticated fallback cases.
+
+Results of the §39 local integration and security pass, with where each check ran and what was not verified, are in [LOCAL_VERIFICATION.md](LOCAL_VERIFICATION.md).
