@@ -134,9 +134,8 @@ pub fn reported(line: &str) -> Option<Reported> {
     };
     // Claude Code's `input_tokens` excludes its cache tokens; Codex's
     // `input_tokens` already includes its `cached_input_tokens`.
-    let cached = n("cached_input_tokens")
-        + n("cache_read_input_tokens")
-        + n("cache_creation_input_tokens");
+    let cached =
+        n("cached_input_tokens") + n("cache_read_input_tokens") + n("cache_creation_input_tokens");
     let input = if kind == "turn.completed" {
         n("input_tokens").saturating_sub(n("cached_input_tokens"))
     } else {
