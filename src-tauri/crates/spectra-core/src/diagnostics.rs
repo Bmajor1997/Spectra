@@ -13,6 +13,7 @@
 //! * eslint "stylish": a file line followed by `  line:col  error  message  rule`
 //! * Python tracebacks: `File "path", line N` (the innermost frame in the repository)
 //! * pytest summaries: `FAILED path::test - reason`
+//! * Rust panics: `thread 'name' panicked at path:line:col:` then the message
 
 use serde::Serialize;
 
@@ -222,10 +223,49 @@ pub fn parse_output(output: &str, map: &dyn Fn(&str) -> Option<String>) -> Vec<D
     let mut stylish_file: Option<String> = None;
     // Python traceback: innermost in-repo frame so far
     let mut py_frame: Option<(String, u32)> = None;
+    // Rust panic: location waiting for its message on the next line
+    let mut panic_at: Option<(String, u32, Option<u32>, String)> = None;
 
     for raw in text.lines() {
         let line = raw.trim_end();
         let trimmed = line.trim_start();
+
+        if let Some((path, l, c, thread)) = panic_at.take() {
+            let message = if thread.is_empty() {
+                trimmed.to_string()
+            } else {
+                format!("{thread} panicked: {trimmed}")
+            };
+            push(
+                &mut out,
+                Diagnostic {
+                    path,
+                    line: Some(l),
+                    column: c,
+                    severity: Severity::Error,
+                    message,
+                    code: None,
+                    security: false,
+                },
+            );
+        }
+        if let Some(rest) = trimmed.strip_prefix("thread '") {
+            if let Some((name, after)) = rest.split_once('\'') {
+                if let Some(loc) = after.split_once("panicked at ").map(|(_, l)| l) {
+                    // New form: `panicked at path:l:c:` with the message next.
+                    if let Some(loc) = loc.strip_suffix(':') {
+                        let mut it = loc.rsplitn(3, ':');
+                        let (c, l, p) = (it.next(), it.next(), it.next());
+                        if let (Some(p), Some(l)) = (p, l.and_then(num)) {
+                            if let Some(path) = map(p) {
+                                panic_at = Some((path, l, c.and_then(num), name.to_string()));
+                            }
+                        }
+                    }
+                    continue;
+                }
+            }
+        }
 
         // rustc location line
         if let Some(loc) = trimmed.strip_prefix("--> ") {
@@ -443,6 +483,25 @@ mod tests {
         );
         assert_eq!(d.code.as_deref(), Some("TS2322"));
         assert!(d.message.starts_with("Type 'string'"));
+    }
+
+    #[test]
+    fn rust_panics() {
+        let d = one("thread 'tests::adds' (812) panicked at src/main.rs:12:5:\nassertion `left == right` failed\n  left: 1\n");
+        assert_eq!(
+            (d.path.as_str(), d.line, d.column, d.severity),
+            ("src/main.rs", Some(12), Some(5), Severity::Error)
+        );
+        assert_eq!(
+            d.message,
+            "tests::adds panicked: assertion `left == right` failed"
+        );
+        // Outside the repository: nothing, and the next line is not taken as a message.
+        assert!(parse_output(
+            "thread 'main' panicked at /rustc/abc/library/core/src/x.rs:1:1:\nboom\n",
+            &repo
+        )
+        .is_empty());
     }
 
     #[test]

@@ -46,6 +46,7 @@ This work ran in a **remote Linux cloud container**, not on the owner's Windows 
 | E | Editor Genesis | Missing | Shown as "soon" with an explanation |
 | F | Source Control (stage, commit, branch, worktree, GitHub status) | Partial | [INTEROP.md](INTEROP.md), [REMOTE_WRITES.md](REMOTE_WRITES.md). Push, fetch and pull verified against a controlled remote; push, create-pr and reviewer are checked with the remote or GitHub after they run. Create-pr and reviewer not yet run on GitHub (needs a disposable repository). Hunk staging and worktree removal are in #22 and #23 |
 | F | Diagnostics (checks, problem matchers, agent failures) | Verified | FEATURE_STATUS.md |
+| F | CI failures linked to source (§28): GitHub check runs for HEAD | Verified on Linux against real Spectra CI; GitHub Actions logs only, other CI services by annotation | CI_FAILURES.md |
 | F | Security scanner results (§28): SARIF and npm audit reports as located findings | Verified on Linux (npm audit, SARIF file); Semgrep/Trivy/Gitleaks themselves not run | SECURITY_SCANNERS.md |
 | F | LSP, debugger | Missing | — |
 | G | Replay and timeline | Superseded | See the §29 and §30 rows below |

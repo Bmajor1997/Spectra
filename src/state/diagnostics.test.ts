@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { CheckEnded, Diagnostic, Scene } from '../bridge/types';
 import { SceneModel } from '../scene/model';
-import { mergeCheck, problemsBelow, sortProblems, type Problem } from './diagnostics';
+import type { CiReport } from '../bridge/types';
+import { mergeCheck, mergeCi, problemsBelow, sortProblems, type Problem } from './diagnostics';
 
 const diag = (path: string, severity: Diagnostic['severity'] = 'error', line = 1): Diagnostic => ({
   path,
@@ -22,6 +23,36 @@ const ended = (command: string, diagnostics: Diagnostic[], exitCode: number | nu
   diagnostics,
   output: '',
   outputTruncated: false,
+});
+
+describe('CI results', () => {
+  const ci = (sha: string, diagnostics: Diagnostic[], pending = 0): CiReport => ({
+    repo: 'o/r',
+    sha,
+    changedSince: false,
+    total: 3,
+    passed: 3 - pending - (diagnostics.length ? 1 : 0),
+    pending,
+    other: 0,
+    jobs: [],
+    skipped: 0,
+    diagnostics,
+  });
+  it('clear only what completed CI no longer reports, and leave other sources alone', () => {
+    let list = mergeCheck([], ended('tsc', [diag('local.ts')])).next;
+    list = mergeCi(list, ci('a'.repeat(40), [diag('x.rs'), diag('y.rs')])).next;
+    expect(list).toHaveLength(3);
+    // A new commit, checks still running: x.rs is not reported yet, but nothing is cleared.
+    const running = mergeCi(list, ci('b'.repeat(40), [], 1));
+    expect(running.cleared).toEqual([]);
+    expect(running.next).toHaveLength(3);
+    // All checks done: y.rs still fails, x.rs was fixed and is verified by CI.
+    const done = mergeCi(list, ci('c'.repeat(40), [diag('y.rs')]));
+    expect(done.cleared).toEqual(['x.rs']);
+    expect(done.next.map((p) => `${p.source.kind}:${p.path}`).sort()).toEqual(['check:local.ts', 'ci:y.rs']);
+    // No checks at all for the commit proves nothing.
+    expect(mergeCi(list, { ...ci('d'.repeat(40), []), total: 0, passed: 0 }).cleared).toEqual([]);
+  });
 });
 
 describe('check results', () => {

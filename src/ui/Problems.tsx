@@ -3,6 +3,7 @@ import { bridge, type AgentKind } from '../bridge';
 import { AGENT_NAME } from '../agents/conversation';
 import { useAgents } from '../state/agents';
 import { useDiagnostics, type CheckRun, type Problem } from '../state/diagnostics';
+import type { CiReport } from '../bridge';
 import { useSpectra } from '../state/store';
 import { DockPicker } from './DockPicker';
 import { openFromEvent } from './ContextMenu';
@@ -26,7 +27,97 @@ function evidence(p: Problem) {
       return `${AGENT_NAME[p.source.agent]} reported that its ${p.source.tool} tool failed on this file, in its own session output`;
     case 'git':
       return 'Git reports this file as unmerged (conflict markers may remain)';
+    case 'ci':
+      return `Reported by GitHub CI for commit ${p.source.sha.slice(0, 12)} of ${p.source.repo}`;
   }
+}
+
+const NO_CI: CiReport | null = null;
+
+/** GitHub CI for the commit at HEAD: what failed, where, and the end of its log. */
+function CiSection() {
+  const repoId = useSpectra((s) => s.repoId);
+  const report = useDiagnostics((s) => (repoId ? s.ci.get(repoId) : null) ?? NO_CI);
+  const loadCi = useDiagnostics((s) => s.loadCi);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState<number | null>(null);
+  const load = () => {
+    setBusy(true);
+    setError(null);
+    loadCi()
+      .catch((e: unknown) => setError(String((e as { message?: string })?.message ?? e)))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div className="ci" aria-label="GitHub CI">
+      <div className="ci__head">
+        <strong>GitHub CI</strong>
+        {report ? (
+          <span className="muted">
+            {report.sha.slice(0, 12)} · {report.total} check{report.total === 1 ? '' : 's'}: {report.jobs.length + report.skipped}{' '}
+            failed, {report.passed} passed{report.pending ? `, ${report.pending} running` : ''}
+            {report.other ? `, ${report.other} other` : ''}
+          </span>
+        ) : (
+          <span className="muted">Results for the commit at HEAD, read with the GitHub CLI.</span>
+        )}
+        <span className="spacer" />
+        <button className="btn btn--ghost" onClick={load} disabled={busy || !bridge.canRunChecks}>
+          {busy ? 'Loading…' : report ? 'Refresh' : 'Load CI for HEAD'}
+        </button>
+      </div>
+      {error && <div className="console__error">{error}</div>}
+      {report && report.total === 0 && <p className="muted ci__note">GitHub has no checks for this commit.</p>}
+      {report?.changedSince && (
+        <p className="ci__note">Files differ from this commit, so reported lines may have moved.</p>
+      )}
+      {report?.pending ? (
+        <p className="ci__note">Checks are still running: nothing is marked resolved until they finish.</p>
+      ) : null}
+      {report && report.jobs.length > 0 && (
+        <ul className="ci__jobs">
+          {report.jobs.map((j) => (
+            <li key={j.id} className="ci__job">
+              <div className="ci__row">
+                <span className="run__bad">{j.conclusion.replace('_', ' ')}</span>
+                <span className="ci__name">{j.name}</span>
+                <span className="muted">
+                  {j.located} in source{j.unplaced ? ` · ${j.unplaced} elsewhere` : ''}
+                </span>
+                <span className="spacer" />
+                <button
+                  className="btn btn--ghost"
+                  aria-expanded={open === j.id}
+                  onClick={() => setOpen(open === j.id ? null : j.id)}
+                >
+                  Log
+                </button>
+              </div>
+              {j.step && (
+                <div className="muted ci__step">
+                  Failing step: <code>{j.step}</code>
+                </div>
+              )}
+              {open === j.id && (
+                <div className="ci__detail">
+                  {j.url && <div className="mono ci__url">{j.url}</div>}
+                  {j.logUnavailable ? (
+                    <p className="muted">Log not read: {j.logUnavailable}</p>
+                  ) : (
+                    <pre className="problem__output" aria-label={`End of the log of ${j.name}`}>
+                      {j.tail.join('\n')}
+                    </pre>
+                  )}
+                </div>
+              )}
+            </li>
+          ))}
+          {report.skipped > 0 && <li className="muted">{report.skipped} more failed jobs not read.</li>}
+        </ul>
+      )}
+    </div>
+  );
 }
 
 /** Prefill the agent composer. Nothing is sent until the user presses Send. */
@@ -225,6 +316,7 @@ export function Problems({ docked = false }: { docked?: boolean }) {
         <code>npm audit --json</code> become security findings; Spectra installs no scanner.
       </p>
       {error && <div className="console__error">{error}</div>}
+      <CiSection />
       {(runs.length > 0 || commands.length > 0) && (
         <ul className="problems__runs">
           {runs.map((r) => (
@@ -291,7 +383,7 @@ export function Problems({ docked = false }: { docked?: boolean }) {
       <ul className="problems__list">
         {problems.length === 0 && (
           <li className="console__empty">
-            No problems observed. Problems come from checks you run, agent tool failures and merge conflicts.
+            No problems observed. Problems come from checks you run, GitHub CI, agent tool failures and merge conflicts.
           </li>
         )}
         {listed.map((p) => (

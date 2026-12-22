@@ -5,7 +5,7 @@ use std::{
     process::Command,
 };
 
-fn execute(root: &Path, program: &str, args: &[&str]) -> Result<String, String> {
+pub(crate) fn execute(root: &Path, program: &str, args: &[&str]) -> Result<String, String> {
     let mut cmd = Command::new(program);
     cmd.env("GIT_PAGER", "cat")
         .env("GIT_NO_REPLACE_OBJECTS", "1")
@@ -618,7 +618,7 @@ fn editor() -> Result<std::path::PathBuf, String> {
     Err("Editor executable unavailable in supported locations".into())
 }
 
-fn origin(root: &Path, push: bool) -> Result<String, String> {
+pub(crate) fn origin(root: &Path, push: bool) -> Result<String, String> {
     let args = if push {
         vec!["remote", "get-url", "--push", "--all", "origin"]
     } else {

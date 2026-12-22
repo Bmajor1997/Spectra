@@ -22,6 +22,7 @@ mod authorization;
 mod background;
 mod center;
 mod checks;
+mod ci;
 mod connections;
 mod controlled;
 mod dap;
@@ -906,6 +907,7 @@ pub fn run() {
                 talks::relay_group_open,
                 talks::relay_group_continue,
                 usage::resource_usage,
+                ci::ci_failures,
                 center::guardian_activity,
                 assignments::assignments_list,
                 assignments::assignment_create,

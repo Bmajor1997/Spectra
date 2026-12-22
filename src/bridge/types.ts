@@ -141,6 +141,33 @@ export interface Diagnostic {
   security?: boolean;
 }
 
+/** Mirrors `ci::CiReport` (the `ci_failures` command): GitHub CI for HEAD. */
+interface CiJob {
+  id: number;
+  name: string;
+  conclusion: string;
+  /** A github.com link, or empty. */
+  url: string;
+  actions: boolean;
+  step: string | null;
+  tail: string[];
+  logUnavailable: string | null;
+  located: number;
+  unplaced: number;
+}
+export interface CiReport {
+  repo: string;
+  sha: string;
+  changedSince: boolean;
+  total: number;
+  passed: number;
+  pending: number;
+  other: number;
+  jobs: CiJob[];
+  skipped: number;
+  diagnostics: Diagnostic[];
+}
+
 /** Mirrors `checks::CheckEnded` (the `check-ended` event). */
 export interface CheckEnded {
   runId: number;

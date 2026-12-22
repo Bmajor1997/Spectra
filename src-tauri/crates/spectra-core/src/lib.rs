@@ -5,6 +5,7 @@
 //! unit-tested and reused by the desktop shell, the CLI and future platforms.
 
 pub mod assignments;
+pub mod ci;
 pub mod diagnostics;
 pub mod git;
 pub mod guardian;

@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { bridge, type AgentKind, type CheckEnded, type Diagnostic } from '../bridge';
+import { bridge, type AgentKind, type CheckEnded, type CiReport, type Diagnostic } from '../bridge';
 import type { SceneModel } from '../scene/model';
 import { surfaces } from '../ui/operating';
 import { useSpectra } from './store';
@@ -8,11 +8,12 @@ import { useShell } from './shell';
 /**
  * Where a problem comes from. Every problem rests on evidence Spectra
  * observed: a check the user ran, a tool failure an agent reported in its
- * own session stream, or git's own conflict status. Nothing is inferred
+ * own session stream, GitHub CI for the commit at HEAD, or git's own conflict status. Nothing is inferred
  * from who edited a file last.
  */
 type ProblemSource =
   | { kind: 'check'; command: string; runId: number }
+  | { kind: 'ci'; repo: string; sha: string }
   | { kind: 'agent'; agent: AgentKind; runId: number; tool: string }
   | { kind: 'git' };
 
@@ -45,7 +46,13 @@ function loadCommands(root: string): string[] {
 
 const problemId = (p: Omit<Problem, 'id' | 'at'>) =>
   [
-    p.source.kind === 'check' ? `check:${p.source.command}` : p.source.kind === 'agent' ? `agent:${p.source.agent}` : 'git',
+    p.source.kind === 'check'
+      ? `check:${p.source.command}`
+      : p.source.kind === 'agent'
+        ? `agent:${p.source.agent}`
+        : p.source.kind === 'ci'
+          ? `ci:${p.source.sha}`
+          : 'git',
     p.path,
     p.line ?? '',
     p.column ?? '',
@@ -74,6 +81,27 @@ export function mergeCheck(prev: Problem[], result: CheckEnded, at = Date.now())
   }
   const after = new Set(fresh.map((p) => p.path));
   return { next: [...prev.filter((p) => !mine(p)), ...fresh], cleared: [...before].filter((p) => !after.has(p)) };
+}
+
+/**
+ * Replace CI problems with a new CI report for HEAD. Only a report whose
+ * checks have all completed replaces earlier CI problems: what it no longer
+ * reports, GitHub CI verified on that commit. While any check is still
+ * queued or running, new findings are added and nothing is cleared.
+ */
+export function mergeCi(prev: Problem[], report: CiReport, at = Date.now()): { next: Problem[]; cleared: string[] } {
+  const ci = (p: Problem) => p.source.kind === 'ci';
+  const fresh: Problem[] = report.diagnostics.map((d) => {
+    const base = { ...d, source: { kind: 'ci' as const, repo: report.repo, sha: report.sha } };
+    return { ...base, id: problemId(base), at };
+  });
+  if (report.pending > 0 || report.total === 0) {
+    const have = new Set(prev.map((p) => p.id));
+    return { next: [...prev, ...fresh.filter((p) => !have.has(p.id))], cleared: [] };
+  }
+  const after = new Set(fresh.map((p) => p.path));
+  const cleared = [...new Set(prev.filter(ci).map((p) => p.path))].filter((p) => !after.has(p));
+  return { next: [...prev.filter((p) => !ci(p)), ...fresh], cleared };
 }
 
 /** Errors first, then warnings, then notes; by path and line within each. */
@@ -107,6 +135,10 @@ interface DiagnosticsState {
   /** Problems per repository (by repoId). */
   problems: Map<string, Problem[]>;
   version: number;
+  /** The last GitHub CI report per repository. */
+  ci: Map<string, CiReport>;
+  /** Load GitHub CI results for HEAD (Guardian asks first). */
+  loadCi(): Promise<void>;
   /** Check runs per repository: the running ones and the last result per command. */
   runs: Map<string, CheckRun[]>;
   commands: string[];
@@ -179,6 +211,23 @@ export const useDiagnostics = create<DiagnosticsState>((set, get) => {
   }
 
   return {
+    ci: new Map(),
+    async loadCi() {
+      const repoId = useSpectra.getState().repoId;
+      if (!repoId) return;
+      const api = await import('@tauri-apps/api/core');
+      const report = await api.invoke<CiReport>('ci_failures', { repoId });
+      const ci = new Map(get().ci);
+      ci.set(repoId, report);
+      set({ ci });
+      const { next, cleared } = mergeCi(get().forRepo(repoId), report);
+      update(repoId, next);
+      applyToStars(
+        repoId,
+        report.diagnostics.map((d) => d.path),
+        cleared,
+      );
+    },
     problems: new Map(),
     version: 0,
     runs: new Map(),
