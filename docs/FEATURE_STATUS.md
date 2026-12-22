@@ -32,7 +32,7 @@ this environment.
 | Git | Branch, HEAD, worktrees, uncommitted changes, conflicts | ✅ | U, I, E |
 | Layout | Deterministic, repository-specific 3D geometry | ✅ | U, E |
 | Layout | Incremental layout keeping existing stars fixed | ✅ | U (`scene.rs` rescan test), D (watcher rescans) |
-| Layout | Persistent positions across tree changes (SQLite) | ⬜ | — |
+| Layout | Persistent positions across sessions and tree changes: saved per repository and reused when it is reopened; removed files keep their place for 30 days ([ARCHITECTURE.md](ARCHITECTURE.md#spatial-memory)) | ✅ | U (format, validation, ageing, cap, reopen), D (Linux: positions file unchanged after restart; after five files were added while Spectra was closed, all 11 earlier stars reopened at their saved positions) |
 | Visualization | Semantic zoom with hysteresis; Universe / Focus / Full detail; density budget | ✅ | U (`detail.test.ts`), D |
 | Visualization | Activity decay; error / warning / resolved star states | ✅ | U, D |
 | Visualization | Adaptive silk (stationary shimmer, emphasis by focus) | ✅ | E, M |

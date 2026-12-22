@@ -137,3 +137,40 @@ See [Controlled Execution](CONTROLLED.md) for the disabled-by-default cloud exce
 ## Supervised coding tasks
 
 See [isolated coding and Windows verification](EXECUTION.md) for opt-in Claude Code and Codex Python tasks. This path returns an unsaved editor diff. It is separate from cloud excerpt review and uncontained Monitored CLI sessions.
+
+## Spatial memory
+
+Stars keep their places across sessions (master brief §11, persistent spatial positions across repository changes).
+
+**Within a session**, a rescan passes the existing positions to the layout. Existing stars stay where they are, and only new ones are placed and relaxed around them.
+
+**Across sessions**, the positions are also saved:
+- one file per repository, `layouts/<hash of the canonical root>.bin`, in Spectra's local data folder;
+- read back when the repository is opened again, so a restart or changes made while Spectra was closed do not rearrange the stars.
+
+**Which positions are kept**
+- A file that disappears, for example on a branch switch, keeps its position for 30 days. When it comes back it returns to its place.
+- At most 300,000 positions are kept per repository. Past that, the ones unseen longest are dropped first; a file currently present never is.
+- The file is rewritten only when a position changes, a file is added or removed, or once a day as positions are marked seen.
+
+**Format**
+- A small versioned binary: a header with the layout version, then for each node its id, position and the day it was last seen.
+- Node ids come from repository-relative paths, so they are the same on every platform.
+
+**Validation.** The file is checked like any input. The whole file is ignored, and the layout starts fresh, if:
+- the header or size is wrong;
+- it came from a different layout version;
+- it holds more than the maximum number of entries;
+- any coordinate is not finite or is implausibly large.
+
+A failed write only means the next session lays out afresh. Writes go to a temporary file that is then renamed, so a crash cannot leave a half-written file.
+
+**Not covered**
+- Moving a whole folder gives its files new ids, so they are placed afresh.
+- Deleting the local data folder starts every layout over.
+
+**Tests**
+- `spectra-core` `spatial`: round trip, and rejection of a damaged file, a different layout version, NaN, implausible coordinates and an oversized count.
+- Ageing and the cap.
+- A test that lays out a repository, adds files, saves, then reopens from the saved bytes with one more file. Every earlier star is in the same place, and a fresh layout without the saved positions would have moved some.
+- Linux desktop: after files were added while Spectra ran, the positions file held 9 entries. After a restart it was byte-for-byte unchanged, which shows no star moved.

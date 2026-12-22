@@ -114,7 +114,7 @@ None merged. Codex review not requested (paused at your request).
 |---|---|
 | #14, #15, #21, #24, #26, #27 | Contained in the stack; can be closed once the stack lands |
 | #16 OS file watcher | Folded into the stack (PR for `feature/watcher-fold`) |
-| #56 persistent star positions (built on #16) | **Not in the stack** |
+| #56 persistent star positions (built on #16) | Folded into the stack (PR for `feature/fold-rest`) |
 | #22 hunk staging | Folded into the stack (PR for `feature/fold-rest`) |
 | #23 worktree removal | Folded into the stack (PR for `feature/fold-rest`) |
 | #41 never overwrite an unreadable repository library | Folded into the stack (PR for `feature/fold-rest`), and the same protection added for saved layouts (`panels.json`) |
@@ -129,7 +129,7 @@ None merged. Codex review not requested (paused at your request).
 
 ## Actions you need to take
 
-1. **Decide when to resume reviews and merging**, and whether #22, #23, #41 and #56 should be folded into the stack first (recommended).
+1. **Decide when to resume reviews and merging.** Every open PR's work is now in the stack; #16, #22, #23, #41 and #56 can be closed as superseded once the fold PRs are in, after you compare #17, #18 and #25 with their rebuilt versions.
 2. **Choose code signing:** a Windows certificate and an Apple Developer ID (both paid).
 3. **Create the updater key pair** and store the private key as a repository secret.
 4. **Choose website hosting and a domain**, or decide not to publish yet.

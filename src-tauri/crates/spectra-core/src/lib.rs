@@ -22,6 +22,7 @@ pub mod scanners;
 pub mod scene;
 pub mod security;
 pub mod source;
+pub mod spatial;
 pub mod timeline;
 pub mod usage;
 
