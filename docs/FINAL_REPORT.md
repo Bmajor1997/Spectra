@@ -97,7 +97,7 @@ On `feature/assurance` at the time of writing:
 - **CI, first run of #68:**
   - baseline, frontend (including the accessibility gate), security and sandbox passed;
   - desktop on Linux and macOS passed, including the new macOS launch check;
-  - Windows failed in the GDB test. Cause and fix are below; the re-run is in progress.
+  - Windows failed in the GDB test (cause and fix below). After the fix, Windows native and desktop passed on #59 and #68.
 - **CI fixes made during §40, both now on every stack branch:**
   1. On macOS, the LLDB test's temporary folder is reached through a symlink, and LLDB matches breakpoints by the recorded path. Fixed in the test, which now uses the real path as the app does.
   2. On Windows, the canonical (verbatim, `\\?\`) repository root made a debugger's reported source paths fail to map, so the editor lost the frame's file. This was a real product bug, and the debugger now compares paths as Windows resolves them.
