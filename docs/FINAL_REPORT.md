@@ -46,7 +46,7 @@ The work ran in a **Linux cloud container**, not on your Windows PC.
 | Persistent history (console transcripts, Relay decisions, activity timeline) | Unit; Linux desktop: back after restart, saved before quit, owner-only files | Editor Genesis history is for the current launch only |
 | Mission Control (assignments, autonomy levels, resource usage, Guardian controls) | Unit, Linux desktop | Scope is observed, not enforced, for monitored CLIs; macOS resource usage not measured |
 | Live Explorer | Unit, browser smoke, Linux desktop | — |
-| Editor Genesis (creations, edits, renames, deletions, history, compare, attribution) | Unit and watcher-thread integration tests, Linux desktop | Polls every 1.5 s (an OS watcher is in #16, not yet folded in) |
+| Editor Genesis (creations, edits, renames, deletions, history, compare, attribution) | Unit and watcher-thread integration tests, Linux desktop | Walks when the OS watcher reports a change (from #16); 1.5 s walks for repositories it does not watch |
 | Replay (activity timeline and recorded conversations) | Unit, Linux desktop | Past file contents and positions are not reconstructed |
 | Notifications (center, Guardian notices, OS notifications) | Unit, Linux desktop | OS notifications not seen: Xvfb has no notification service |
 | Diagnostics, CI failures and scanner results linked to source | Unit; real Spectra CI and `npm audit` on Linux | Semgrep, Trivy and Gitleaks themselves not run through Spectra |
@@ -60,7 +60,6 @@ The work ran in a **Linux cloud container**, not on your Windows PC.
 | Feature | What exists | What is missing, and why |
 |---|---|---|
 | Guardian safeguards (below) | All fourteen have native enforcement or checks | Containment only on Linux, and only offline; see the table |
-| Filesystem watching | Repository walk every 1.5 s | OS watcher (#16) not yet in the stack |
 | Source Control | Stage, commit, branch, worktree; push, fetch, pull against a controlled remote | Create-PR and reviewer requests not run on GitHub (needs a disposable repository you approve). Hunk staging (#22) and worktree removal (#23) not yet in the stack |
 | Desktop distribution | MSI, NSIS and .deb install/upgrade/uninstall in CI; macOS app built and launched in CI; draft-release workflow | Unsigned; no auto-update; no release published (each needs your decision) |
 | Website | Static page in `website/` | Not deployed (hosting and domain need approval) |
@@ -114,7 +113,8 @@ None merged. Codex review not requested (paused at your request).
 | PR | State |
 |---|---|
 | #14, #15, #21, #24, #26, #27 | Contained in the stack; can be closed once the stack lands |
-| #16 OS file watcher, #56 persistent star positions | **Not in the stack**; to be folded in next |
+| #16 OS file watcher | Folded into the stack (PR for `feature/watcher-fold`) |
+| #56 persistent star positions (built on #16) | **Not in the stack** |
 | #22 hunk staging, #23 worktree removal | **Not in the stack**, and the stack has no equivalent |
 | #41 never overwrite an unreadable repository library | **Not in the stack**. A data-safety fix that should be folded in |
 | #17 command palette, #18 onboarding, #25 earlier Editor Genesis | Superseded by the stack's own versions (#47, #46, #66); worth comparing before closing |
@@ -128,7 +128,7 @@ None merged. Codex review not requested (paused at your request).
 
 ## Actions you need to take
 
-1. **Decide when to resume reviews and merging**, and whether #16, #22, #23, #41 and #56 should be folded into the stack first (recommended).
+1. **Decide when to resume reviews and merging**, and whether #22, #23, #41 and #56 should be folded into the stack first (recommended).
 2. **Choose code signing:** a Windows certificate and an Apple Developer ID (both paid).
 3. **Create the updater key pair** and store the private key as a repository secret.
 4. **Choose website hosting and a domain**, or decide not to publish yet.

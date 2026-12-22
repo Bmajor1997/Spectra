@@ -4,6 +4,7 @@ import { bridge, type GenesisRecord } from '../bridge';
 import { attribute, shown, useGenesis } from '../state/genesis';
 import { useSpectra } from '../state/store';
 import { useShell } from '../state/shell';
+import { useWatch } from '../state/watch';
 import { EDITOR_OPTIONS, languageFor } from './SourcePanel';
 
 const VERB: Record<GenesisRecord['kind'], string> = {
@@ -176,6 +177,7 @@ export default function GenesisPage() {
   const touches = useGenesis((s) => (repoId ? s.touches[repoId] : undefined));
   const selected = useGenesis((s) => s.selected);
   const error = useGenesis((s) => s.error);
+  const watch = useWatch((s) => s.state);
   const [filter, setFilter] = useState('');
   const { records, waiting } = shown(repo);
   const paused = repo?.pausedAt != null;
@@ -196,10 +198,11 @@ export default function GenesisPage() {
       <header className="page__head">
         <h1 className="page__title">Editor Genesis</h1>
         <p className="page__lead">
-          Files and folders as they are created, changed, renamed and deleted in this repository, while Spectra runs.
-          Spectra walks the repository every {((o?.intervalMs ?? 1500) / 1000).toFixed(1)} s with the explorer’s rules
-          (.gitignore and the default exclusions); it is not an operating-system watcher. Versions are kept in memory
-          only, for this launch.
+          Files and folders as they are created, changed, renamed and deleted in this repository, while Spectra runs.{' '}
+          {watch === 'on'
+            ? 'The operating system reports changes here, and Spectra then reads the repository with the explorer’s rules (.gitignore and the default exclusions). It also reads it every 15 s in case a change was missed.'
+            : `The operating system is not watching this repository for Spectra, so Spectra reads it every ${((o?.intervalMs ?? 1500) / 1000).toFixed(1)} s with the explorer’s rules (.gitignore and the default exclusions).`}{' '}
+          Versions are kept in memory only, for this launch.
         </p>
       </header>
       <div className="genesis__bar" role="toolbar" aria-label="Live view">

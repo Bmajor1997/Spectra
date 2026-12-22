@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{mpsc, Mutex};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 /// Quiet period before a burst of changes is reported.
 const QUIET: Duration = Duration::from_millis(400);
@@ -178,6 +178,8 @@ fn report(app: &AppHandle, repo: &RepoId, paths: &mut BTreeSet<String>, git: &mu
         stopped: false,
     };
     let _ = app.emit("repository-changed", event);
+    // Editor Genesis walks the repository now rather than on its next round.
+    app.state::<crate::genesis::Watchers>().wake(repo.key());
 }
 
 fn run(
@@ -310,8 +312,10 @@ pub async fn watch_repository(
     repo_id: Option<RepoId>,
 ) -> Result<bool, CommandError> {
     let mut current = watching.0.lock().map_err(|_| CommandError::Internal)?;
+    let genesis = app.state::<crate::genesis::Watchers>();
     let Some(repo_id) = repo_id else {
         *current = None;
+        genesis.cover(None);
         return Ok(true);
     };
     if current.as_ref().is_some_and(|(id, _)| *id == repo_id) {
@@ -319,6 +323,7 @@ pub async fn watch_repository(
     }
     // Dropping the old watcher ends its reporting thread.
     *current = None;
+    genesis.cover(None);
     let root = root_of(&state, &repo_id)?;
     let (tx, rx) = mpsc::channel();
     let Ok(mut watcher) = notify::recommended_watcher(tx) else {
@@ -342,6 +347,8 @@ pub async fn watch_repository(
                 run(thread_app, thread_repo, root, external, rx)
             }));
             if ran.is_err() {
+                // Editor Genesis goes back to walking this repository on its own schedule.
+                app.state::<crate::genesis::Watchers>().uncover(repo.key());
                 // Say so, rather than leave the page reporting that changes are watched.
                 let _ = app.emit(
                     "repository-changed",
@@ -356,6 +363,7 @@ pub async fn watch_repository(
             }
         })
         .map_err(|_| CommandError::Internal)?;
+    genesis.cover(Some(repo_id.key()));
     *current = Some((repo_id, watcher));
     Ok(true)
 }

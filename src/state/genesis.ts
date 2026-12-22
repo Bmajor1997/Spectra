@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { bridge, type GenesisBatch, type GenesisOverview, type GenesisRecord } from '../bridge';
 import { useSpectra } from './store';
+import { useWatch } from './watch';
 
 /**
  * Editor Genesis (master brief §12): files and folders as they are created,
@@ -36,6 +37,13 @@ export function attribute(r: GenesisRecord, touches: readonly Touch[]): string |
 
 /** Whether a batch changes the repository's structure (so Live Explorer should rescan). */
 export const structural = (records: readonly GenesisRecord[]) => records.some((r) => r.kind !== 'modified');
+
+/**
+ * Whether Editor Genesis should rescan the explorer for these changes. When the
+ * operating system watches the open repository, its watcher already rescans.
+ */
+export const rescans = (records: readonly GenesisRecord[], watch: 'off' | 'on' | 'failed') =>
+  structural(records) && watch !== 'on';
 
 interface RepoGenesis {
   records: GenesisRecord[];
@@ -145,7 +153,7 @@ export function connectGenesis(): () => void {
   const off = bridge.onGenesis((b) => {
     useGenesis.getState().receive(b);
     const spectra = useSpectra.getState();
-    if (structural(b.records) && spectra.repoId === b.repoId) {
+    if (rescans(b.records, useWatch.getState().state) && spectra.repoId === b.repoId) {
       clearTimeout(rescan);
       rescan = setTimeout(() => {
         const now = useSpectra.getState();

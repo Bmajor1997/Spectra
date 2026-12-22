@@ -6,7 +6,7 @@ Editor Genesis (master brief §12) shows the repository's files and folders as t
 
 ## What it does
 
-- **Watches the repository on screen.** When a repository is opened, Spectra walks it every 1.5 seconds with Live Explorer's rules: `.gitignore`, the default exclusions (`node_modules`, `target`, `.git` and the rest) and your index rules. Each walk compares every file's size, modification time and content hash with the previous walk. Files over 1 MiB are compared by size and time only. Symbolic links are listed but never followed or read. Up to four repositories opened in this launch are watched; opening a fifth stops the one watched longest.
+- **Watches the repository on screen.** The open repository is watched through the operating system (the same watcher that rescans Live Explorer). When it reports a change, after 400 ms of quiet, Spectra walks the repository at once; while the OS watches it, Spectra also walks it every 15 s in case a change was missed. Other repositories opened in this launch, or one the OS refused to watch, are walked every 1.5 seconds. A walk uses Live Explorer's rules: `.gitignore`, the default exclusions (`node_modules`, `target`, `.git` and the rest) and your index rules. Each walk compares every file's size, modification time and content hash with the previous walk. Files over 1 MiB are compared by size and time only. Symbolic links are listed but never followed or read. Up to four repositories opened in this launch are watched; opening a fifth stops the one watched longest.
 - **Records each change.** These are recorded:
   - created files and folders;
   - changed files;
@@ -38,7 +38,7 @@ Editor Genesis (master brief §12) shows the repository's files and folders as t
 
 ## What it does not do
 
-- It is not an operating-system file watcher: changes are found by walking, so a change can take up to a walk interval to appear. If a file changes twice within one interval, only the second text is seen. A walk that takes long is not repeated back to back: the pause is the longer of 1.5 s and four times the last walk.
+- The operating system only says that something changed; what changed is found by walking. If a file changes twice before the next walk, only the second text is seen. A walk that takes long is not repeated back to back: after each walk Spectra waits four times as long as it took, even when the OS reports changes all the time.
 - Walks stop at 20,000 entries. The page then says so, and changes beyond the limit are not seen.
 - History is for this launch only, and in memory only.
 - Agents in the offline profile work on an isolated copy of the repository, so their writes do not reach the folder Spectra walks. Editor Genesis shows them only once the changes are applied to the worktree. In monitored mode agents write the worktree directly, and their writes appear as they happen.
@@ -60,7 +60,7 @@ Editor Genesis (master brief §12) shows the repository's files and folders as t
 ## Verification
 
 - **U:** 7 Rust unit tests (`genesis.rs`) and 5 Vitest tests (`genesis.test.ts`: attribution, pause and return, rescans).
-- **Cost:** measured on a generated tree of 20,000 files (the limit). In a release build the first walk took 209 ms and later walks 99 ms, so at the 1.5 s interval it costs about 7% of one CPU core. On this project's own checkout (378 indexed entries) a walk took 3 ms.
+- **Cost:** measured on a generated tree of 20,000 files (the limit). In a release build the first walk took 209 ms and later walks 99 ms, so at the 1.5 s interval it costs about 7% of one CPU core; while the OS watches the repository, a quiet repository is walked every 15 s instead. On this project's own checkout (378 indexed entries) a walk took 3 ms.
 - **D (Linux desktop under Xvfb, disposable repository, stand-in CLI):** these were checked:
   - a folder and three files written at once (one group);
   - a file ignored by `.gitignore` left out;
@@ -76,3 +76,12 @@ Editor Genesis (master brief §12) shows the repository's files and folders as t
 
   The same run showed the offline-profile limit above: the stand-in CLI could not start offline, and the approval dialog states that offline runs use an isolated copy.
 - **Not tested:** Windows and macOS, network drives, repositories near the 20,000-entry limit in the desktop app, and real Claude Code or Codex writing files (the stand-in CLI reports writes the same way).
+
+## Operating-system watching (folded in from #16)
+
+Checked on the Linux desktop under Xvfb, by logging every time the repository's `src` folder was opened for reading:
+- with nothing changing, it was read once in 15 s (the safety-net walk);
+- a file created at 21.98 s was walked at 22.38 s, 400 ms later, and shown in Editor Genesis with the explorer's file count updated;
+- the next walk came 15 s after that.
+
+Tests: `the_os_watcher_wakes_a_walk_and_covered_repositories_are_walked_less` (a woken walk in under 1.5 s, none on the 1.5 s schedule while covered, back to 1.5 s when coverage moves) and `genesis.test.ts` (the explorer rescan is left to the OS watcher while it is on). Not checked on Windows or macOS, where `notify` uses ReadDirectoryChangesW and FSEvents.

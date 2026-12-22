@@ -1,19 +1,26 @@
 //! Editor Genesis in the desktop app: one background walker per watched
 //! repository (see `spectra_core::genesis`). Each walk's changes go to the
 //! main window as `genesis-changes`. Nothing is written to disk.
+//!
+//! The open repository is also watched through the operating system
+//! (`watcher.rs`). Its reports wake that repository's walker at once, and while
+//! it covers a repository the walker's own schedule slows to a safety net.
+//! Other repositories, or one the OS refused to watch, are walked every 1.5 s.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use spectra_core::genesis::{Genesis, Record};
 use tauri::{AppHandle, Emitter};
 
-/// The quickest a repository is walked again.
+/// How often a repository the OS does not watch for Spectra is walked.
 const INTERVAL: Duration = Duration::from_millis(1500);
+/// How often a repository the OS watches is walked anyway, in case a change was missed.
+const FALLBACK: Duration = Duration::from_secs(15);
 /// Walks stop at this many entries; the overview says so.
 const MAX_NODES: usize = 20_000;
 /// Repositories watched at once; the one watched longest ago stops first.
@@ -21,9 +28,36 @@ const MAX_WATCHED: usize = 4;
 /// Records sent when a view first asks.
 const RECENT: usize = 2000;
 
+/// Set when the OS reports a change; the walker clears it as it wakes.
+#[derive(Default)]
+struct Wake {
+    woken: Mutex<bool>,
+    ring: Condvar,
+}
+
+impl Wake {
+    fn ring(&self) {
+        *self.woken.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        self.ring.notify_all();
+    }
+
+    /// Until rung or `timeout` passes. A ring during a walk is kept for the next wait.
+    fn wait(&self, timeout: Duration) {
+        let woken = self.woken.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut woken, _) = self
+            .ring
+            .wait_timeout_while(woken, timeout, |w| !*w)
+            .unwrap_or_else(|e| e.into_inner());
+        *woken = false;
+    }
+}
+
 struct Watch {
     genesis: Arc<Mutex<Genesis>>,
     stop: Arc<AtomicBool>,
+    wake: Arc<Wake>,
+    /// The OS watcher covers this repository.
+    os: Arc<AtomicBool>,
     started: Instant,
     error: Arc<Mutex<Option<String>>>,
 }
@@ -31,11 +65,45 @@ struct Watch {
 #[derive(Default)]
 pub struct Watchers {
     map: Mutex<HashMap<String, Watch>>,
+    /// The repository the OS watcher covers, if any.
+    covered: Mutex<Option<String>>,
+}
+
+impl Watchers {
+    /// The OS watcher now covers `key` (or nothing): its walker slows to the safety net,
+    /// and every other walker goes back to its own schedule.
+    pub fn cover(&self, key: Option<&str>) {
+        *self.covered.lock().unwrap_or_else(|e| e.into_inner()) = key.map(str::to_owned);
+        for (k, w) in self.map.lock().unwrap_or_else(|e| e.into_inner()).iter() {
+            w.os.store(key == Some(k.as_str()), Ordering::Relaxed);
+            w.wake.ring();
+        }
+    }
+
+    /// The OS watcher stopped watching `key` (if it still covered it).
+    pub fn uncover(&self, key: &str) {
+        let covered = self
+            .covered
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        if covered.as_deref() == Some(key) {
+            self.cover(None);
+        }
+    }
+
+    /// Files changed in `key`: walk it now.
+    pub fn wake(&self, key: &str) {
+        if let Some(w) = self.map.lock().unwrap_or_else(|e| e.into_inner()).get(key) {
+            w.wake.ring();
+        }
+    }
 }
 
 impl Drop for Watch {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
+        self.wake.ring();
     }
 }
 
@@ -94,9 +162,17 @@ fn watch_with(
                 map.remove(&oldest);
             }
         }
+        let covered = watchers
+            .covered
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_deref()
+            == Some(key);
         let watch = Watch {
             genesis: Arc::new(Mutex::new(Genesis::new(MAX_NODES))),
             stop: Arc::new(AtomicBool::new(false)),
+            wake: Arc::new(Wake::default()),
+            os: Arc::new(AtomicBool::new(covered)),
             started: Instant::now(),
             error: Arc::new(Mutex::new(None)),
         };
@@ -110,16 +186,26 @@ fn watch_with(
         if let Err(e) = first {
             *watch.error.lock().unwrap_or_else(|e| e.into_inner()) = Some(e.to_string());
         }
-        let (genesis, stop, error, key2) = (
+        let (genesis, stop, error, key2, wake, os) = (
             watch.genesis.clone(),
             watch.stop.clone(),
             watch.error.clone(),
             key.to_owned(),
+            watch.wake.clone(),
+            watch.os.clone(),
         );
         std::thread::spawn(move || {
-            let mut pause = INTERVAL;
+            let mut rest = Duration::ZERO;
             loop {
-                std::thread::sleep(pause);
+                // A slow walk (a large repository, a slow disk) is not repeated back to back,
+                // even when the OS reports changes all the time.
+                std::thread::sleep(rest);
+                let every = if os.load(Ordering::Relaxed) {
+                    FALLBACK
+                } else {
+                    INTERVAL
+                };
+                wake.wait(every.saturating_sub(rest));
                 if stop.load(Ordering::Relaxed) {
                     break;
                 }
@@ -129,8 +215,7 @@ fn watch_with(
                     let r = g.tick(&root, now_ms());
                     (r, g.watched(), g.truncated())
                 };
-                // A slow walk (a large repository, a slow disk) is not repeated back to back.
-                pause = INTERVAL.max(started.elapsed() * 4);
+                rest = started.elapsed() * 4;
                 match result {
                     Ok(records) => {
                         *error.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -234,6 +319,33 @@ mod tests {
             rx2.recv_timeout(INTERVAL * 2).is_err(),
             "no second walker was started"
         );
+    }
+
+    #[test]
+    fn the_os_watcher_wakes_a_walk_and_covered_repositories_are_walked_less() {
+        let d = repo(&["a.txt"]);
+        let w = Watchers::default();
+        w.cover(Some("r"));
+        let (_, rx) = start(&w, "r", d.path());
+        std::fs::write(d.path().join("a.txt"), "changed\n").unwrap();
+        // Covered: no walk on the 1.5 s schedule.
+        assert!(rx.recv_timeout(INTERVAL * 2).is_err());
+        // The OS reports the change: a walk at once.
+        let woke = Instant::now();
+        w.wake("r");
+        let b = rx.recv_timeout(WAIT).expect("a woken walk reports");
+        assert!(woke.elapsed() < INTERVAL, "{:?}", woke.elapsed());
+        assert_eq!(b.records[0].path, "a.txt");
+        // The OS watcher stops (another repository, or it failed): back to 1.5 s walks.
+        w.cover(Some("other"));
+        std::fs::write(d.path().join("b.txt"), "new\n").unwrap();
+        let b = rx
+            .recv_timeout(WAIT)
+            .expect("walked on its own schedule again");
+        assert_eq!(b.records[0].path, "b.txt");
+        w.uncover("r");
+        assert_eq!(w.covered.lock().unwrap().as_deref(), Some("other"));
+        w.wake("not watched");
     }
 
     #[test]

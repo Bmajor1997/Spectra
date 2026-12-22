@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { GenesisRecord } from '../bridge';
-import { ATTRIBUTION_MS, attribute, shown, structural, useGenesis } from './genesis';
+import { ATTRIBUTION_MS, attribute, rescans, shown, structural, useGenesis } from './genesis';
 
 const rec = (seq: number, path: string, at = 100_000, extra: Partial<GenesisRecord> = {}): GenesisRecord => ({
   seq,
@@ -58,5 +58,12 @@ describe('live view', () => {
   it('rescans the explorer only when the structure changed', () => {
     expect(structural([rec(1, 'a')])).toBe(false);
     expect(structural([rec(1, 'a'), rec(2, 'b', 1, { kind: 'created' })])).toBe(true);
+  });
+  it('leaves the rescan to the operating-system watcher while it watches the repository', () => {
+    const created = [rec(1, 'b', 1, { kind: 'created' })];
+    expect(rescans(created, 'on')).toBe(false);
+    expect(rescans(created, 'failed')).toBe(true);
+    expect(rescans(created, 'off')).toBe(true);
+    expect(rescans([rec(1, 'a')], 'off')).toBe(false);
   });
 });
