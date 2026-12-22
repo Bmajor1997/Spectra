@@ -401,6 +401,7 @@ fn apply_control(
  "offline"=>"Require isolated offline execution. No provider network or host worktree.",
  "monitored"=>"Enable monitored CLI launches for this worktree. NO SANDBOX. CLI tools can access files, credentials and the network with your permissions and incur charges. Only use trusted agents and worktrees.",
  "capacity"=>"Set global concurrent launch ceiling. This does not grant provider entitlements.",
+ "memory"=>if capacity == 0 {"Turn off the per-run memory ceiling. Runs are measured but no longer stopped for their memory use."} else {"Set the per-run memory ceiling. Spectra measures each agent run's processes every two seconds; a run above the ceiling is stopped and its session quarantined, as with the 15-minute limit. Memory used between measurements is not caught."},
  _=>return Err("Unknown policy action".into())
  };
         if !confirm(
@@ -413,10 +414,22 @@ fn apply_control(
                 } else {
                     Risk::High
                 },
-                format!(
-                    "Workspace: {}\nCapacity request: {capacity}",
-                    root.display()
-                ),
+                if action == "memory" {
+                    format!(
+                        "Workspace: {}\nMemory ceiling request: {}",
+                        root.display(),
+                        if capacity == 0 {
+                            "off".to_owned()
+                        } else {
+                            format!("{capacity} MiB per run")
+                        }
+                    )
+                } else {
+                    format!(
+                        "Workspace: {}\nCapacity request: {capacity}",
+                        root.display()
+                    )
+                },
             ),
         ) {
             return Err("Cancelled".into());
@@ -434,6 +447,7 @@ fn apply_control(
         match action {
             "release" => g.release(repo, epoch)?,
             "capacity" => g.configure(capacity)?,
+            "memory" => g.set_memory_ceiling(capacity as u64)?,
             _ => g.set_mode(repo.to_owned(), action == "monitored")?,
         }
         g.journal

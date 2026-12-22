@@ -37,6 +37,7 @@ mod proc;
 mod registry;
 mod talks;
 mod timeline;
+mod usage;
 mod window_geometry;
 
 use library::{Library, LibraryItem};
@@ -871,6 +872,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .manage(desktop_notify::NotifyGate::default())
+        .manage(usage::Usage::default())
         .manage(AppState {
             registry: Mutex::new(Registry::default()),
             initial: Mutex::new(initial),
@@ -903,6 +905,7 @@ pub fn run() {
                 talks::relay_talk_stop,
                 talks::relay_group_open,
                 talks::relay_group_continue,
+                usage::resource_usage,
                 center::guardian_activity,
                 assignments::assignments_list,
                 assignments::assignment_create,

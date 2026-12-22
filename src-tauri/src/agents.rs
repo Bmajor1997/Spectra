@@ -209,6 +209,12 @@ pub fn rel_path(root: &Path, reported: &str) -> Option<String> {
     (!rel.is_empty()).then_some(rel)
 }
 
+/// Longest an agent run may take, in minutes.
+pub const RUN_MINUTES: u64 = 15;
+/// Most output an agent run may write, in bytes.
+pub const STDOUT_LIMIT: u64 = 8 * 1024 * 1024;
+pub const STDERR_LIMIT: u64 = 2 * 1024 * 1024;
+
 enum Parser {
     Claude(ClaudeStreamParser),
     Codex(CodexStreamParser),
@@ -403,12 +409,20 @@ impl Runs {
                 guard.guardian.finish(run_id, false, vec![]);
                 format!("could not start {}: {e}", program(agent))
             })?;
+        crate::usage::started(
+            &app,
+            run_id,
+            repo_id.key(),
+            crate::timeline::label(&assignment.session.provider, slot),
+            agent,
+            &child,
+        );
         let mut stdin = child.stdin.take().ok_or("no stdin")?;
         let stdout = child.stdout.take().ok_or("no stdout")?;
         let stderr = child.stderr.take().ok_or("no stderr")?;
         let error_app = app.clone();
         let err_tail = std::thread::spawn(move || {
-            let mut stream = stderr.take(2 * 1024 * 1024);
+            let mut stream = stderr.take(STDERR_LIMIT);
             let text = stderr_tail(&mut stream);
             if stream.limit() == 0 {
                 contain(&error_app, run_id, "stderr limit");
@@ -429,10 +443,21 @@ impl Runs {
         let monitor = app.clone();
         let tracked = Arc::downgrade(&child);
         std::thread::spawn(move || {
-            for _ in 0..900 {
+            for second in 0..RUN_MINUTES * 60 {
                 std::thread::sleep(std::time::Duration::from_secs(1));
                 if tracked.strong_count() == 0 {
                     return;
+                }
+                // Measured every two seconds; the ceiling is read each time,
+                // so a change applies to runs already going.
+                if second % 2 == 1 {
+                    let ceiling = app_runs(&monitor)
+                        .and_then(|r| r.gate.lock().ok().map(|g| g.guardian.memory_ceiling_mib()))
+                        .unwrap_or(0);
+                    if crate::usage::sample(&monitor, run_id, ceiling) {
+                        contain(&monitor, run_id, "Memory ceiling exceeded");
+                        return;
+                    }
                 }
             }
             contain(&monitor, run_id, "15 minute timeout");
@@ -452,6 +477,7 @@ impl Runs {
             if let Ok(mut gate) = self.gate.lock() {
                 gate.guardian.finish(run_id, false, vec![]);
             }
+            crate::usage::ended(&app, run_id, "failed");
             return Err(format!("could not send the prompt: {error}"));
         }
         drop(stdin);
@@ -490,7 +516,15 @@ impl Runs {
                 }
                 total += line.len();
                 count += 1;
-                if read.is_err() || line.len() > 262144 || total > 8388608 || count > 20000 {
+                crate::usage::output(&app, run_id, total as u64);
+                if let Some(r) = spectra_core::usage::reported(line.trim_end()) {
+                    crate::usage::reported(&app, run_id, r);
+                }
+                if read.is_err()
+                    || line.len() > 262144
+                    || total as u64 > STDOUT_LIMIT
+                    || count > 20000
+                {
                     failed = true;
                     contain(&app, run_id, "Malformed or excessive stdout");
                     break;
@@ -576,8 +610,21 @@ impl Runs {
             }
             drop(output);
             reports.finish(&app);
+            // A last measurement while the processes may still be there.
+            crate::usage::sample(&app, run_id, 0);
             let (status, stopped, tail) = crate::proc::finish_run(&child, err_tail);
             let ok = !stopped && !failed && status.is_some_and(|s| s.success());
+            crate::usage::ended(
+                &app,
+                run_id,
+                if stopped {
+                    "stopped"
+                } else if ok {
+                    "completed"
+                } else {
+                    "failed"
+                },
+            );
             let detail = (!ok && !tail.is_empty()).then_some(tail);
             let mut next = None;
             if let Some(runs) = app_runs(&app) {

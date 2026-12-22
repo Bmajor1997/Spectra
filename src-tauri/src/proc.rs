@@ -198,6 +198,84 @@ mod job {
     }
 }
 
+/// Windows: a job object for one agent run, nested in Spectra's own job, so
+/// the run's CPU time, processes and memory can be read back (usage.rs). The
+/// handle closes without ending anything; Spectra's own job does that.
+#[cfg(windows)]
+pub struct RunJob(windows_sys::Win32::Foundation::HANDLE);
+// SAFETY: a job handle can be used from any thread.
+#[cfg(windows)]
+unsafe impl Send for RunJob {}
+#[cfg(windows)]
+unsafe impl Sync for RunJob {}
+
+#[cfg(windows)]
+impl RunJob {
+    /// A new job holding `child` (and the processes it starts from now on).
+    pub fn assign(child: &Child) -> Option<Self> {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::JobObjects::CreateJobObjectW;
+        // SAFETY: plain Win32 calls; the handle is checked and closed on failure.
+        unsafe {
+            let handle = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            if handle.is_null() {
+                return None;
+            }
+            if job::assign(handle, child) {
+                Some(Self(handle))
+            } else {
+                CloseHandle(handle);
+                None
+            }
+        }
+    }
+
+    /// CPU time, active processes and peak committed memory of the job.
+    pub fn sample(&self) -> Option<spectra_core::usage::Sample> {
+        use windows_sys::Win32::System::JobObjects::{
+            JobObjectBasicAccountingInformation, JobObjectExtendedLimitInformation,
+            QueryInformationJobObject, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        };
+        let mut account = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
+        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        // SAFETY: the buffers are the documented structures with their sizes.
+        let read = unsafe {
+            QueryInformationJobObject(
+                self.0,
+                JobObjectBasicAccountingInformation,
+                std::ptr::from_mut(&mut account).cast(),
+                std::mem::size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>() as u32,
+                std::ptr::null_mut(),
+            ) != 0
+                && QueryInformationJobObject(
+                    self.0,
+                    JobObjectExtendedLimitInformation,
+                    std::ptr::from_mut(&mut limits).cast(),
+                    std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+                    std::ptr::null_mut(),
+                ) != 0
+        };
+        read.then(|| spectra_core::usage::Sample {
+            // 100-nanosecond units.
+            cpu_ms: (account.TotalUserTime.max(0) as u64 + account.TotalKernelTime.max(0) as u64)
+                / 10_000,
+            memory_bytes: limits.PeakJobMemoryUsed as u64,
+            processes: account.ActiveProcesses,
+        })
+    }
+}
+
+#[cfg(windows)]
+impl Drop for RunJob {
+    fn drop(&mut self) {
+        // SAFETY: the handle is owned and closed once.
+        unsafe {
+            windows_sys::Win32::Foundation::CloseHandle(self.0);
+        }
+    }
+}
+
 /// Record a child started with [`command`] (its process group on Unix, its job
 /// on Windows), so it is ended if Spectra's process ends without stopping it.
 pub fn guard(child: &Child) {

@@ -126,7 +126,7 @@ Routine local work (save, stage, commit, branch, fetch, repeated identical check
 | Responsibility | State | Notes |
 |---|---|---|
 | Recovery | Partial | Version-checked editor checkpoints. Holds survive a restart. Release needs a native window and no active runs. Nothing restarts automatically. There is no automated Git rollback or cross-agent attribution |
-| Resource protection | Partial | Protected paths and symlink checks, the Linux offline sandbox and stream and time limits. Monitored mode is unsandboxed, and there is no network broker or spend limit |
+| Resource protection | Partial | Protected paths and symlink checks, the Linux offline sandbox, stream and time limits, and per-run usage with an optional memory ceiling checked every two seconds ([RESOURCE_USAGE.md](RESOURCE_USAGE.md)). Monitored mode is unsandboxed, and there is no network broker, disk or network limit, or spend limit |
 | Audit history | Implemented, local | Hash-linked journal, re-verified in the center. Digests only, no prompts or file names. Not externally anchored. A same-account attacker can rewrite it between restarts. Search is by category and severity filter in the live feed only |
 | Emergency stop | Implemented | Stop one run, a worktree or all agents. New dispatch is refused. Resume needs a native window. Detached descendants are not guaranteed to be dead |
 | Quarantine | Implemented | Slot holds after incidents, persistent across restarts. Investigation is in Threats and in Quarantine and Recovery |

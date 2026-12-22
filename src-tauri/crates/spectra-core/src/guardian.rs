@@ -295,6 +295,8 @@ pub struct Guardian {
     generations: HashMap<Session, u64>,
     monitored: HashSet<String>,
     capacity: Option<usize>,
+    /// Per-run memory ceiling in MiB (0: off); see `crate::usage`.
+    memory_ceiling_mib: u64,
     /// Session approvals (see [`Grants`]); valid only for the epoch they were given in.
     pub grants: Grants,
     shares: VecDeque<Instant>,
@@ -345,6 +347,17 @@ impl Guardian {
         }
         self.epoch += 1;
         self.capacity = Some(n);
+        Ok(())
+    }
+    pub fn memory_ceiling_mib(&self) -> u64 {
+        self.memory_ceiling_mib
+    }
+    /// Applies to running and later runs at their next measurement.
+    pub fn set_memory_ceiling(&mut self, mib: u64) -> Result<(), String> {
+        if !crate::usage::MEMORY_CEILINGS_MIB.contains(&mib) {
+            return Err("Choose a listed memory ceiling".into());
+        }
+        self.memory_ceiling_mib = mib;
         Ok(())
     }
     pub fn paused(&self, repo: &str) -> bool {
@@ -399,7 +412,7 @@ impl Guardian {
             .iter()
             .filter(|(_, a)| a.session.repo == repo)
             .collect();
-        serde_json::json!({"monitored":self.monitored(repo),"capacity":self.capacity(),"paused":self.paused(repo),"incidents":incidents,"active":active,"epoch":self.epoch,"relayUsed":self.used.len(),"audit":&self.journal.recent()[..self.journal.recent().len().min(24)]})
+        serde_json::json!({"monitored":self.monitored(repo),"capacity":self.capacity(),"memoryCeilingMib":self.memory_ceiling_mib,"paused":self.paused(repo),"incidents":incidents,"active":active,"epoch":self.epoch,"relayUsed":self.used.len(),"audit":&self.journal.recent()[..self.journal.recent().len().min(24)]})
     }
     fn validate(&self, a: &Assignment, text: &str, resume: bool) -> Result<(), String> {
         let s = &a.session;

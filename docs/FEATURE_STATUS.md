@@ -49,6 +49,7 @@ this environment.
 | Agents | Codex managed runs (`codex exec --experimental-json`) | 🧪 | U (parser); **no live Codex run** (CLI help checked separately) |
 | Agents | Unified agent console: one conversation per repository, provider and slot, continue / new, stop | ✅ | U, D (Claude Code) |
 | Agents | Group conversations: you and two to four agents taking turns, one Guardian approval per message ([GROUP_CONVERSATIONS.md](GROUP_CONVERSATIONS.md)) | ✅ | U, D (stub CLIs, Linux) |
+| Agents | Resource usage in Mission Control: measured time, CPU, memory, processes and output per run, CLI-reported tokens and cost, and an optional enforced memory ceiling ([RESOURCE_USAGE.md](RESOURCE_USAGE.md)) | ✅ | U, D (stub CLI, Linux) |
 | Agents | Comets from real file events (Claude orange, Codex blue, human white) | ✅ | U, E, D |
 | Agents | Observing sessions Spectra did not start (Claude Code hook relay, Codex app-server) | ⬜ | not implemented; see `INTEGRATIONS.md` |
 | Agents | Permission prompts answered from Spectra | ⬜ | runs use each agent's own settings; prompts are shown, not answered |

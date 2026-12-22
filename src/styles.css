@@ -997,3 +997,12 @@ body.is-resizing { user-select: none; -webkit-user-select: none; }
 /* Controls keep their size; the counters give way first, with an ellipsis. */
 .statusbar > * { flex-shrink: 0; }
 .statusbar > .statusbar__minor { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* Mission Control: resource usage */
+.usage { display: grid; gap: 8px; min-width: 0; }
+.usage__limits { margin: 0; font-size: var(--fs-sm); }
+.usage-table td { white-space: nowrap; }
+.usage__recent > summary { cursor: pointer; color: var(--text-2); font-size: var(--fs-sm); }
+.usage__ceiling { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: var(--fs-sm); }
+.usage__notes { margin: 0; font-size: var(--fs-xs, 11px); }
+.usage__table-wrap { overflow-x: auto; }

@@ -10,6 +10,7 @@ import { useShell, type Workspace } from '../state/shell';
 import { useSpectra } from '../state/store';
 import { AssignmentBoard } from './AssignmentBoard';
 import { MissionControl } from './Relay';
+import { ResourceUsage } from './ResourceUsage';
 import { SecurityCenter } from './SecurityCenter';
 import { SourceControl } from './SourceControl';
 
@@ -283,6 +284,12 @@ export function MissionPage() {
           )}
         </Card>
       </div>
+      <article className="card" aria-label="Resource usage">
+        <header className="card__head">
+          <h2 className="card__title">Resource usage</h2>
+        </header>
+        {bridge.canRunAgents ? <ResourceUsage repo={repoId} /> : <DesktopOnly what="Resource usage" />}
+      </article>
     </Page>
   );
 }

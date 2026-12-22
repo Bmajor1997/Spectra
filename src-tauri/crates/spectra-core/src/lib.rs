@@ -16,6 +16,7 @@ pub mod scene;
 pub mod security;
 pub mod source;
 pub mod timeline;
+pub mod usage;
 
 pub use id::NodeId;
 pub use index::{IndexOptions, NodeKind, RepoIndex, RepoNode};
