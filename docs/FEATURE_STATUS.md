@@ -2,7 +2,7 @@
 
 ## Guardian status
 
-Native session admission, approval binding, worktree interruption, quarantine, bounded streams, local recovery previews and audit receipts are implemented. Linux offline isolation has a synthetic negative probe. Provider-level autonomy, organization policy, spend limits and complete tree verification are unsupported. See [all fourteen controls](GUARDIAN.md).
+Native session admission, approval binding, worktree interruption, quarantine, bounded streams, local recovery previews and audit receipts are implemented. Linux offline isolation has a synthetic negative probe. Provider-level autonomy, spend limits and complete tree verification are unsupported. See [all fourteen controls](GUARDIAN.md).
 
 The Guardian workspace is a security center with eight sections (Overview, Live Activity, Threats and Incidents, Authorizations, Agent Monitoring, Audit History, Quarantine and Recovery, Security Policies), all read from native state. The live feed covers the current session only; earlier sessions are in Audit History as digests. Verified on the Linux desktop under Xvfb; not on Windows or macOS. See [Security center](GUARDIAN.md#security-center).
 
@@ -76,6 +76,7 @@ this environment.
 | Notifications | Notification center with categories, unread, filters, preferences ([NOTIFICATIONS.md](NOTIFICATIONS.md)) | ✅ | U, D (Linux desktop) |
 | GitHub activity notices | — | ⬜ | — |
 | Teams | See README roadmap | ⬜ | out of scope for this milestone |
+| Organization policy (local) | Administrator file that can only tighten Guardian; locks when unusable ([ORGANIZATION_POLICY.md](ORGANIZATION_POLICY.md)) | ✅ | unit and integration tests; desktop app on Linux (active and locked). Windows and macOS not run |
 | Performance | FPS meter, index/layout timings, scale benchmark | ✅ | E, benchmark (software GL only) |
 
 Nothing listed as ⬜ is presented as functional in the UI. "Ask Claude Code" /

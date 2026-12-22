@@ -51,6 +51,16 @@ export interface Policies {
   operations: { operation: string; decision: string; session: string }[];
   screening: { rule: string; isolated: Severity; unsandboxed: Severity; examples: string[] }[];
   protected: string[];
+  organization: {
+    state: 'none' | 'active' | 'locked';
+    path: string | null;
+    organization: string | null;
+    problem: string | null;
+    rules: string[];
+    expectedPath: string | null;
+  };
+  /** The operating-system account Spectra runs as. */
+  developer: string;
 }
 
 export const SECTIONS = [

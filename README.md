@@ -29,6 +29,7 @@ See [`docs/FEATURE_STATUS.md`](docs/FEATURE_STATUS.md) for exactly what works an
 * [Security](docs/SECURITY.md)
 * [Development](docs/DEVELOPMENT.md)
 * [Desktop distribution](docs/DISTRIBUTION.md)
+* [Organization policy](docs/ORGANIZATION_POLICY.md)
 * [Benchmarks](docs/BENCHMARKS.md)
 * [CI/CD coordination](docs/COORDINATION.md)
 

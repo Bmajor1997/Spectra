@@ -11,6 +11,7 @@ pub mod cell;
 pub mod controlled;
 pub mod isolation;
 pub mod journal;
+pub mod org;
 pub mod talk;
 
 pub fn digest(bytes: impl AsRef<[u8]>) -> String {
@@ -306,6 +307,9 @@ pub struct Guardian {
     next_talk: u64,
     /// The last reply of each completed run, kept while the run is in `completed`.
     responses: HashMap<u64, String>,
+    /// The administrator's organization policy (§36). It can only restrict:
+    /// see [`org::OrgPolicy`].
+    pub org: org::OrgPolicy,
 }
 
 impl Guardian {
@@ -338,8 +342,10 @@ impl Guardian {
     pub fn running(&self) -> usize {
         self.active.len()
     }
+    /// The concurrent-run ceiling: the developer's choice, lowered by an
+    /// organization policy that sets one.
     pub fn capacity(&self) -> usize {
-        self.capacity.unwrap_or(1)
+        self.org.capacity(self.capacity.unwrap_or(1))
     }
     pub fn configure(&mut self, n: usize) -> Result<(), String> {
         if ![1, 2, 3, 6].contains(&n) || !self.active.is_empty() {
@@ -418,6 +424,9 @@ impl Guardian {
         let s = &a.session;
         if a.isolated == self.monitored(&s.repo) {
             return Err("Profile changed".into());
+        }
+        if let Some(reason) = self.org.refuses_run(&s.provider, a.isolated) {
+            return Err(reason);
         }
         if self.paused(&s.repo) || self.incidents.contains_key(s) {
             return Err(

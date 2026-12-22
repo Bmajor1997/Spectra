@@ -125,6 +125,60 @@ pub struct Policies {
     operations: Vec<OperationPolicy>,
     screening: Vec<ScreeningRule>,
     protected: Vec<&'static str>,
+    organization: Organization,
+    /// The operating-system account Spectra runs as: whose records these are.
+    developer: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Organization {
+    #[serde(flatten)]
+    policy: guardian::org::OrgPolicy,
+    rules: Vec<String>,
+    /// Where an administrator puts the policy on this system.
+    expected_path: Option<String>,
+}
+
+/// The account name the operating system has for this process's user.
+#[cfg(target_os = "linux")]
+fn account_name() -> Option<String> {
+    // SAFETY: getpwuid returns a pointer into static storage or null; the name
+    // is copied out before anything else could call it again on this thread.
+    unsafe {
+        let pw = libc::getpwuid(libc::getuid());
+        if pw.is_null() || (*pw).pw_name.is_null() {
+            return None;
+        }
+        std::ffi::CStr::from_ptr((*pw).pw_name)
+            .to_str()
+            .ok()
+            .map(str::to_owned)
+    }
+}
+#[cfg(not(target_os = "linux"))]
+fn account_name() -> Option<String> {
+    None
+}
+
+/// The account Spectra runs as, and the computer, e.g. "alex on build-01".
+fn developer() -> String {
+    let user = std::env::var("USERNAME")
+        .or_else(|_| std::env::var("USER"))
+        .or_else(|_| std::env::var("LOGNAME"))
+        .ok()
+        .filter(|u| !u.trim().is_empty())
+        .or_else(account_name)
+        .unwrap_or_else(|| "an unknown account".into());
+    let host = std::env::var("COMPUTERNAME")
+        .ok()
+        .or_else(|| std::fs::read_to_string("/etc/hostname").ok())
+        .map(|h| h.trim().to_owned())
+        .filter(|h| !h.is_empty());
+    match host {
+        Some(h) => format!("{user} on {h}"),
+        None => user,
+    }
 }
 
 /// Names checked against `guardian::protected` so the list shows only what is
@@ -152,20 +206,34 @@ const PROTECTED_SAMPLES: &[&str] = &[
 
 /// Guardian's policy tables, computed from the code that enforces them.
 #[tauri::command]
-pub fn guardian_policies() -> Policies {
-    Policies {
+pub fn guardian_policies(runs: State<'_, Runs>) -> Result<Policies, CommandError> {
+    let org = runs
+        .gate
+        .lock()
+        .map_err(|_| CommandError::Internal)?
+        .guardian
+        .org
+        .clone();
+    Ok(Policies {
         operations: OPERATIONS
             .iter()
             .map(|op| OperationPolicy {
                 operation: op,
                 decision: match guardian::classify(op) {
                     Decision::Allow => "Allowed (read-only)",
+                    Decision::Confirm if org.refuses_operation(op).is_some() => {
+                        "Refused by organization policy"
+                    }
                     Decision::Confirm => "Asks in Guardian's window",
                     Decision::Deny => "Refused",
                 },
                 session: match (guardian::classify(op), guardian::scope(op)) {
                     (Decision::Allow, _) => "Not needed",
+                    _ if org.refuses_operation(op).is_some() => "Not applicable",
                     (_, Scope::Once) => "Never: asks every time",
+                    _ if !org.allow_session_approvals => {
+                        "Never: organization policy asks every time"
+                    }
                     (_, Scope::Operation) => "This operation in this repository",
                     (_, Scope::Exact) => "Only the identical action",
                 },
@@ -184,5 +252,11 @@ pub fn guardian_policies() -> Policies {
             .copied()
             .filter(|p| guardian::protected(p))
             .collect(),
-    }
+        organization: Organization {
+            rules: org.rules(),
+            policy: org,
+            expected_path: guardian::org::system_path().map(|p| p.display().to_string()),
+        },
+        developer: developer(),
+    })
 }

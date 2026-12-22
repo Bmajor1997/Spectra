@@ -1079,6 +1079,7 @@ pub fn run() {
                 // (or restore a still-visible saved placement), then show it.
                 window_geometry::apply(&w);
             }
+            guardian::load_org_policy(app.handle());
             background::setup(app);
             app.manage(observe::start(app.handle()));
             Ok(())

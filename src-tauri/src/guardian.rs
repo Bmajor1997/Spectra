@@ -227,8 +227,16 @@ fn authorize_scoped(
     let gate = app.state::<Runs>();
     // Human recovery remains available during a pause. A new stop invalidates pending confirmations.
     let root_key = root.display().to_string();
-    let ticket = {
+    let (ticket, sessions) = {
         let g = gate.gate.lock().map_err(|_| "Lock unavailable")?;
+        // An organization policy can forbid an operation outright; it is never asked.
+        if let Some(reason) = g.guardian.org.refuses_operation(op) {
+            drop(g);
+            record(app, "operation-refused-by-policy", &subject)?;
+            crate::timeline::approval(app, root, "operation-refused-by-policy", op, argument);
+            return Err(reason);
+        }
+        let sessions = sessions && g.guardian.org.allow_session_approvals;
         // An earlier "Approve for this session" covers this use if nothing has been
         // stopped, paused or quarantined since. Every use is still journaled.
         if sessions
@@ -244,7 +252,7 @@ fn authorize_scoped(
             crate::timeline::approval(app, root, "operation-granted-use", op, argument);
             return Ok(());
         }
-        g.human_epoch()
+        (g.human_epoch(), sessions)
     };
     ask.session = sessions.then(|| session_offer(op, argument)).flatten();
     let revision = spectra_core::git::revision(root);
@@ -563,4 +571,31 @@ pub async fn checkpoint(
     .await
     .map_err(|_| CommandError::Internal)?
     .map_err(CommandError::Source)
+}
+
+/// Read the administrator's organization policy into Guardian (at start-up),
+/// and journal that one is in effect or locked.
+pub fn load_org_policy(app: &AppHandle) {
+    #[cfg(debug_assertions)]
+    let path = std::env::var_os("SPECTRA_DEV_ORG_POLICY")
+        .map(std::path::PathBuf::from)
+        .or_else(spectra_core::guardian::org::system_path);
+    #[cfg(not(debug_assertions))]
+    let path = spectra_core::guardian::org::system_path();
+    let policy = match path {
+        Some(path) => spectra_core::guardian::org::OrgPolicy::load(&path),
+        None => spectra_core::guardian::org::OrgPolicy::default(),
+    };
+    let event = match policy.state {
+        "active" => Some("org-policy-active"),
+        "locked" => Some("org-policy-locked"),
+        _ => None,
+    };
+    let subject = policy.path.clone().unwrap_or_default();
+    if let Ok(mut gate) = app.state::<Runs>().gate.lock() {
+        gate.guardian.org = policy;
+    }
+    if let Some(event) = event {
+        let _ = record(app, event, &subject);
+    }
 }

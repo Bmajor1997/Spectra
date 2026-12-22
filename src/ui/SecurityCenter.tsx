@@ -59,6 +59,7 @@ function Overview({
   talks,
   feed,
   rules,
+  org,
   stopped,
 }: {
   report: GuardianReport | null;
@@ -67,6 +68,7 @@ function Overview({
   talks: TalkInfo[];
   feed: Activity[];
   rules: number | null;
+  org: Policies['organization'] | null;
   /** null when the emergency-stop state could not be read. */
   stopped: boolean | null;
 }) {
@@ -145,6 +147,19 @@ function Overview({
             k="Agent communication"
             v={`${rules === null ? 'Fixed-rule' : `${rules} fixed rules`} screening every conversation message · ${active.length} active · ${held.length} held`}
             to="Agent Monitoring"
+          />
+          <Item
+            k="Organization policy"
+            v={
+              org === null
+                ? 'Unknown'
+                : org.state === 'none'
+                  ? 'None'
+                  : org.state === 'locked'
+                    ? 'Cannot be used: agent runs and remote writes are locked'
+                    : `${org.organization ?? 'In effect'} · ${org.rules.length} restriction${org.rules.length === 1 ? '' : 's'}`
+            }
+            to="Security Policies"
           />
         </dl>
         <p className="muted">{status.detail}</p>
@@ -374,8 +389,48 @@ function Recovery({
 
 function SecurityPolicies() {
   const { data, error } = usePoll<Policies>('guardian_policies', undefined, 60000);
+  const org = data?.organization;
   return (
     <div className="cards cards--wide">
+      {org && (
+        <Block title="Organization policy">
+          {org.state === 'none' && (
+            <p>
+              None. An administrator can add one at{' '}
+              <span className="mono">{org.expectedPath ?? 'no known location'}</span>; it can only make Guardian
+              stricter.
+            </p>
+          )}
+          {org.state === 'active' && (
+            <>
+              <p>
+                {org.organization ? `${org.organization}'s policy` : 'An organization policy'} is in effect, read from{' '}
+                <span className="mono">{org.path}</span> when Spectra started.
+              </p>
+              {org.rules.length ? (
+                <ul className="plain">
+                  {org.rules.map((r) => (
+                    <li key={r}>{r}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="muted">It names no restrictions.</p>
+              )}
+            </>
+          )}
+          {org.state === 'locked' && (
+            <p role="alert">
+              The policy at <span className="mono">{org.path}</span> cannot be used: {org.problem}. Until an
+              administrator fixes it, agent runs, remote writes and agent settings changes are refused and Guardian asks
+              every time.
+            </p>
+          )}
+          <p className="muted">
+            Records on this computer belong to {data?.developer}: each account keeps its own journal and timeline. There
+            are no shared organization records yet.
+          </p>
+        </Block>
+      )}
       <Block title="Operations">
         <p className="muted">
           Computed from the code that enforces it (guardian::classify and guardian::scope). Anything not listed is
@@ -520,6 +575,7 @@ export function SecurityCenter({ repo }: { repo: string }) {
             talks={talks}
             feed={feed}
             rules={policies?.screening.length ?? null}
+            org={policies?.organization ?? null}
             stopped={stopped}
           />
         )}
