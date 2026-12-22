@@ -198,6 +198,23 @@ export interface HistoryRecord {
   withheld?: boolean;
 }
 
+/** One saved Relay decision. The quoted agent response and the prompt are never saved. */
+export interface RelayLogEntry {
+  id: string;
+  at: number;
+  decided?: number;
+  from: AgentKind;
+  slot: number;
+  target: AgentKind;
+  destination: number;
+  purpose: string;
+  reason: string;
+  status: 'denied' | 'expired' | 'submitted' | 'blocked' | 'started';
+  failure?: string;
+  /** Some text was replaced because it looked like a credential. */
+  withheld?: boolean;
+}
+
 export interface AgentAvailability {
   agent: AgentKind;
   found: boolean;
@@ -384,6 +401,14 @@ export interface SpectraBridge {
   saveHistory(repoId: string, key: string, records: HistoryRecord[]): Promise<void>;
   /** Delete a repository's saved history after a native confirmation; rejects when cancelled. */
   clearHistory(repoId: string): Promise<void>;
+  /** Whether Relay decisions can be kept on this device (desktop only). */
+  readonly canSaveRelayLog: boolean;
+  /** Saved Relay decisions of a repository, newest first. */
+  loadRelayLog(repoId: string): Promise<RelayLogEntry[]>;
+  /** Add or update decided Relay requests by id. */
+  recordRelayLog(repoId: string, entries: RelayLogEntry[]): Promise<void>;
+  /** Delete a repository's saved Relay decisions after a native confirmation; rejects when cancelled. */
+  clearRelayLog(repoId: string): Promise<void>;
   /**
    * Run `save` when the main window is asked to close; the close waits for it
    * (a few seconds at most). Use `beforeClose` in state/closing.ts, which runs

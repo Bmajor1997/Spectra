@@ -15,6 +15,7 @@ pub mod history;
 pub mod id;
 pub mod index;
 pub mod layout;
+pub mod relay_log;
 pub mod rules;
 pub mod scanners;
 pub mod scene;

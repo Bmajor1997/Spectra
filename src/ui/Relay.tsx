@@ -6,6 +6,8 @@ import { participant } from '../agents/participants';
 import type { Entry } from '../agents/conversation';
 import { BUDGETS, talkSummary, type TalkInfo } from '../agents/talks';
 import { refreshGuardian, type GuardianReport } from '../state/guardian';
+import { useRelayLog } from '../state/relayLog';
+import { bridge, type RelayLogEntry } from '../bridge';
 
 const describe = (error: unknown) =>
   error instanceof Error ? error.message : typeof error === 'string' ? error : 'Native request failed or was cancelled';
@@ -344,6 +346,47 @@ function RecordCard({ record: a, show }: { record: Assignment; show: (s: string)
     </article>
   );
 }
+function SavedRelay({ repo, current }: { repo: string; current: ReadonlySet<string> }) {
+  const saved = useRelayLog((s) => s.saved);
+  const error = useRelayLog((s) => s.error);
+  const load = useRelayLog((s) => s.load);
+  const clear = useRelayLog((s) => s.clear);
+  const unreadable = useRelayLog((s) => s.unreadable);
+  const written = useRelayLog((s) => s.written);
+  useEffect(() => {
+    void load(repo);
+  }, [repo, load]);
+  if (!bridge.canSaveRelayLog) return null;
+  // Requests from this launch are listed above with their full record.
+  const earlier = saved.filter((e) => !current.has(e.id));
+  const line = (e: RelayLogEntry) =>
+    `${new Date(e.at).toLocaleString()} · ${participant(e.from, e.slot)} to ${participant(e.target, e.destination)} · ${e.purpose} · ${e.status}`;
+  return (
+    <section className="relay-saved" aria-label="Earlier Relay decisions">
+      <h4>Earlier launches · saved on this device · read only ({earlier.length})</h4>
+      <p className="muted">
+        Decisions only: the quoted response and the prompt are never saved, so these cannot be sent again.
+      </p>
+      {error && <p role="alert">{error}</p>}
+      <ul>
+        {earlier.map((e) => (
+          <li key={e.id}>
+            <span>{line(e)}</span>
+            <span className="muted"> · {e.reason}</span>
+            {e.failure && <span className="muted"> · {e.failure}</span>}
+          </li>
+        ))}
+      </ul>
+      {/* Also offered when the file cannot be read: otherwise nothing could be saved again. */}
+      {(saved.length > 0 || unreadable || written) && (
+        <button className="btn btn--ghost" onClick={() => void clear()}>
+          Delete saved Relay history…
+        </button>
+      )}
+    </section>
+  );
+}
+
 export function MissionControl({
   repo,
   show,
@@ -410,6 +453,7 @@ export function MissionControl({
               <RecordCard record={a} show={show} />
             </details>
           ))}
+        <SavedRelay repo={repo} current={new Set(records.map((a) => a.id))} />
       </details>
     </div>
   );

@@ -7,6 +7,7 @@ import { bridge, type AgentAvailability, type AgentKind, type RunEnded, type Run
 import { AGENT_NAME, Conversation } from '../agents/conversation';
 import type { Actor } from '../scene/activity';
 import { useDiagnostics } from './diagnostics';
+import { persistRelay } from './relayLog';
 import { useSpectra } from './store';
 import type { TurnStarted } from '../agents/talks';
 import { isPage, useShell } from './shell';
@@ -285,6 +286,7 @@ export function scope() {
 }
 export function refreshRelay() {
   useAgents.setState((s) => ({ version: s.version + 1 }));
+  persistRelay();
 }
 
 export async function decide(a: Assignment, approve: boolean) {

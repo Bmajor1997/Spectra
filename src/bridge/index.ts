@@ -13,6 +13,7 @@ import type {
   ObserveTarget,
   ObserveTargetState,
   OpenedRepository,
+  RelayLogEntry,
   RunEnded,
   RunEvent,
   Scene,
@@ -109,6 +110,14 @@ abstract class NoAgents {
   async saveHistory() {}
   async clearHistory() {
     throw new Error('Saved history needs the Spectra desktop app.');
+  }
+  readonly canSaveRelayLog: boolean = false;
+  async loadRelayLog(): Promise<RelayLogEntry[]> {
+    return [];
+  }
+  async recordRelayLog() {}
+  async clearRelayLog() {
+    throw new Error('Saved Relay history needs the Spectra desktop app.');
   }
   onClosing() {
     return () => {};
@@ -255,6 +264,16 @@ class TauriBridge implements SpectraBridge {
   }
   async clearHistory(repoId: string) {
     await this.invoke('conversation_history', { repoId, action: 'clear' });
+  }
+  readonly canSaveRelayLog = true;
+  loadRelayLog(repoId: string) {
+    return this.invoke<RelayLogEntry[]>('relay_log', { repoId, action: 'load' });
+  }
+  async recordRelayLog(repoId: string, entries: RelayLogEntry[]) {
+    await this.invoke('relay_log', { repoId, action: 'record', entries });
+  }
+  async clearRelayLog(repoId: string) {
+    await this.invoke('relay_log', { repoId, action: 'clear' });
   }
   onClosing(save: () => Promise<unknown>) {
     return listenAll([

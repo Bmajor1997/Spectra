@@ -683,6 +683,10 @@ button.source__path { background: transparent; color: inherit; border: none; cur
 .replay__log .is-current { border-left: 2px solid var(--amber); padding-left: 4px; }
 .replay__files { font-size: 12px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 0; }
 .replay__note { font-size: 11px; margin: 0; }
+.relay-saved { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 8px; }
+.relay-saved h4 { margin: 0 0 4px; font-size: 12px; font-weight: 500; color: var(--text-2); }
+.relay-saved ul { list-style: none; margin: 6px 0; padding: 0; max-height: 220px; overflow: auto; }
+.relay-saved li { font-size: 12px; padding: 3px 0; border-bottom: 1px solid var(--line); }
 /* Notifications (this launch) */
 .notices { position: fixed; right: 12px; bottom: 40px; z-index: 65; width: min(420px, calc(100vw - 24px)); max-height: 60vh; display: flex; flex-direction: column; background: var(--surface-2); border: 1px solid var(--line-2); border-radius: var(--radius); box-shadow: 0 12px 32px #0009; }
 .notices__head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 8px 12px; border-bottom: 1px solid var(--line-2); }

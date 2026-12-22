@@ -120,6 +120,8 @@ describe('saving switched off', () => {
     const { write } = setup();
     const c = new Conversation();
     c.prompt(1, repo, 'codex', 'A', at(1000));
+    // Prompts are always kept in the live transcript; agent messages are dropped past its limit.
+    c.note('codex', 'message', 'reply A', undefined, at(1100));
     expect(await useHistory.getState().save(key, c)).toBe(true);
     at(2000);
     useHistory.getState().setEnabled(false);
@@ -127,9 +129,9 @@ describe('saving switched off', () => {
     at(3000);
     useHistory.getState().setEnabled(true);
     c.prompt(2, repo, 'codex', 'C', at(3500));
-    expect(c.entries.some((e) => e.text === 'A')).toBe(false);
+    expect(c.entries.some((e) => e.text === 'reply A')).toBe(false);
     expect(await useHistory.getState().save(key, c)).toBe(true);
-    expect(texts(write)).toEqual(['A', 'C']);
+    expect(texts(write)).toEqual(['A', 'reply A', 'C']);
   });
 
   it('a cancelled delete keeps the loaded lines, so nothing is written twice', async () => {

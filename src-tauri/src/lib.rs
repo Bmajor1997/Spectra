@@ -40,6 +40,7 @@ mod observe;
 mod panels;
 mod proc;
 mod registry;
+mod relay_log;
 mod talks;
 mod timeline;
 mod usage;
@@ -1060,6 +1061,7 @@ pub fn run() {
                 initial_repository,
                 rescan_repository,
                 history::conversation_history,
+                relay_log::relay_log,
                 genesis_watch,
                 genesis_version,
                 genesis_committed,
