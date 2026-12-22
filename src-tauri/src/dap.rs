@@ -937,11 +937,11 @@ fn keep_tail(err: impl std::io::Read + Send + 'static) -> Arc<Mutex<Vec<u8>>> {
     tail
 }
 
-/// Why an adapter stopped before it answered: its exit status and the end of what it
-/// wrote to its error output.
 /// Windows' STATUS_DLL_NOT_FOUND: the program could not be loaded at all.
 const DLL_NOT_FOUND: u32 = 0xC000_0135;
 
+/// Why an adapter stopped before it answered: its exit status and the end of what it
+/// wrote to its error output.
 fn early_exit(kind: Kind, status: Option<std::process::ExitStatus>, tail: &[u8]) -> String {
     let mut why = format!("{} stopped before it answered", kind.name());
     match status {
