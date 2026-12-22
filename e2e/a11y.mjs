@@ -1,0 +1,129 @@
+// Accessibility gate for the browser build: axe-core on every sidebar page and the
+// main overlays, in the standard and the high-contrast theme (master brief §38, §40).
+// Usage, with the dev server running as for e2e/smoke.mjs:
+//   node e2e/a11y.mjs [baseUrl] [outDir]
+// Playwright and axe-core are resolved through NODE_PATH: CI installs both outside the
+// project, as for the smoke test. They are test tools, not dependencies of Spectra.
+// Fails on any WCAG 2.0/2.1 A or AA violation. Best-practice rules are reported, and
+// fail too, except the one accepted in docs/ACCESSIBILITY_AUDIT.md.
+import { createRequire } from 'node:module';
+import fs from 'node:fs';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+const axeSource = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
+
+const base = process.argv[2] ?? 'http://127.0.0.1:1420';
+const out = process.argv[3] ?? 'test-results/a11y';
+fs.mkdirSync(out, { recursive: true });
+
+const PAGES = [
+  'Overview',
+  'Live Explorer',
+  'Communication',
+  'Editor Genesis',
+  'Source Control',
+  'Mission Control',
+  'Guardian',
+  'Agent Connections',
+  'Activity Timeline',
+  'Replay',
+  'Notifications',
+  'Settings',
+];
+// A context menu is a pop-up outside the page landmarks (accepted in the audit).
+const ACCEPTED = { 'Context menu': ['region'] };
+
+const browser = await chromium.launch({
+  args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+});
+const page = await browser.newPage({ viewport: { width: 1600, height: 960 }, deviceScaleFactor: 1 });
+const report = {};
+let failures = 0;
+
+async function audit(label) {
+  await page.addScriptTag({ content: axeSource });
+  const violations = await page.evaluate(async () => {
+    // eslint-disable-next-line no-undef
+    const r = await axe.run(document, {
+      runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice'] },
+      resultTypes: ['violations'],
+    });
+    return r.violations.map((v) => ({
+      id: v.id,
+      impact: v.impact,
+      help: v.help,
+      targets: v.nodes.map((n) => n.target.join(' ')),
+    }));
+  });
+  const accepted = ACCEPTED[label.replace(/^High contrast · /, '')] ?? [];
+  const failing = violations.filter((v) => !accepted.includes(v.id));
+  report[label] = violations;
+  failures += failing.length;
+  console.log(
+    `${failing.length ? 'FAIL' : 'PASS'}  ${label}${violations.length ? `  — ${violations.map((v) => v.id).join(', ')}` : ''}`,
+  );
+  for (const v of failing) console.log(`      [${v.impact}] ${v.id}: ${v.help} — ${v.targets.slice(0, 3).join(' | ')}`);
+  if (failing.length) await page.screenshot({ path: `${out}/${label.replace(/\W+/g, '_')}.png` });
+}
+
+const nav = () => page.getByRole('navigation', { name: 'Spectra' });
+
+await page.goto(`${base}/?repo=dev0`);
+await page.waitForSelector('canvas', { timeout: 30000 });
+const later = page.getByRole('button', { name: 'Continue later' });
+if (await later.isVisible().catch(() => false)) {
+  await audit('Setup guide');
+  await later.click();
+}
+await page.waitForTimeout(1500);
+
+for (const contrast of [false, true]) {
+  const prefix = contrast ? 'High contrast · ' : '';
+  if (contrast) {
+    await page.keyboard.press('Control+k');
+    await page.keyboard.type('High contrast');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(500);
+    if (!(await page.evaluate(() => document.documentElement.classList.contains('hc')))) {
+      console.log('FAIL  the high-contrast theme could not be turned on from the command palette');
+      failures++;
+    }
+  }
+  for (const name of PAGES) {
+    const button =
+      name === 'Settings'
+        ? nav().getByRole('button', { name: 'Settings' })
+        : nav()
+            .getByRole('button', { name: new RegExp(`^${name}`) })
+            .first();
+    await button.click();
+    // A page loaded on first use shows "Loading …" until it is ready: audit what follows.
+    await page.waitForFunction(
+      () => ![...document.querySelectorAll('.page__lead')].some((p) => /^Loading /.test(p.textContent ?? '')),
+      null,
+      { timeout: 15000 },
+    );
+    await page.waitForTimeout(1000);
+    await audit(prefix + name);
+    if (name === 'Settings') await page.keyboard.press('Escape');
+  }
+  if (!contrast) {
+    // Overlays: the command palette and the keyboard shortcuts sheet.
+    await page.keyboard.press('Control+k');
+    await page.waitForTimeout(400);
+    await audit('Command palette');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('?');
+    await page.waitForTimeout(400);
+    await audit('Keyboard shortcuts');
+    await page.keyboard.press('Escape');
+  }
+}
+
+fs.writeFileSync(`${out}/axe.json`, JSON.stringify(report, null, 1));
+await browser.close();
+console.log(
+  failures ? `ACCESSIBILITY FAILED: ${failures} violation(s)` : `ACCESSIBILITY OK: ${Object.keys(report).length} views`,
+);
+process.exit(failures ? 1 : 0);

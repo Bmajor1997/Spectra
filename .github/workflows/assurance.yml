@@ -54,9 +54,9 @@ jobs:
           npm run build
       - name: Install browser smoke test tools
         run: |
-          npm install --prefix "$RUNNER_TEMP/spectra-browser" --ignore-scripts --no-audit --no-fund playwright@1.56.1
+          npm install --prefix "$RUNNER_TEMP/spectra-browser" --ignore-scripts --no-audit --no-fund playwright@1.56.1 axe-core@4.14.1
           node "$RUNNER_TEMP/spectra-browser/node_modules/playwright/cli.js" install --with-deps chromium
-      - name: Browser smoke with a real Rust indexer
+      - name: Browser smoke and accessibility with a real Rust indexer
         env:
           NODE_PATH: ${{ runner.temp }}/spectra-browser/node_modules
         run: |
@@ -76,6 +76,7 @@ jobs:
           trap 'kill "$server" 2>/dev/null || true; rm -rf -- "$other"; cat "$RUNNER_TEMP/spectra-vite.log"' EXIT
           curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:1420/__spectra/repos
           npm run e2e
+          npm run a11y
       - name: Measure indexer and renderer scale
         env:
           SPECTRA_BENCH_SIZES: '1000,10000'
@@ -174,6 +175,41 @@ jobs:
             -OldMsi "$bundle/msi/Spectra_${old}_x64_en-US.msi" -NewMsi "$bundle/msi/Spectra_${next}_x64_en-US.msi" `
             -OldSetup "$bundle/nsis/Spectra_${old}_x64-setup.exe" -NewSetup "$bundle/nsis/Spectra_${next}_x64-setup.exe" `
             -OldVersion $old -NewVersion $next
+      - name: macOS desktop launch smoke
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # An on-screen window owned by the Spectra process. CoreGraphics reports a window's
+          # owner and layer without screen-recording permission (its title would need it).
+          cat > "$RUNNER_TEMP/has-window.swift" <<'EOF'
+          import CoreGraphics
+          import Foundation
+          let pid = Int(CommandLine.arguments[1])!
+          let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+          let shown = list.contains {
+            ($0[kCGWindowOwnerPID as String] as? Int) == pid && ($0[kCGWindowLayer as String] as? Int) == 0
+          }
+          exit(shown ? 0 : 1)
+          EOF
+          swiftc -O -o "$RUNNER_TEMP/has-window" "$RUNNER_TEMP/has-window.swift"
+          app=(src-tauri/target/debug/bundle/macos/*.app)
+          "${app[0]}/Contents/MacOS/spectra" &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 120); do
+            if ! kill -0 "$pid" 2>/dev/null; then
+              echo 'Spectra exited before showing a window' >&2
+              exit 1
+            fi
+            if "$RUNNER_TEMP/has-window" "$pid"; then
+              echo 'window shown'
+              exit 0
+            fi
+            sleep 0.5
+          done
+          echo 'Spectra did not show its main window' >&2
+          exit 1
       - name: Windows desktop launch smoke
         if: runner.os == 'Windows'
         shell: pwsh

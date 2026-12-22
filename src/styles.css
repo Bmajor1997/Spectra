@@ -963,7 +963,7 @@ button.source__path { background: transparent; color: inherit; border: none; cur
 .palette__list { list-style: none; margin: 0; padding: 4px; overflow: auto; }
 .palette__item { display: grid; grid-template-columns: 92px 1fr auto; gap: 10px; align-items: center; padding: 7px 10px; border-radius: 6px; cursor: pointer; font-size: 13px; }
 .palette__item.is-active { background: var(--line-2); }
-.palette__item.is-active .palette__group, .ctx__item:hover .ctx__hint, .ctx__item:focus .ctx__hint { color: var(--text); }
+.palette__item.is-active .palette__group, .palette__item.is-active .palette__keys, .palette__item.is-active .palette__detail, .ctx__item:hover .ctx__hint, .ctx__item:focus .ctx__hint { color: var(--text); }
 .palette__group { color: var(--text-3); font-size: 11px; letter-spacing: 0.04em; }
 .palette__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .palette__title mark { background: none; color: var(--amber); font-weight: 600; }

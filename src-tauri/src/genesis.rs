@@ -54,7 +54,7 @@ pub struct Overview {
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
-struct Batch {
+pub struct Batch {
     repo_id: String,
     records: Vec<Record>,
     watched: usize,
@@ -70,6 +70,19 @@ fn now_ms() -> u64 {
 
 /// Start watching `root` (once) and return what has been recorded so far.
 pub fn watch(app: &AppHandle, watchers: &Watchers, key: &str, root: PathBuf) -> Overview {
+    let app = app.clone();
+    watch_with(watchers, key, root, move |batch| {
+        let _ = app.emit_to("main", "genesis-changes", batch);
+    })
+}
+
+/// [`watch`], with each walk's changes handed to `send`.
+fn watch_with(
+    watchers: &Watchers,
+    key: &str,
+    root: PathBuf,
+    send: impl Fn(Batch) + Send + 'static,
+) -> Overview {
     let mut map = watchers.map.lock().unwrap_or_else(|e| e.into_inner());
     if !map.contains_key(key) {
         if map.len() >= MAX_WATCHED {
@@ -97,11 +110,10 @@ pub fn watch(app: &AppHandle, watchers: &Watchers, key: &str, root: PathBuf) -> 
         if let Err(e) = first {
             *watch.error.lock().unwrap_or_else(|e| e.into_inner()) = Some(e.to_string());
         }
-        let (genesis, stop, error, app, key2) = (
+        let (genesis, stop, error, key2) = (
             watch.genesis.clone(),
             watch.stop.clone(),
             watch.error.clone(),
-            app.clone(),
             key.to_owned(),
         );
         std::thread::spawn(move || {
@@ -123,16 +135,12 @@ pub fn watch(app: &AppHandle, watchers: &Watchers, key: &str, root: PathBuf) -> 
                     Ok(records) => {
                         *error.lock().unwrap_or_else(|e| e.into_inner()) = None;
                         if !records.is_empty() {
-                            let _ = app.emit_to(
-                                "main",
-                                "genesis-changes",
-                                Batch {
-                                    repo_id: key2.clone(),
-                                    records,
-                                    watched,
-                                    truncated,
-                                },
-                            );
+                            send(Batch {
+                                repo_id: key2.clone(),
+                                records,
+                                watched,
+                                truncated,
+                            });
                         }
                     }
                     Err(e) => {
@@ -165,4 +173,112 @@ pub fn version(watchers: &Watchers, key: &str, id: u64) -> Option<String> {
         .lock()
         .unwrap_or_else(|e| e.into_inner());
     g.version(id).map(|t| t.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc::{channel, Receiver};
+
+    const WAIT: Duration = Duration::from_secs(10);
+
+    fn repo(files: &[&str]) -> tempfile::TempDir {
+        let d = tempfile::tempdir().unwrap();
+        for f in files {
+            let p = d.path().join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, "first\n").unwrap();
+        }
+        d
+    }
+
+    fn start(w: &Watchers, key: &str, root: &std::path::Path) -> (Overview, Receiver<Batch>) {
+        let (tx, rx) = channel();
+        let tx = Mutex::new(tx);
+        let o = watch_with(w, key, root.to_path_buf(), move |b| {
+            let _ = tx.lock().unwrap().send(b);
+        });
+        (o, rx)
+    }
+
+    #[test]
+    fn a_change_made_after_watching_starts_reaches_the_window_once() {
+        let d = repo(&["src/a.rs"]);
+        let w = Watchers::default();
+        let (first, rx) = start(&w, "r", d.path());
+        // The first walk is the baseline: nothing recorded, the entries counted.
+        assert!(first.records.is_empty());
+        assert!(first.watched >= 2, "{}", first.watched);
+        assert_eq!(first.error, None);
+        std::fs::write(d.path().join("src/a.rs"), "second\n").unwrap();
+        std::fs::write(d.path().join("src/b.rs"), "new\n").unwrap();
+        let mut seen = Vec::new();
+        let deadline = Instant::now() + WAIT;
+        while seen.len() < 2 && Instant::now() < deadline {
+            if let Ok(b) = rx.recv_timeout(Duration::from_millis(200)) {
+                assert_eq!(b.repo_id, "r");
+                seen.extend(b.records.into_iter().map(|r| r.path));
+            }
+        }
+        seen.sort();
+        assert_eq!(seen, ["src/a.rs", "src/b.rs"]);
+        // A second view asking again joins the same walker: the records are there once.
+        let (again, rx2) = start(&w, "r", d.path());
+        assert_eq!(again.records.len(), 2);
+        std::fs::write(d.path().join("src/c.rs"), "x\n").unwrap();
+        let b = rx
+            .recv_timeout(WAIT)
+            .expect("the first walker still reports");
+        assert_eq!(b.records.len(), 1);
+        assert!(
+            rx2.recv_timeout(INTERVAL * 2).is_err(),
+            "no second walker was started"
+        );
+    }
+
+    #[test]
+    fn a_fifth_repository_stops_the_walker_watched_longest() {
+        let w = Watchers::default();
+        let dirs: Vec<_> = (0..5).map(|_| repo(&["a.txt"])).collect();
+        let mut rxs = Vec::new();
+        for (i, d) in dirs.iter().enumerate() {
+            rxs.push(start(&w, &format!("r{i}"), d.path()).1);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(w.map.lock().unwrap().len(), MAX_WATCHED);
+        assert!(!w.map.lock().unwrap().contains_key("r0"));
+        for d in &dirs {
+            std::fs::write(d.path().join("a.txt"), "changed\n").unwrap();
+        }
+        // The still-watched repositories report; the stopped one never does.
+        for rx in &rxs[1..] {
+            assert!(rx.recv_timeout(WAIT).is_ok());
+        }
+        assert!(rxs[0].recv_timeout(INTERVAL * 2).is_err());
+        assert_eq!(version(&w, "r0", 1), None);
+    }
+
+    #[test]
+    fn a_folder_that_goes_away_is_reported_and_watching_resumes_when_it_returns() {
+        let d = repo(&["a.txt"]);
+        let root = d.path().join("repo");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(root.join("a.txt"), "one\n").unwrap();
+        let w = Watchers::default();
+        let (_, rx) = start(&w, "r", &root);
+        let aside = d.path().join("aside");
+        std::fs::rename(&root, &aside).unwrap();
+        let deadline = Instant::now() + WAIT;
+        let mut error = None;
+        while error.is_none() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(200));
+            error = start(&w, "r", &root).0.error;
+        }
+        assert!(error.is_some(), "the overview says the walk failed");
+        std::fs::rename(&aside, &root).unwrap();
+        std::fs::write(root.join("a.txt"), "two\n").unwrap();
+        let b = rx.recv_timeout(WAIT).expect("changes are reported again");
+        assert_eq!(b.records[0].path, "a.txt");
+        assert_eq!(start(&w, "r", &root).0.error, None);
+    }
 }

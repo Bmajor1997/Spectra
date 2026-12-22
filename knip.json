@@ -10,5 +10,9 @@
     "dev/**/*.ts",
     "e2e/**/*.mjs",
     "bench/**/*.ts"
+  ],
+  "ignoreDependencies": [
+    "playwright",
+    "axe-core"
   ]
 }

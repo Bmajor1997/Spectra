@@ -7,8 +7,10 @@ run, kept apart below:
 
 - **Browser build (automated).** Chromium through Playwright, against the
   browser dev bridge, with axe-core 4 (WCAG 2.0/2.1 A and AA plus best
-  practice). axe was installed for the audit only. It is not a project
-  dependency.
+  practice). axe is not a project dependency. Since §40 the same rules run
+  in Assurance on every pull request (`e2e/a11y.mjs`, axe installed on the
+  runner beside Playwright); that gate found a contrast failure on the
+  command palette's highlighted shortcut, fixed with it.
 - **Desktop app on Linux (manual, screenshots).** The Tauri app under a
   virtual X display (Xvfb) in a cloud container, with no window manager.
 - **Code reading.** Used where neither run reaches, and named as such.
