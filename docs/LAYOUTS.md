@@ -58,8 +58,7 @@ Limits:
 
 ## Not in this change
 
-- Detaching panels into separate windows.
-- Multi-monitor placement.
+- Detaching panels into separate windows and multi-monitor placement came later: see [DETACHED_PANELS.md](DETACHED_PANELS.md).
 - Dragging panels by their title bar to dock them. Docking is chosen from the position menu.
 
 ## Verification

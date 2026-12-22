@@ -36,6 +36,8 @@ import { nodeMenu } from './ui/menus';
 import { commandFor } from './ui/shortcuts';
 import { ShortcutsDialog, useShortcutsDialog } from './ui/ShortcutsDialog';
 import { WORKSPACE_ITEMS } from './ui/Sidebar';
+import { PanelNotice } from './ui/Detached';
+import { connectPanels } from './state/panels';
 
 const SourcePanel = lazy(() => import('./ui/SourcePanel'));
 import { FindInFiles } from './ui/FindInFiles';
@@ -160,6 +162,18 @@ export default function App() {
   const [gitOverPage, setGitOverPage] = useState(false);
   // Another repository has no kept page to show: the next one starts with it hidden.
   useEffect(() => setGitOverPage(false), [repoId]);
+  // Detached panels follow the open repository; the timeline panel's file links land here.
+  useEffect(() => {
+    if (!repoId) return;
+    return connectPanels(repoId, (from, path) => {
+      const st = useSpectra.getState();
+      const i = from === st.repoId ? st.model?.byPath.get(path) : undefined;
+      if (i === undefined) return;
+      useShell.getState().go('explorer');
+      st.select(i);
+      st.focusNode(i);
+    });
+  }, [repoId]);
   const sourceControlVisible = sourceControlShown || (!surf.navigation && gitOverPage && sourceControlMounted);
   const wasOpen = useRef(consoleOpen);
   useEffect(() => {
@@ -688,6 +702,7 @@ export default function App() {
         {settingsOpen && <Settings onClose={() => setSettingsOpen(false)} />}
         {palette && <CommandPalette onClose={() => setPalette(false)} openFile={openSource} />}
         <ContextMenu />
+        <PanelNotice />
         <ShortcutsDialog />
         {onboarding}
       </div>

@@ -14,6 +14,7 @@ import { globalSearch, parseSessionKey, type HitTarget, type Sources } from '../
 import { useOnboarding } from '../state/onboarding';
 import { PLANNED, useShell } from '../state/shell';
 import { WORKSPACE_ITEMS } from './Sidebar';
+import { canDetach, mainToNextDisplay, PANEL_NAME, PANELS, usePanels } from '../state/panels';
 import { useLayouts } from '../state/layouts';
 import { useShortcutsDialog } from './ShortcutsDialog';
 import { DOCK_LABEL, DOCKS } from './layout';
@@ -114,6 +115,7 @@ const STAR_MODES = [
 /** Commands available right now. Files and folders come first when the query matches them. */
 function useCommands(query: string, openFile: (index: number) => void): Command[] {
   const model = useSpectra((s) => s.model);
+  const openRepo = useSpectra((s) => s.repoId);
   const selected = useSpectra((s) => s.selected);
   const prefs = useSpectra((s) => s.prefs);
   return useMemo(() => {
@@ -208,6 +210,31 @@ function useCommands(query: string, openFile: (index: number) => void): Command[
                 }),
               ),
             )
+          : []),
+        ...(canDetach && openRepo
+          ? PANELS.map(
+              (p): Command => ({
+                id: `detach-${p}`,
+                group: 'Layout',
+                title: `Open ${PANEL_NAME[p]} in its own window`,
+                terms: 'detach window monitor display panel',
+                run: () => usePanels.getState().detach(p, openRepo),
+              }),
+            )
+          : []),
+        ...(canDetach
+          ? [
+              {
+                id: 'next-display',
+                group: 'Layout',
+                title: 'Move Spectra to the next display',
+                terms: 'monitor screen multi-monitor',
+                run: () =>
+                  void mainToNextDisplay()
+                    .then((why) => why && usePanels.setState({ error: why }))
+                    .catch((e: unknown) => usePanels.setState({ error: String(e) })),
+              } satisfies Command,
+            ]
           : []),
         ...OPERATING.filter((o) => o.id !== prefs.operating).map(
           (o): Command => ({
@@ -317,7 +344,7 @@ function useCommands(query: string, openFile: (index: number) => void): Command[
       return [...files, ...out];
     }
     return out;
-  }, [model, selected, prefs, query, openFile]);
+  }, [model, selected, prefs, query, openFile, openRepo]);
 }
 
 /** Ctrl+K / Ctrl+Shift+P: find a command, file or folder and run it. */

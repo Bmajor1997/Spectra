@@ -8,21 +8,19 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { TalkInfo } from '../agents/talks';
 import {
-  clock,
   filterActivity,
   SECTIONS,
-  SEVERITIES,
-  SEVERITY,
   stamp,
   useCenter,
   type Activity,
   type Audit,
   type PendingInfo,
   type Policies,
-  type Severity,
 } from '../guardian/center';
 import { guardianStatus, refreshGuardian, useGuardianReport, type GuardianReport } from '../state/guardian';
 import { EmergencyStop, Guardian, Talks } from './Relay';
+import { Block, Feed, LiveActivity, Sev } from './securityParts';
+import { Detached, DetachButton } from './Detached';
 
 async function invoke<T>(command: string, args?: Record<string, unknown>) {
   const api = await import('@tauri-apps/api/core');
@@ -49,57 +47,6 @@ function usePoll<T>(command: string, args: Record<string, unknown> | undefined, 
     };
   }, [command, key, everyMs]);
   return { data, error };
-}
-
-function Sev({ s }: { s: Severity }) {
-  return (
-    <span className={`sev sev--${s}`}>
-      <span aria-hidden="true">{SEVERITY[s].glyph}</span> {SEVERITY[s].label}
-    </span>
-  );
-}
-
-function Block({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <article className="card">
-      <header className="card__head">
-        <h2 className="card__title">{title}</h2>
-      </header>
-      {children}
-    </article>
-  );
-}
-
-function Feed({ items, empty }: { items: Activity[]; empty: string }) {
-  if (!items.length) return <p className="muted">{empty}</p>;
-  return (
-    <table className="sc-table">
-      <thead>
-        <tr>
-          <th>Time</th>
-          <th>Severity</th>
-          <th>Category</th>
-          <th>Who</th>
-          <th>Outcome</th>
-          <th>Affected</th>
-        </tr>
-      </thead>
-      <tbody>
-        {items.map((a) => (
-          <tr key={a.seq}>
-            <td className="mono">{clock(a.atMs)}</td>
-            <td>
-              <Sev s={a.severity} />
-            </td>
-            <td>{a.category}</td>
-            <td>{a.actor}</td>
-            <td>{a.outcome}</td>
-            <td className="mono sc-resource">{a.resource}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
 }
 
 const label = (s: { provider: string; slot: number }) =>
@@ -206,45 +153,6 @@ function Overview({
         <Feed items={recent} empty="No high or critical events since Spectra started." />
       </Block>
     </div>
-  );
-}
-
-function LiveActivity({ feed, error }: { feed: Activity[]; error: string | null }) {
-  const [category, setCategory] = useState('');
-  const [min, setMin] = useState<Severity>('informational');
-  const categories = [...new Set(feed.map((a) => a.category))].sort();
-  return (
-    <Block title="Live security activity">
-      <p className="muted">
-        Every Guardian event since Spectra started, newest first, read from the native journal every two seconds. Kept
-        in memory only; previews that look sensitive are withheld.
-      </p>
-      <div className="sc-filters">
-        <label>
-          Category{' '}
-          <select value={category} onChange={(e) => setCategory(e.target.value)}>
-            <option value="">All</option>
-            {categories.map((c) => (
-              <option key={c}>{c}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          At least{' '}
-          <select value={min} onChange={(e) => setMin(e.target.value as Severity)}>
-            {SEVERITIES.map((s) => (
-              <option key={s} value={s}>
-                {SEVERITY[s].label}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-      {error && <p role="alert">{error}</p>}
-      <div aria-live="polite" aria-relevant="additions">
-        <Feed items={filterActivity(feed, category, min)} empty="No matching events yet." />
-      </div>
-    </Block>
   );
 }
 
@@ -615,7 +523,11 @@ export function SecurityCenter({ repo }: { repo: string }) {
             stopped={stopped}
           />
         )}
-        {section === 'Live Activity' && <LiveActivity feed={feed} error={feedError} />}
+        {section === 'Live Activity' && (
+          <Detached panel="security" repoId={repo}>
+            <LiveActivity feed={feed} error={feedError} actions={<DetachButton panel="security" repoId={repo} />} />
+          </Detached>
+        )}
         {section === 'Threats and Incidents' && <Threats report={report} talks={talks} feed={feed} />}
         {section === 'Authorizations' && <Authorizations report={report} pending={pending} feed={feed} repo={repo} />}
         {section === 'Agent Monitoring' && (

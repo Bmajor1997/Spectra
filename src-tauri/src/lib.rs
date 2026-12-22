@@ -32,6 +32,7 @@ mod interlock;
 mod interop;
 mod library;
 mod lsp;
+mod panels;
 mod proc;
 mod registry;
 mod talks;
@@ -119,7 +120,10 @@ async fn open_root(
     Ok(OpenedRepository { repo_id, scene })
 }
 
-fn root_of(state: &State<'_, AppState>, repo_id: &RepoId) -> Result<PathBuf, CommandError> {
+pub(crate) fn root_of(
+    state: &State<'_, AppState>,
+    repo_id: &RepoId,
+) -> Result<PathBuf, CommandError> {
     state
         .registry
         .lock()
@@ -855,6 +859,7 @@ fn window_may_call(window: &str, command: &str) -> bool {
     window == "main"
         || (window.starts_with(authorization::PREFIX)
             && matches!(command, "guardian_request" | "guardian_decide"))
+        || panels::Panel::from_label(window).is_some_and(|p| panels::may_call(p, command))
 }
 
 pub fn run() {
@@ -875,6 +880,15 @@ pub fn run() {
             let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
                 connections::agent_connections,
                 timeline::timeline_read,
+                panels::glue::panel_state,
+                panels::glue::panel_open,
+                panels::glue::panel_close,
+                panels::glue::panel_dock,
+                panels::glue::panel_context,
+                panels::glue::panel_timeline,
+                panels::glue::panel_reveal,
+                panels::glue::displays_now,
+                panels::glue::window_to_display,
                 timeline::timeline_clear,
                 desktop_notify::desktop_notify,
                 guardian::guardian_control,
@@ -949,9 +963,11 @@ pub fn run() {
         .manage(authorization::Pending::default())
         .manage(window_geometry::WindowMemory::default())
         .manage(background::Background::default())
+        .manage(panels::glue::Panels::default())
         .on_window_event(|win, event| {
             window_geometry::on_event(win, event);
             background::on_event(win, event);
+            panels::glue::on_event(win, event);
         })
         .setup(|app| {
             if let Ok(dir) = app.path().app_config_dir() {
@@ -998,6 +1014,10 @@ mod window_tests {
         assert!(window_may_call("main", "start_agent_run"));
         assert!(window_may_call("guardian-7", "guardian_request"));
         assert!(window_may_call("guardian-7", "guardian_decide"));
+        assert!(!window_may_call("guardian-7", "panel_timeline"));
+        assert!(window_may_call("panel-timeline", "panel_timeline"));
+        assert!(!window_may_call("panel-timeline", "start_agent_run"));
+        assert!(!window_may_call("panel-other", "panel_context"));
         assert!(!window_may_call("guardian-7", "start_agent_run"));
         assert!(!window_may_call("guardian-7", "guardian_control"));
         assert!(!window_may_call("other", "guardian_request"));

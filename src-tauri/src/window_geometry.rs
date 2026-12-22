@@ -93,6 +93,15 @@ pub fn initial_rect(display: &Display) -> Rect {
 /// moved fully inside that work area. Returns `None` when the window would be
 /// off-screen or unreachable (e.g. its monitor was disconnected).
 pub fn restore_rect(saved: &SavedWindow, displays: &[Display]) -> Option<Rect> {
+    restore_within(saved, displays, minimum_size)
+}
+
+/// `restore_rect` for a window with its own minimum size.
+pub fn restore_within(
+    saved: &SavedWindow,
+    displays: &[Display],
+    minimum: impl Fn(&Display) -> (u32, u32),
+) -> Option<Rect> {
     let r = saved.rect;
     if r.w == 0 || r.h == 0 {
         return None;
@@ -114,7 +123,7 @@ pub fn restore_rect(saved: &SavedWindow, displays: &[Display]) -> Option<Rect> {
         return None;
     }
     let work = best.work;
-    let (min_w, min_h) = minimum_size(best);
+    let (min_w, min_h) = minimum(best);
     let w = r.w.clamp(min_w, work.w);
     let h = r.h.clamp(min_h, work.h);
     let x = (r.x as i64).clamp(work.x as i64, work.right() - w as i64) as i32;
@@ -252,7 +261,7 @@ mod glue {
             .map(|d| d.join("window.json"))
     }
 
-    fn display(m: &tauri::Monitor) -> Display {
+    pub fn display(m: &tauri::Monitor) -> Display {
         let a = m.work_area();
         Display {
             work: Rect {
@@ -263,6 +272,14 @@ mod glue {
             },
             scale: m.scale_factor(),
         }
+    }
+
+    /// Size and position a window at `rect` (outer, physical pixels), never
+    /// smaller than `min` (physical).
+    pub fn place<R: Runtime>(w: &WebviewWindow<R>, rect: Rect, min: (u32, u32)) {
+        let _ = w.set_min_size(Some(client_size(w, min.0.min(rect.w), min.1.min(rect.h))));
+        let _ = w.set_size(client_size(w, rect.w, rect.h));
+        let _ = w.set_position(PhysicalPosition::new(rect.x, rect.y));
     }
 
     /// Size and place the (hidden) main window, then show it.
@@ -302,8 +319,12 @@ mod glue {
         let _ = w.set_focus();
     }
 
-    /// Track geometry changes and persist them when the window closes.
+    /// Track the main window's geometry and persist it when it closes. Other
+    /// windows (Guardian's, detached panels) keep their own placement.
     pub fn on_event<R: Runtime>(w: &tauri::Window<R>, event: &WindowEvent) {
+        if w.label() != "main" {
+            return;
+        }
         let Some(win) = w.get_webview_window(w.label()) else {
             return;
         };
@@ -354,7 +375,7 @@ mod glue {
     }
 }
 
-pub use glue::{apply, on_event, set_compact, WindowMemory};
+pub use glue::{apply, display, on_event, place, set_compact, WindowMemory};
 
 #[cfg(test)]
 mod tests {

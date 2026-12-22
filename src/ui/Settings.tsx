@@ -2,6 +2,7 @@ import type { Density } from '../scene/detail';
 import { useSpectra } from '../state/store';
 import { SetupGuideButton } from './Onboarding';
 import { WindowBehaviorSettings } from './WindowBehavior';
+import { DisplaySettings } from './DisplaySettings';
 import { LayoutSettings } from './LayoutSettings';
 
 const DENSITIES: { id: Density; label: string }[] = [
@@ -87,6 +88,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
       </label>
       <LayoutSettings />
       <WindowBehaviorSettings />
+      <DisplaySettings />
     </div>
   );
 }

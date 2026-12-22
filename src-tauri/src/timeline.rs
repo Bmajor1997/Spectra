@@ -304,8 +304,13 @@ pub fn timeline_read(
     runs: State<'_, Runs>,
     repo_id: RepoId,
 ) -> Result<Read, CommandError> {
+    read(&app, &runs, &repo_id)
+}
+
+/// One repository's timeline (also read by the detached timeline panel).
+pub fn read(app: &AppHandle, runs: &Runs, repo_id: &RepoId) -> Result<Read, CommandError> {
     let mut gate = runs.gate.lock().map_err(|_| CommandError::Internal)?;
-    Ok(match opened(&app, &mut gate.guardian.journal.timeline) {
+    Ok(match opened(app, &mut gate.guardian.journal.timeline) {
         Some(t) => t.read(repo_id.key()),
         None => Read {
             error: Some("The timeline is not open yet".into()),

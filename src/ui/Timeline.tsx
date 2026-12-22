@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { bridge, type TimelineRead, type TimelineSource } from '../bridge';
 import { useShell } from '../state/shell';
 import { useSpectra } from '../state/store';
+import { Detached, DetachButton } from './Detached';
 import { ALL, SOURCES, SOURCE_LABEL, day, filter, severe, values, type TimelineFilter } from '../state/timeline';
 
 const SOURCE_TAG: Record<TimelineSource, string> = { observed: 'observed', reported: 'reported', verified: 'verified' };
@@ -9,25 +10,40 @@ const SHOWN = 400;
 const time = (at: number) =>
   new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
-/**
- * The repository's persistent activity timeline (brief §29). Read-only: it
- * shows retained entries and never re-runs or changes anything.
- */
-export function TimelinePage() {
-  const repoId = useSpectra((s) => s.repoId);
-  const model = useSpectra((s) => s.model);
-  const go = useShell((s) => s.go);
+export interface TimelineSourceProps {
+  /** Whether there is a native runtime to read from. */
+  available: boolean;
+  read: () => Promise<TimelineRead | null>;
+  /** Whether a path is a link, and what following it does. */
+  canOpen: (path: string) => boolean;
+  onOpen: (path: string) => void;
+  openTitle: string;
+  /** Deletes the timeline after a native confirmation (main window only). */
+  clear?: () => Promise<boolean>;
+  /** Extra controls in the filter row (e.g. open in its own window). */
+  actions?: ReactNode;
+}
+
+/** The timeline list and filters, shared by the page and its detached window. */
+export function TimelineView({
+  available,
+  read: readTimeline,
+  canOpen,
+  onOpen,
+  openTitle,
+  clear: clearTimeline,
+  actions,
+}: TimelineSourceProps) {
   const [read, setRead] = useState<TimelineRead | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [f, setF] = useState<TimelineFilter>(ALL);
 
   const load = useCallback(() => {
-    if (!repoId || !bridge.canRunAgents) return;
-    bridge
-      .timeline(repoId)
+    if (!available) return;
+    readTimeline()
       .then((r) => (setRead(r), setError(null)))
       .catch((e: unknown) => setError(String(e)));
-  }, [repoId]);
+  }, [available, readTimeline]);
   useEffect(() => {
     load();
     const t = setInterval(load, 5000);
@@ -39,14 +55,6 @@ export function TimelinePage() {
   const categories = useMemo(() => values(entries, 'category'), [entries]);
   const actors = useMemo(() => values(entries, 'actor'), [entries]);
 
-  if (!repoId) return null;
-  const open = (path: string) => {
-    const i = model?.byPath.get(path);
-    if (i === undefined) return;
-    go('explorer');
-    useSpectra.getState().select(i);
-    useSpectra.getState().focusNode(i);
-  };
   const toggle = <T,>(set: ReadonlySet<T>, v: T) => {
     const next = new Set(set);
     if (next.has(v)) next.delete(v);
@@ -54,24 +62,15 @@ export function TimelinePage() {
     return next;
   };
   const clear = () => {
-    bridge
-      .clearTimeline(repoId)
+    clearTimeline?.()
       .then((deleted) => deleted && load())
       .catch((e: unknown) => setError(String(e)));
   };
 
   let lastDay = '';
   return (
-    <section className="page" aria-label="Activity Timeline">
-      <header className="page__head">
-        <h1 className="page__title">Activity Timeline</h1>
-        <p className="page__lead">
-          What happened in this repository, kept on this device. Each entry says how Spectra knows it: <b>observed</b>{' '}
-          (Spectra did or saw it), <b>reported</b> (an agent said so; not checked against the disk) or <b>verified</b>{' '}
-          (confirmed independently).
-        </p>
-      </header>
-      {!bridge.canRunAgents ? (
+    <>
+      {!available ? (
         <p className="muted">
           The activity timeline needs the Spectra desktop app; this browser bridge has no native runtime.
         </p>
@@ -112,9 +111,12 @@ export function TimelinePage() {
             <button className="btn btn--ghost" onClick={load}>
               Refresh
             </button>
-            <button className="btn btn--ghost" onClick={clear} disabled={!entries.length}>
-              Delete timeline…
-            </button>
+            {clearTimeline && (
+              <button className="btn btn--ghost" onClick={clear} disabled={!entries.length}>
+                Delete timeline…
+              </button>
+            )}
+            {actions}
           </div>
           {categories.length > 0 && (
             <div className="tl-cats" aria-label="Categories">
@@ -164,8 +166,8 @@ export function TimelinePage() {
                     <span className="tl-actor">{e.actor}</span>
                     <span className={`tl-outcome${severe(e) ? ' tone-error' : ''}`}>{e.outcome}</span>
                     <span className="tl-summary">
-                      {e.path && model?.byPath.has(e.path) ? (
-                        <button className="tl-link mono" onClick={() => open(e.path!)} title="Show in Live Explorer">
+                      {e.path && canOpen(e.path) ? (
+                        <button className="tl-link mono" onClick={() => onOpen(e.path!)} title={openTitle}>
                           {e.summary}
                         </button>
                       ) : (
@@ -185,6 +187,50 @@ export function TimelinePage() {
           )}
         </>
       )}
+    </>
+  );
+}
+
+/**
+ * The repository's persistent activity timeline (brief §29). Read-only: it
+ * shows retained entries and never re-runs or changes anything. It can be
+ * opened in its own window (src/panel); while it is, this page says so.
+ */
+export function TimelinePage() {
+  const repoId = useSpectra((s) => s.repoId);
+  const model = useSpectra((s) => s.model);
+  const go = useShell((s) => s.go);
+  const read = useCallback(() => (repoId ? bridge.timeline(repoId) : Promise.resolve(null)), [repoId]);
+  const clear = useCallback(() => (repoId ? bridge.clearTimeline(repoId) : Promise.resolve(false)), [repoId]);
+  if (!repoId) return null;
+  const open = (path: string) => {
+    const i = model?.byPath.get(path);
+    if (i === undefined) return;
+    go('explorer');
+    useSpectra.getState().select(i);
+    useSpectra.getState().focusNode(i);
+  };
+  return (
+    <section className="page" aria-label="Activity Timeline">
+      <header className="page__head">
+        <h1 className="page__title">Activity Timeline</h1>
+        <p className="page__lead">
+          What happened in this repository, kept on this device. Each entry says how Spectra knows it: <b>observed</b>{' '}
+          (Spectra did or saw it), <b>reported</b> (an agent said so; not checked against the disk) or <b>verified</b>{' '}
+          (confirmed independently).
+        </p>
+      </header>
+      <Detached panel="timeline" repoId={repoId}>
+        <TimelineView
+          available={bridge.canRunAgents}
+          read={read}
+          clear={clear}
+          canOpen={(p) => !!model?.byPath.has(p)}
+          onOpen={open}
+          openTitle="Show in Live Explorer"
+          actions={<DetachButton panel="timeline" repoId={repoId} />}
+        />
+      </Detached>
     </section>
   );
 }
