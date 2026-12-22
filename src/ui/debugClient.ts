@@ -505,14 +505,27 @@ function listen(): Promise<void> {
     await on<{ session: number; message: Message }>("dap-message", (e) =>
       onMessage(e.payload.session, e.payload.message),
     );
-    await on<number>("dap-exit", (e) => {
+    await on<{ session: number; detail: string | null }>("dap-exit", (e) => {
+      const { session: id, detail } = e.payload;
       for (const [slot, p] of pending)
-        if (slot.startsWith(`${e.payload}:`)) {
+        if (slot.startsWith(`${id}:`)) {
           pending.delete(slot);
-          p.reject(Error("Debug session stopped"));
+          p.reject(Error(detail ?? "Debug session stopped"));
         }
       const s = useDebug.getState().session;
-      if (s?.id === e.payload && s.status !== "failed")
+      if (s?.id !== id) return;
+      // The adapter stopped before it answered: it never started, and its reason is shown.
+      if (detail)
+        useDebug.setState({
+          session: {
+            ...s,
+            status: "failed",
+            error: detail,
+            frames: [],
+            scopes: [],
+          },
+        });
+      else if (s.status !== "failed")
         useDebug.setState({
           session: {
             ...s,
