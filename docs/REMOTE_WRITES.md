@@ -21,9 +21,9 @@ Remote writes are never covered by a session approval. Spectra never pushes by i
 **Before a remote write**
 
 - **Push** sends exactly the commit that was confirmed. The confirmation records the push address, the branch and HEAD. If any of them changed before approval, nothing is pushed. Spectra refuses to push from `main` or `master`.
-- **Create PR** first reads the branch back from the remote. If the remote's branch is not at the local HEAD, it asks you to push first. The base is the repository's default branch, read from GitHub, and the PR list shows it as `repo · branch → base`.
+- **Create PR** first reads the branch back from the remote. If the remote's branch is not at the local HEAD, it asks you to push first. The base is the repository's default branch, read from GitHub, and the PR list shows it as `repo · branch @ commit → base`.
 - **Reviewer** finds the one open pull request from the current branch. If there is none, or more than one, it stops and says so. It accepts a single GitHub account.
-- **Create PR and Reviewer** both need the association that **prs** showed. If the repository, branch or default branch changed since then, they are refused.
+- **Create PR and Reviewer** both need the association that **prs** showed. If the repository, branch, HEAD commit or default branch changed since then, they are refused.
 
 **After a remote write**
 

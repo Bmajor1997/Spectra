@@ -454,10 +454,15 @@ pub fn run(root: &Path, op: &str, value: &str, proof: &str) -> Result<String, St
                 gh(&["api", &format!("repos/{repo}"), "--jq", ".default_branch"])
                     .map(|b| b.trim().to_owned())
             };
+            // HEAD as part of the association, so a confirmed pull request is
+            // for the commit that was listed, not one committed since.
+            let at = head().map(|h| h.trim().to_owned()).ok();
             let association = if matches!(op, "prs" | "create-pr" | "reviewer") {
                 format!(
-                    "{repo} · {} → {}",
+                    "{repo} · {} @ {} → {}",
                     current().as_deref().unwrap_or("(detached)").trim(),
+                    at.as_deref()
+                        .map_or("(no commits)", |s| &s[..s.len().min(12)]),
                     base()?
                 )
             } else {
@@ -488,8 +493,9 @@ pub fn run(root: &Path, op: &str, value: &str, proof: &str) -> Result<String, St
                     if b == base || matches!(b, "main" | "master") || value.trim().is_empty() {
                         return Err("Use a feature branch and title".into());
                     }
-                    // The pull request is for what is on the remote, so that must be the reviewed HEAD.
-                    let sha = head()?.trim().to_owned();
+                    // The pull request is for what is on the remote, so that must be the
+                    // HEAD the confirmed association named (read with it above).
+                    let sha = at.clone().ok_or("Missing HEAD")?;
                     // The PR opens in the fetch repository with a same-repo head, so a
                     // separate push URL (a fork) would leave the checked branch elsewhere.
                     let pushed = origin(root, true)?;
