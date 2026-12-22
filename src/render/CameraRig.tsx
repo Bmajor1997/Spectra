@@ -57,8 +57,13 @@ export function CameraRig({ model }: { model: SceneModel }) {
     };
   };
 
-  // Restore the persisted pose for this repository, else the overview.
+  // Restore the persisted pose for this repository, else the overview. A
+  // rescan of the same repository (files changed) keeps the current view.
+  const shownRoot = useRef<string | null>(null);
   useEffect(() => {
+    const root = model.scene.repo.root;
+    if (shownRoot.current === root) return;
+    shownRoot.current = root;
     let pose = overviewPose();
     try {
       const raw = localStorage.getItem(cameraKey(model));

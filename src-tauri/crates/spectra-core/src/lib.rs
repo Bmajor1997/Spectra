@@ -13,6 +13,7 @@ pub mod git;
 pub mod guardian;
 pub mod history;
 pub mod id;
+pub mod ignored;
 pub mod index;
 pub mod layout;
 pub mod relay_log;

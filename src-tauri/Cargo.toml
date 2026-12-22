@@ -48,6 +48,7 @@ spectra-core = { path = "crates/spectra-core" }
 spectra-agents = { path = "crates/spectra-agents" }
 
 tempfile.workspace = true
+notify = "8"
 tauri-plugin-notification = "2"
 # The observation listener's per-launch token (observe.rs); already in the
 # dependency tree through tempfile.

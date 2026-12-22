@@ -162,12 +162,96 @@ pub fn parse_worktrees(raw: &str, current: &Path) -> Vec<Worktree> {
     v
 }
 
+/// The working tree's top folder and the repository's `info/exclude` file, which
+/// lives in the shared Git directory (also for a linked worktree, where `.git` is
+/// a file, and for a folder opened inside the repository). `None` outside Git.
+pub fn exclude_file(root: &Path) -> Option<(PathBuf, PathBuf)> {
+    // Absolute paths: a relative `../.git` would not be resolved under a Windows
+    // `\\?\` root. Git before 2.31 lacks the option; it then prints a path
+    // relative to the folder it ran in.
+    let out = run(
+        root,
+        &[
+            "rev-parse",
+            "--path-format=absolute",
+            "--show-toplevel",
+            "--git-common-dir",
+        ],
+    )
+    .or_else(|| run(root, &["rev-parse", "--show-toplevel", "--git-common-dir"]))?;
+    let text = String::from_utf8_lossy(&out);
+    let mut lines = text.lines();
+    let top = PathBuf::from(lines.next()?.trim());
+    let common = root.join(lines.next()?.trim());
+    let common = std::fs::canonicalize(&common).unwrap_or(common);
+    // In the same form as `root` (canonical, `\\?\` on Windows), which must lie inside it.
+    let top = std::fs::canonicalize(&top).unwrap_or(top);
+    let top = if root.starts_with(&top) {
+        top
+    } else {
+        root.to_path_buf()
+    };
+    Some((top, common.join("info").join("exclude")))
+}
+
 /// Lightweight branch and HEAD check without walking the working tree.
 pub fn revision(root: &Path) -> (Option<String>, Option<String>) {
     (
         run(root, &["symbolic-ref", "--quiet", "--short", "HEAD"]).and_then(line),
         run(root, &["rev-parse", "--verify", "--quiet", "HEAD"]).and_then(line),
     )
+}
+
+/// Tracked files that ignore rules would otherwise leave out (committed before
+/// a rule covered them, or added with `--force`), relative to `root`. Their
+/// edits still change Git status, so the file watcher must not drop them.
+pub fn tracked_ignored(root: &Path) -> std::collections::HashSet<String> {
+    run(
+        root,
+        &[
+            "ls-files",
+            "-z",
+            "--cached",
+            "--ignored",
+            "--exclude-standard",
+        ],
+    )
+    .map(|b| {
+        b.split(|&c| c == 0)
+            .filter(|p| !p.is_empty())
+            .map(|p| String::from_utf8_lossy(p).into_owned())
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
+/// Tracked files the index leaves out but whose edits still change Git status:
+/// those covered by ignore rules (see [`tracked_ignored`]) and those inside a
+/// default-excluded folder such as `vendor` or `build`. The file watcher keeps
+/// changes to these so the status shown stays current.
+pub fn tracked_hidden(root: &Path) -> std::collections::HashSet<String> {
+    let mut out = tracked_ignored(root);
+    let mut args = vec![
+        "ls-files".to_string(),
+        "-z".into(),
+        "--cached".into(),
+        "--".into(),
+    ];
+    args.extend(
+        crate::rules::DEFAULT_EXCLUDED_DIRS
+            .iter()
+            .filter(|d| **d != ".git")
+            .map(|d| format!(":(glob)**/{d}/**")),
+    );
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    if let Some(b) = run(root, &args) {
+        out.extend(
+            b.split(|&c| c == 0)
+                .filter(|p| !p.is_empty())
+                .map(|p| String::from_utf8_lossy(p).into_owned()),
+        );
+    }
+    out
 }
 
 impl GitState {
@@ -260,6 +344,41 @@ u UU N... 100644 100644 100644 100644 a b c both.rs\0";
         assert!(st.is_repo);
         assert_eq!(st.branch.as_deref(), Some("trunk"));
         assert_eq!(st.changes.get("a.txt"), Some(&ChangeKind::Untracked));
+    }
+
+    #[test]
+    fn lists_tracked_files_that_ignore_rules_cover() {
+        let d = tempfile::tempdir().unwrap();
+        let g = |args: &[&str]| git(d.path()).args(args).status().is_ok_and(|s| s.success());
+        if !g(&["init", "-q"]) {
+            eprintln!("git unavailable; skipping");
+            return;
+        }
+        std::fs::create_dir(d.path().join("logs")).unwrap();
+        std::fs::write(d.path().join("logs/kept.log"), "x").unwrap();
+        std::fs::write(d.path().join("logs/new.log"), "x").unwrap();
+        std::fs::write(d.path().join("a.txt"), "x").unwrap();
+        assert!(g(&["add", "logs/kept.log", "a.txt"]));
+        std::fs::write(d.path().join(".gitignore"), "*.log\n").unwrap();
+        let found = tracked_ignored(d.path());
+        assert_eq!(
+            found.into_iter().collect::<Vec<_>>(),
+            vec!["logs/kept.log".to_string()]
+        );
+        // Tracked files in a default-excluded folder count too; untracked ones do not.
+        std::fs::create_dir_all(d.path().join("lib/vendor/pkg")).unwrap();
+        std::fs::write(d.path().join("lib/vendor/pkg/a.php"), "x").unwrap();
+        std::fs::write(d.path().join("lib/vendor/pkg/new.php"), "x").unwrap();
+        assert!(g(&["add", "lib/vendor/pkg/a.php"]));
+        let mut hidden = tracked_hidden(d.path()).into_iter().collect::<Vec<_>>();
+        hidden.sort();
+        assert_eq!(hidden, vec!["lib/vendor/pkg/a.php", "logs/kept.log"]);
+        // From a folder inside the repository, paths are relative to it.
+        let sub = tracked_ignored(&d.path().join("logs"));
+        assert_eq!(
+            sub.into_iter().collect::<Vec<_>>(),
+            vec!["kept.log".to_string()]
+        );
     }
 
     #[test]

@@ -42,7 +42,7 @@ function ingestObserved(e: ObservedEvent) {
   const target = spectra.model.byPath.get(path);
   // As for runs Spectra started: every file the agent touches gets its comet.
   if (target !== undefined && !spectra.prefs.reducedMotion) {
-    comets.push({ actor, target, at: performance.now() / 1000 });
+    comets.push({ actor, target, path, at: performance.now() / 1000 });
     if (comets.length > 48) comets.shift();
   }
 }

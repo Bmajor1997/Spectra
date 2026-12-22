@@ -44,12 +44,15 @@ mod relay_log;
 mod talks;
 mod timeline;
 mod usage;
+mod watcher;
 mod window_geometry;
 
 use library::{Library, LibraryItem};
 use registry::{Registry, RepoId};
 use serde::Serialize;
-use spectra_core::{build_scene, source::read_source, IndexOptions, LayoutEngine, Scene};
+use spectra_core::scene::{build_scene_with, Positions};
+use spectra_core::{source::read_source, IndexOptions, LayoutEngine, Scene};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager, State};
@@ -92,12 +95,19 @@ pub struct AppState {
     registry: Mutex<Registry>,
     initial: Mutex<Option<PathBuf>>,
     library: Mutex<Library>,
+    /// Star positions of each open repository, so a rescan keeps existing stars in place.
+    layouts: Mutex<HashMap<RepoId, Positions>>,
 }
 
-async fn index_root(root: PathBuf) -> Result<Scene, CommandError> {
+async fn index_root(root: PathBuf, known: Positions) -> Result<(Scene, Positions), CommandError> {
     tauri::async_runtime::spawn_blocking(move || {
-        build_scene(&root, &IndexOptions::default(), &LayoutEngine::default())
-            .map_err(|e| CommandError::Index(e.to_string()))
+        build_scene_with(
+            &root,
+            &IndexOptions::default(),
+            &LayoutEngine::default(),
+            &known,
+        )
+        .map_err(|e| CommandError::Index(e.to_string()))
     })
     .await
     .map_err(|_| CommandError::Internal)?
@@ -108,13 +118,16 @@ async fn open_root(
     state: &State<'_, AppState>,
     root: PathBuf,
 ) -> Result<OpenedRepository, CommandError> {
-    let scene = index_root(root.clone()).await?;
+    let (scene, positions) = index_root(root.clone(), Positions::new()).await?;
     let repo_id = state
         .registry
         .lock()
         .map_err(|_| CommandError::Internal)?
         .register(PathBuf::from(&scene.repo.root))
         .map_err(|e| CommandError::Index(e.to_string()))?;
+    if let Ok(mut layouts) = state.layouts.lock() {
+        layouts.insert(repo_id.clone(), positions);
+    }
     if let Ok(mut lib) = state.library.lock() {
         lib.touch(&PathBuf::from(&scene.repo.root), &scene.repo.name);
     }
@@ -761,7 +774,17 @@ async fn rescan_repository(
         .map_err(|_| CommandError::Internal)?
         .root(&repo_id)
         .ok_or(CommandError::UnknownRepository)?;
-    let scene = index_root(root).await?;
+    let known = state
+        .layouts
+        .lock()
+        .map_err(|_| CommandError::Internal)?
+        .get(&repo_id)
+        .cloned()
+        .unwrap_or_default();
+    let (scene, positions) = index_root(root, known).await?;
+    if let Ok(mut layouts) = state.layouts.lock() {
+        layouts.insert(repo_id.clone(), positions);
+    }
     timeline::seen(
         &app,
         repo_id.key(),
@@ -1005,6 +1028,7 @@ pub fn run() {
             registry: Mutex::new(Registry::default()),
             initial: Mutex::new(initial),
             library: Mutex::new(Library::default()),
+            layouts: Mutex::new(HashMap::new()),
         })
         .invoke_handler({
             let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
@@ -1060,6 +1084,7 @@ pub fn run() {
                 pick_repository,
                 initial_repository,
                 rescan_repository,
+                watcher::watch_repository,
                 history::conversation_history,
                 relay_log::relay_log,
                 genesis_watch,
@@ -1099,6 +1124,7 @@ pub fn run() {
             }
         })
         .manage(guardian::Recovery::default())
+        .manage(watcher::Watching::default())
         .manage(agents::Runs::default())
         .manage(assignments::Assignments::default())
         .manage(checks::Checks::default())

@@ -14,6 +14,7 @@ import type {
   ObserveTargetState,
   OpenedRepository,
   RelayLogEntry,
+  RepositoryChanged,
   RunEnded,
   RunEvent,
   Scene,
@@ -120,6 +121,13 @@ abstract class NoAgents {
     throw new Error('Saved Relay history needs the Spectra desktop app.');
   }
   onClosing() {
+    return () => {};
+  }
+  readonly canWatch: boolean = false;
+  async watchRepository() {
+    return false;
+  }
+  onRepositoryChanged() {
     return () => {};
   }
 }
@@ -285,6 +293,13 @@ class TauriBridge implements SpectraBridge {
             .then(() => this.invoke('ready_to_close')),
       ],
     ]);
+  }
+  readonly canWatch = true;
+  watchRepository(repoId: string | null) {
+    return this.invoke<boolean>('watch_repository', { repoId });
+  }
+  onRepositoryChanged(onChanged: (e: RepositoryChanged) => void) {
+    return listenAll([['repository-changed', onChanged]]);
   }
   notifyDesktop(title: string, body?: string) {
     return this.invoke<boolean>('desktop_notify', { title, body: body ?? null });

@@ -215,6 +215,19 @@ export interface RelayLogEntry {
   withheld?: boolean;
 }
 
+/** Files changed on disk in the watched repository (desktop only). */
+export interface RepositoryChanged {
+  repoId: string;
+  /** Repository-relative paths, sorted, at most 64. */
+  paths: string[];
+  /** Changed paths beyond the listed ones. */
+  more: number;
+  /** Branch, index or refs changed. */
+  git: boolean;
+  /** The watch ended unexpectedly; no further changes are reported. */
+  stopped?: boolean;
+}
+
 export interface AgentAvailability {
   agent: AgentKind;
   found: boolean;
@@ -415,6 +428,11 @@ export interface SpectraBridge {
    * every registered save before answering.
    */
   onClosing(save: () => Promise<unknown>): () => void;
+  /** Whether file changes on disk are watched (desktop only). */
+  readonly canWatch: boolean;
+  /** Watch this repository instead of the previous one (null stops); false if the OS watcher failed. */
+  watchRepository(repoId: string | null): Promise<boolean>;
+  onRepositoryChanged(onChanged: (e: RepositoryChanged) => void): () => void;
   /** Show an operating-system notification while Spectra is in the background; resolves to whether one was shown. */
   notifyDesktop(title: string, body?: string): Promise<boolean>;
   /** Resize the window to or from the compact monitor (desktop only; a no-op elsewhere). */

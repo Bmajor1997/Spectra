@@ -215,7 +215,10 @@ export const useSpectra = create<SpectraState>((set, get) => ({
       const i = model.byPath.get(p);
       if (i !== undefined && model.nodes[i].kind !== 'file') expanded.add(i);
     }
-    get().activity.clear();
+    // A rescan of the open repository (watcher, Git operation) keeps activity and navigation history.
+    const previous = sameRoot ? current.model : null;
+    if (previous) get().activity.remap((i) => model.byPath.get(previous.nodes[i].path));
+    else get().activity.clear();
     set({
       mode: view?.mode && MODES.includes(view.mode) ? view.mode : 'focus',
       expanded,
@@ -224,8 +227,8 @@ export const useSpectra = create<SpectraState>((set, get) => ({
       focus,
       selected: selectedIndex ?? null,
       hovered: null,
-      history: new NavHistory(model.nodes[focus].path),
-      historyVersion: 0,
+      history: previous && current.history ? current.history : new NavHistory(model.nodes[focus].path),
+      historyVersion: previous ? current.historyVersion + 1 : 0,
       source: sameRoot ? current.source : null,
       tabs: sameRoot ? current.tabs : [],
       beside: sameRoot ? current.beside : [],
