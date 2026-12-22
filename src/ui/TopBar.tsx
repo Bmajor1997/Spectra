@@ -85,14 +85,14 @@ function SearchBox() {
       role="combobox"
       aria-expanded={hits.length > 0}
       aria-haspopup="listbox"
-      aria-owns="search-results"
+      aria-owns={hits.length > 0 ? 'search-results' : undefined}
     >
       <input
         ref={input}
         className="search__input"
         placeholder="Search files and folders  /"
         aria-label="Search repository by file name or path"
-        aria-controls="search-results"
+        aria-controls={hits.length > 0 ? 'search-results' : undefined}
         aria-activedescendant={hits[active] ? `hit-${hits[active].index}` : undefined}
         value={q}
         onChange={(e) => {
@@ -196,8 +196,9 @@ export function TopBar({ tools, onOpenRepository, inspectorOpen, onToggleInspect
       {tools && (
         <div className="repo-meta">
           {repo.isGit ? (
-            <span className="chip" title={repo.head ?? ''}>
-              <span className="chip__label">branch</span> {repo.branch ?? 'detached'}
+            <span className="chip" title={`${repo.branch ?? 'detached'}${repo.head ? ` · ${repo.head}` : ''}`}>
+              <span className="chip__label">branch</span>{' '}
+              <span className="chip__value">{repo.branch ?? 'detached'}</span>
             </span>
           ) : (
             <span className="chip chip--muted">not a git repository</span>

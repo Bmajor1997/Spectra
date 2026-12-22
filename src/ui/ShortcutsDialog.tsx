@@ -48,13 +48,13 @@ export function ShortcutsDialog() {
           }
         }}
       >
-        <header className="kbd-ref__head">
+        <div className="kbd-ref__head">
           <h2 className="panel__title">Keyboard shortcuts</h2>
           <span className="muted">{isMac ? 'Ctrl means Cmd on macOS.' : ''}</span>
           <button className="icon-btn" onClick={close} aria-label="Close keyboard shortcuts">
             ×
           </button>
-        </header>
+        </div>
         <div className="kbd-ref__body">
           {GROUPS.map((g) => (
             <section key={g}>

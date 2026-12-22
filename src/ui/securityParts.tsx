@@ -70,7 +70,6 @@ export function LiveActivity({
   const categories = [...new Set(feed.map((a) => a.category))].sort();
   return (
     <Block title="Live security activity">
-      {actions}
       <p className="muted">
         Every Guardian event since Spectra started, newest first, read from the native journal every two seconds. Kept
         in memory only; previews that look sensitive are withheld.
@@ -95,6 +94,7 @@ export function LiveActivity({
             ))}
           </select>
         </label>
+        {actions}
       </div>
       {error && <p role="alert">{error}</p>}
       <div aria-live="polite" aria-relevant="additions">

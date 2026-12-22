@@ -30,6 +30,10 @@ export function Inspector({ onOpenSource }: { onOpenSource: (index: number) => v
   const select = useSpectra((s) => s.select);
   const expanded = useSpectra((s) => s.expanded);
   const ask = useAgents((s) => s.ask);
+  const availability = useAgents((s) => s.availability);
+  // An agent whose CLI was not found cannot answer: its button says so instead of opening a draft.
+  const missing = (agent: 'claude-code' | 'codex') =>
+    availability !== null && !availability.some((a) => a.agent === agent && a.found);
   const toggleExpanded = useSpectra((s) => s.toggleExpanded);
   const target = selected ?? focus;
   const n = model.nodes[target];
@@ -100,14 +104,24 @@ export function Inspector({ onOpenSource }: { onOpenSource: (index: number) => v
           <button
             className="btn"
             onClick={() => ask('claude-code', n.path)}
-            title="Open the agent console with a prompt about this; nothing is sent until you press Send"
+            disabled={missing('claude-code')}
+            title={
+              missing('claude-code')
+                ? 'Claude Code was not found on this computer (see Agent Connections)'
+                : 'Open the agent console with a prompt about this; nothing is sent until you press Send'
+            }
           >
             Ask Claude Code
           </button>
           <button
             className="btn"
             onClick={() => ask('codex', n.path)}
-            title="Open the agent console with a prompt about this; nothing is sent until you press Send"
+            disabled={missing('codex')}
+            title={
+              missing('codex')
+                ? 'Codex was not found on this computer (see Agent Connections)'
+                : 'Open the agent console with a prompt about this; nothing is sent until you press Send'
+            }
           >
             Ask Codex
           </button>
@@ -119,7 +133,17 @@ export function Inspector({ onOpenSource }: { onOpenSource: (index: number) => v
           <h2 className="panel__title panel__title--small">Navigator</h2>
           <span className="muted">{f.path || f.name}</span>
         </header>
-        <ul className="tree" role="tree" aria-label={`Contents of ${f.path || f.name}`}>
+        {!children.length && f.parent === null && (
+          <p className="muted inspector__empty">
+            Nothing to show: this folder has no files or folders that Spectra indexes.
+          </p>
+        )}
+        <ul
+          className="tree"
+          role="tree"
+          aria-label={`Contents of ${f.path || f.name}`}
+          hidden={!children.length && f.parent === null}
+        >
           {f.parent !== null && (
             <li role="treeitem" aria-selected={false}>
               <button className="tree__item" onClick={() => focusNode(f.parent!)}>

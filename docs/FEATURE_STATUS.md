@@ -59,7 +59,7 @@ this environment.
 | Diagnostics | Debuggers for other languages, CI/CD status, security scanners | ⬜ | — |
 | Operating modes | Ambient / Workspace / Focus / Compact, state preserved across switches | ✅ | U (`operating.test.ts`), D |
 | Operating modes | Compact window + user-controlled always-on-top (native, no new webview permission) | ✅ | U (geometry), D (resize/restore) |
-| Accessibility | Reduced motion, glow/size controls, high contrast, accessible navigator, ARIA | ✅ | manual; automated a11y audit pending |
+| Accessibility | Reduced motion, glow/size controls, high contrast, accessible navigator, ARIA | ✅ | axe audit (browser) and desktop review on Linux: [ACCESSIBILITY_AUDIT.md](ACCESSIBILITY_AUDIT.md); screen readers not checked |
 | Filesystem | Watcher, Genesis | ⬜ | — |
 | Replay | Replay workspace over the activity timeline ([REPLAY.md](REPLAY.md)) | ✅ | U (`playback.test.ts`), D (Linux desktop) |
 | Detached panels and displays | Activity Timeline and security activity in their own windows; move windows between displays ([DETACHED_PANELS.md](DETACHED_PANELS.md)) | ✅ | U, D (Linux desktop, virtual monitors) |

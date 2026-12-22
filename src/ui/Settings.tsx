@@ -16,12 +16,12 @@ export function Settings({ onClose }: { onClose: () => void }) {
   const set = useSpectra((s) => s.setPrefs);
   return (
     <div className="settings" role="dialog" aria-label="View settings" aria-modal="false">
-      <header className="panel__head">
+      <div className="panel__head">
         <h2 className="panel__title panel__title--small">View</h2>
         <button className="icon-btn" onClick={onClose} aria-label="Close settings">
           ×
         </button>
-      </header>
+      </div>
       <SetupGuideButton className="btn btn--ghost settings__guide" onOpen={onClose} />
       <label className="field">
         <input

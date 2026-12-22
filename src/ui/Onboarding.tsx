@@ -380,7 +380,7 @@ export function Onboarding({ onOpenRepository }: { onOpenRepository: () => void 
             </>
           )}
 
-          <footer className="ob-foot">
+          <div className="ob-foot">
             <button className="btn btn--ghost" onClick={o.pause}>
               Continue later
             </button>
@@ -410,7 +410,7 @@ export function Onboarding({ onOpenRepository }: { onOpenRepository: () => void 
                 Continue
               </button>
             )}
-          </footer>
+          </div>
         </div>
       </section>
     </div>

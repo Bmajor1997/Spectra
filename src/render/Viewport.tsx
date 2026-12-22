@@ -31,7 +31,14 @@ function Dust({ radius }: { radius: number }) {
   }, [radius]);
   return (
     <points geometry={geo} frustumCulled={false}>
-      <pointsMaterial color="#9aa3b5" size={1.1} sizeAttenuation={false} transparent opacity={0.22} depthWrite={false} />
+      <pointsMaterial
+        color="#9aa3b5"
+        size={1.1}
+        sizeAttenuation={false}
+        transparent
+        opacity={0.22}
+        depthWrite={false}
+      />
     </points>
   );
 }
@@ -50,29 +57,43 @@ function FrameMeter({ onSample }: { onSample: (fps: number) => void }) {
   return null;
 }
 
-export function Viewport({ model, onFps }: { model: SceneModel; onFps: (fps: number) => void }) {
+/**
+ * `paused`: a page covers the view. The scene stays mounted (selection, camera
+ * and comets are kept) but no frames are drawn, so a hidden view costs nothing.
+ */
+export function Viewport({
+  model,
+  onFps,
+  paused = false,
+}: {
+  model: SceneModel;
+  onFps: (fps: number) => void;
+  paused?: boolean;
+}) {
   const hover = useSpectra((s) => s.hover);
   return (
     <>
-    <Canvas
-      className="viewport"
-      dpr={[1, 2]}
-      gl={{ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: false }}
-      camera={{ fov: 52, near: 0.05, far: 4000, position: [0, 0, 60] }}
-      onPointerMissed={() => hover(null)}
-      aria-label={`Spatial view of ${model.scene.repo.name}`}
-    >
-      <color attach="background" args={[palette.obsidian]} />
-      <Dust radius={Math.max(20, model.scene.stats.radius)} />
-      <SpatialScene model={model} />
-      <Comets model={model} />
-      <GuardianSphere model={model} />
-      <ReplayMarks model={model} />
-      <LabelProjector model={model} />
-      <CameraRig model={model} />
-      <FrameMeter onSample={onFps} />
-    </Canvas>
-    <LabelOverlay model={model} />
+      <Canvas
+        className="viewport"
+        frameloop={paused ? 'never' : 'always'}
+        dpr={[1, 2]}
+        gl={{ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: false }}
+        camera={{ fov: 52, near: 0.05, far: 4000, position: [0, 0, 60] }}
+        onPointerMissed={() => hover(null)}
+        role="img"
+        aria-label={`Spatial view of ${model.scene.repo.name}. Use the Navigator, search or the command palette to move through it by keyboard.`}
+      >
+        <color attach="background" args={[palette.obsidian]} />
+        <Dust radius={Math.max(20, model.scene.stats.radius)} />
+        <SpatialScene model={model} />
+        <Comets model={model} />
+        <GuardianSphere model={model} />
+        <ReplayMarks model={model} />
+        <LabelProjector model={model} />
+        <CameraRig model={model} />
+        <FrameMeter onSample={onFps} />
+      </Canvas>
+      <LabelOverlay model={model} />
     </>
   );
 }

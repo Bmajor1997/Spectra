@@ -110,7 +110,7 @@ export default function App() {
   const [library, setLibrary] = useState<LibraryItem[]>([]);
   const panels = useSpectra((s) => s.prefs.panels);
   const setPrefs = useSpectra((s) => s.setPrefs);
-  const workspaceRef = useRef<HTMLDivElement>(null);
+  const workspaceRef = useRef<HTMLElement>(null);
   const [workspaceWidth, setWorkspaceWidth] = useState(() => window.innerWidth);
   const [workspaceHeight, setWorkspaceHeight] = useState(() => window.innerHeight);
   const [inspectorOverlay, setInspectorOverlay] = useState(false);
@@ -162,6 +162,15 @@ export default function App() {
   const [gitOverPage, setGitOverPage] = useState(false);
   // Another repository has no kept page to show: the next one starts with it hidden.
   useEffect(() => setGitOverPage(false), [repoId]);
+  // High contrast reaches everything on the page, menus and dialogs outside the app frame included.
+  const highContrast = useSpectra((s) => s.prefs.highContrast);
+  useEffect(() => {
+    document.documentElement.classList.toggle('hc', highContrast);
+  }, [highContrast]);
+  const reducedMotion = useSpectra((s) => s.prefs.reducedMotion);
+  useEffect(() => {
+    document.documentElement.classList.toggle('reduce-motion', reducedMotion);
+  }, [reducedMotion]);
   // Detached panels follow the open repository; the timeline panel's file links land here.
   useEffect(() => {
     if (!repoId) return;
@@ -518,13 +527,19 @@ export default function App() {
           onToggleInspector={toggleInspector}
           onCommands={() => setPalette(true)}
         />
-        <div
+        <main
           ref={workspaceRef}
           className="workspace"
           style={{ gridTemplateColumns: gridTemplate(columns, panels.inspectorSide) }}
         >
           {/* Live Explorer stays mounted under a page; covered, it leaves the tab order and ignores input. */}
           <div className="workspace__explorer" inert={covered}>
+            {/* Pages have their own heading; the spatial workspaces get one for screen readers. */}
+            {!covered && (
+              <h1 className="visually-hidden">
+                {WORKSPACE_ITEMS.find((w) => w.id === workspace)?.label ?? 'Live Explorer'}
+              </h1>
+            )}
             {columns.inspector > 0 && inspectorLeft && (
               <>
                 {inspector}
@@ -546,7 +561,7 @@ export default function App() {
                 {sideSplitter('left')}
                 <div className="stage__view">
                   <ErrorBoundary region="3D view" resetKey={repoId}>
-                    <Viewport key={repoId} model={model} onFps={setFps} />
+                    <Viewport key={repoId} model={model} onFps={setFps} paused={covered} />
                   </ErrorBoundary>
                   {loading && <div className="stage__loading">Indexing…</div>}
                   {error && (
@@ -627,22 +642,22 @@ export default function App() {
           </div>
           {page}
           {sourceControlPage}
-        </div>
+        </main>
         <footer className="statusbar" aria-label="Status">
           {bridge.canRunAgents && !surf.navigation && <EmergencyStop />}
           {surf.statusDetails && (
             <>
-              <span>
+              <span className="statusbar__minor">
                 {stats.dirs} folders · {stats.files} files · depth {stats.maxDepth}
                 {stats.truncated && ' · truncated'}
               </span>
               {stats.changed > 0 && <span className="status-amber">{stats.changed} uncommitted</span>}
               {!surf.navigation && (
-                <span className="muted">
+                <span className="muted statusbar__minor">
                   index {stats.indexMs.toFixed(0)} ms · layout {stats.layoutMs.toFixed(0)} ms
                 </span>
               )}
-              <span className="muted" aria-live="off">
+              <span className="muted statusbar__minor" aria-live="off">
                 {fps ? `${fps.toFixed(0)} fps` : ''}
               </span>
             </>

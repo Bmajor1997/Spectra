@@ -15,7 +15,7 @@
   --line-brand: #c6a16b5c;
   --text: var(--ivory);
   --text-2: var(--silver);
-  --text-3: #767b7f;
+  --text-3: #8a8f93;          /* ≥ 4.8:1 on every surface up to graphite (WCAG AA) */
   /* Spatial scene (kept from the approved visual identity). */
   --silk: #ba854b;
   --champagne: #d9b783;
@@ -74,16 +74,20 @@ body {
 button { font: inherit; color: inherit; }
 :focus-visible { outline: var(--focus); outline-offset: 2px; border-radius: var(--radius-sm); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0ms !important; animation-duration: 0ms !important; } }
+/* The same for Spectra's own Reduced motion setting, whatever the system says. */
+:root.reduce-motion *, :root.reduce-motion *::before, :root.reduce-motion *::after { transition-duration: 0ms !important; animation-duration: 0ms !important; scroll-behavior: auto !important; }
 .mono { font-family: var(--mono); font-size: 12px; }
 .muted { color: var(--text-3); }
 .spacer { flex: 1; }
 
 /* ---------- Shell ---------- */
-.app { display: grid; grid-template-rows: 48px 1fr 28px; height: 100%; }
+.app { display: grid; grid-template-rows: 48px minmax(0, 1fr) 28px; height: 100%; min-height: 0; }
+/* The window never scrolls as a whole: the status bar and the sidebar's emergency stop stay on screen at any size. */
 .app > * { min-width: 0; }
 .workspace { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 6px 300px; min-height: 0; min-width: 0; }
 .splitter { cursor: col-resize; background: var(--line); touch-action: none; }
-.splitter:hover, .splitter:focus-visible { background: var(--line-brand); outline: none; }
+.splitter:hover { background: var(--line-brand); }
+.splitter:focus-visible { background: var(--brand); outline: 2px solid var(--brand); outline-offset: -1px; }
 .inspector-overlay {
   position: absolute; top: 0; right: 0; bottom: 0; width: min(300px, 85%); z-index: 40;
   display: flex; box-shadow: -18px 0 40px #000a;
@@ -170,6 +174,8 @@ button { font: inherit; color: inherit; }
   border: 1px solid var(--line-2); color: var(--text); font-size: 12px; white-space: nowrap;
 }
 .chip__label { color: var(--text-3); }
+/* Long branch names end in an ellipsis (the full name is in the tooltip) instead of being cut mid-word. */
+.chip__value { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .chip--muted { color: var(--text-3); }
 
 /* ---------- Buttons ---------- */
@@ -231,6 +237,17 @@ button { font: inherit; color: inherit; }
 .label--active .label__name { color: var(--champagne); }
 .label__meta { color: #8d8a84; font-size: 10px; }
 .label__change { font-size: 9.5px; color: var(--champagne); border: 1px solid #c6a16b55; border-radius: 3px; padding: 0 3px; }
+:root.hc {
+  /* High contrast (View → High contrast): brighter text and lines everywhere,
+     including menus and dialogs outside the app frame. */
+  --text: #ffffff;
+  --text-2: #d6d9db;
+  --text-3: #c0c4c7;
+  --line: #f0e6d23d;
+  --line-2: #f0e6d266;
+  --line-brand: #c6a16bb3;
+}
+:root.hc :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 .app--hc .label { color: #fff; }
 .app--hc .label__meta { color: #d0cdc6; }
 
@@ -286,12 +303,13 @@ button { font: inherit; color: inherit; }
 /* ---------- Repository switcher ---------- */
 .switcher { position: relative; flex: 0 1 auto; min-width: 0; }
 .switcher__toggle {
-  display: flex; align-items: center; gap: 9px; height: 30px; max-width: 260px; padding: 0 10px 0 8px;
+  display: flex; align-items: center; gap: 9px; height: 30px; max-width: min(260px, 100%); padding: 0 10px 0 8px;
   border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--text); cursor: pointer;
 }
 .switcher__toggle:hover, .switcher__toggle[aria-expanded='true'] { background: var(--surface-2); border-color: var(--line-2); }
 .switcher__current { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.switcher__caret { color: var(--text-3); font-size: 10px; }
+.switcher__caret { color: var(--text-3); font-size: 10px; flex-shrink: 0; }
+.switcher__toggle .brand__mark { flex-shrink: 0; }
 .switcher__panel {
   /* Fixed, not absolute: the top bar clips overflow so it can shrink on narrow windows. */
   position: fixed; z-index: 70; top: 50px; left: 10px; width: min(440px, calc(100vw - 20px)); max-height: min(560px, calc(100vh - 80px));
@@ -481,6 +499,13 @@ button.source__path { background: transparent; color: inherit; border: none; cur
 .console summary { cursor: pointer; color: var(--champagne); }
 .console input[type=number] { width: 64px; }
 .statusbar { overflow-x: auto; white-space: nowrap; }
+/* On a narrow window the counts and frame rate give way so every control stays visible. */
+.app { container-type: inline-size; }
+@container (max-width: 1060px) {
+  .statusbar__minor { display: none; }
+  .statusbar { gap: 8px; padding: 0 8px; }
+  .statusbar .segmented__btn { padding: 0 6px; }
+}
 
 .source-slot:has(> .source-tabs) { grid-template-rows: auto minmax(0, 1fr); }
 .source-tabs { display: flex; gap: 1px; overflow-x: auto; background: var(--obsidian); border-bottom: 1px solid var(--line); }
@@ -503,7 +528,7 @@ button.source__path { background: transparent; color: inherit; border: none; cur
 .source__lsp.is-live { color: var(--verified); }
 
 /* ---------- Observatory shell ---------- */
-.shell { display: grid; grid-template-columns: var(--sidebar) minmax(0, 1fr); height: 100%; }
+.shell { display: grid; grid-template-columns: var(--sidebar) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: 100%; }
 .shell:has(.sidebar--collapsed) { grid-template-columns: var(--sidebar-compact) minmax(0, 1fr); }
 .shell--bare { grid-template-columns: minmax(0, 1fr); }
 .shell > .app { min-width: 0; }
@@ -672,7 +697,7 @@ button.source__path { background: transparent; color: inherit; border: none; cur
 .sc-fact dt { color: var(--text-2); }
 .sc-fact dd { margin: 0; }
 .sc-link { margin-left: var(--sp-2) !important; font-size: var(--fs-sm); padding: 0 6px; }
-.sc-filters { display: flex; gap: var(--sp-3); margin-bottom: var(--sp-2); color: var(--text-2); }
+.sc-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-2); color: var(--text-2); }
 .sc-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
 .sc-table th { text-align: left; color: var(--text-3); font-weight: 500; padding: 4px 8px 4px 0; border-bottom: 1px solid var(--line-2); }
 .sc-table td { padding: 4px 8px 4px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
@@ -862,6 +887,7 @@ button.source__path { background: transparent; color: inherit; border: none; cur
 .palette__list { list-style: none; margin: 0; padding: 4px; overflow: auto; }
 .palette__item { display: grid; grid-template-columns: 92px 1fr auto; gap: 10px; align-items: center; padding: 7px 10px; border-radius: 6px; cursor: pointer; font-size: 13px; }
 .palette__item.is-active { background: var(--line-2); }
+.palette__item.is-active .palette__group, .ctx__item:hover .ctx__hint, .ctx__item:focus .ctx__hint { color: var(--text); }
 .palette__group { color: var(--text-3); font-size: 11px; letter-spacing: 0.04em; }
 .palette__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .palette__title mark { background: none; color: var(--amber); font-weight: 600; }
@@ -937,3 +963,8 @@ body.is-resizing { user-select: none; -webkit-user-select: none; }
 .dsp__row select { max-width: 60%; }
 .dsp__open { display: flex; gap: 8px; flex-wrap: wrap; }
 .panel-toast { position: fixed; left: 50%; bottom: 48px; transform: translateX(-50%); z-index: 60; display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 8px; background: var(--surface-2, #1b1f26); border: 1px solid var(--line, #2a2f38); max-width: 560px; }
+
+/* Times stay on one line in Guardian's tables. */
+.sc-table td:first-child { white-space: nowrap; }
+.card:has(> .sc-table) { overflow-x: auto; }
+.inspector__empty { margin: 0; padding: 4px 2px; }
