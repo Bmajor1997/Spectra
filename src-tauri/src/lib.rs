@@ -33,6 +33,7 @@ mod interlock;
 mod interop;
 mod library;
 mod lsp;
+mod observe;
 mod panels;
 mod proc;
 mod registry;
@@ -890,6 +891,65 @@ fn window_may_call(window: &str, command: &str) -> bool {
         || panels::Panel::from_label(window).is_some_and(|p| panels::may_call(p, command))
 }
 
+pub use observe::RELAY_FLAG;
+
+/// The hook relay's entry point (see observe.rs).
+pub fn observe_relay(agent: &str) -> i32 {
+    observe::relay(agent)
+}
+
+/// Sessions started outside Spectra that its hooks have reported.
+#[tauri::command]
+fn observe_status(observer: State<'_, observe::Observer>) -> observe::Status {
+    observer.status()
+}
+
+/// Whether Spectra's observation hooks are in each agent settings file.
+#[tauri::command]
+fn observe_targets(
+    state: State<'_, AppState>,
+    repo_id: RepoId,
+) -> Result<Vec<observe::TargetState>, CommandError> {
+    Ok(observe::states(&root_of(&state, &repo_id)?))
+}
+
+/// The exact change installing or removing the hooks would make.
+#[tauri::command]
+fn observe_plan(
+    state: State<'_, AppState>,
+    repo_id: RepoId,
+    target: observe::Target,
+    install: bool,
+) -> Result<observe::Plan, CommandError> {
+    observe::plan(target, &root_of(&state, &repo_id)?, install).map_err(CommandError::Agent)
+}
+
+/// Write a reviewed change, after Guardian's approval.
+#[tauri::command]
+async fn observe_apply(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    repo_id: RepoId,
+    target: observe::Target,
+    install: bool,
+    fingerprint: String,
+) -> Result<observe::TargetState, CommandError> {
+    let root = root_of(&state, &repo_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        observe::apply(&app, &root, target, install, &fingerprint)
+    })
+    .await
+    .map_err(|_| CommandError::Internal)?
+    .map_err(CommandError::Agent)
+}
+
+impl AppState {
+    /// Every open repository and its root.
+    pub(crate) fn roots(&self) -> Vec<(RepoId, PathBuf)> {
+        self.registry.lock().map(|r| r.all()).unwrap_or_default()
+    }
+}
+
 pub fn run() {
     let initial = std::env::args_os()
         .nth(1)
@@ -908,6 +968,10 @@ pub fn run() {
         .invoke_handler({
             let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
                 connections::agent_connections,
+                observe_status,
+                observe_targets,
+                observe_plan,
+                observe_apply,
                 timeline::timeline_read,
                 panels::glue::panel_state,
                 panels::glue::panel_open,
@@ -1016,6 +1080,7 @@ pub fn run() {
                 window_geometry::apply(&w);
             }
             background::setup(app);
+            app.manage(observe::start(app.handle()));
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -1035,6 +1100,9 @@ pub fn run() {
                 proc::shutdown(&app.state::<checks::Checks>().children);
                 app.state::<lsp::Sessions>().shutdown();
                 app.state::<dap::Sessions>().shutdown();
+                if let Some(o) = app.try_state::<observe::Observer>() {
+                    observe::stop(&o);
+                }
             }
         });
 }

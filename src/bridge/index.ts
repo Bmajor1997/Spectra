@@ -4,6 +4,11 @@ import type {
   AgentKind,
   CheckEnded,
   LibraryItem,
+  ObservedEvent,
+  ObservePlan,
+  ObserveStatus,
+  ObserveTarget,
+  ObserveTargetState,
   OpenedRepository,
   RunEnded,
   RunEvent,
@@ -12,14 +17,14 @@ import type {
   SpectraBridge,
   WindowBehavior,
   TimelineRead,
-} from './types';
+} from "./types";
 
 /** Agent runs exist only in the desktop shell. */
 abstract class NoAgents {
   readonly canRunAgents: boolean = false;
   readonly canWrite: boolean = false;
   async writeSource(): Promise<SourceFile> {
-    throw new Error('Saving needs the Spectra desktop app.');
+    throw new Error("Saving needs the Spectra desktop app.");
   }
   async sourceVersion(repoId: string, path: string): Promise<string> {
     return (await this.readSource(repoId, path)).version;
@@ -31,6 +36,21 @@ abstract class NoAgents {
   async agentConnections(): Promise<AgentConnections | null> {
     return null;
   }
+  async observeStatus(): Promise<ObserveStatus | null> {
+    return null;
+  }
+  async observeTargets(): Promise<ObserveTargetState[]> {
+    return [];
+  }
+  observePlan(): Promise<ObservePlan> {
+    return Promise.reject(new Error("Observation needs the desktop app"));
+  }
+  observeApply(): Promise<ObserveTargetState> {
+    return Promise.reject(new Error("Observation needs the desktop app"));
+  }
+  onObserved() {
+    return () => undefined;
+  }
   async timeline(): Promise<TimelineRead | null> {
     return null;
   }
@@ -38,7 +58,7 @@ abstract class NoAgents {
     return false;
   }
   async startAgentRun(): Promise<number> {
-    throw new Error('Agent runs need the Spectra desktop app.');
+    throw new Error("Agent runs need the Spectra desktop app.");
   }
   async stopAgentRun() {
     return false;
@@ -49,7 +69,7 @@ abstract class NoAgents {
   }
   readonly canRunChecks: boolean = false;
   async runCheck(): Promise<number> {
-    throw new Error('Checks need the Spectra desktop app.');
+    throw new Error("Checks need the Spectra desktop app.");
   }
   async stopCheck() {
     return false;
@@ -65,17 +85,21 @@ abstract class NoAgents {
     return null;
   }
   async setWindowBehavior(): Promise<WindowBehavior> {
-    throw new Error('Window behavior needs the Spectra desktop app.');
+    throw new Error("Window behavior needs the Spectra desktop app.");
   }
 }
 
-const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+const isTauri =
+  typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
 class TauriBridge implements SpectraBridge {
-  readonly kind = 'tauri' as const;
+  readonly kind = "tauri" as const;
   readonly canPick = true;
-  private async invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-    const { invoke } = await import('@tauri-apps/api/core');
+  private async invoke<T>(
+    cmd: string,
+    args?: Record<string, unknown>,
+  ): Promise<T> {
+    const { invoke } = await import("@tauri-apps/api/core");
     return invoke<T>(cmd, args);
   }
   private initial: Promise<OpenedRepository | null> | null = null;
@@ -85,52 +109,91 @@ class TauriBridge implements SpectraBridge {
    * StrictMode) gets the same result instead of a second, empty answer.
    */
   openInitial() {
-    this.initial ??= this.invoke<OpenedRepository | null>('initial_repository');
+    this.initial ??= this.invoke<OpenedRepository | null>("initial_repository");
     return this.initial;
   }
   pickRepository() {
-    return this.invoke<OpenedRepository | null>('pick_repository');
+    return this.invoke<OpenedRepository | null>("pick_repository");
   }
   listLibrary() {
-    return this.invoke<LibraryItem[]>('list_library');
+    return this.invoke<LibraryItem[]>("list_library");
   }
   openLibrary(key: string) {
-    return this.invoke<OpenedRepository>('open_library_repository', { key });
+    return this.invoke<OpenedRepository>("open_library_repository", { key });
   }
   setFavorite(key: string, favorite: boolean) {
-    return this.invoke<void>('set_repository_favorite', { key, favorite });
+    return this.invoke<void>("set_repository_favorite", { key, favorite });
   }
   forget(key: string) {
-    return this.invoke<void>('forget_repository', { key });
+    return this.invoke<void>("forget_repository", { key });
   }
   openWorktree(repoId: string, path: string) {
-    return this.invoke<OpenedRepository>('open_worktree', { repoId, path });
+    return this.invoke<OpenedRepository>("open_worktree", { repoId, path });
   }
   rescan(repoId: string) {
-    return this.invoke<Scene>('rescan_repository', { repoId });
+    return this.invoke<Scene>("rescan_repository", { repoId });
   }
   readSource(repoId: string, path: string) {
-    return this.invoke<SourceFile>('read_source_file', { repoId, path });
+    return this.invoke<SourceFile>("read_source_file", { repoId, path });
   }
   readonly canWrite = true;
-  writeSource(repoId: string, path: string, text: string, expectedVersion: string) {
-    return this.invoke<SourceFile>('write_source_file', { repoId, path, text, expectedVersion });
+  writeSource(
+    repoId: string,
+    path: string,
+    text: string,
+    expectedVersion: string,
+  ) {
+    return this.invoke<SourceFile>("write_source_file", {
+      repoId,
+      path,
+      text,
+      expectedVersion,
+    });
   }
   sourceVersion(repoId: string, path: string) {
-    return this.invoke<string>('source_file_version', { repoId, path });
+    return this.invoke<string>("source_file_version", { repoId, path });
   }
   readonly canRunAgents = true;
   agentAvailability() {
-    return this.invoke<AgentAvailability[]>('agent_availability');
+    return this.invoke<AgentAvailability[]>("agent_availability");
   }
   agentConnections() {
-    return this.invoke<AgentConnections>('agent_connections');
+    return this.invoke<AgentConnections>("agent_connections");
+  }
+  observeStatus() {
+    return this.invoke<ObserveStatus>("observe_status");
+  }
+  observeTargets(repoId: string) {
+    return this.invoke<ObserveTargetState[]>("observe_targets", { repoId });
+  }
+  observePlan(repoId: string, target: ObserveTarget, install: boolean) {
+    return this.invoke<ObservePlan>("observe_plan", {
+      repoId,
+      target,
+      install,
+    });
+  }
+  observeApply(
+    repoId: string,
+    target: ObserveTarget,
+    install: boolean,
+    fingerprint: string,
+  ) {
+    return this.invoke<ObserveTargetState>("observe_apply", {
+      repoId,
+      target,
+      install,
+      fingerprint,
+    });
+  }
+  onObserved(onEvent: (e: ObservedEvent) => void) {
+    return listenAll([["observed-event", onEvent]]);
   }
   timeline(repoId: string) {
-    return this.invoke<TimelineRead>('timeline_read', { repoId });
+    return this.invoke<TimelineRead>("timeline_read", { repoId });
   }
   clearTimeline(repoId: string) {
-    return this.invoke<boolean>('timeline_clear', { repoId });
+    return this.invoke<boolean>("timeline_clear", { repoId });
   }
   startAgentRun(
     repoId: string,
@@ -141,7 +204,7 @@ class TauriBridge implements SpectraBridge {
     revision?: [string | null, string | null],
     relayFrom?: number,
   ) {
-    return this.invoke<number>('start_agent_run', {
+    return this.invoke<number>("start_agent_run", {
       repoId,
       agent,
       prompt,
@@ -152,38 +215,44 @@ class TauriBridge implements SpectraBridge {
     });
   }
   stopAgentRun(runId: number) {
-    return this.invoke<boolean>('stop_agent_run', { runId });
+    return this.invoke<boolean>("stop_agent_run", { runId });
   }
   newAgentConversation(repoId: string, agent: AgentKind, slot: number) {
-    return this.invoke<void>('new_agent_conversation', { repoId, agent, slot });
+    return this.invoke<void>("new_agent_conversation", { repoId, agent, slot });
   }
-  onAgentEvents(onEvent: (e: RunEvent) => void, onEnded: (e: RunEnded) => void) {
+  onAgentEvents(
+    onEvent: (e: RunEvent) => void,
+    onEnded: (e: RunEnded) => void,
+  ) {
     return listenAll([
-      ['agent-event', onEvent],
-      ['agent-run-ended', onEnded],
+      ["agent-event", onEvent],
+      ["agent-run-ended", onEnded],
     ]);
   }
   readonly canRunChecks = true;
   runCheck(repoId: string, command: string) {
-    return this.invoke<number>('run_check', { repoId, command });
+    return this.invoke<number>("run_check", { repoId, command });
   }
   stopCheck(runId: number) {
-    return this.invoke<boolean>('stop_check', { runId });
+    return this.invoke<boolean>("stop_check", { runId });
   }
   onCheckEnded(onEnded: (e: CheckEnded) => void) {
-    return listenAll([['check-ended', onEnded]]);
+    return listenAll([["check-ended", onEnded]]);
   }
   notifyDesktop(title: string, body?: string) {
-    return this.invoke<boolean>('desktop_notify', { title, body: body ?? null });
+    return this.invoke<boolean>("desktop_notify", {
+      title,
+      body: body ?? null,
+    });
   }
   setCompactWindow(compact: boolean, alwaysOnTop: boolean) {
-    return this.invoke<void>('set_compact_window', { compact, alwaysOnTop });
+    return this.invoke<void>("set_compact_window", { compact, alwaysOnTop });
   }
   windowBehavior() {
-    return this.invoke<WindowBehavior>('get_window_behavior');
+    return this.invoke<WindowBehavior>("get_window_behavior");
   }
-  setWindowBehavior(behavior: Pick<WindowBehavior, 'onClose' | 'onMinimize'>) {
-    return this.invoke<WindowBehavior>('set_window_behavior', { behavior });
+  setWindowBehavior(behavior: Pick<WindowBehavior, "onClose" | "onMinimize">) {
+    return this.invoke<WindowBehavior>("set_window_behavior", { behavior });
   }
 }
 
@@ -192,7 +261,7 @@ class TauriBridge implements SpectraBridge {
 function listenAll(handlers: [string, (payload: any) => void][]): () => void {
   let stopped = false;
   const offs: (() => void)[] = [];
-  void import('@tauri-apps/api/event').then(async ({ listen }) => {
+  void import("@tauri-apps/api/event").then(async ({ listen }) => {
     for (const [name, fn] of handlers) {
       const off = await listen(name, (e) => fn(e.payload));
       if (stopped) off();
@@ -213,9 +282,9 @@ interface DevLibraryState {
 
 /** Development-only bridge backed by the Vite middleware in dev/devBridge.ts. */
 class DevBridge extends NoAgents implements SpectraBridge {
-  readonly kind = 'dev' as const;
+  readonly kind = "dev" as const;
   readonly canPick = false;
-  private static readonly KEY = 'spectra.devLibrary.v1';
+  private static readonly KEY = "spectra.devLibrary.v1";
   private async get<T>(path: string): Promise<T> {
     const r = await fetch(`/__spectra${path}`);
     const body = await r.json();
@@ -224,7 +293,12 @@ class DevBridge extends NoAgents implements SpectraBridge {
   }
   private state(): DevLibraryState {
     try {
-      return { favorites: [], forgotten: [], opened: {}, ...JSON.parse(localStorage.getItem(DevBridge.KEY) ?? '{}') };
+      return {
+        favorites: [],
+        forgotten: [],
+        opened: {},
+        ...JSON.parse(localStorage.getItem(DevBridge.KEY) ?? "{}"),
+      };
     } catch {
       return { favorites: [], forgotten: [], opened: {} };
     }
@@ -234,7 +308,8 @@ class DevBridge extends NoAgents implements SpectraBridge {
   }
   async listLibrary(): Promise<LibraryItem[]> {
     const s = this.state();
-    const repos = await this.get<{ id: string; name: string; path: string }[]>('/repos');
+    const repos =
+      await this.get<{ id: string; name: string; path: string }[]>("/repos");
     return repos
       .filter((r) => !s.forgotten.includes(r.id))
       .map((r) => ({
@@ -245,19 +320,26 @@ class DevBridge extends NoAgents implements SpectraBridge {
         lastOpened: s.opened[r.id] ?? 0,
         available: true,
       }))
-      .sort((a, b) => Number(b.favorite) - Number(a.favorite) || b.lastOpened - a.lastOpened);
+      .sort(
+        (a, b) =>
+          Number(b.favorite) - Number(a.favorite) ||
+          b.lastOpened - a.lastOpened,
+      );
   }
   async openInitial() {
-    const repos = await this.get<{ id: string; name: string }[]>('/repos');
-    const wanted = new URLSearchParams(location.search).get('repo');
-    const choice = repos.find((r) => r.name === wanted || r.id === wanted) ?? repos[0];
+    const repos = await this.get<{ id: string; name: string }[]>("/repos");
+    const wanted = new URLSearchParams(location.search).get("repo");
+    const choice =
+      repos.find((r) => r.name === wanted || r.id === wanted) ?? repos[0];
     return choice ? this.openLibrary(choice.id) : null;
   }
   async pickRepository() {
     return null;
   }
   async openLibrary(key: string) {
-    const scene = await this.get<Scene>(`/scene?repo=${encodeURIComponent(key)}`);
+    const scene = await this.get<Scene>(
+      `/scene?repo=${encodeURIComponent(key)}`,
+    );
     const s = this.state();
     s.opened[key] = Math.floor(Date.now() / 1000);
     s.forgotten = s.forgotten.filter((k) => k !== key);
@@ -266,7 +348,9 @@ class DevBridge extends NoAgents implements SpectraBridge {
   }
   async setFavorite(key: string, favorite: boolean) {
     const s = this.state();
-    s.favorites = s.favorites.filter((k) => k !== key).concat(favorite ? [key] : []);
+    s.favorites = s.favorites
+      .filter((k) => k !== key)
+      .concat(favorite ? [key] : []);
     this.save(s);
   }
   async forget(key: string) {
@@ -276,22 +360,24 @@ class DevBridge extends NoAgents implements SpectraBridge {
   }
   async openWorktree(): Promise<OpenedRepository> {
     throw new Error(
-      'Opening other worktrees needs the desktop app; add the worktree to SPECTRA_DEV_REPOS to browse it here.',
+      "Opening other worktrees needs the desktop app; add the worktree to SPECTRA_DEV_REPOS to browse it here.",
     );
   }
   rescan(repoId: string) {
     return this.get<Scene>(`/scene?repo=${encodeURIComponent(repoId)}`);
   }
   readSource(repoId: string, path: string) {
-    return this.get<SourceFile>(`/read?repo=${encodeURIComponent(repoId)}&path=${encodeURIComponent(path)}`);
+    return this.get<SourceFile>(
+      `/read?repo=${encodeURIComponent(repoId)}&path=${encodeURIComponent(path)}`,
+    );
   }
 }
 
 class UnavailableBridge extends NoAgents implements SpectraBridge {
-  readonly kind = 'tauri' as const;
+  readonly kind = "tauri" as const;
   readonly canPick = false;
   private fail(): never {
-    throw new Error('Spectra must run inside the desktop shell');
+    throw new Error("Spectra must run inside the desktop shell");
   }
   async openInitial() {
     return null;
@@ -328,4 +414,4 @@ export const bridge: SpectraBridge = isTauri
     ? new DevBridge()
     : new UnavailableBridge();
 
-export type * from './types';
+export type * from "./types";

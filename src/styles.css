@@ -774,6 +774,25 @@ button.source__path { background: transparent; color: inherit; border: none; cur
 .conn-list { margin: 0 0 var(--sp-2); padding-left: 18px; display: grid; gap: 4px; }
 .conn-list code { font-family: var(--mono); font-size: 11px; overflow-wrap: anywhere; }
 
+/* Sessions started outside Spectra */
+.ext { margin-top: var(--sp-4); display: grid; gap: var(--sp-2); }
+.ext__title { font-size: 14px; font-weight: 600; margin: 0; }
+.ext__lead { margin: 0; color: var(--text-2); max-width: 80ch; }
+.ext__table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.ext__table th { text-align: left; font-weight: 500; color: var(--text-3); padding: 4px 8px 4px 0; }
+.ext__table td { padding: 6px 8px 6px 0; border-top: 1px solid var(--line-2); vertical-align: top; }
+.ext__table code { font-family: var(--mono); font-size: 11px; overflow-wrap: anywhere; }
+.ext__actions { display: flex; gap: var(--sp-2); justify-content: flex-end; flex-wrap: wrap; }
+.ext__plan { border: 1px solid var(--line-2); border-radius: 8px; padding: var(--sp-3); }
+.ext__diff { font-family: var(--mono); font-size: 11px; max-height: 320px; overflow: auto; margin: 0 0 var(--sp-2); padding: 8px; background: var(--surface); border-radius: 6px; }
+.ext__diff:focus-visible { outline: var(--focus); }
+.ext__add { color: var(--verified); }
+.ext__del { color: var(--error); }
+.ext__sessions { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.ext__session { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px var(--sp-3); padding: 6px 0; border-top: 1px solid var(--line-2); font-size: 12px; }
+.ext__badge { font-size: 11px; padding: 0 6px; border: 1px dashed var(--line-2); border-radius: 4px; color: var(--text-2); }
+.ext__last { min-width: 0; overflow-wrap: anywhere; }
+
 /* Activity Timeline */
 .tl-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin: 0 0 var(--sp-2); }
 .tl-input { height: 26px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--surface); color: var(--text); font: inherit; font-size: 12px; }

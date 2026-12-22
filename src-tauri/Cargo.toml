@@ -12,7 +12,8 @@ rust-version = "1.80"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# Insertion order, so a settings file Spectra edits (observe.rs) keeps its key order.
+serde_json = { version = "1", features = ["preserve_order"] }
 thiserror = "2"
 ignore = "0.4"
 tempfile = "3"
@@ -48,6 +49,9 @@ spectra-agents = { path = "crates/spectra-agents" }
 
 tempfile.workspace = true
 tauri-plugin-notification = "2"
+# The observation listener's per-launch token (observe.rs); already in the
+# dependency tree through tempfile.
+getrandom = "0.3"
 
 # A job object that ends Spectra's child processes if Spectra ends (proc.rs).
 # Already in the dependency tree through Tauri.

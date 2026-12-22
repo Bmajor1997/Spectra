@@ -47,6 +47,13 @@ impl Registry {
     pub fn root(&self, id: &RepoId) -> Option<PathBuf> {
         self.roots.get(id).cloned()
     }
+
+    pub fn all(&self) -> Vec<(RepoId, PathBuf)> {
+        self.roots
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect()
+    }
 }
 
 #[cfg(test)]

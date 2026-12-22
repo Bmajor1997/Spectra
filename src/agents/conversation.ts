@@ -44,7 +44,7 @@ export interface Effect {
   failedRun?: number;
 }
 
-const actorOf = (agent: AgentKind): Actor => (agent === 'claude-code' ? 'claude' : 'codex');
+export const actorOf = (agent: AgentKind): Actor => (agent === 'claude-code' ? 'claude' : 'codex');
 export const AGENT_NAME: Record<AgentKind, string> = { 'claude-code': 'Claude Code', codex: 'Codex' };
 
 const MAX_ENTRIES = 600;

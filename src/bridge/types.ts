@@ -1,6 +1,12 @@
 /** Mirrors `spectra_core::scene` (schema 1). */
-type NodeKind = 'root' | 'dir' | 'file';
-type ChangeKind = 'modified' | 'added' | 'deleted' | 'renamed' | 'untracked' | 'conflicted';
+type NodeKind = "root" | "dir" | "file";
+type ChangeKind =
+  | "modified"
+  | "added"
+  | "deleted"
+  | "renamed"
+  | "untracked"
+  | "conflicted";
 
 export interface SceneNode {
   id: string;
@@ -83,29 +89,39 @@ export interface LibraryItem {
 }
 
 /** Mirrors `spectra_agents::event` (camelCase, kebab-case enums). */
-export type AgentKind = 'claude-code' | 'codex';
-type FileOp = 'read' | 'search' | 'create' | 'write' | 'edit' | 'delete';
+export type AgentKind = "claude-code" | "codex";
+type FileOp = "read" | "search" | "create" | "write" | "edit" | "delete";
 export type AgentEventKind =
-  | { type: 'sessionStarted'; cwd: string | null; model: string | null; source: string | null }
-  | { type: 'sessionEnded'; reason: string | null }
-  | { type: 'turnStarted' }
-  | { type: 'turnCompleted'; lastMessage: string | null }
-  | { type: 'turnFailed'; message: string }
-  | { type: 'toolStarted'; tool: string; toolUseId: string | null }
-  | { type: 'toolCompleted'; tool: string; toolUseId: string | null; ok: boolean }
-  | { type: 'fileTouched'; path: string; op: FileOp }
-  | { type: 'commandStarted'; command: string }
-  | { type: 'commandCompleted'; command: string; exitCode: number | null }
-  | { type: 'permissionRequested'; tool: string; summary: string }
-  | { type: 'permissionDenied'; tool: string }
-  | { type: 'notification'; message: string; notificationType: string | null }
-  | { type: 'agentMessage'; text: string }
-  | { type: 'error'; message: string };
+  | {
+      type: "sessionStarted";
+      cwd: string | null;
+      model: string | null;
+      source: string | null;
+    }
+  | { type: "sessionEnded"; reason: string | null }
+  | { type: "turnStarted" }
+  | { type: "turnCompleted"; lastMessage: string | null }
+  | { type: "turnFailed"; message: string }
+  | { type: "toolStarted"; tool: string; toolUseId: string | null }
+  | {
+      type: "toolCompleted";
+      tool: string;
+      toolUseId: string | null;
+      ok: boolean;
+    }
+  | { type: "fileTouched"; path: string; op: FileOp }
+  | { type: "commandStarted"; command: string }
+  | { type: "commandCompleted"; command: string; exitCode: number | null }
+  | { type: "permissionRequested"; tool: string; summary: string }
+  | { type: "permissionDenied"; tool: string }
+  | { type: "notification"; message: string; notificationType: string | null }
+  | { type: "agentMessage"; text: string }
+  | { type: "error"; message: string };
 
 interface AgentEvent {
   agent: AgentKind;
   sessionId: string;
-  provenance: 'verified' | 'filesystem-observed' | 'inferred';
+  provenance: "verified" | "filesystem-observed" | "inferred";
   receivedAt: number;
   kind: AgentEventKind;
 }
@@ -134,7 +150,7 @@ export interface Diagnostic {
   path: string;
   line: number | null;
   column: number | null;
-  severity: 'error' | 'warning' | 'note';
+  severity: "error" | "warning" | "note";
   message: string;
   code: string | null;
   /** A security scanner's finding (SARIF or npm audit report). */
@@ -199,14 +215,14 @@ export interface AgentConnection {
   location: string | null;
   /** Read from the install layout only; null when it could not be determined. */
   version: string | null;
-  versionSource: 'npm package' | 'install folder' | null;
+  versionSource: "npm package" | "install folder" | null;
   /** Whether Guardian's offline profile would accept this executable. */
   offlineReady: boolean;
   offlineReason: string;
 }
 
 /** How Spectra knows a timeline entry: it did or saw it, an agent said so, or it was confirmed independently. */
-export type TimelineSource = 'observed' | 'reported' | 'verified';
+export type TimelineSource = "observed" | "reported" | "verified";
 
 export interface TimelineEntry {
   atMs: number;
@@ -236,9 +252,62 @@ export interface AgentConnections {
   os: string;
 }
 
+/** Where Spectra's observation hooks go (observe.rs). */
+export type ObserveTarget = "claude-user" | "claude-project" | "codex-user";
+
+export interface ObserveTargetState {
+  target: ObserveTarget;
+  agent: AgentKind;
+  /** The settings file, with the home folder shortened to `~`. */
+  path: string;
+  state: "absent" | "installed" | "outdated" | "unreadable";
+  detail: string | null;
+}
+
+/** The exact change installing or removing the hooks would make. */
+export interface ObservePlan {
+  target: ObserveTarget;
+  path: string;
+  install: boolean;
+  before: string;
+  after: string;
+  fingerprint: string;
+  changes: boolean;
+}
+
+/** A session started outside Spectra, as its hooks reported it. */
+interface ObservedSession {
+  agent: AgentKind;
+  sessionId: string;
+  repoId: string | null;
+  firstAt: number;
+  lastAt: number;
+  state: "idle" | "working" | "waiting" | "ended";
+  last: string;
+  tools: number;
+  files: number;
+}
+
+export interface ObserveStatus {
+  listening: boolean;
+  sessions: ObservedSession[];
+  refused: number;
+}
+
+/** One event from an observed session (no prompts, inputs or output). */
+export interface ObservedEvent {
+  agent: AgentKind;
+  sessionId: string;
+  repoId: string | null;
+  kind: string;
+  relPath: string | null;
+  op: FileOp | null;
+  at: number;
+}
+
 /** Transport-independent access to the native core. */
 export interface SpectraBridge {
-  readonly kind: 'tauri' | 'dev';
+  readonly kind: "tauri" | "dev";
   /** Whether a native folder picker is available. */
   readonly canPick: boolean;
   openInitial(): Promise<OpenedRepository | null>;
@@ -255,13 +324,34 @@ export interface SpectraBridge {
   /** Whether saving edits is possible in this build (desktop only). */
   readonly canWrite: boolean;
   /** Save an edit; rejected if the file changed since `expectedVersion`. */
-  writeSource(repoId: string, path: string, text: string, expectedVersion: string): Promise<SourceFile>;
+  writeSource(
+    repoId: string,
+    path: string,
+    text: string,
+    expectedVersion: string,
+  ): Promise<SourceFile>;
   sourceVersion(repoId: string, path: string): Promise<string>;
   /** Whether agent runs are possible in this build (desktop only). */
   readonly canRunAgents: boolean;
   agentAvailability(): Promise<AgentAvailability[]>;
   /** Installation, version and isolation readiness per CLI; null without the desktop runtime. */
   agentConnections(): Promise<AgentConnections | null>;
+  /** Sessions started outside Spectra; null without the desktop runtime. */
+  observeStatus(): Promise<ObserveStatus | null>;
+  observeTargets(repoId: string): Promise<ObserveTargetState[]>;
+  observePlan(
+    repoId: string,
+    target: ObserveTarget,
+    install: boolean,
+  ): Promise<ObservePlan>;
+  /** Write a reviewed change; Guardian asks first. */
+  observeApply(
+    repoId: string,
+    target: ObserveTarget,
+    install: boolean,
+    fingerprint: string,
+  ): Promise<ObserveTargetState>;
+  onObserved(onEvent: (e: ObservedEvent) => void): () => void;
   /** The repository's persistent activity timeline; null without the desktop runtime. */
   timeline(repoId: string): Promise<TimelineRead | null>;
   /** Delete the repository's timeline after a native confirmation; resolves to whether it was deleted. */
@@ -277,9 +367,16 @@ export interface SpectraBridge {
     relayFrom?: number,
   ): Promise<number>;
   stopAgentRun(runId: number): Promise<boolean>;
-  newAgentConversation(repoId: string, agent: AgentKind, slot: number): Promise<void>;
+  newAgentConversation(
+    repoId: string,
+    agent: AgentKind,
+    slot: number,
+  ): Promise<void>;
   /** Subscribe to run events; returns an unsubscribe function. */
-  onAgentEvents(onEvent: (e: RunEvent) => void, onEnded: (e: RunEnded) => void): () => void;
+  onAgentEvents(
+    onEvent: (e: RunEvent) => void,
+    onEnded: (e: RunEnded) => void,
+  ): () => void;
   /** Whether verification checks can run (desktop only). */
   readonly canRunChecks: boolean;
   /** Run a command the user typed in the repository root; resolves to the run id. */
@@ -292,12 +389,14 @@ export interface SpectraBridge {
   setCompactWindow(compact: boolean, alwaysOnTop: boolean): Promise<void>;
   /** What the main window's close and minimize buttons do; null outside the desktop app. */
   windowBehavior(): Promise<WindowBehavior | null>;
-  setWindowBehavior(choice: Pick<WindowBehavior, 'onClose' | 'onMinimize'>): Promise<WindowBehavior>;
+  setWindowBehavior(
+    choice: Pick<WindowBehavior, "onClose" | "onMinimize">,
+  ): Promise<WindowBehavior>;
 }
 
 export interface WindowBehavior {
-  onClose: 'quit' | 'tray';
-  onMinimize: 'taskbar' | 'tray';
+  onClose: "quit" | "tray";
+  onMinimize: "taskbar" | "tray";
   /** Whether Spectra's tray icon exists; tray choices are offered only then. */
   trayAvailable: boolean;
   trayError: string | null;
