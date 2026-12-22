@@ -24,7 +24,7 @@ this environment.
 | Shell | Window sized to the display work area, DPI-aware, geometry restored safely | ✅ | U (resolution × scaling matrix), D |
 | Shell | Error boundaries per region with recovery | ✅ | U, D |
 | Shell | Native repository picker, CLI initial repository | 🟡 | CLI path D; picker not exercised headlessly |
-| Repositories | Switcher: recents, favorites, browse, search, remove, branch/worktree | ✅ | U (library), D |
+| Repositories | Switcher: recents, favorites, browse, search, remove, branch/worktree. A damaged `repositories.json` is moved aside (`repositories.unreadable-<time>.json`), never overwritten; one that cannot be read at all is left alone and not saved that session | ✅ | U (library), D |
 | Repositories | Per-repository state: camera, mode, selection, expanded folders | ✅ | U, D |
 | Indexing | Real repository walk, .gitignore, default exclusions | ✅ | U, I |
 | Indexing | Configurable include/exclude rules (core API) | 🟡 | U; no UI yet |
@@ -70,7 +70,7 @@ this environment.
 | Replay | Replay workspace over the activity timeline ([REPLAY.md](REPLAY.md)) | ✅ | U (`playback.test.ts`), D (Linux desktop) |
 | Detached panels and displays | Activity Timeline and security activity in their own windows; move windows between displays ([DETACHED_PANELS.md](DETACHED_PANELS.md)) | ✅ | U, D (Linux desktop, virtual monitors) |
 | Context menus and shortcuts | Right-click and Shift+F10 menus with agent actions; shortcut list ([SHORTCUTS_AND_MENUS.md](SHORTCUTS_AND_MENUS.md)) | ✅ | U, D (Linux desktop) |
-| Layouts and docking | Named layouts; dockable console and Problems; inspector side ([LAYOUTS.md](LAYOUTS.md)) | ✅ | U, D (Linux desktop) |
+| Layouts and docking | Named layouts; dockable console and Problems; inspector side ([LAYOUTS.md](LAYOUTS.md)). A damaged `panels.json` is moved aside like the repository list, so saved layouts are never overwritten | ✅ | U, D (Linux desktop) |
 | System tray | Tray status, configurable close and minimize ([BACKGROUND.md](BACKGROUND.md)) | ✅ | U, D (Linux, stand-in tray host) |
 | Command palette | Ctrl+K palette with global search ([COMMAND_PALETTE.md](COMMAND_PALETTE.md)) | ✅ | U, D (Linux desktop) |
 | Onboarding | Seven-step resumable setup guide ([ONBOARDING.md](ONBOARDING.md)) | ✅ | U, E (browser smoke), D (Linux desktop) |

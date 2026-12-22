@@ -139,6 +139,48 @@ pub struct Store {
     pub open: Vec<Panel>,
 }
 
+/// Read the saved panels. A missing file is an empty store. A file that cannot
+/// be parsed is moved aside first, so saving never overwrites the saved
+/// layouts in it. A file that cannot be read at all, or moved aside, gives
+/// `None`: the store starts empty and is not saved this session.
+pub fn load_store(file: &std::path::Path) -> Option<Store> {
+    let bytes = match std::fs::read(file) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(Store::default()),
+        Err(e) => {
+            eprintln!(
+                "spectra: {} could not be read ({e}); panels and layouts will not be saved this session",
+                file.display()
+            );
+            return None;
+        }
+    };
+    if let Ok(store) = serde_json::from_slice(&bytes) {
+        return Some(store);
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let aside = file.with_extension(format!("unreadable-{now}.json"));
+    match std::fs::rename(file, &aside) {
+        Ok(()) => {
+            eprintln!(
+                "spectra: {} was unreadable and was moved to {}",
+                file.display(),
+                aside.display()
+            );
+            Some(Store::default())
+        }
+        Err(e) => {
+            eprintln!(
+                "spectra: {} is unreadable and could not be moved aside ({e}); panels and layouts will not be saved this session",
+                file.display()
+            );
+            None
+        }
+    }
+}
+
 pub mod glue {
     use super::*;
     use crate::registry::RepoId;
@@ -159,6 +201,8 @@ pub mod glue {
         /// The main window is gone: panels closing now are not being closed
         /// by the developer, so they stay in `open` for the next run.
         main_gone: bool,
+        /// The saved file could not be read or moved aside: never write over it.
+        frozen: bool,
     }
 
     #[derive(Default)]
@@ -176,15 +220,20 @@ pub mod glue {
         let mut inner = panels.0.lock().ok()?;
         if !inner.loaded {
             inner.loaded = true;
-            inner.store = path(app)
-                .and_then(|p| std::fs::read(p).ok())
-                .and_then(|b| serde_json::from_slice(&b).ok())
-                .unwrap_or_default();
+            match path(app).map(|p| load_store(&p)) {
+                Some(Some(store)) => inner.store = store,
+                Some(None) => inner.frozen = true,
+                None => {}
+            }
         }
         Some(f(&mut inner))
     }
 
-    fn save<R: Runtime>(app: &AppHandle<R>, store: &Store) {
+    fn save<R: Runtime>(app: &AppHandle<R>, inner: &Inner) {
+        if inner.frozen {
+            return;
+        }
+        let store = &inner.store;
         if let Some(p) = path(app) {
             if let Some(dir) = p.parent() {
                 let _ = std::fs::create_dir_all(dir);
@@ -288,7 +337,7 @@ pub mod glue {
             if !i.store.open.contains(&panel) {
                 i.store.open.push(panel);
             }
-            save(&app, &i.store);
+            save(&app, i);
         });
         changed(&app);
         Ok(())
@@ -556,7 +605,7 @@ pub mod glue {
                     if !i.main_gone {
                         i.store.open.retain(|p| *p != panel);
                     }
-                    save(app, &i.store);
+                    save(app, i);
                 });
                 changed(app);
             }
@@ -568,6 +617,37 @@ pub mod glue {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_damaged_panels_file_is_moved_aside_never_overwritten() {
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().join("panels.json");
+        assert_eq!(load_store(&file), Some(Store::default()), "missing: empty");
+        std::fs::write(&file, "{damaged").unwrap();
+        assert_eq!(load_store(&file), Some(Store::default()));
+        let aside: Vec<_> = std::fs::read_dir(d.path())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().contains("unreadable-"))
+            .collect();
+        assert_eq!(aside.len(), 1);
+        assert_eq!(
+            std::fs::read_to_string(aside[0].path()).unwrap(),
+            "{damaged"
+        );
+        assert!(!file.exists(), "moved, so the next save writes a new file");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_panels_file_that_cannot_be_read_is_left_alone() {
+        // A directory in the file's place fails to read with an error other than NotFound.
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().join("panels.json");
+        std::fs::create_dir(&file).unwrap();
+        assert_eq!(load_store(&file), None, "not saved this session");
+        assert!(file.is_dir());
+    }
 
     fn d(x: i32, y: i32, w: u32, h: u32, scale: f64) -> Display {
         Display {
