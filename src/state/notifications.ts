@@ -10,8 +10,9 @@ import type { Section } from '../guardian/center';
  * agent runs that ended, permissions an agent was refused, verification checks,
  * Guardian activity and launches refused at the ceiling. Nothing is inferred or
  * invented. While Spectra is in the background a short summary is also shown as
- * an operating-system notification (see desktopText). They are kept for this
- * launch only.
+ * an operating-system notification (see desktopText). On the desktop the list
+ * is also kept on this device (see the native `notices` store), so notices from
+ * earlier launches come back after a restart, marked as such.
  */
 export const CATEGORIES = [
   'agent',
@@ -66,6 +67,8 @@ export interface Notice {
   /** Notices with the same group within GROUP_MS are shown as one, with a count. */
   group?: string;
   count?: number;
+  /** Saved by an earlier launch of Spectra (never sent to the desktop again). */
+  earlier?: boolean;
 }
 
 /** How long repeats of one notice are grouped instead of listed again. */
@@ -78,7 +81,8 @@ const RANK: Record<Notice['tone'], number> = { info: 0, ok: 0, warning: 1, error
  * raised the tone); a plain repeat only updates the count.
  */
 export function addNotice(items: Notice[], n: Notice): { items: Notice[]; fresh: boolean } {
-  const i = n.group ? items.findIndex((o) => o.group === n.group && n.at - o.at < GROUP_MS) : -1;
+  // A notice from an earlier launch is history: a new one is never folded into it.
+  const i = n.group ? items.findIndex((o) => !o.earlier && o.group === n.group && n.at - o.at < GROUP_MS) : -1;
   if (i < 0) return { items: [n, ...items].slice(0, MAX_NOTICES), fresh: true };
   const old = items[i];
   const louder = RANK[n.tone] > RANK[old.tone];
@@ -285,6 +289,14 @@ interface NotificationsState {
   setOpen(open: boolean): void;
   markRead(id?: number): void;
   clear(): void;
+  /** Clear the list and, on the desktop, the saved copy (after a native confirmation). */
+  clearAll(): Promise<void>;
+  /** Why notices are not being saved, if they are not. */
+  saveError: string | null;
+  /** Notices from earlier launches were read (or there is nothing to read). */
+  restored: boolean;
+  /** Add the notices saved by earlier launches. */
+  restore(saved: Notice[]): void;
 }
 
 export const useNotifications = create<NotificationsState>((set, get) => ({
@@ -332,11 +344,72 @@ export const useNotifications = create<NotificationsState>((set, get) => ({
     set({ items, unread: unreadOf(items) });
   },
   clear: () => set({ items: [], unread: 0 }),
+  async clearAll() {
+    // Rejects when the developer cancels the native confirmation: nothing is cleared then.
+    if (bridge.canSaveNotices) await bridge.clearNotices();
+    set({ items: [], unread: 0, saveError: null });
+  },
+  saveError: null,
+  restored: false,
+  restore(saved) {
+    const earlier = saved.map((n) => ({ ...n, id: ++seq, earlier: true }));
+    const items = [...get().items, ...earlier].sort((a, b) => b.at - a.at).slice(0, MAX_NOTICES);
+    set({ items, unread: unreadOf(items), restored: true });
+  },
 }));
+
+/** What is written to disk: the notices themselves, without this launch's bookkeeping. */
+export const toSaved = (items: readonly Notice[]): Notice[] =>
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  items.map(({ earlier, ...n }) => n);
+
+const SAVE_DELAY_MS = 1000;
+
+/**
+ * Keep the list on this device (desktop only): read what earlier launches
+ * saved, then save after each change. Nothing is saved before the saved list
+ * was read, so a fresh launch never replaces it with an empty one, and nothing
+ * is saved after a read failed (the native store refuses to overwrite a file it
+ * cannot read; clearing deletes it).
+ */
+function keepOnDevice(): () => void {
+  if (!bridge.canSaveNotices) return () => {};
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let stopped = false;
+  bridge
+    .loadNotices()
+    .then((saved) => {
+      if (!stopped) useNotifications.getState().restore(saved);
+    })
+    .catch((e: unknown) => {
+      if (!stopped)
+        useNotifications.setState({ saveError: e instanceof Error ? e.message : String(e), restored: false });
+    });
+  const unsubscribe = useNotifications.subscribe((s, prev) => {
+    if (s.items === prev.items || !s.restored || s.saveError) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      bridge
+        .saveNotices(toSaved(useNotifications.getState().items))
+        .catch((e: unknown) => useNotifications.setState({ saveError: e instanceof Error ? e.message : String(e) }));
+    }, SAVE_DELAY_MS);
+  });
+  return () => {
+    stopped = true;
+    unsubscribe();
+    // A change waiting to be written is written now, not lost.
+    if (timer) {
+      clearTimeout(timer);
+      const s = useNotifications.getState();
+      if (s.restored && !s.saveError) void bridge.saveNotices(toSaved(s.items)).catch(() => {});
+    }
+  };
+}
 
 /** Collect notices from run and check events (desktop only). Call once. */
 export function connectNotifications(): () => void {
   const { push } = useNotifications.getState();
+  const offSaved = keepOnDevice();
   const offRuns = bridge.onAgentEvents(
     (e) => push(fromAgentEvent(e)),
     (e) => push(fromRun(e)),
@@ -353,6 +426,7 @@ export function connectNotifications(): () => void {
     push(fromCheck(e, Date.now(), before));
   });
   return () => {
+    offSaved();
     offRuns();
     offChecks();
   };

@@ -6,6 +6,7 @@ import {
   ANY,
   byCategory,
   checkKind,
+  connectNotifications,
   criticalUnread,
   desktopText,
   filterNotices,
@@ -14,6 +15,8 @@ import {
   fromLaunchRefused,
   fromRun,
   parsePrefs,
+  addNotice,
+  toSaved,
   useNotifications,
   type Notice,
 } from './notifications';
@@ -242,5 +245,83 @@ describe('filtering and grouping', () => {
     expect(criticalUnread(items)).toBe(1);
     expect(criticalUnread([...items, n({ id: 5, category: 'security', tone: 'error' })])).toBe(2);
     expect(criticalUnread([n({ category: 'security', tone: 'warning' })])).toBe(0);
+  });
+});
+
+describe('notification history on this device', () => {
+  const saved = (over: Partial<Notice> = {}): Notice => ({
+    id: 7,
+    at: 1_000,
+    repoId: 'r1',
+    tone: 'error',
+    category: 'quarantine',
+    title: 'Codex CX-01 was quarantined',
+    target: { kind: 'guardian', section: 'Quarantine and Recovery' },
+    group: 'q:r1',
+    ...over,
+  });
+  const desktop = (load: () => Promise<Notice[]>) => {
+    Object.defineProperty(bridge, 'canSaveNotices', { value: true, configurable: true });
+    const save = vi.spyOn(bridge, 'saveNotices').mockResolvedValue();
+    vi.spyOn(bridge, 'loadNotices').mockImplementation(load);
+    return save;
+  };
+  const reset = () => {
+    Object.defineProperty(bridge, 'canSaveNotices', { value: false, configurable: true });
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+    useNotifications.setState({ items: [], unread: 0, saveError: null, restored: false });
+  };
+
+  it('restores earlier notices and never saves before they were read', async () => {
+    reset();
+    vi.useFakeTimers();
+    let release: (v: Notice[]) => void = () => {};
+    const save = desktop(() => new Promise((r) => (release = r)));
+    const off = connectNotifications();
+    useNotifications.getState().push(fromRun(run({ ok: false }), 5_000));
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(save).not.toHaveBeenCalled();
+    release([saved()]);
+    await vi.advanceTimersByTimeAsync(0);
+    const items = useNotifications.getState().items;
+    expect(items.map((n) => [n.title, !!n.earlier])).toEqual([
+      ['Codex CX-01 failed', false],
+      ['Codex CX-01 was quarantined', true],
+    ]);
+    expect(useNotifications.getState().unread).toBe(2);
+    useNotifications.getState().markRead();
+    await vi.advanceTimersByTimeAsync(1_100);
+    const written = save.mock.calls.at(-1)![0];
+    expect(written).toHaveLength(2);
+    expect(written.every((n) => n.read && !('earlier' in n))).toBe(true);
+    off();
+    reset();
+  });
+
+  it('stops saving when the saved list cannot be read', async () => {
+    reset();
+    vi.useFakeTimers();
+    const save = desktop(() => Promise.reject(new Error('Saved notifications cannot be read.')));
+    const off = connectNotifications();
+    await vi.advanceTimersByTimeAsync(0);
+    useNotifications.getState().push(fromRun(run(), 5_000));
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(save).not.toHaveBeenCalled();
+    expect(useNotifications.getState().saveError).toMatch(/cannot be read/);
+    off();
+    reset();
+  });
+
+  it('keeps a notice when its deletion is cancelled, and never folds a new notice into an earlier one', async () => {
+    Object.defineProperty(bridge, 'canSaveNotices', { value: true, configurable: true });
+    vi.spyOn(bridge, 'clearNotices').mockRejectedValue(new Error('Cancelled'));
+    useNotifications.setState({ items: [saved({ earlier: true })], unread: 1 });
+    await expect(useNotifications.getState().clearAll()).rejects.toThrow('Cancelled');
+    expect(useNotifications.getState().items).toHaveLength(1);
+    const { items } = addNotice([saved({ earlier: true })], saved({ id: 8, at: 2_000 }));
+    expect(items).toHaveLength(2);
+    expect(toSaved(items).some((n) => 'earlier' in n)).toBe(false);
+    reset();
   });
 });

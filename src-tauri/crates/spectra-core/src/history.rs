@@ -137,6 +137,40 @@ fn drop_oldest(all: &mut Conversations, keep: &str) {
     }
 }
 
+/// Write `bytes` to `dir/name` atomically: a temporary file of its own, synced,
+/// then renamed over the old one. On Unix the file is readable by the owner only.
+/// Refuses a `dir` that is a symbolic link. Errors say "{what}" for the caller to name.
+pub(crate) fn write_private(dir: &Path, name: &str, bytes: &[u8]) -> Result<(), String> {
+    fs::create_dir_all(dir).map_err(|_| "Cannot create the folder for {what}".to_string())?;
+    if fs::symlink_metadata(dir).map_or(true, |m| m.file_type().is_symlink()) {
+        return Err("Unsafe location for {what}".into());
+    }
+    // A name of its own per write, so concurrent processes never share one.
+    let tmp = dir.join(format!(
+        "{name}.{}.{}.tmp",
+        std::process::id(),
+        TMP_SEQ.fetch_add(1, Ordering::Relaxed)
+    ));
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut out = options
+        .open(&tmp)
+        .map_err(|_| "Cannot write {what}".to_string())?;
+    out.write_all(bytes)
+        .and_then(|_| out.sync_all())
+        .map_err(|_| "Cannot write {what}".to_string())?;
+    drop(out);
+    fs::rename(&tmp, dir.join(name)).map_err(|_| {
+        let _ = fs::remove_file(&tmp);
+        "Cannot write {what}".into()
+    })
+}
+
 pub struct Store {
     dir: PathBuf,
 }
@@ -245,42 +279,17 @@ impl Store {
     }
 
     fn write(&self, repo: &str, all: &Conversations) -> Result<(), String> {
-        let file = self.file(repo)?;
+        // Validates the repository id before anything is written.
+        self.file(repo)?;
         if all.is_empty() {
             return self.remove(repo);
-        }
-        fs::create_dir_all(&self.dir).map_err(|_| "Cannot create history folder")?;
-        if fs::symlink_metadata(&self.dir).map_or(true, |m| m.file_type().is_symlink()) {
-            return Err("Unsafe history location".into());
         }
         let json = serde_json::to_vec(all).map_err(|_| "Cannot encode history")?;
         if json.len() as u64 > MAX_FILE_BYTES {
             return Err("Saved history is full. Clear it to keep saving.".into());
         }
-        // A name of its own per write, so concurrent processes never share one.
-        let tmp = self.dir.join(format!(
-            "{repo}.json.{}.{}.tmp",
-            std::process::id(),
-            TMP_SEQ.fetch_add(1, Ordering::Relaxed)
-        ));
-        let mut options = fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let mut out = options
-            .open(&tmp)
-            .map_err(|_| "Cannot write saved history")?;
-        out.write_all(&json)
-            .and_then(|_| out.sync_all())
-            .map_err(|_| "Cannot write saved history")?;
-        drop(out);
-        fs::rename(&tmp, &file).map_err(|_| {
-            let _ = fs::remove_file(&tmp);
-            "Cannot write saved history".into()
-        })
+        write_private(&self.dir, &format!("{repo}.json"), &json)
+            .map_err(|e| e.replace("{what}", "saved history"))
     }
 
     pub fn dir(&self) -> &Path {

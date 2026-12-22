@@ -414,6 +414,14 @@ export interface SpectraBridge {
   saveHistory(repoId: string, key: string, records: HistoryRecord[]): Promise<void>;
   /** Delete a repository's saved history after a native confirmation; rejects when cancelled. */
   clearHistory(repoId: string): Promise<void>;
+  /** Whether notifications can be kept on this device (desktop only). */
+  readonly canSaveNotices: boolean;
+  /** Notifications saved by earlier launches, newest first. */
+  loadNotices(): Promise<SavedNotice[]>;
+  /** Replace the saved notifications. */
+  saveNotices(notices: SavedNotice[]): Promise<void>;
+  /** Delete the saved notifications after a native confirmation; rejects when cancelled. */
+  clearNotices(): Promise<void>;
   /** Whether Relay decisions can be kept on this device (desktop only). */
   readonly canSaveRelayLog: boolean;
   /** Saved Relay decisions of a repository, newest first. */
@@ -481,3 +489,6 @@ export interface GenesisBatch {
   watched: number;
   truncated: boolean;
 }
+
+/** A notification as saved on this device (the notification center's own shape). */
+export type SavedNotice = import('../state/notifications').Notice;

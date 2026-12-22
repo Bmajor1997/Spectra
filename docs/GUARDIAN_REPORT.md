@@ -117,9 +117,9 @@ Routine local work (save, stage, commit, branch, fetch, repeated identical check
   - Communication authorization stays separate from execution authorization: a delivered message grants the recipient nothing. Its CLI runs under the same profile and approvals as before.
 - **Monitoring.** Every turn is journaled (`talk-turn`, `talk-held`, `talk-stopped` and others) and appears in the security center. Findings link to the conversation, the agents and the rule.
 - **Summaries.** Relay handoffs keep the six-question summaries (who, what, why, where, how, next) from [RELAY.md](RELAY.md). Conversations show the participants, purpose, objective, turns used and held findings, and each turn is labelled "Relay · conversation N" in the transcript.
-- **Not done:**
-  - Group conversations with three or more agents, and human-to-many conversations. A conversation has exactly two participants.
-  - Persistent conversation history in this stack: conversations and Relay decisions are in memory. On-device persistence with redaction exists in the separate open PRs #15 and #21, which are not in this stack.
+- **Since this section was written:**
+  - Group conversations (the developer and two to four agents) were added: [GROUP_CONVERSATIONS.md](GROUP_CONVERSATIONS.md).
+  - Persistent conversation history with redaction (#15) and Relay decision history (#21) were folded into the stack: console transcripts and Relay decisions survive a restart.
 
 ## 8. The seven core responsibilities (§8)
 
@@ -130,7 +130,7 @@ Routine local work (save, stage, commit, branch, fetch, repeated identical check
 | Audit history | Implemented, local | Hash-linked journal, re-verified in the center. Digests only, no prompts or file names. Not externally anchored. A same-account attacker can rewrite it between restarts. Search is by category and severity filter in the live feed only |
 | Emergency stop | Implemented | Stop one run, a worktree or all agents. New dispatch is refused. Resume needs a native window. Detached descendants are not guaranteed to be dead |
 | Quarantine | Implemented | Slot holds after incidents, persistent across restarts. Investigation is in Threats and in Quarantine and Recovery |
-| Notifications | Implemented (#38) | Quarantines, held conversations, refused requests and unconfirmed stops raise in-app notices and, in the background, OS notifications. Repeats are grouped, self-caused and routine events stay quiet, notices open the relevant section, and history lasts for the launch. See [Security notices](GUARDIAN.md#security-notices) |
+| Notifications | Implemented (#38) | Quarantines, held conversations, refused requests and unconfirmed stops raise in-app notices and, in the background, OS notifications. Repeats are grouped, self-caused and routine events stay quiet, notices open the relevant section, and history is kept on this device. See [Security notices](GUARDIAN.md#security-notices) |
 | Enforcement and monitoring | Implemented within limits | Enforcement is native and keeps working with the center closed. Monitoring covers only processes Spectra starts, and the center says so |
 
 ## 9. Spatial integration (§9)
@@ -162,7 +162,7 @@ Only Claude Code and Codex are supported. No paid service, external AI API or cl
 - **Not done.**
   - Table virtualization; it is unnecessary at these limits.
   - Measured performance under concurrent agents.
-  - Automated accessibility tests, such as axe.
+  - (Automated accessibility tests were added later: an axe gate runs in CI on 27 views, both themes; [ACCESSIBILITY_AUDIT.md](ACCESSIBILITY_AUDIT.md).)
 
 ## 12. Automated tests added (§14)
 
@@ -282,13 +282,11 @@ All are in `docs/media/`:
 
 Each item lists its security implication and the work needed to resolve it.
 
-1. **Security notifications** were added in #38. Their history lasts for the launch only; persistent history depends on #15.
+1. **Security notifications** were added in #38. Their history is kept on this device with the other notifications (the latest 100; [NOTIFICATIONS.md](NOTIFICATIONS.md#history)).
 2. **Monitored CLI sessions are unsandboxed.**
    - Implication: an agent's tools can reach everything the OS account can.
    - Work: a validated sandbox for authenticated CLIs on each OS, and a network destination broker.
-3. **Persistent conversation history** is not in this stack.
-   - Implication: conversations and Relay decisions are lost when Spectra closes; only digests remain in the journal.
-   - Work: merge #15 and #21 and connect conversations to them with redaction and retention.
+3. **Persistent conversation history** is in the stack (#15 and #21 were folded in): transcripts and Relay decisions survive a restart, with redaction, size limits and a confirmed delete. Editor Genesis versions are still kept for the current launch only.
 4. **Group conversations** are implemented ([GROUP_CONVERSATIONS.md](GROUP_CONVERSATIONS.md)): the developer and two to four agents take turns, approved once per developer message.
    - Remaining: agents speak in a fixed rotation and cannot address one another directly. The developer cannot add a message while the group is talking. There is no per-participant scope or budget.
 5. **Screening is fixed-rule matching.**

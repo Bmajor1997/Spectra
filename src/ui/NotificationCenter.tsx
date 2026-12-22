@@ -73,7 +73,10 @@ function Row({ n, here }: { n: Notice; here: boolean }) {
           {(n.count ?? 1) > 1 && <span className="muted"> · {n.count} times</span>}
         </strong>
         {n.detail && <span className="muted">{n.detail}</span>}
-        <span className="nc-meta">{CATEGORY_LABEL[n.category]}</span>
+        <span className="nc-meta">
+          {CATEGORY_LABEL[n.category]}
+          {n.earlier && ' · earlier launch'}
+        </span>
       </div>
       <time className="muted">{time(n.at)}</time>
       <span className="nc-actions">
@@ -96,12 +99,13 @@ function Row({ n, here }: { n: Notice; here: boolean }) {
   );
 }
 
-/** The notification center (brief §31): every notice of this launch, with filters and preferences. */
+/** The notification center (brief §31): every notice, this launch's and saved ones, with filters and preferences. */
 export function NotificationCenter() {
   const items = useNotifications((s) => s.items);
   const unread = useNotifications((s) => s.unread);
   const markRead = useNotifications((s) => s.markRead);
-  const clear = useNotifications((s) => s.clear);
+  const clearAll = useNotifications((s) => s.clearAll);
+  const saveError = useNotifications((s) => s.saveError);
   const prefs = useNotifications((s) => s.prefs);
   const setPref = useNotifications((s) => s.setPref);
   const desktop = useNotifications((s) => s.desktop);
@@ -121,9 +125,15 @@ export function NotificationCenter() {
       <header className="page__head">
         <h1 className="page__title">Notifications</h1>
         <p className="page__lead">
-          What needs you, from events Spectra observed or an agent reported during this launch. Notices are not kept
-          after Spectra closes; the <b>Activity Timeline</b> keeps the record.
+          What needs you, from events Spectra observed or an agent reported. The latest 100 notices are kept on this
+          device, readable by your account only, with text that looks like a credential withheld; Clear deletes them
+          after a confirmation. Guardian&apos;s audit journal and the <b>Activity Timeline</b> keep the full record.
         </p>
+        {saveError && (
+          <p className="status-amber" role="status">
+            Notifications are not being saved: {saveError}
+          </p>
+        )}
       </header>
       {!bridge.canRunAgents ? (
         <p className="muted">Notifications need the Spectra desktop app; this browser bridge has no native runtime.</p>
@@ -191,14 +201,18 @@ export function NotificationCenter() {
               <button className="btn btn--ghost" onClick={() => markRead()} disabled={!unread}>
                 Mark all read
               </button>
-              <button className="btn btn--ghost" onClick={clear} disabled={!items.length}>
+              <button
+                className="btn btn--ghost"
+                onClick={() => void clearAll().catch(() => {})}
+                disabled={!items.length && !saveError}
+              >
                 Clear
               </button>
             </div>
 
             {shown.length === 0 ? (
               <p className="muted nc-empty">
-                {items.length ? 'No notice matches these filters.' : 'Nothing has needed you since Spectra started.'}
+                {items.length ? 'No notice matches these filters.' : 'Nothing has needed you yet.'}
               </p>
             ) : grouped ? (
               byCategory(shown).map(([c, list]) => (

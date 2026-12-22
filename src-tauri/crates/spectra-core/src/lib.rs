@@ -16,6 +16,7 @@ pub mod id;
 pub mod ignored;
 pub mod index;
 pub mod layout;
+pub mod notices;
 pub mod relay_log;
 pub mod rules;
 pub mod scanners;

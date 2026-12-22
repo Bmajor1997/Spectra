@@ -6,6 +6,7 @@ import type {
   AgentKind,
   CheckEnded,
   HistoryRecord,
+  SavedNotice,
   LibraryItem,
   ObservedEvent,
   ObservePlan,
@@ -112,6 +113,12 @@ abstract class NoAgents {
   async clearHistory() {
     throw new Error('Saved history needs the Spectra desktop app.');
   }
+  readonly canSaveNotices: boolean = false;
+  async loadNotices(): Promise<SavedNotice[]> {
+    return [];
+  }
+  async saveNotices() {}
+  async clearNotices() {}
   readonly canSaveRelayLog: boolean = false;
   async loadRelayLog(): Promise<RelayLogEntry[]> {
     return [];
@@ -272,6 +279,16 @@ class TauriBridge implements SpectraBridge {
   }
   async clearHistory(repoId: string) {
     await this.invoke('conversation_history', { repoId, action: 'clear' });
+  }
+  readonly canSaveNotices = true;
+  loadNotices() {
+    return this.invoke<SavedNotice[]>('notice_history', { action: 'load' });
+  }
+  async saveNotices(notices: SavedNotice[]) {
+    await this.invoke('notice_history', { action: 'save', notices });
+  }
+  async clearNotices() {
+    await this.invoke('notice_history', { action: 'clear' });
   }
   readonly canSaveRelayLog = true;
   loadRelayLog(repoId: string) {

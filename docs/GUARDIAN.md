@@ -321,4 +321,4 @@ Each notice says what happened and what to do next. **Show** opens the Guardian 
 
 **Not shown on the desktop:** the OS notification itself (the Xvfb session has no notification service), a held conversation's notice (tested in Rust and Vitest), and Windows or macOS.
 
-**Limits.** Notices last for this launch, like the other notifications. Persistent history is in the separate open PR #15. On narrow windows the status bar can overflow and a horizontal scrollbar can cover the Notifications button; that comes from the shell layout in #14.
+**Limits.** Notices are kept on this device with the other notifications (the latest 100; see [NOTIFICATIONS.md](NOTIFICATIONS.md#history)); Guardian's journal remains the audit record. On narrow windows the status bar can overflow and a horizontal scrollbar can cover the Notifications button; that comes from the shell layout in #14.

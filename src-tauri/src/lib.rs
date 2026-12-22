@@ -1162,6 +1162,7 @@ pub fn run() {
                 rescan_repository,
                 watcher::watch_repository,
                 history::conversation_history,
+                history::notice_history,
                 relay_log::relay_log,
                 genesis_watch,
                 genesis_version,

@@ -7,7 +7,10 @@ import { useShell } from '../state/shell';
 import { useSpectra } from '../state/store';
 import { surfaces } from './operating';
 
-const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const time = (n: Notice) =>
+  n.earlier
+    ? new Date(n.at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+    : new Date(n.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 /** Go where a notice points, and mark it read. */
 export function show(n: Notice) {
@@ -30,13 +33,13 @@ export function show(n: Notice) {
   else useAgents.getState().openSession(n.target.agent, n.target.slot);
 }
 
-/** Status bar button and panel listing what finished during this launch (hidden until the first notice). */
+/** Status bar button and panel listing notices, this launch's and saved ones (hidden until there is one). */
 export function Notifications() {
   const items = useNotifications((s) => s.items);
   const unread = useNotifications((s) => s.unread);
   const open = useNotifications((s) => s.open);
   const setOpen = useNotifications((s) => s.setOpen);
-  const clear = useNotifications((s) => s.clear);
+  const clearAll = useNotifications((s) => s.clearAll);
   const markRead = useNotifications((s) => s.markRead);
   const critical = useNotifications((s) => criticalUnread(s.items));
   const desktop = useNotifications((s) => s.desktop);
@@ -58,7 +61,7 @@ export function Notifications() {
         <section className="notices" role="dialog" aria-label="Notifications">
           <header className="notices__head">
             <h2 className="panel__title panel__title--small">Notifications</h2>
-            <span className="muted">this launch</span>
+            <span className="muted">{bridge.canSaveNotices ? 'saved on this device' : 'this launch'}</span>
             <span className="spacer" />
             {bridge.canRunAgents && (
               <label
@@ -74,7 +77,7 @@ export function Notifications() {
               </button>
             )}
             {items.length > 0 && (
-              <button className="btn btn--ghost" onClick={clear}>
+              <button className="btn btn--ghost" onClick={() => void clearAll().catch(() => {})}>
                 Clear
               </button>
             )}
@@ -95,8 +98,9 @@ export function Notifications() {
                       {(n.count ?? 1) > 1 && <span className="muted"> · {n.count} times</span>}
                     </strong>
                     {n.detail && <span className="muted">{n.detail}</span>}
+                    {n.earlier && <span className="muted">Earlier launch</span>}
                   </div>
-                  <time className="muted">{time(n.at)}</time>
+                  <time className="muted">{time(n)}</time>
                   {/* Guardian notices that name no repository open the security center for the open one. */}
                   {n.repoId === repoId || (n.target.kind === 'guardian' && !n.repoId) ? (
                     <button className="btn btn--ghost" onClick={() => show(n)}>

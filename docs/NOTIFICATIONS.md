@@ -1,11 +1,12 @@
 # Notification center
 
 **Notifications** (Utility in the sidebar) collects everything that needs you
-during this launch (master brief §31). The status bar button opens a short
+(master brief §31). The status bar button opens a short
 panel in every layout; the page adds filters, grouping, pending approvals and
 preferences. Every notice comes from an event Spectra observed or an agent
-reported. Nothing is inferred, and notices are not kept after Spectra closes;
-the [activity timeline](TIMELINE.md) keeps the record.
+reported. Nothing is inferred. The latest notices are kept on this device and
+come back after a restart (see [History](#history)); the
+[activity timeline](TIMELINE.md) and Guardian's journal keep the full record.
 
 ![The notification center after a run in which Claude Code was refused a tool](media/notification-center.png)
 
@@ -45,6 +46,30 @@ desktop. Repeats of one notice within ten minutes are grouped with a count.
   - the right Guardian section, for security notices;
   - Mission Control, for assignments.
   From Ambient or Compact it first switches to the Workspace layout.
+
+## History
+
+The desktop app keeps the latest 100 notices on this device, so notices from
+earlier launches come back after a restart, marked **earlier launch**, with
+their read state.
+- **Where:** `notices/notifications.json` in Spectra's local data folder.
+  Writes are atomic, and the file is readable by your account only on Unix.
+  On Windows, it inherits your profile folder's permissions.
+- **What:** only what the list shows: title, detail, category, tone, time,
+  repository id and where **Show** goes. The native store checks each notice
+  when saving and loading: known categories, tones and targets only, bounded
+  text, and text that looks like a credential is withheld with the same check
+  Guardian uses (it can miss secrets). Unknown fields are dropped.
+- **When:** about a second after the list changes. Nothing is saved before
+  the earlier notices have been read, so a new launch never replaces them
+  with an empty list.
+- **Unreadable file:** it is never overwritten. The page says why notices are
+  not being saved, and **Clear** deletes the file.
+- **Clear** (page and panel) asks for a native confirmation, then deletes the
+  list and the saved copy. Cancelling changes nothing. Guardian's audit
+  journal and the activity timeline are not affected.
+- An earlier notice is never sent to the operating system again, and a new
+  notice is never folded into an earlier one.
 
 ## Preferences
 
@@ -91,3 +116,12 @@ scrolls out of reach when the button appears.
   - the launch ceiling;
   - desktop delivery of the new categories.
 - Not run on Windows or macOS.
+
+History (notification history fold): U (`notices::tests`: restart, cap,
+newest first, owner-only file, checks and credential withholding, an
+unreadable file never overwritten; `notifications.test.ts`: restore, no save
+before the earlier notices are read, no save after a read failure, a cancelled
+Clear keeps the list, no folding into earlier notices). D (Linux desktop): a
+failing check's notice was saved (mode 600), came back after a restart as
+"earlier launch", unread; Clear's confirmation, cancelled, kept the list and
+the file; confirmed, it removed both.

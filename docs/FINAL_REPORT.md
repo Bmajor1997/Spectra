@@ -43,12 +43,12 @@ The work ran in a **Linux cloud container**, not on your Windows PC.
 | Claude Code and Codex integration (official CLIs, stream parsing, console, comets) | Unit with recorded streams; CI runs the pinned binaries against offline replies | No Spectra-driven run with a signed-in account |
 | Relay, pair and group conversations, ongoing collaboration | Unit, integration, Linux desktop with stand-in CLIs | Not tried with two signed-in CLIs |
 | Six-question summaries | Unit tests against the native record | Deterministic, not model-written; they say so |
-| Persistent history (console transcripts, Relay decisions, activity timeline) | Unit; Linux desktop: back after restart, saved before quit, owner-only files | Editor Genesis history is for the current launch only |
+| Persistent history (console transcripts, Relay decisions, activity timeline, notifications) | Unit; Linux desktop: back after restart, saved before quit, owner-only files | Editor Genesis history is for the current launch only |
 | Mission Control (assignments, autonomy levels, resource usage, Guardian controls) | Unit, Linux desktop | Scope is observed, not enforced, for monitored CLIs; macOS resource usage not measured |
 | Live Explorer | Unit, browser smoke, Linux desktop | — |
 | Editor Genesis (creations, edits, renames, deletions, history, compare, attribution) | Unit and watcher-thread integration tests, Linux desktop | Walks when the OS watcher reports a change (from #16); 1.5 s walks for repositories it does not watch |
 | Replay (activity timeline and recorded conversations) | Unit, Linux desktop | Past file contents and positions are not reconstructed |
-| Notifications (center, Guardian notices, OS notifications) | Unit, Linux desktop | OS notifications not seen: Xvfb has no notification service |
+| Notifications (center, Guardian notices, OS notifications, history kept on this device) | Unit, Linux desktop (restored after a restart; confirmed Clear) | OS notifications not seen: Xvfb has no notification service |
 | Diagnostics, CI failures and scanner results linked to source | Unit; real Spectra CI and `npm audit` on Linux | Semgrep, Trivy and Gitleaks themselves not run through Spectra |
 | Debuggers: Python, C/C++/Rust (GDB, LLDB), Go, JavaScript | Integration tests with real adapters on Linux, macOS and Windows CI | LLDB on Windows skipped (the runner's LLVM cannot load a DLL) |
 | Observing sessions started outside Spectra | Linux desktop with a real `claude -p` from a terminal | Observation only; Codex with schema-shaped payloads only |
@@ -60,7 +60,7 @@ The work ran in a **Linux cloud container**, not on your Windows PC.
 | Feature | What exists | What is missing, and why |
 |---|---|---|
 | Guardian safeguards (below) | All fourteen have native enforcement or checks | Containment only on Linux, and only offline; see the table |
-| Source Control | Stage, commit, branch, worktree; push, fetch, pull against a controlled remote | Create-PR and reviewer requests not run on GitHub (needs a disposable repository you approve). Hunk staging (#22) and worktree removal (#23) not yet in the stack |
+| Source Control | Stage, commit, branch, worktree; push, fetch, pull against a controlled remote | Create-PR and reviewer requests not run on GitHub (needs a disposable repository you approve). Hunk staging and worktree removal are in the stack (#70) |
 | Desktop distribution | MSI, NSIS and .deb install/upgrade/uninstall in CI; macOS app built and launched in CI; draft-release workflow | Unsigned; no auto-update; no release published (each needs your decision) |
 | Website | Static page in `website/` | Not deployed (hosting and domain need approval) |
 | Subscription architecture | No tiers in code; every safety control works the same for everyone | Entitlements and billing deliberately not built: they need your decisions and must not go live without approval |
