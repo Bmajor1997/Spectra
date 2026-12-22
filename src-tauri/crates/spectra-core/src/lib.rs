@@ -15,6 +15,7 @@ pub mod rules;
 pub mod scene;
 pub mod security;
 pub mod source;
+pub mod spatial;
 
 pub use id::NodeId;
 pub use index::{IndexOptions, NodeKind, RepoIndex, RepoNode};

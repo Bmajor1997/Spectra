@@ -27,13 +27,15 @@ mod interop;
 mod library;
 mod proc;
 mod registry;
+mod spatial_store;
 mod watcher;
 mod window_geometry;
 
 use library::{Library, LibraryItem};
 use registry::{Registry, RepoId};
 use serde::Serialize;
-use spectra_core::scene::{build_scene_with, Positions};
+use spectra_core::scene::build_scene_with;
+use spectra_core::spatial::Memory;
 use spectra_core::{source::read_source, IndexOptions, LayoutEngine, Scene};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -78,19 +80,31 @@ pub struct AppState {
     registry: Mutex<Registry>,
     initial: Mutex<Option<PathBuf>>,
     library: Mutex<Library>,
-    /// Star positions of each open repository, so a rescan keeps existing stars in place.
-    layouts: Mutex<HashMap<RepoId, Positions>>,
+    /// Star positions of each open repository, so a rescan keeps existing stars
+    /// in place; also saved to disk (spatial_store) for the next session.
+    layouts: Mutex<HashMap<RepoId, Memory>>,
 }
 
-async fn index_root(root: PathBuf, known: Positions) -> Result<(Scene, Positions), CommandError> {
+/// Index and lay out `root`, keeping every star `memory` knows where it was,
+/// then remember the new positions (and save them if anything changed).
+/// `memory` is None on open: it is read from disk.
+async fn index_root(
+    root: PathBuf,
+    memory: Option<Memory>,
+) -> Result<(Scene, Memory), CommandError> {
     tauri::async_runtime::spawn_blocking(move || {
-        build_scene_with(
+        let mut memory = memory.unwrap_or_else(|| spatial_store::load(&root));
+        let (scene, positions) = build_scene_with(
             &root,
             &IndexOptions::default(),
             &LayoutEngine::default(),
-            &known,
+            &memory.known(),
         )
-        .map_err(|e| CommandError::Index(e.to_string()))
+        .map_err(|e| CommandError::Index(e.to_string()))?;
+        if memory.record(&positions, spatial_store::today()) {
+            spatial_store::save(&root, &memory);
+        }
+        Ok((scene, memory))
     })
     .await
     .map_err(|_| CommandError::Internal)?
@@ -100,7 +114,7 @@ async fn open_root(
     state: &State<'_, AppState>,
     root: PathBuf,
 ) -> Result<OpenedRepository, CommandError> {
-    let (scene, positions) = index_root(root.clone(), Positions::new()).await?;
+    let (scene, positions) = index_root(root.clone(), None).await?;
     let repo_id = state
         .registry
         .lock()
@@ -486,8 +500,7 @@ async fn rescan_repository(
         .lock()
         .map_err(|_| CommandError::Internal)?
         .get(&repo_id)
-        .cloned()
-        .unwrap_or_default();
+        .cloned();
     let (scene, positions) = index_root(root, known).await?;
     if let Ok(mut layouts) = state.layouts.lock() {
         layouts.insert(repo_id, positions);
@@ -654,6 +667,9 @@ pub fn run() {
         .manage(window_geometry::WindowMemory::default())
         .on_window_event(window_geometry::on_event)
         .setup(|app| {
+            if let Ok(dir) = app.path().app_local_data_dir() {
+                spatial_store::init(dir);
+            }
             if let Ok(dir) = app.path().app_config_dir() {
                 if let Ok(mut lib) = app.state::<AppState>().library.lock() {
                     *lib = Library::load(dir.join("repositories.json"));
