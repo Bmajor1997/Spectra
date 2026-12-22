@@ -1278,12 +1278,21 @@ mod tests {
             .unwrap();
             write_frame(w, &msg).unwrap();
         };
+        let seen = std::cell::RefCell::new(Vec::<String>::new());
         let until = |pred: &dyn Fn(&Value) -> bool| -> Value {
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
             loop {
                 let left = deadline.saturating_duration_since(std::time::Instant::now());
-                let m = rx.recv_timeout(left).expect("adapter answered in time");
+                let m = rx.recv_timeout(left).unwrap_or_else(|_| {
+                    panic!(
+                        "{} did not answer in time; it sent: {}",
+                        kind.name(),
+                        seen.borrow().join(", ")
+                    )
+                });
                 if let Route::Editor(m) = route(&root, m) {
+                    let label = m["event"].as_str().or(m["command"].as_str()).unwrap_or("?");
+                    seen.borrow_mut().push(label.to_owned());
                     if pred(&m) {
                         return m;
                     }
@@ -1296,10 +1305,17 @@ mod tests {
             json!({"clientID":"spectra","linesStartAt1":true,"columnsStartAt1":true}),
         );
         until(&|m| m["command"] == "initialize");
-        send(&mut w, "launch", json!({}));
-        until(&|m| {
-            m["event"] == "initialized" || (m["command"] == "launch" && m["success"] == true)
-        });
+        // In the order the editor uses (debugClient.ts): GDB 15 runs the program
+        // inside launch, so its breakpoints go first, after "initialized".
+        let gdb_first = kind == Kind::Gdb;
+        if gdb_first {
+            until(&|m| m["event"] == "initialized");
+        } else {
+            send(&mut w, "launch", json!({}));
+            until(&|m| {
+                m["event"] == "initialized" || (m["command"] == "launch" && m["success"] == true)
+            });
+        }
         send(
             &mut w,
             "setBreakpoints",
@@ -1307,6 +1323,9 @@ mod tests {
         );
         let bp = until(&|m| m["command"] == "setBreakpoints");
         assert_eq!(bp["success"], true, "{bp}");
+        if gdb_first {
+            send(&mut w, "launch", json!({}));
+        }
         send(
             &mut w,
             "setExceptionBreakpoints",
