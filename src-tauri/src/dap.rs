@@ -402,17 +402,40 @@ fn relative(root: &Path, path: &str) -> Option<String> {
     inside(root)
         .or_else(|| inside(&root.canonicalize().ok()?))
         .or_else(|| {
-            // Windows paths may differ only in case (drive letters especially).
             if !cfg!(windows) {
                 return None;
             }
-            let (r, s) = (root.to_str()?.to_lowercase(), path.to_lowercase());
-            let rest = s
-                .strip_prefix(r.trim_end_matches('\\'))?
-                .strip_prefix('\\')?;
-            let at = path.len() - rest.len();
-            Some(path[at..].replace('\\', "/")).filter(|x| components(x).is_some())
+            windows_relative(root.to_str()?, path)
         })
+}
+
+/// One Windows path in the form Windows itself would resolve it to: `\\` separators, no `.`
+/// segments and no verbatim `\\?\` prefix. Canonical roots are verbatim, and inside a verbatim
+/// path `/` is not a separator, so `\\?\C:\r/src/a.c` would otherwise never be under `\\?\C:\r`.
+fn plain_windows(path: &str) -> String {
+    let path = path.replace('/', "\\");
+    let path = match path.strip_prefix(r"\\?\UNC\") {
+        Some(rest) => format!(r"\\{rest}"),
+        None => path.strip_prefix(r"\\?\").unwrap_or(&path).to_owned(),
+    };
+    let (lead, rest) = path.split_at(if path.starts_with(r"\\") { 2 } else { 0 });
+    let parts: Vec<&str> = rest
+        .split('\\')
+        .filter(|p| !p.is_empty() && *p != ".")
+        .collect();
+    format!("{lead}{}", parts.join("\\"))
+}
+
+/// `path` under `root` compared as Windows does: any case (ASCII), either separator, with or
+/// without the verbatim prefix. None outside the root or through a `..` segment.
+fn windows_relative(root: &str, path: &str) -> Option<String> {
+    let (r, s) = (plain_windows(root), plain_windows(path));
+    let head = s.get(..r.len())?;
+    if r.is_empty() || !head.eq_ignore_ascii_case(&r) {
+        return None;
+    }
+    let rest = s[r.len()..].strip_prefix('\\')?;
+    Some(rest.replace('\\', "/")).filter(|x| components(x).is_some())
 }
 
 /// Rewrite every `path` the adapter reports: repository-relative inside it, removed outside it.
@@ -1134,6 +1157,44 @@ mod tests {
         );
         let out = prepare(&root, &program, msg).unwrap();
         assert_eq!(out["arguments"], json!({"filters":["uncaught"]}));
+    }
+
+    #[test]
+    fn windows_spellings_of_a_repository_path_are_relative_to_it() {
+        let root = r"\\?\C:\Users\me\my repo";
+        for reported in [
+            r"C:\Users\me\my repo\src\main.c",
+            r"c:/users/me/my repo/./src/main.c",
+            r"\\?\C:\Users\me\my repo/./src/main.c",
+            r"\\?\C:\Users\me\my repo\src\main.c",
+        ] {
+            assert_eq!(
+                windows_relative(root, reported).as_deref(),
+                Some("src/main.c"),
+                "{reported}"
+            );
+        }
+        assert_eq!(
+            windows_relative(
+                r"C:\Users\me\my repo",
+                r"\\?\C:\Users\me\my repo\src\main.c"
+            )
+            .as_deref(),
+            Some("src/main.c")
+        );
+        assert_eq!(
+            windows_relative(r"\\?\UNC\server\share\r", r"\\server\share\r\a.c").as_deref(),
+            Some("a.c")
+        );
+        // Outside the repository, a sibling with the same prefix, the root itself, or `..`: nothing.
+        for outside in [
+            r"C:\Users\me\my repox\a.c",
+            r"C:\Users\me\my repo",
+            r"C:\Users\me\my repo\..\x.c",
+            r"D:\Users\me\my repo\a.c",
+        ] {
+            assert_eq!(windows_relative(root, outside), None, "{outside}");
+        }
     }
 
     #[test]
