@@ -1,0 +1,3 @@
+# Verified false positives only, each pinned to one commit, file, rule and line.
+# A synthetic token in a scanner-redaction test fixture (the fixture now builds it at run time).
+508096fbf477316db2fd46f45c00c4dae23eaad1:src-tauri/crates/spectra-core/src/scanners.rs:generic-api-key:352
