@@ -12,6 +12,7 @@ pub mod id;
 pub mod index;
 pub mod layout;
 pub mod rules;
+pub mod scanners;
 pub mod scene;
 pub mod security;
 pub mod source;

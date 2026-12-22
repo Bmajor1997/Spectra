@@ -137,6 +137,8 @@ export interface Diagnostic {
   severity: 'error' | 'warning' | 'note';
   message: string;
   code: string | null;
+  /** A security scanner's finding (SARIF or npm audit report). */
+  security?: boolean;
 }
 
 /** Mirrors `checks::CheckEnded` (the `check-ended` event). */
@@ -152,6 +154,8 @@ export interface CheckEnded {
   output: string;
   outputTruncated: boolean;
   diagnosticsIncomplete?: boolean;
+  /** Set when the output was a security scanner's report. */
+  scanner?: { tool: string; findings: number; unplaced: number } | null;
 }
 
 export interface AgentAvailability {

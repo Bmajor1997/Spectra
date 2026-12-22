@@ -55,6 +55,17 @@ struct CheckEnded {
     /// The end of the combined output (stdout, then stderr).
     output: String,
     output_truncated: bool,
+    /// When the output was a security scanner's report: which scanner.
+    scanner: Option<ScannerReport>,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct ScannerReport {
+    tool: String,
+    findings: usize,
+    /// Findings the report placed outside the repository or nowhere.
+    unplaced: usize,
 }
 
 /// Split a command line into words. Quotes group words; shell operators are
@@ -239,7 +250,15 @@ impl Checks {
             let out = String::from_utf8_lossy(&stdout.prefix);
             let err = String::from_utf8_lossy(&stderr.prefix);
             let map = |p: &str| crate::agents::rel_path(&root, p.trim());
-            let mut diagnostics = parse_output(&out, &map);
+            // A complete scanner report on stdout (SARIF, npm audit) is read as
+            // one; its findings are the diagnostics.
+            let report = (!stdout.incomplete)
+                .then(|| spectra_core::scanners::parse(&out, &map))
+                .flatten();
+            let mut diagnostics = match &report {
+                Some(r) => r.findings.clone(),
+                None => parse_output(&out, &map),
+            };
             let errors = parse_output(&err, &map);
             // Conservatively treat an exactly full parser as incomplete too.
             let diagnostics_incomplete = stdout.incomplete
@@ -263,10 +282,40 @@ impl Checks {
                     "\n"
                 }
             );
-            let (output, cut) = tail(
+            let (mut output, mut cut) = tail(
                 &spectra_core::diagnostics::strip_ansi(&combined),
                 MAX_EVIDENCE,
             );
+            // The raw report can quote what a secret scanner found: show a
+            // summary instead, and the scanner's own messages (stderr) only
+            // if they hold nothing that looks sensitive.
+            let scanner = report.map(|r| {
+                let err = spectra_core::diagnostics::strip_ansi(&err);
+                let err = err.trim();
+                output = format!(
+                    "{} report: {} finding(s) in the repository{}. The full report is not shown here; run the scanner in a terminal or write its report to a file to read it.{}",
+                    r.tool,
+                    r.findings.len(),
+                    if r.unplaced > 0 {
+                        format!(", {} elsewhere or without a location", r.unplaced)
+                    } else {
+                        String::new()
+                    },
+                    if err.is_empty() {
+                        String::new()
+                    } else if spectra_core::guardian::sensitive(err) {
+                        "\n(Scanner messages withheld: they may contain a credential.)".to_owned()
+                    } else {
+                        format!("\n{}", tail(err, 4000).0)
+                    }
+                );
+                cut = false;
+                ScannerReport {
+                    tool: r.tool,
+                    findings: r.findings.len(),
+                    unplaced: r.unplaced,
+                }
+            });
             // Stop records its intent under the registry lock before killing.
             // Windows may report a numeric exit status even for terminated checks.
             use tauri::Manager;
@@ -309,8 +358,9 @@ impl Checks {
                     duration_ms: started.elapsed().as_millis() as u64,
                     diagnostics,
                     diagnostics_incomplete,
+                    output_truncated: cut || (scanner.is_none() && (out_cut || err_cut)),
                     output,
-                    output_truncated: cut || out_cut || err_cut,
+                    scanner,
                 },
             );
         });

@@ -37,6 +37,9 @@ pub struct Diagnostic {
     pub severity: Severity,
     pub message: String,
     pub code: Option<String>,
+    /// From a security scanner's report (see [`crate::scanners`]).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub security: bool,
 }
 
 /// Remove ANSI escape sequences (colour codes) from tool output.
@@ -110,6 +113,7 @@ fn tsc(line: &str) -> Option<Diagnostic> {
         severity: sev,
         message: message.trim().to_string(),
         code,
+        security: false,
     })
 }
 
@@ -152,6 +156,7 @@ fn gnu(line: &str) -> Option<Diagnostic> {
                 severity: sev,
                 message: msg.trim().to_string(),
                 code,
+                security: false,
             });
         }
     }
@@ -163,6 +168,7 @@ fn gnu(line: &str) -> Option<Diagnostic> {
             severity: sev,
             message: String::new(),
             code: None,
+            security: false,
         });
     }
     // eslint -f unix: "message [Error/rule]"
@@ -179,6 +185,7 @@ fn gnu(line: &str) -> Option<Diagnostic> {
                     severity: sev,
                     message: rest[..open].trim().to_string(),
                     code,
+                    security: false,
                 });
             }
         }
@@ -195,6 +202,7 @@ fn gnu(line: &str) -> Option<Diagnostic> {
         severity: Severity::Error,
         message: rest.to_string(),
         code: None,
+        security: false,
     })
 }
 
@@ -235,6 +243,7 @@ pub fn parse_output(output: &str, map: &dyn Fn(&str) -> Option<String>) -> Vec<D
                                 severity: sev,
                                 message: msg,
                                 code,
+                                security: false,
                             },
                         );
                     }
@@ -282,6 +291,7 @@ pub fn parse_output(output: &str, map: &dyn Fn(&str) -> Option<String>) -> Vec<D
                         severity: Severity::Error,
                         message,
                         code: None,
+                        security: false,
                     },
                 );
             }
@@ -320,6 +330,7 @@ pub fn parse_output(output: &str, map: &dyn Fn(&str) -> Option<String>) -> Vec<D
                                 severity: Severity::Error,
                                 message: format!("{exc}: {}", msg.trim()),
                                 code: None,
+                                security: false,
                             },
                         );
                         py_frame = None;
@@ -361,6 +372,7 @@ pub fn parse_output(output: &str, map: &dyn Fn(&str) -> Option<String>) -> Vec<D
                                         severity: sev,
                                         message,
                                         code,
+                                        security: false,
                                     },
                                 );
                                 continue;

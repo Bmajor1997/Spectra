@@ -58,7 +58,8 @@ this environment.
 | Diagnostics | Spatial navigation: star states, folder aggregation, fly-to + line highlight, F8 | ✅ | U, D |
 | Diagnostics | Verified resolution on re-run; resolution actions (fix, ask original agent, independent review, re-run) | ✅ | U, D |
 | Diagnostics | Python debugger over DAP (debugpy already installed; breakpoints, stepping, call stack, variables, output) | ✅ | U (allowlist, launch, path confinement, routing), D (Linux) |
-| Diagnostics | Debuggers for other languages, CI/CD status, security scanners | ⬜ | — |
+| Diagnostics | Security scanner results: SARIF (Semgrep, Trivy, Gitleaks, Checkov, CodeQL…) and `npm audit --json` run as checks become located Security problems; secrets in findings withheld ([SECURITY_SCANNERS.md](SECURITY_SCANNERS.md)) | ✅ | U (SARIF, npm audit, withholding, confinement), D (Linux: real npm audit; SARIF file) |
+| Diagnostics | Debuggers for other languages, CI/CD status | ⬜ | — |
 | Operating modes | Ambient / Workspace / Focus / Compact, state preserved across switches | ✅ | U (`operating.test.ts`), D |
 | Operating modes | Compact window + user-controlled always-on-top (native, no new webview permission) | ✅ | U (geometry), D (resize/restore) |
 | Accessibility | Reduced motion, glow/size controls, high contrast, accessible navigator, ARIA | ✅ | axe audit (browser) and desktop review on Linux: [ACCESSIBILITY_AUDIT.md](ACCESSIBILITY_AUDIT.md); screen readers not checked |

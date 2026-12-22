@@ -25,6 +25,14 @@ const ended = (command: string, diagnostics: Diagnostic[], exitCode: number | nu
 });
 
 describe('check results', () => {
+  it('keep two scanner findings on the same line apart by rule', () => {
+    const f = (code: string): Diagnostic => ({ ...diag('app.py'), message: 'Possible injection', code, security: true });
+    const { next } = mergeCheck([], ended('semgrep scan --sarif', [f('Semgrep: a'), f('Semgrep: b')]));
+    expect(next).toHaveLength(2);
+    expect(new Set(next.map((p) => p.id)).size).toBe(2);
+    expect(next.every((p) => p.security)).toBe(true);
+  });
+
   it('replace only the same command’s problems and report verified resolutions', () => {
     let list: Problem[] = [];
     list = mergeCheck(list, ended('tsc', [diag('a.ts'), diag('b.ts')])).next;

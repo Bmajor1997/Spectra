@@ -51,6 +51,7 @@ const problemId = (p: Omit<Problem, 'id' | 'at'>) =>
     p.column ?? '',
     p.severity,
     p.message,
+    p.code ?? '',
   ].join('|');
 
 /**

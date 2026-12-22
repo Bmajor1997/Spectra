@@ -19,7 +19,9 @@ function location(p: Problem) {
 function evidence(p: Problem) {
   switch (p.source.kind) {
     case 'check':
-      return `Reported by the check \`${p.source.command}\``;
+      return p.security
+        ? `Reported by the security scanner run as \`${p.source.command}\`; a scanner's finding is a lead to check, not proof`
+        : `Reported by the check \`${p.source.command}\``;
     case 'agent':
       return `${AGENT_NAME[p.source.agent]} reported that its ${p.source.tool} tool failed on this file, in its own session output`;
     case 'git':
@@ -56,7 +58,10 @@ function ProblemRow({ p, open }: { p: Problem; open: boolean }) {
         data-ctx
       >
         <span className="problem__sev" aria-label={SEVERITY_LABEL[p.severity]} />
-        <span className="problem__msg">{p.message || SEVERITY_LABEL[p.severity]}</span>
+        <span className="problem__msg">
+          {p.security && <span className="problem__tag">Security</span>}
+          {p.message || SEVERITY_LABEL[p.severity]}
+        </span>
         <span className="problem__loc mono">{location(p)}</span>
       </button>
       {open && (
@@ -146,6 +151,7 @@ export function Problems({ docked = false }: { docked?: boolean }) {
   const [error, setError] = useState<string | null>(null);
   /** Run whose captured output is shown (also when nothing was located). */
   const [shown, setShown] = useState<number | null>(null);
+  const [securityOnly, setSecurityOnly] = useState(false);
   if (!open) return null;
 
   const start = (cmd: string) => {
@@ -157,6 +163,8 @@ export function Problems({ docked = false }: { docked?: boolean }) {
   };
   const errors = problems.filter((p) => p.severity === 'error').length;
   const warnings = problems.filter((p) => p.severity === 'warning').length;
+  const security = problems.filter((p) => p.security).length;
+  const listed = securityOnly && security > 0 ? problems.filter((p) => p.security) : problems;
 
   return (
     <section className={`problems${docked ? ' problems--docked' : ''}`} aria-label="Problems">
@@ -165,6 +173,16 @@ export function Problems({ docked = false }: { docked?: boolean }) {
         <span className="muted">
           {errors} errors · {warnings} warnings
         </span>
+        {security > 0 && (
+          <button
+            className={`btn btn--ghost problems__filter${securityOnly ? ' is-on' : ''}`}
+            aria-pressed={securityOnly}
+            onClick={() => setSecurityOnly(!securityOnly)}
+            title="Show only security scanner findings"
+          >
+            Security {security}
+          </button>
+        )}
         <span className="spacer" />
         <span className="muted problems__keys">F8 next · Shift+F8 previous</span>
         <DockPicker panel="problemsDock" label="Problems" />
@@ -202,7 +220,9 @@ export function Problems({ docked = false }: { docked?: boolean }) {
       </form>
       <p className="problems__hint">
         Runs one program in the repository root, without a shell, only when you press Run. Its output is parsed for file
-        locations (tsc, eslint, rustc/cargo, gcc/clang, mypy/ruff, pytest, Python tracebacks).
+        locations (tsc, eslint, rustc/cargo, gcc/clang, mypy/ruff, pytest, Python tracebacks). Security scanner reports
+        printed as SARIF (e.g. <code>semgrep scan --sarif</code>, <code>trivy fs --format sarif .</code>) or by{' '}
+        <code>npm audit --json</code> become security findings; Spectra installs no scanner.
       </p>
       {error && <div className="console__error">{error}</div>}
       {(runs.length > 0 || commands.length > 0) && (
@@ -224,7 +244,11 @@ export function Problems({ docked = false }: { docked?: boolean }) {
                       ? 'timed out'
                       : r.result.exitCode === null
                         ? 'stopped'
-                        : `exit ${r.result.exitCode} · ${r.result.diagnostics.length} located${r.result.diagnosticsIncomplete ? ' (partial)' : ''} · ${(r.result.durationMs / 1000).toFixed(1)} s`}
+                        : `exit ${r.result.exitCode} · ${
+                            r.result.scanner
+                              ? `${r.result.scanner.tool} report, ${r.result.scanner.findings} finding${r.result.scanner.findings === 1 ? '' : 's'}${r.result.scanner.unplaced ? ` (+${r.result.scanner.unplaced} outside the repository)` : ''}`
+                              : `${r.result.diagnostics.length} located${r.result.diagnosticsIncomplete ? ' (partial)' : ''}`
+                          } · ${(r.result.durationMs / 1000).toFixed(1)} s`}
                   </span>
                   <button
                     className="btn btn--ghost"
@@ -270,7 +294,7 @@ export function Problems({ docked = false }: { docked?: boolean }) {
             No problems observed. Problems come from checks you run, agent tool failures and merge conflicts.
           </li>
         )}
-        {problems.map((p) => (
+        {listed.map((p) => (
           <ProblemRow key={p.id} p={p} open={p.id === selected} />
         ))}
       </ul>
