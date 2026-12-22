@@ -1230,8 +1230,10 @@ mod tests {
             .status()
             .unwrap();
         assert!(built.success());
-        assert_eq!(programs(&root), ["build/demo"]);
-        let program = confine(&root, "build/demo").unwrap();
+        // The compiler adds ".exe" on Windows.
+        let name = format!("build/demo{}", std::env::consts::EXE_SUFFIX);
+        assert_eq!(programs(&root), [name.as_str()]);
+        let program = confine(&root, &name).unwrap();
         let home = tempfile::tempdir().unwrap();
         let mut cmd = std::process::Command::new(&adapter);
         match kind {
@@ -1311,7 +1313,13 @@ mod tests {
             json!({"filters":["uncaught"]}),
         );
         send(&mut w, "configurationDone", json!({}));
-        let stopped = until(&|m| m["event"] == "stopped");
+        let stopped = until(&|m| {
+            m["event"] == "stopped" || m["event"] == "exited" || m["event"] == "terminated"
+        });
+        assert_eq!(
+            stopped["event"], "stopped",
+            "the program ended without stopping; breakpoint reply: {bp}"
+        );
         let thread = stopped["body"]["threadId"].as_u64().unwrap_or(1);
         send(&mut w, "stackTrace", json!({"threadId": thread}));
         let st = until(&|m| m["command"] == "stackTrace");
