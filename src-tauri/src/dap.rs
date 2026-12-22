@@ -1944,8 +1944,10 @@ mod tests {
                     .status()
                     .unwrap();
                 assert!(built.success());
-                assert_eq!(programs(&root), ["build/demo"]);
-                (confine(&root, "build/demo").unwrap(), "src/main.c", 3)
+                // The compiler adds ".exe" on Windows.
+                let name = format!("build/demo{}", std::env::consts::EXE_SUFFIX);
+                assert_eq!(programs(&root), [name.as_str()]);
+                (confine(&root, &name).unwrap(), "src/main.c", 3)
             }
             Kind::Delve => {
                 write("go.mod", "module example.com/hello\n\ngo 1.21\n");
@@ -2007,13 +2009,20 @@ mod tests {
                 write_frame(&mut *w, &m).unwrap();
             }
         };
+        let seen = std::cell::RefCell::new(Vec::<String>::new());
         let until = |what: &str, pred: &dyn Fn(&Value) -> bool| -> Value {
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(90);
             loop {
                 let left = deadline.saturating_duration_since(std::time::Instant::now());
-                let m = rx
-                    .recv_timeout(left)
-                    .unwrap_or_else(|_| panic!("{} answered {what} in time", kind.name()));
+                let m = rx.recv_timeout(left).unwrap_or_else(|_| {
+                    panic!(
+                        "{} did not answer {what} in time; it sent: {}",
+                        kind.name(),
+                        seen.borrow().join(", ")
+                    )
+                });
+                let label = m["event"].as_str().or(m["command"].as_str()).unwrap_or("?");
+                seen.borrow_mut().push(label.to_owned());
                 if pred(&m) {
                     return m;
                 }
@@ -2024,20 +2033,36 @@ mod tests {
             json!({"clientID":"spectra","linesStartAt1":true,"columnsStartAt1":true}),
         );
         until("initialize", &|m| m["command"] == "initialize");
-        send("launch", json!({}));
-        let first = until("launch", &|m| {
-            m["event"] == "initialized" || m["command"] == "launch"
-        });
-        assert_ne!(first["success"], false, "{first}");
+        // In the order the editor uses (debugClient.ts): GDB 15 runs the program
+        // inside launch, so its breakpoints go first, after "initialized".
+        let gdb_first = kind == Kind::Gdb;
+        if gdb_first {
+            until("initialized", &|m| m["event"] == "initialized");
+        } else {
+            send("launch", json!({}));
+            let first = until("launch", &|m| {
+                m["event"] == "initialized" || m["command"] == "launch"
+            });
+            assert_ne!(first["success"], false, "{first}");
+        }
         send(
             "setBreakpoints",
             json!({"source":{"path": source},"breakpoints":[{"line": line}]}),
         );
         let bp = until("setBreakpoints", &|m| m["command"] == "setBreakpoints");
         assert_eq!(bp["success"], true, "{bp}");
+        if gdb_first {
+            send("launch", json!({}));
+        }
         send("setExceptionBreakpoints", json!({"filters":["uncaught"]}));
         send("configurationDone", json!({}));
-        let stopped = until("stopped", &|m| m["event"] == "stopped");
+        let stopped = until("stopped", &|m| {
+            m["event"] == "stopped" || m["event"] == "exited" || m["event"] == "terminated"
+        });
+        assert_eq!(
+            stopped["event"], "stopped",
+            "the program ended without stopping; breakpoint reply: {bp}"
+        );
         let thread = stopped["body"]["threadId"].as_u64().unwrap_or(1);
         send("stackTrace", json!({"threadId": thread}));
         let st = until("stackTrace", &|m| m["command"] == "stackTrace");
