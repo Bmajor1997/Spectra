@@ -47,6 +47,11 @@ pub struct SavedWindow {
     /// Last non-maximized outer rectangle, physical pixels.
     pub rect: Rect,
     pub maximized: bool,
+    /// The display scale when it was saved. A window saved at 100 % and
+    /// reopened at 200 % keeps its size on screen instead of halving.
+    /// Absent in files written before it was recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<f64>,
 }
 
 /// Preferred first-run size in logical pixels (scaled by the monitor's DPI).
@@ -124,8 +129,12 @@ pub fn restore_within(
     }
     let work = best.work;
     let (min_w, min_h) = minimum(best);
-    let w = r.w.clamp(min_w, work.w);
-    let h = r.h.clamp(min_h, work.h);
+    let factor = match saved.scale {
+        Some(then) if then > 0.0 && (then - best.scale).abs() > 0.01 => best.scale / then,
+        _ => 1.0,
+    };
+    let w = ((r.w as f64 * factor).round() as u32).clamp(min_w, work.w);
+    let h = ((r.h as f64 * factor).round() as u32).clamp(min_h, work.h);
     let x = (r.x as i64).clamp(work.x as i64, work.right() - w as i64) as i32;
     let y = (r.y as i64).clamp(work.y as i64, work.bottom() - h as i64) as i32;
     Some(Rect { x, y, w, h })
@@ -220,6 +229,7 @@ mod glue {
                 *normal = mem.0.lock().ok().and_then(|m| *m).or(Some(SavedWindow {
                     rect: initial_rect(&d),
                     maximized: false,
+                    scale: Some(d.scale),
                 }));
                 drop(normal);
                 let _ = w.unmaximize();
@@ -309,7 +319,13 @@ mod glue {
             w.state::<WindowMemory>()
                 .0
                 .lock()
-                .map(|mut m| *m = Some(SavedWindow { rect, maximized }))
+                .map(|mut m| {
+                    *m = Some(SavedWindow {
+                        rect,
+                        maximized,
+                        scale: Some(current.scale),
+                    })
+                })
                 .ok();
             if maximized {
                 let _ = w.maximize();
@@ -356,6 +372,7 @@ mod glue {
                             h: s.height,
                         },
                         maximized: false,
+                        scale: win.scale_factor().ok(),
                     });
                 }
             }
@@ -411,6 +428,29 @@ mod tests {
             && r.y >= d.work.y
             && r.right() <= d.work.right()
             && r.bottom() <= d.work.bottom()
+    }
+
+    #[test]
+    fn a_window_saved_at_one_scale_keeps_its_size_on_screen_at_another() {
+        let hidpi = monitor(3840, 2160, 2.0);
+        let saved = SavedWindow {
+            rect: Rect {
+                x: 200,
+                y: 100,
+                w: 1440,
+                h: 900,
+            },
+            maximized: false,
+            scale: Some(1.0),
+        };
+        let r = restore_rect(&saved, &[hidpi]).unwrap();
+        assert_eq!((r.w, r.h), (2880, 1800));
+        // Files from before the scale was recorded restore as they are.
+        let old = SavedWindow {
+            scale: None,
+            ..saved
+        };
+        assert_eq!(restore_rect(&old, &[hidpi]).unwrap().w, 1440);
     }
 
     #[test]
@@ -506,6 +546,7 @@ mod tests {
                 h: 800,
             },
             maximized: true,
+            scale: None,
         };
         assert_eq!(placement(Some(&saved), &[d], &d), (saved.rect, true));
     }
@@ -522,6 +563,7 @@ mod tests {
                 h: 1000,
             },
             maximized: false,
+            scale: None,
         };
         let (r, maximized) = placement(Some(&saved), &[laptop], &laptop);
         assert_eq!(r, initial_rect(&laptop));
@@ -540,6 +582,7 @@ mod tests {
                 h: 1000,
             },
             maximized: false,
+            scale: None,
         };
         let r = restore_rect(&saved, &[small]).expect("mostly visible");
         assert!(inside(&r, &small));
@@ -556,6 +599,7 @@ mod tests {
                 h: 900,
             },
             maximized: false,
+            scale: None,
         };
         assert!(restore_rect(&saved, &[d]).is_none());
     }
@@ -573,6 +617,7 @@ mod tests {
                 h: 1200,
             },
             maximized: false,
+            scale: None,
         };
         let r = restore_rect(&saved, &[left, right]).unwrap();
         assert!(inside(&r, &right));
@@ -587,6 +632,7 @@ mod tests {
                 h: 800,
             },
             maximized: false,
+            scale: None,
         };
         assert_eq!(restore_rect(&saved, &[neg, left]), Some(saved.rect));
     }
@@ -602,6 +648,7 @@ mod tests {
                 h: 0,
             },
             maximized: false,
+            scale: None,
         };
         assert!(restore_rect(&saved, &[d]).is_none());
         assert!(restore_rect(&saved, &[]).is_none());

@@ -365,6 +365,12 @@ function Recovery({
           Release asks in Guardian's window. Verify processes and changes first; nothing restarts automatically.
           {report?.active.length ? ' Stop the running agents before releasing.' : ''}
         </p>
+        {holds && history.length === 0 && (
+          <p className="muted">
+            This hold was placed before Spectra last started. Its receipts are under Audit History; the journal keeps
+            a digest of each event, not its reason.
+          </p>
+        )}
         {error && <p role="alert">{error}</p>}
       </Block>
       <Block title="Emergency stop">

@@ -545,6 +545,7 @@ pub mod glue {
                             SavedWindow {
                                 rect,
                                 maximized: false,
+                                scale: w.scale_factor().ok(),
                             },
                         )
                     });
@@ -626,6 +627,7 @@ mod tests {
                 h: 800,
             },
             maximized: false,
+            scale: None,
         };
         assert_eq!(placement(Some(&saved), &[left, right], &left), saved.rect);
         let alone = placement(Some(&saved), &[left], &left);

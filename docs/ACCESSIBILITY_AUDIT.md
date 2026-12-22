@@ -105,9 +105,46 @@ Found by reading the styles, checked in the app:
 ![The debugger in a narrow source pane](media/ux-1024-debugger.png)
 ![The Guardian approval window with high contrast on](media/ux-guardian-high-contrast.png)
 
-Not done in this pass: a conversation filled to its 600-entry limit, forced
-loading and error states, re-triggered security alerts and recovery, large
-displays and several monitors, Windows, macOS and a screen reader.
+### Third pass: long conversations, states, alerts, displays
+
+Desktop app on Linux under Xvfb, driven with a stand-in Claude Code CLI
+(a local script used only for these checks, run against a disposable
+repository with a separate home folder). Guardian's approvals were answered in
+its own window each time.
+
+| Checked | Seen | Fix |
+| --- | --- | --- |
+| A run of 700 steps (over 1,000 log entries) | Past the log's 600-entry limit the log stopped following the run: it sat at step 377 while the run finished. | The log follows its newest entry, not its length, and only while the reader is at the end. Scrolled up, it stays put. |
+| The same run, top of the log | The first 450 entries had gone, the prompt with them, with no sign of it. | The log keeps every prompt and starts with "N earlier entries are no longer shown", saying what the Activity Timeline keeps. |
+| The Activity Timeline for that run | It said the messages it did not keep "are in its conversation". The conversation had let them go too. | It now says they were not kept and that the conversation view shows its latest 600 entries. |
+| Prompt refused for offline mode (error state) | Shown in red beside the prompt, which stays in the box. No hint of the way forward. | It now says "Not sent" and points to monitored mode under Agent Guardian. |
+| Prompt denied in Guardian | The console said only "Cancelled". | "Not sent: the request was denied or closed in Guardian." |
+| Failed run (the CLI exited with an error) | "CLI #2 · failed" and the CLI's own error text, in red. | No change needed. |
+| Security alert: a synthetic credential-shaped line in the agent's output | Guardian stopped the run, quarantined the slot and paused the worktree. The line never reached the log. Sidebar, status bar ("Security · 1") and notifications showed it. | The notifications title was cut to "NOTI…"; the header now wraps. The incident's "Affected" column showed an internal dump (`3/Session { repo: … }`); it now reads "Run 3 · CL-01 session". The journal's stored text is unchanged. |
+| Recovery after a restart | The hold survived the restart, but the Quarantine card no longer said why. | When the hold predates this launch, the card says so and points to Audit History, which keeps a digest of each event, not its reason. |
+| Release | Asked in Guardian's window, then recorded as two Recovery events; the worktree returned to the offline profile. | No change needed. |
+| 3840×2160 at 100 % | Pages keep a readable column; Live Explorer fills the window. | No change needed. |
+| 3840×2160 at 200 % (`GDK_SCALE=2`) | A window saved at 100 % reopened at half its size, because the saved size is in device pixels. | The saved geometry records its scale; a window reopened at another scale keeps its size on screen. Older files restore as before. |
+| The smallest window (640×440) at 200 % | Status-bar controls ran past its edge; the repository name vanished from the top bar. | Below 700 px of content the status bar wraps, Back and Forward give way (they stay on Alt+←/→ and in the command palette), and the path gives way before the repository name. |
+| A window remembered on a monitor that is gone | Reopened on the remaining monitor, fully visible. | No change needed. |
+
+![A 700-step run: the log says what it no longer shows and keeps the prompt](media/ux-long-conversation.png)
+![Guardian quarantined a run that printed a credential-shaped line](media/ux-quarantine-alert.png)
+![The hold released](media/ux-recovery-released.png)
+![The smallest window at 200 %: the status bar wraps](media/ux-minimum-200pct.png)
+
+Not done or limited:
+
+- **Several monitors at once.** Xvfb shows the app one monitor. Moving
+  between monitors and different scales side by side was not run; only a
+  window remembered on a missing monitor was.
+- **Loading states** were seen in passing (indexing, Guardian's state before
+  it loads), not slowed down to inspect.
+- **Console noise.** Each window logs a refused `notification.is_permission_granted`
+  call made by the notification plugin's own start-up script. It has no
+  visible effect. Granting it would give Guardian's window a plugin
+  permission it deliberately has none of, so it was left as it is.
+- Windows, macOS and a screen reader, as above.
 
 ## Not checked, or limited
 

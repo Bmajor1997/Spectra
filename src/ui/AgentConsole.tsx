@@ -2,7 +2,7 @@ import { Forward, MissionControl } from './Relay';
 import { address, participant, matchesParticipant } from '../agents/participants';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { bridge, type AgentKind } from '../bridge';
-import { AGENT_NAME, type Entry } from '../agents/conversation';
+import { AGENT_NAME, MAX_ENTRIES, type Entry } from '../agents/conversation';
 import { useAgents } from '../state/agents';
 import { useSpectra } from '../state/store';
 import { DockPicker } from './DockPicker';
@@ -20,6 +20,14 @@ const SPEAKER: Record<Entry['speaker'], string> = { human: 'You', 'claude-code':
  * `docked`: shown in a dock at the view's edge rather than floating over it.
  * `dockable`: offer the position picker (not in Communication, where the console fills the view).
  */
+/** Say what a refusal means for the prompt, and where the way forward is. */
+function explain(why: string): string {
+  if (why === 'Cancelled') return 'Not sent: the request was denied or closed in Guardian.';
+  if (why.startsWith('Offline mode requires'))
+    return `Not sent: ${why}. This CLI is installed elsewhere; Agent Guardian above has monitored mode.`;
+  return why;
+}
+
 export function AgentConsole({ docked = false, dockable = false }: { docked?: boolean; dockable?: boolean }) {
   const open = useAgents((s) => s.consoleOpen);
   const setOpen = useAgents((s) => s.setConsole);
@@ -49,6 +57,8 @@ export function AgentConsole({ docked = false, dockable = false }: { docked?: bo
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const list = useRef<HTMLOListElement>(null);
+  /** Whether the log follows new entries: true until the reader scrolls up, and again once back at the end. */
+  const following = useRef(true);
   const input = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -92,9 +102,19 @@ export function AgentConsole({ docked = false, dockable = false }: { docked?: bo
   const status = useMemo(() => new Map(availability?.map((a) => [a.agent, a]) ?? []), [availability]);
   const current = status.get(agent);
 
+  // Keyed on the newest entry, not the count: past the log's limit the count stays the same.
+  const newest = entries.length ? entries[entries.length - 1].id : 0;
+  // Read before this render reaches the page: was the reader at the end? (Layout changes above the
+  // log, such as a Guardian banner, move the end without any scroll event.)
+  const el = list.current;
+  const wasAtEnd = !el || el.scrollHeight - el.scrollTop - el.clientHeight < 48;
   useEffect(() => {
-    list.current?.scrollTo({ top: list.current.scrollHeight });
-  }, [entries.length, open]);
+    if (following.current || wasAtEnd) list.current?.scrollTo({ top: list.current.scrollHeight });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- wasAtEnd is read at render on purpose
+  }, [newest, open]);
+  useEffect(() => {
+    following.current = true;
+  }, [key]);
 
   if (!open) return null;
 
@@ -105,7 +125,7 @@ export function AgentConsole({ docked = false, dockable = false }: { docked?: bo
     try {
       await send(agent, draft, cont);
     } catch (e) {
-      setError(String((e as Error).message ?? e));
+      setError(explain(String((e as Error).message ?? e)));
     } finally {
       setBusy(false);
     }
@@ -269,7 +289,22 @@ export function AgentConsole({ docked = false, dockable = false }: { docked?: bo
                 ))}
               </aside>
             )}
-            <ol className="console__log" ref={list} aria-live="polite">
+            <ol
+              className="console__log"
+              ref={list}
+              aria-live="polite"
+              onScroll={(e) => {
+                const el = e.currentTarget;
+                following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+              }}
+            >
+              {!!conversation?.dropped && (
+                <li className="console__empty">
+                  {conversation.dropped} earlier {conversation.dropped === 1 ? 'entry is' : 'entries are'} no longer
+                  shown. This view keeps every prompt and the latest {MAX_ENTRIES} entries; the Activity Timeline keeps
+                  the first 40 messages of each run.
+                </li>
+              )}
               {entries.length === 0 && (
                 <li className="console__empty">
                   {bridge.canRunAgents

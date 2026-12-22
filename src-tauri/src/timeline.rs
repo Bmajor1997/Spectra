@@ -146,7 +146,7 @@ impl RunReports {
                     &self.actor,
                     Source::Observed,
                     &format!(
-                        "{} further messages from this run are in its conversation, not the timeline",
+                        "{} further messages from this run were not kept here; the conversation view shows its latest 600 entries",
                         self.messages - MESSAGES_PER_RUN
                     ),
                 )

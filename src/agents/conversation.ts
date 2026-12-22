@@ -47,7 +47,7 @@ export interface Effect {
 export const actorOf = (agent: AgentKind): Actor => (agent === 'claude-code' ? 'claude' : 'codex');
 export const AGENT_NAME: Record<AgentKind, string> = { 'claude-code': 'Claude Code', codex: 'Codex' };
 
-const MAX_ENTRIES = 600;
+export const MAX_ENTRIES = 600;
 const MAX_EARLY = 32;
 
 export class Conversation {
@@ -65,9 +65,17 @@ export class Conversation {
    */
   private early = new Map<number, { e: RunEnded; stopped: boolean }>();
 
+  /** Entries let go to stay within MAX_ENTRIES, so the log can say that it does not start at the beginning. */
+  dropped = 0;
+
   private push(e: Omit<Entry, 'id'>) {
     this.entries.push({ ...e, id: ++this.seq });
-    if (this.entries.length > MAX_ENTRIES) this.entries.splice(0, this.entries.length - MAX_ENTRIES);
+    while (this.entries.length > MAX_ENTRIES) {
+      // The oldest agent output goes first; what the people asked stays, unless the log is nothing else.
+      const i = this.entries.findIndex((x) => x.kind !== 'prompt');
+      this.entries.splice(Math.max(0, i), 1);
+      this.dropped++;
+    }
   }
 
   prompt(

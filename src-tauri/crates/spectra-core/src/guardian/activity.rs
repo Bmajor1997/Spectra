@@ -228,6 +228,15 @@ pub fn resource(subject: &str) -> String {
     if subject.starts_with("Session { ") {
         return format!("{} session", actor("", subject));
     }
+    // A quarantine names the run first: "3/Session { … }".
+    if let Some((run, rest)) = subject.split_once('/') {
+        if !run.is_empty()
+            && run.bytes().all(|b| b.is_ascii_digit())
+            && rest.starts_with("Session { ")
+        {
+            return format!("Run {run} · {} session", actor("", rest));
+        }
+    }
     let one: String = subject.split_whitespace().collect::<Vec<_>>().join(" ");
     if one.chars().count() > PREVIEW {
         format!("{}…", one.chars().take(PREVIEW).collect::<String>())
@@ -371,6 +380,12 @@ mod tests {
             "CX-01"
         );
         assert_eq!(repo(a).as_deref(), Some("r0123456789abcdef"));
+    }
+
+    #[test]
+    fn a_quarantined_run_reads_as_its_run_and_session() {
+        let s = r#"3/Session { repo: "r194f29c9512ddd67", provider: "claude-code", slot: 1 }"#;
+        assert_eq!(resource(s), "Run 3 · CL-01 session");
     }
 
     #[test]
