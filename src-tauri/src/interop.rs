@@ -29,8 +29,9 @@ fn execute(root: &Path, program: &str, args: &[&str]) -> Result<String, String> 
     let out = cmd.output().map_err(|e| format!("{program}: {e}"))?;
     if !out.status.success() {
         return Err(format!(
-            "{program} failed ({}). Check authentication, branch state, hooks and permissions.",
-            out.status
+            "{program} failed ({}). {}",
+            out.status,
+            reason(&String::from_utf8_lossy(&out.stderr))
         ));
     }
     if out.stdout.len() > 2_000_000 {
@@ -38,6 +39,141 @@ fn execute(root: &Path, program: &str, args: &[&str]) -> Result<String, String> 
     }
     String::from_utf8(out.stdout).map_err(|_| "Non-UTF-8 output cannot be displayed safely.".into())
 }
+/// What a failed git or gh said, for the developer: the last lines of its
+/// error output, shortened. Withheld if it looks like it holds a credential.
+fn reason(stderr: &str) -> String {
+    const GENERIC: &str = "Check authentication, branch state, hooks and permissions.";
+    let lines: Vec<&str> = stderr
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.chars().any(char::is_control))
+        .collect();
+    if lines.is_empty() {
+        return GENERIC.into();
+    }
+    // Git puts "remote: " before each line a server sends; check the server's own text too.
+    let server: String = lines
+        .iter()
+        .map(|l| l.strip_prefix("remote:").map_or(*l, str::trim))
+        .collect::<Vec<_>>()
+        .join("\n");
+    if spectra_core::guardian::sensitive(stderr) || spectra_core::guardian::sensitive(&server) {
+        return format!(
+            "{GENERIC} (Its message was withheld because it may contain a credential.)"
+        );
+    }
+    let text = lines[lines.len().saturating_sub(6)..].join(" / ");
+    let short: String = text.chars().take(600).collect();
+    format!(
+        "It said: {short}{}",
+        if short.len() < text.len() { "…" } else { "" }
+    )
+}
+
+/// The commit a remote branch points at, read from the remote itself.
+fn remote_head(root: &Path, destination: &str, branch: &str) -> Result<Option<String>, String> {
+    let out = execute(
+        root,
+        "git",
+        &[
+            "ls-remote",
+            "--heads",
+            destination,
+            &format!("refs/heads/{branch}"),
+        ],
+    )?;
+    Ok(out
+        .lines()
+        .find(|l| l.ends_with(&format!("\trefs/heads/{branch}")))
+        .and_then(|l| l.split('\t').next())
+        .map(str::to_owned))
+}
+
+/// Check GitHub's answer to creating a pull request (REST `POST /pulls`).
+fn created_pull(json: &str, head: &str, sha: &str, base: &str) -> Result<String, String> {
+    let v: serde_json::Value =
+        serde_json::from_str(json).map_err(|_| "GitHub's answer could not be read".to_string())?;
+    let field = |path: &[&str]| {
+        path.iter()
+            .try_fold(&v, |v, k| v.get(k))
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let number = v.get("number").and_then(serde_json::Value::as_u64);
+    let (got_head, got_sha, got_base, url) = (
+        field(&["head", "ref"]),
+        field(&["head", "sha"]),
+        field(&["base", "ref"]),
+        field(&["html_url"]),
+    );
+    match number {
+        Some(n) if got_head == head && got_sha == sha && got_base == base => Ok(format!(
+            "Created pull request #{n}: {head} into {base} at {}. Verified with GitHub: head {got_sha}. {url}",
+            &sha[..sha.len().min(12)]
+        )),
+        Some(n) => Err(format!(
+            "GitHub created pull request #{n}, but it is {got_head} at {got_sha} into {got_base}, not what was reviewed. Inspect it on GitHub. {url}"
+        )),
+        None => Err("GitHub did not return a pull request".into()),
+    }
+}
+
+/// The open pull request for `head` (REST `GET /pulls?head=`), as number and head commit.
+fn open_pull(json: &str, head: &str) -> Result<(u64, String), String> {
+    let v: serde_json::Value =
+        serde_json::from_str(json).map_err(|_| "GitHub's answer could not be read".to_string())?;
+    let found: Vec<_> = v
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .filter(|p| p.pointer("/head/ref").and_then(serde_json::Value::as_str) == Some(head))
+        .collect();
+    match found.as_slice() {
+        [p] => Ok((
+            p.get("number")
+                .and_then(serde_json::Value::as_u64)
+                .ok_or("No PR number")?,
+            p.pointer("/head/sha")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+        )),
+        [] => Err(format!(
+            "No open pull request from {head}. Create one first."
+        )),
+        _ => Err(format!(
+            "More than one open pull request from {head}. Use GitHub."
+        )),
+    }
+}
+
+/// Check GitHub's answer to requesting a review (REST `POST /requested_reviewers`).
+fn requested(json: &str, login: &str, number: u64) -> Result<String, String> {
+    let v: serde_json::Value =
+        serde_json::from_str(json).map_err(|_| "GitHub's answer could not be read".to_string())?;
+    let listed = v
+        .get("requested_reviewers")
+        .and_then(serde_json::Value::as_array)
+        .is_some_and(|r| {
+            r.iter().any(|u| {
+                u.get("login")
+                    .and_then(serde_json::Value::as_str)
+                    .is_some_and(|l| l.eq_ignore_ascii_case(login))
+            })
+        });
+    if listed {
+        Ok(format!(
+            "Requested a review from {login} on pull request #{number}. Verified with GitHub: {login} is listed."
+        ))
+    } else {
+        Err(format!(
+            "GitHub answered, but {login} is not listed as a reviewer on #{number}. They may lack access to the repository."
+        ))
+    }
+}
+
 fn path_ok(root: &Path, path: &str) -> Result<(), String> {
     if path.is_empty() || path.contains(['\\', ':']) || path.chars().any(char::is_control) {
         return Err("Invalid file path".into());
@@ -250,15 +386,25 @@ pub fn run(root: &Path, op: &str, value: &str, proof: &str) -> Result<String, St
                     if matches!(b, "main" | "master") {
                         return Err("Review the current feature branch HEAD first".into());
                     }
+                    let sha = proof.lines().last().ok_or("Missing HEAD")?.trim();
                     git(&[
                         "push",
                         "--no-follow-tags",
                         &destination,
-                        &format!(
-                            "{}:refs/heads/{b}",
-                            proof.lines().last().ok_or("Missing HEAD")?
-                        ),
-                    ])
+                        &format!("{sha}:refs/heads/{b}"),
+                    ])?;
+                    // Read the branch back from the remote, not from the local tracking ref.
+                    match remote_head(root, &destination, b)? {
+                        Some(r) if r == sha => Ok(format!(
+                            "Pushed {sha} to {b}. Verified with the remote: {b} is at {sha}."
+                        )),
+                        Some(r) => Err(format!(
+                            "Git reported the push of {sha}, but the remote's {b} is at {r}. A server hook or another push may have changed it. Inspect the remote."
+                        )),
+                        None => Err(format!(
+                            "Git reported the push, but the remote has no branch {b}. Inspect the remote."
+                        )),
+                    }
                 }
             }
         }
@@ -277,47 +423,94 @@ pub fn run(root: &Path, op: &str, value: &str, proof: &str) -> Result<String, St
                 .or_else(|| url.strip_prefix("git@github.com:"))
                 .ok_or("Unknown GitHub host")?
                 .trim_end_matches(".git");
-            let association = format!(
-                "{repo} · {}",
-                current().as_deref().unwrap_or("(detached)").trim()
-            );
+            let base = || {
+                gh(&["api", &format!("repos/{repo}"), "--jq", ".default_branch"])
+                    .map(|b| b.trim().to_owned())
+            };
+            let association = if matches!(op, "prs" | "create-pr" | "reviewer") {
+                format!(
+                    "{repo} · {} → {}",
+                    current().as_deref().unwrap_or("(detached)").trim(),
+                    base()?
+                )
+            } else {
+                String::new()
+            };
             if association != proof && matches!(op, "reviewer" | "create-pr") {
                 return Err("Refresh GitHub association first".into());
             }
             match op {
                 "prs" => Ok(format!(
                     "{association}\n{}",
-                    gh(&["pr", "list", "-R", repo])?
+                    gh(&[
+                        "api",
+                        &format!("repos/{repo}/pulls?state=open&per_page=50"),
+                        "--jq",
+                        r##".[] | "#\(.number)\t\(.head.ref) → \(.base.ref)\t\(.title)""##,
+                    ])?
                 )),
                 "rules" => gh(&["api", &format!("repos/{repo}/rules/branches/main")]),
                 "protection" => gh(&["api", &format!("repos/{repo}/branches/main/protection")]),
                 "runs" => gh(&["run", "list", "-R", repo, "--limit", "20"]),
                 "create-pr" => {
                     let b = current()?;
-                    branch(b.trim())?;
-                    if matches!(b.trim(), "main" | "master") || value.trim().is_empty() {
+                    let b = b.trim();
+                    branch(b)?;
+                    let base = base()?;
+                    branch(&base)?;
+                    if b == base || matches!(b, "main" | "master") || value.trim().is_empty() {
                         return Err("Use a feature branch and title".into());
                     }
-                    gh(&[
-                        "pr",
-                        "create",
-                        "-R",
-                        repo,
-                        "--head",
-                        b.trim(),
-                        "--base",
-                        "main",
-                        "--title",
-                        value,
-                        "--body",
-                        "",
-                    ])
+                    // The pull request is for what is on the remote, so that must be the reviewed HEAD.
+                    let sha = head()?.trim().to_owned();
+                    let destination = origin(root, true)?;
+                    if remote_head(root, &destination, b)?.as_deref() != Some(sha.as_str()) {
+                        return Err(format!(
+                            "The remote's {b} is not at this HEAD ({}). Push first.",
+                            &sha[..sha.len().min(12)]
+                        ));
+                    }
+                    let answer = gh(&[
+                        "api",
+                        "-X",
+                        "POST",
+                        &format!("repos/{repo}/pulls"),
+                        "-f",
+                        &format!("title={value}"),
+                        "-f",
+                        &format!("head={b}"),
+                        "-f",
+                        &format!("base={base}"),
+                        "-f",
+                        "body=",
+                    ])?;
+                    created_pull(&answer, b, &sha, &base)
                 }
                 "reviewer" => {
                     branch(value)?;
+                    if value.contains('/') {
+                        return Err("Enter one GitHub account".into());
+                    }
                     let b = current()?;
-                    branch(b.trim())?;
-                    gh(&["pr", "edit", b.trim(), "-R", repo, "--add-reviewer", value])
+                    let b = b.trim();
+                    branch(b)?;
+                    let owner = repo.split('/').next().ok_or("Unknown owner")?;
+                    let (number, _) = open_pull(
+                        &gh(&[
+                            "api",
+                            &format!("repos/{repo}/pulls?state=open&head={owner}:{b}&per_page=5"),
+                        ])?,
+                        b,
+                    )?;
+                    let answer = gh(&[
+                        "api",
+                        "-X",
+                        "POST",
+                        &format!("repos/{repo}/pulls/{number}/requested_reviewers"),
+                        "-f",
+                        &format!("reviewers[]={value}"),
+                    ])?;
+                    requested(&answer, value, number)
                 }
                 _ => {
                     if value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
@@ -409,6 +602,291 @@ fn origin(root: &Path, push: bool) -> Result<String, String> {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn failure_reasons_are_shown_unless_they_hold_a_credential() {
+        assert!(reason("").starts_with("Check authentication"));
+        let r = reason("remote: error\nremote: GH006: Protected branch update failed\n");
+        assert_eq!(
+            r,
+            "It said: remote: error / remote: GH006: Protected branch update failed"
+        );
+        let r = reason("remote: token=hunter2\nerror: failed to push\n");
+        assert!(r.contains("withheld") && !r.contains("hunter2"));
+        let r = reason("fatal: could not read from https://user:hunter2@github.com/x/y\n");
+        assert!(r.contains("withheld") && !r.contains("hunter2"));
+        assert!(reason(&"x".repeat(2000)).ends_with('…'));
+    }
+
+    #[test]
+    fn github_answers_are_checked_against_what_was_reviewed() {
+        let pr = r#"{"number":7,"html_url":"https://github.com/o/r/pull/7","head":{"ref":"feature","sha":"abc123"},"base":{"ref":"main"}}"#;
+        assert!(created_pull(pr, "feature", "abc123", "main")
+            .unwrap()
+            .contains("#7"));
+        assert!(created_pull(pr, "feature", "fff", "main").is_err());
+        assert!(created_pull(pr, "feature", "abc123", "develop").is_err());
+        assert!(created_pull(
+            r#"{"message":"Validation Failed"}"#,
+            "feature",
+            "abc123",
+            "main"
+        )
+        .is_err());
+        let list = r#"[{"number":7,"head":{"ref":"feature","sha":"abc"}},{"number":8,"head":{"ref":"other","sha":"d"}}]"#;
+        assert_eq!(open_pull(list, "feature").unwrap(), (7, "abc".to_owned()));
+        assert!(open_pull(list, "missing").is_err());
+        assert!(open_pull(
+            r#"[{"number":1,"head":{"ref":"f"}},{"number":2,"head":{"ref":"f"}}]"#,
+            "f"
+        )
+        .is_err());
+        let asked = r#"{"requested_reviewers":[{"login":"Reviewer-A"}]}"#;
+        assert!(requested(asked, "reviewer-a", 7).is_ok());
+        assert!(requested(asked, "someone", 7).is_err());
+        assert!(requested(r#"{"requested_reviewers":[]}"#, "reviewer-a", 7).is_err());
+    }
+
+    /// Remote writes against a controlled remote: a bare repository on disk,
+    /// reached through a repository-local SSH command, so the origin keeps its
+    /// GitHub form and git uses its real transport.
+    ///
+    /// It runs in a child test process with global, system and
+    /// environment-injected git configuration removed, so a machine's own
+    /// URL rewrites cannot send it anywhere else.
+    #[cfg(unix)]
+    #[test]
+    fn controlled_remote_writes() {
+        let mut child = Command::new(std::env::current_exe().unwrap());
+        child
+            .args([
+                "--exact",
+                "interop::tests::controlled_remote_writes_hermetic",
+                "--ignored",
+                "--test-threads=1",
+            ])
+            .env("SPECTRA_HERMETIC_GIT", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1");
+        for (key, _) in std::env::vars_os() {
+            if key.to_string_lossy().starts_with("GIT_CONFIG_")
+                && key != "GIT_CONFIG_GLOBAL"
+                && key != "GIT_CONFIG_NOSYSTEM"
+            {
+                child.env_remove(key);
+            }
+        }
+        let out = child.output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success() && text.contains("1 passed"),
+            "{text}{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "run by controlled_remote_writes in a clean git environment"]
+    fn controlled_remote_writes_hermetic() {
+        use std::os::unix::fs::PermissionsExt;
+        assert!(
+            std::env::var_os("SPECTRA_HERMETIC_GIT").is_some(),
+            "run through controlled_remote_writes"
+        );
+        let dir = std::env::temp_dir().join(format!(
+            "spectra-remote-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir(&dir).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        let remotes = dir.join("remotes");
+        let bare = remotes.join("example/fixture.git");
+        fs::create_dir_all(&bare).unwrap();
+        let sh = |cwd: &Path, args: &[&str]| execute(cwd, "git", args).unwrap();
+        sh(&bare, &["init", "--bare", "-q", "-b", "main"]);
+        let ssh = dir.join("ssh");
+        fs::write(
+            &ssh,
+            format!(
+                "#!/bin/sh\ncd '{}' && exec sh -c \"PATH=\\\"$(git --exec-path):\\$PATH\\\"; $2\"\n",
+                remotes.display()
+            ),
+        )
+        .unwrap();
+        let exec = fs::Permissions::from_mode(0o755);
+        fs::set_permissions(&ssh, exec.clone()).unwrap();
+        let hook = |name: &str, body: Option<&str>| {
+            let path = bare.join("hooks").join(name);
+            match body {
+                Some(b) => {
+                    fs::write(&path, format!("#!/bin/sh\n{b}\n")).unwrap();
+                    fs::set_permissions(&path, exec.clone()).unwrap();
+                }
+                None => fs::remove_file(&path).unwrap(),
+            }
+        };
+        let setup = |repo: &Path| {
+            for (k, v) in [
+                ("user.name", "Fixture"),
+                ("user.email", "fixture@example.invalid"),
+                ("commit.gpgsign", "false"),
+                ("core.sshCommand", ssh.to_str().unwrap()),
+                ("ssh.variant", "simple"),
+            ] {
+                sh(repo, &["config", k, v]);
+            }
+        };
+        let root = dir.join("repo");
+        fs::create_dir(&root).unwrap();
+        sh(&root, &["init", "-q", "-b", "main"]);
+        setup(&root);
+        sh(
+            &root,
+            &[
+                "remote",
+                "add",
+                "origin",
+                "git@github.com:example/fixture.git",
+            ],
+        );
+        let commit = |repo: &Path, text: &str| {
+            fs::write(repo.join("file.txt"), text).unwrap();
+            sh(repo, &["add", "file.txt"]);
+            sh(repo, &["commit", "-q", "-m", text]);
+            sh(repo, &["rev-parse", "HEAD"]).trim().to_owned()
+        };
+        commit(&root, "one");
+        sh(&root, &["push", "-q", "origin", "main"]);
+        let at = |b: &str| sh(&bare, &["rev-parse", b]).trim().to_owned();
+
+        // Push is refused from main, and checked against the remote afterwards.
+        assert!(run(
+            &root,
+            "push",
+            "",
+            &run(&root, "push-target", "", "").unwrap()
+        )
+        .is_err());
+        sh(&root, &["switch", "-q", "-c", "feature"]);
+        let first = commit(&root, "two");
+        let target = run(&root, "push-target", "", "").unwrap();
+        let out = run(&root, "push", "", &target).unwrap();
+        assert!(out.contains("Verified with the remote"), "{out}");
+        assert_eq!(at("feature"), first);
+
+        // A confirmation for an older HEAD does not push the new one.
+        commit(&root, "three");
+        assert!(run(&root, "push", "", &target).is_err());
+        assert_eq!(at("feature"), first);
+
+        // The server's refusal reaches the developer.
+        hook(
+            "pre-receive",
+            Some("echo 'feature branches are frozen by the fixture' >&2; exit 1"),
+        );
+        let refused = run(
+            &root,
+            "push",
+            "",
+            &run(&root, "push-target", "", "").unwrap(),
+        )
+        .unwrap_err();
+        assert!(refused.contains("frozen by the fixture"), "{refused}");
+        hook(
+            "pre-receive",
+            Some("echo 'token=fixture-secret-value' >&2; exit 1"),
+        );
+        let withheld = run(
+            &root,
+            "push",
+            "",
+            &run(&root, "push-target", "", "").unwrap(),
+        )
+        .unwrap_err();
+        assert!(
+            withheld.contains("withheld") && !withheld.contains("fixture-secret"),
+            "{withheld}"
+        );
+        hook("pre-receive", None);
+
+        // A push git reports as done but the remote does not show is not reported as done.
+        hook(
+            "post-receive",
+            Some("read old new ref; git update-ref \"$ref\" \"$old\""),
+        );
+        let moved = run(
+            &root,
+            "push",
+            "",
+            &run(&root, "push-target", "", "").unwrap(),
+        )
+        .unwrap_err();
+        assert!(moved.contains(&format!("is at {first}")), "{moved}");
+        hook("post-receive", None);
+        let out = run(
+            &root,
+            "push",
+            "",
+            &run(&root, "push-target", "", "").unwrap(),
+        )
+        .unwrap();
+        assert!(out.contains("Verified"), "{out}");
+
+        // Fetch and fast-forward pull bring in another developer's push to main.
+        let other = dir.join("other");
+        execute(
+            &dir,
+            "git",
+            &[
+                "-c",
+                &format!("core.sshCommand={}", ssh.display()),
+                "-c",
+                "ssh.variant=simple",
+                "clone",
+                "-q",
+                "git@github.com:example/fixture.git",
+                "other",
+            ],
+        )
+        .unwrap();
+        setup(&other);
+        let theirs = commit(&other, "from elsewhere");
+        sh(&other, &["push", "-q", "origin", "main"]);
+        run(
+            &root,
+            "fetch",
+            "",
+            &run(&root, "fetch-target", "", "").unwrap(),
+        )
+        .unwrap();
+        sh(&root, &["switch", "-q", "main"]);
+        run(
+            &root,
+            "pull",
+            "",
+            &run(&root, "pull-target", "", "").unwrap(),
+        )
+        .unwrap();
+        assert_eq!(sh(&root, &["rev-parse", "HEAD"]).trim(), theirs);
+        // Pull is fast-forward only: diverged history is refused, not merged.
+        commit(&root, "local");
+        commit(&other, "remote again");
+        sh(&other, &["push", "-q", "origin", "main"]);
+        let diverged = run(
+            &root,
+            "pull",
+            "",
+            &run(&root, "pull-target", "", "").unwrap(),
+        )
+        .unwrap_err();
+        assert!(diverged.contains("It said"), "{diverged}");
+        fs::remove_dir_all(dir).unwrap();
+    }
     #[test]
     fn isolated_workflow() {
         let dir = std::env::temp_dir().join(format!(

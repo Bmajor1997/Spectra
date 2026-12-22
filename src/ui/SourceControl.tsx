@@ -204,7 +204,8 @@ export function SourceControl({ repoId, page = false }: { repoId: string; page?:
             {['fetch', 'pull', 'push'].map((op) => button(op))}
             <p>
               GitHub CLI · authenticate with gh auth login outside Spectra. List PRs to verify association before
-              writes. PRs target main.
+              writes. PRs target the repository&apos;s default branch; push first. Each remote write is checked with the
+              remote or GitHub afterwards.
             </p>
             {['prs', 'runs', 'rules', 'protection'].map((op) => button(op))}
             {['pr', 'patch', 'comments', 'checks', 'create-pr', 'reviewer'].map((op) => button(op, value))}
