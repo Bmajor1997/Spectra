@@ -1,8 +1,8 @@
-import { create } from "zustand";
-import { bridge, type ObservedEvent } from "../bridge";
-import { actorOf } from "../agents/conversation";
-import { comets } from "./agents";
-import { useSpectra } from "./store";
+import { create } from 'zustand';
+import { bridge, type ObservedEvent } from '../bridge';
+import { actorOf } from '../agents/conversation';
+import { comets } from './agents';
+import { useSpectra } from './store';
 
 /**
  * Sessions started outside Spectra (master brief §27), reported by their
@@ -20,17 +20,12 @@ interface ObservedState {
 export const useObserved = create<ObservedState>((set) => ({
   version: 0,
   received: 0,
-  note: () =>
-    set((s) => ({ version: s.version + 1, received: s.received + 1 })),
+  note: () => set((s) => ({ version: s.version + 1, received: s.received + 1 })),
 }));
 
 /** The file an observed event lights, if it is in the repository on screen. */
-export function litPath(
-  e: ObservedEvent,
-  repoId: string | null,
-): string | null {
-  if (e.kind !== "fileTouched" || !e.relPath || !repoId || e.repoId !== repoId)
-    return null;
+export function litPath(e: ObservedEvent, repoId: string | null): string | null {
+  if (e.kind !== 'fileTouched' || !e.relPath || !repoId || e.repoId !== repoId) return null;
   return e.relPath;
 }
 
@@ -40,7 +35,7 @@ function ingestObserved(e: ObservedEvent) {
   const path = litPath(e, spectra.repoId);
   if (!path || !spectra.model) return;
   const actor = actorOf(e.agent);
-  spectra.recordActivity(path, "touch", actor);
+  spectra.recordActivity(path, 'touch', actor);
   const target = spectra.model.byPath.get(path);
   // As for runs Spectra started: every file the agent touches gets its comet.
   if (target !== undefined && !spectra.prefs.reducedMotion) {

@@ -1,70 +1,51 @@
-import { useCallback, useEffect, useState } from "react";
-import {
-  bridge,
-  type ObservePlan,
-  type ObserveStatus,
-  type ObserveTarget,
-  type ObserveTargetState,
-} from "../bridge";
-import { AGENT_NAME } from "../agents/conversation";
-import { useObserved } from "../state/observed";
-import { useSpectra } from "../state/store";
+import { useCallback, useEffect, useState } from 'react';
+import { bridge, type ObservePlan, type ObserveStatus, type ObserveTarget, type ObserveTargetState } from '../bridge';
+import { AGENT_NAME } from '../agents/conversation';
+import { useObserved } from '../state/observed';
+import { useSpectra } from '../state/store';
 
 const SCOPE: Record<ObserveTarget, string> = {
-  "claude-user": "Every Claude Code session on this computer",
-  "claude-project":
-    "Claude Code sessions in this repository only (a file Git normally ignores)",
-  "codex-user": "Every Codex session on this computer",
+  'claude-user': 'Every Claude Code session on this computer',
+  'claude-project': 'Claude Code sessions in this repository only (a file Git normally ignores)',
+  'codex-user': 'Every Codex session on this computer',
 };
 
-const STATE: Record<
-  ObserveTargetState["state"],
-  { label: string; tone: string }
-> = {
-  absent: { label: "Not installed", tone: "muted" },
-  installed: { label: "Installed", tone: "tone-ok" },
+const STATE: Record<ObserveTargetState['state'], { label: string; tone: string }> = {
+  absent: { label: 'Not installed', tone: 'muted' },
+  installed: { label: 'Installed', tone: 'tone-ok' },
   outdated: {
-    label: "Needs update (another Spectra path or missing events)",
-    tone: "tone-warning",
+    label: 'Needs update (another Spectra path or missing events)',
+    tone: 'tone-warning',
   },
-  unreadable: { label: "Cannot be changed", tone: "tone-warning" },
+  unreadable: { label: 'Cannot be changed', tone: 'tone-warning' },
 };
 
 const SESSION_STATE: Record<string, string> = {
-  idle: "Idle",
-  working: "Working",
-  waiting: "Waiting in the agent",
-  ended: "Ended",
+  idle: 'Idle',
+  working: 'Working',
+  waiting: 'Waiting in the agent',
+  ended: 'Ended',
 };
 
 /** A line diff for reviewing a settings change (small files only). */
-export function lineDiff(
-  before: string,
-  after: string,
-): { sign: " " | "+" | "-"; text: string }[] {
-  const a = before === "" ? [] : before.replace(/\n$/, "").split("\n");
-  const b = after === "" ? [] : after.replace(/\n$/, "").split("\n");
+export function lineDiff(before: string, after: string): { sign: ' ' | '+' | '-'; text: string }[] {
+  const a = before === '' ? [] : before.replace(/\n$/, '').split('\n');
+  const b = after === '' ? [] : after.replace(/\n$/, '').split('\n');
   const n = a.length;
   const m = b.length;
-  const lcs: number[][] = Array.from({ length: n + 1 }, () =>
-    new Array<number>(m + 1).fill(0),
-  );
+  const lcs: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
   for (let i = n - 1; i >= 0; i--)
     for (let j = m - 1; j >= 0; j--)
-      lcs[i][j] =
-        a[i] === b[j]
-          ? lcs[i + 1][j + 1] + 1
-          : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
-  const out: { sign: " " | "+" | "-"; text: string }[] = [];
+      lcs[i][j] = a[i] === b[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+  const out: { sign: ' ' | '+' | '-'; text: string }[] = [];
   let i = 0;
   let j = 0;
   while (i < n || j < m) {
     if (i < n && j < m && a[i] === b[j]) {
-      out.push({ sign: " ", text: a[i++] });
+      out.push({ sign: ' ', text: a[i++] });
       j++;
-    } else if (i < n && (j >= m || lcs[i + 1][j] >= lcs[i][j + 1]))
-      out.push({ sign: "-", text: a[i++] });
-    else out.push({ sign: "+", text: b[j++] });
+    } else if (i < n && (j >= m || lcs[i + 1][j] >= lcs[i][j + 1])) out.push({ sign: '-', text: a[i++] });
+    else out.push({ sign: '+', text: b[j++] });
   }
   return out;
 }
@@ -84,17 +65,13 @@ export function ExternalSessions({ repoId }: { repoId: string }) {
   const [status, setStatus] = useState<ObserveStatus | null>(null);
   const [plan, setPlan] = useState<ObservePlan | null>(null);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ tone: string; text: string } | null>(
-    null,
-  );
+  const [message, setMessage] = useState<{ tone: string; text: string } | null>(null);
 
   const reload = useCallback(() => {
     bridge
       .observeTargets(repoId)
       .then(setTargets)
-      .catch((e: unknown) =>
-        setMessage({ tone: "tone-error", text: String(e) }),
-      );
+      .catch((e: unknown) => setMessage({ tone: 'tone-error', text: String(e) }));
   }, [repoId]);
   useEffect(reload, [reload]);
   useEffect(() => {
@@ -106,9 +83,7 @@ export function ExternalSessions({ repoId }: { repoId: string }) {
     bridge
       .observePlan(repoId, target, install)
       .then(setPlan)
-      .catch((e: unknown) =>
-        setMessage({ tone: "tone-error", text: String(e) }),
-      );
+      .catch((e: unknown) => setMessage({ tone: 'tone-error', text: String(e) }));
   };
   const write = () => {
     if (!plan) return;
@@ -118,12 +93,12 @@ export function ExternalSessions({ repoId }: { repoId: string }) {
       .then((s) => {
         setPlan(null);
         setMessage({
-          tone: "tone-ok",
+          tone: 'tone-ok',
           text: plan.install
             ? `Hooks written to ${s.path}. ${
-                s.agent === "codex"
-                  ? "Codex asks you to review new hooks (in its /hooks menu) before it runs them."
-                  : "Sessions that start from now on are observed."
+                s.agent === 'codex'
+                  ? 'Codex asks you to review new hooks (in its /hooks menu) before it runs them.'
+                  : 'Sessions that start from now on are observed.'
               }`
             : `Spectra's hooks were removed from ${s.path}.`,
         });
@@ -131,7 +106,7 @@ export function ExternalSessions({ repoId }: { repoId: string }) {
       })
       .catch((e: unknown) =>
         setMessage({
-          tone: "tone-warning",
+          tone: 'tone-warning',
           text: `Nothing was written: ${String(e)}`,
         }),
       )
@@ -145,18 +120,13 @@ export function ExternalSessions({ repoId }: { repoId: string }) {
         Sessions started outside Spectra
       </h2>
       <p className="ext__lead">
-        Observation only. With Spectra's hooks installed, Claude Code and Codex
-        report session, prompt, tool and file events to Spectra while it runs.
-        Spectra shows them here and on the map; it cannot pause, stop or
-        restrict these sessions, and Guardian does not control them. Their
-        permissions stay with the agent. Prompts, tool inputs and output are not
-        kept, and transcripts are not read.
+        Observation only. With Spectra's hooks installed, Claude Code and Codex report session, prompt, tool and file
+        events to Spectra while it runs. Spectra shows them here and on the map; it cannot pause, stop or restrict these
+        sessions, and Guardian does not control them. Their permissions stay with the agent. Prompts, tool inputs and
+        output are not kept, and transcripts are not read.
       </p>
       {status && !status.listening && (
-        <p className="tone-warning">
-          Spectra could not start its local listener, so nothing can be
-          observed.
-        </p>
+        <p className="tone-warning">Spectra could not start its local listener, so nothing can be observed.</p>
       )}
       <table className="ext__table">
         <caption className="visually-hidden">Observation hooks</caption>
@@ -175,9 +145,7 @@ export function ExternalSessions({ repoId }: { repoId: string }) {
           {targets.map((t) => (
             <tr key={t.target}>
               <td>
-                <span className={`who who--${t.agent}`}>
-                  {AGENT_NAME[t.agent]}
-                </span>
+                <span className={`who who--${t.agent}`}>{AGENT_NAME[t.agent]}</span>
               </td>
               <td>
                 <code>{t.path}</code>
@@ -188,23 +156,13 @@ export function ExternalSessions({ repoId }: { repoId: string }) {
                 {t.detail && <div className="muted">{t.detail}</div>}
               </td>
               <td className="ext__actions">
-                {t.state !== "unreadable" && t.state !== "installed" && (
-                  <button
-                    className="btn"
-                    onClick={() => review(t.target, true)}
-                    disabled={busy}
-                  >
-                    {t.state === "outdated"
-                      ? "Review update"
-                      : "Review install"}
+                {t.state !== 'unreadable' && t.state !== 'installed' && (
+                  <button className="btn" onClick={() => review(t.target, true)} disabled={busy}>
+                    {t.state === 'outdated' ? 'Review update' : 'Review install'}
                   </button>
                 )}
-                {(t.state === "installed" || t.state === "outdated") && (
-                  <button
-                    className="btn"
-                    onClick={() => review(t.target, false)}
-                    disabled={busy}
-                  >
+                {(t.state === 'installed' || t.state === 'outdated') && (
+                  <button className="btn" onClick={() => review(t.target, false)} disabled={busy}>
                     Review removal
                   </button>
                 )}
@@ -221,52 +179,30 @@ export function ExternalSessions({ repoId }: { repoId: string }) {
       {plan && (
         <div className="ext__plan" role="region" aria-label="Review the change">
           <h3 className="conn-sub">
-            {plan.install ? "Add" : "Remove"} Spectra's hooks in{" "}
-            <code>{plan.path}</code>
+            {plan.install ? 'Add' : 'Remove'} Spectra's hooks in <code>{plan.path}</code>
           </h3>
           {plan.changes ? (
             <pre className="ext__diff" tabIndex={0}>
               {lineDiff(plan.before, plan.after).map((l, i) => (
-                <div
-                  key={i}
-                  className={
-                    l.sign === "+"
-                      ? "ext__add"
-                      : l.sign === "-"
-                        ? "ext__del"
-                        : undefined
-                  }
-                >
+                <div key={i} className={l.sign === '+' ? 'ext__add' : l.sign === '-' ? 'ext__del' : undefined}>
                   {l.sign} {l.text}
                 </div>
               ))}
             </pre>
           ) : (
-            <p className="muted">
-              This file already matches; nothing would change.
-            </p>
+            <p className="muted">This file already matches; nothing would change.</p>
           )}
           <p className="muted">
-            Only entries running Spectra's relay are added or removed; your
-            other settings and hooks stay as they are. Guardian asks before
-            anything is written, and nothing is written if the file changes
-            after this review.
+            Only entries running Spectra's relay are added or removed; your other settings and hooks stay as they are.
+            Guardian asks before anything is written, and nothing is written if the file changes after this review.
           </p>
           <p className="conn-bar">
             {plan.changes && (
-              <button
-                className="btn btn--primary"
-                onClick={write}
-                disabled={busy}
-              >
-                {busy ? "Waiting for Guardian…" : "Write this change…"}
+              <button className="btn btn--primary" onClick={write} disabled={busy}>
+                {busy ? 'Waiting for Guardian…' : 'Write this change…'}
               </button>
             )}
-            <button
-              className="btn"
-              onClick={() => setPlan(null)}
-              disabled={busy}
-            >
+            <button className="btn" onClick={() => setPlan(null)} disabled={busy}>
               Cancel
             </button>
           </p>
@@ -275,16 +211,13 @@ export function ExternalSessions({ repoId }: { repoId: string }) {
       <h3 className="conn-sub">Observed sessions</h3>
       {sessions.length === 0 ? (
         <p className="muted">
-          None reported since Spectra started. Sessions that started before the
-          hooks were installed are not shown.
+          None reported since Spectra started. Sessions that started before the hooks were installed are not shown.
         </p>
       ) : (
         <ul className="ext__sessions">
           {sessions.map((s) => (
             <li key={`${s.agent}/${s.sessionId}`} className="ext__session">
-              <span className={`who who--${s.agent}`}>
-                {AGENT_NAME[s.agent]}
-              </span>
+              <span className={`who who--${s.agent}`}>{AGENT_NAME[s.agent]}</span>
               <span className="ext__badge">Observed · not controlled</span>
               <code className="muted" title={s.sessionId}>
                 {s.sessionId.slice(0, 8)}
@@ -293,10 +226,10 @@ export function ExternalSessions({ repoId }: { repoId: string }) {
               <span className="ext__last">{s.last}</span>
               <span className="muted">
                 {s.repoId === null
-                  ? "Not in an open repository"
+                  ? 'Not in an open repository'
                   : s.repoId === activeRepo
-                    ? "This repository"
-                    : "Another open repository"}{" "}
+                    ? 'This repository'
+                    : 'Another open repository'}{' '}
                 · {s.tools} tools · {s.files} files · {ago(s.lastAt)}
               </span>
             </li>
@@ -304,10 +237,7 @@ export function ExternalSessions({ repoId }: { repoId: string }) {
         </ul>
       )}
       {status && status.refused > 0 && (
-        <p className="muted">
-          {status.refused} local connections were refused (wrong token or
-          malformed).
-        </p>
+        <p className="muted">{status.refused} local connections were refused (wrong token or malformed).</p>
       )}
     </section>
   );
