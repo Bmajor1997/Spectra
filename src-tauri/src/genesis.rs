@@ -92,6 +92,14 @@ impl Watchers {
         }
     }
 
+    /// Stop watching `key` (a removed worktree): its walker ends and its history is dropped.
+    pub fn forget(&self, key: &str) {
+        self.map
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(key);
+    }
+
     /// Files changed in `key`: walk it now.
     pub fn wake(&self, key: &str) {
         if let Some(w) = self.map.lock().unwrap_or_else(|e| e.into_inner()).get(key) {

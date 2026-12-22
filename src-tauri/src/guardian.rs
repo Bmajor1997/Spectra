@@ -85,6 +85,12 @@ pub(crate) fn describe(op: &str, argument: &str) -> Ask {
         "branch" => git("Branch authorization required", "create a branch", Risk::Moderate, false),
         "switch" => git("Branch switch authorization required", "switch branches", Risk::Moderate, false),
         "worktree" => git("Worktree authorization required", "change a worktree", Risk::Moderate, false),
+        "worktree-remove" => Ask {
+            resources: vec!["A linked worktree's folder (named in Technical details)".into()],
+            approve: "Git removes the worktree's folder, only if it has no uncommitted or untracked files. Its branch and commits are kept.".into(),
+            deny: "The worktree is left as it is.".into(),
+            ..git("Worktree removal authorization required", "remove a worktree", Risk::High, false)
+        },
         "fetch" => git("Fetch authorization required", "fetch from the remote", Risk::Moderate, true),
         "pull" => git("Pull authorization required", "pull from the remote into this branch", Risk::High, true),
         "push" => git("Push authorization required", "push this branch to the remote", Risk::High, true),

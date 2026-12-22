@@ -54,6 +54,11 @@ impl Registry {
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect()
     }
+
+    /// Drop a root that no longer exists (a removed worktree).
+    pub fn forget(&mut self, id: &RepoId) {
+        self.roots.remove(id);
+    }
 }
 
 #[cfg(test)]

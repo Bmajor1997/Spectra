@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { bridge } from '../bridge';
 
 import { useSpectra } from '../state/store';
-import { hasDrafts } from '../state/drafts';
+import { hasDrafts, hasOtherDrafts } from '../state/drafts';
 import { useAgents } from '../state/agents';
 
 const writes = new Set([
@@ -15,6 +15,7 @@ const writes = new Set([
   'branch',
   'switch',
   'worktree',
+  'worktree-remove',
   'fetch',
   'pull',
   'push',
@@ -97,6 +98,11 @@ export function SourceControl({ repoId, page = false }: { repoId: string; page?:
         return;
       }
       confirm(null);
+      if (op === 'worktree-remove' && [...useAgents.getState().conversations].some(([, c]) => c.running().length))
+        throw Error('Finish running agents before removing a worktree.');
+      // Edits kept for another worktree may belong to the one being removed.
+      if (op === 'worktree-remove' && hasOtherDrafts(repoId))
+        throw Error('Save or discard unsaved edits in other worktrees or repositories before removing a worktree.');
       if (
         ['pull', 'switch'].includes(op) &&
         (hasDrafts(repoId) ||
@@ -118,6 +124,7 @@ export function SourceControl({ repoId, page = false }: { repoId: string; page?:
           'status',
           'switch',
           'worktree',
+          'worktree-remove',
           'branch',
           'pull',
           'commit',
@@ -300,9 +307,11 @@ export function SourceControl({ repoId, page = false }: { repoId: string; page?:
               placeholder="Root filename, branch, PR number, PR title or reviewer"
             />
             <p>
-              New worktrees use a new branch and sibling directory spectra-<em>branch</em>.
+              New worktrees use a new branch and sibling directory spectra-<em>branch</em>. Remove worktree deletes that
+              sibling directory only when it has no uncommitted or untracked files; the branch is kept.
             </p>
             {['create', 'branch', 'switch', 'worktree'].map((op) => button(op, value))}
+            {button('worktree-remove', value, 'remove worktree')}
             <p>Origin · pull fast-forward only · push current feature branch</p>
             {['fetch', 'pull', 'push'].map((op) => button(op))}
             <p>

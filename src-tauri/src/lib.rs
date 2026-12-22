@@ -162,7 +162,27 @@ async fn interoperate(
     proof: String,
 ) -> Result<String, CommandError> {
     let root = root_of(&state, &repo_id)?;
-    tauri::async_runtime::spawn_blocking(move || {
+    // A worktree Guardian holds (paused or quarantined, its changes awaiting
+    // review) or with agent runs is never removed: that would destroy the
+    // evidence or pull the directory from under a running process.
+    let removed = if op == "worktree-remove" {
+        let target = interop::worktree_target(&root, &value).map_err(CommandError::Source)?;
+        let key = RepoId::for_root(&target);
+        let runs = app.state::<agents::Runs>();
+        let gate = runs.gate.lock().map_err(|_| CommandError::Internal)?;
+        if gate.guardian.paused(key.key()) || !gate.guardian.active(key.key()).is_empty() {
+            return Err(CommandError::Source(
+                "Guardian holds this worktree or agents are running in it. Release it in Guardian first.".into(),
+            ));
+        }
+        Some(key)
+    } else {
+        None
+    };
+    let app_for_run = app.clone();
+    let held = removed.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let app = app_for_run;
         if matches!(
             op.as_str(),
             "create" | "stage" | "unstage" | "hunk-stage" | "hunk-unstage"
@@ -181,11 +201,40 @@ async fn interoperate(
             format!("{value:?} / {proof:?}")
         };
         guardian::authorize(&app, &root, &op, &details)?;
-        interop::run(&root, &op, &value, &proof)
+        let Some(key) = held else {
+            return interop::run(&root, &op, &value, &proof);
+        };
+        // The state may have changed while the prompt was open: check again, and keep
+        // Guardian's admission lock until the removal is done so no agent starts there.
+        let runs = app.state::<agents::Runs>();
+        let gate = runs.gate.lock().map_err(|_| "Guardian state unavailable")?;
+        if gate.guardian.paused(key.key()) || !gate.guardian.active(key.key()).is_empty() {
+            return Err(
+                "Guardian holds this worktree or agents are running in it. Release it in Guardian first.".into(),
+            );
+        }
+        let result = interop::run(&root, &op, &value, &proof);
+        drop(gate);
+        result
     })
     .await
     .map_err(|_| CommandError::Internal)?
-    .map_err(CommandError::Source)
+    .map_err(CommandError::Source)?;
+    // The directory is gone: forget it so no session or recent entry points there.
+    if let Some(key) = removed {
+        if let Ok(mut registry) = state.registry.lock() {
+            registry.forget(&key);
+        }
+        if let Ok(mut library) = state.library.lock() {
+            library.forget(&key);
+        }
+        if let Ok(mut layouts) = state.layouts.lock() {
+            layouts.remove(&key);
+        }
+        // Editor Genesis stops walking it (its history for this launch goes with it).
+        app.state::<genesis::Watchers>().forget(key.key());
+    }
+    Ok(result)
 }
 
 /// Check executable presence without launching an unapproved process.
