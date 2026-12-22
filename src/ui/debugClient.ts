@@ -248,21 +248,43 @@ export const useDebug = create<DebugState>((set, get) => {
           throw e;
         }
         patch({ id, status: "starting" });
+        const ready = new Promise<void>((resolve) => (initialized = resolve));
         await request(id, "initialize", {
           clientName: "Spectra",
           linesStartAt1: true,
           columnsStartAt1: true,
           supportsVariableType: true,
         });
-        const ready = new Promise<void>((resolve) => (initialized = resolve));
-        // debugpy answers launch only after configurationDone.
-        const launched = request(id, "launch", {}, 60_000);
-        launched.catch(() => {});
-        await Promise.race([ready, launched.then(() => {})]);
-        const s = get().session!;
-        for (const [k] of get().breakpoints) {
-          if (k.startsWith(`${repoId}/`))
-            await sendBreakpoints(s, k.slice(repoId.length + 1));
+        const breakpoints = async () => {
+          const s = get().session!;
+          for (const [k] of get().breakpoints) {
+            if (k.startsWith(`${repoId}/`))
+              await sendBreakpoints(s, k.slice(repoId.length + 1));
+          }
+        };
+        let launched: Promise<unknown>;
+        if (kind === "gdb") {
+          // GDB 15 starts the program inside launch and ignores configurationDone, so
+          // breakpoints must be set first. It sends "initialized" right after initialize.
+          await Promise.race([
+            ready,
+            new Promise((_, reject) =>
+              setTimeout(
+                () => reject(new Error("GDB did not get ready")),
+                30_000,
+              ),
+            ),
+          ]);
+          await breakpoints();
+          launched = request(id, "launch", {}, 60_000);
+          launched.catch(() => {});
+        } else {
+          // debugpy answers launch only after configurationDone; the others send
+          // "initialized" after launch.
+          launched = request(id, "launch", {}, 60_000);
+          launched.catch(() => {});
+          await Promise.race([ready, launched.then(() => {})]);
+          await breakpoints();
         }
         // GDB 15 answers these two with "notStopped" while the program it has
         // already started runs; that is not a failure of the session.
@@ -360,14 +382,12 @@ export const useDebug = create<DebugState>((set, get) => {
           const variables = new Map(get().variables);
           variables.set(
             ref,
-            r.variables
-              .slice(0, 500)
-              .map((v) => ({
-                name: v.name,
-                value: v.value,
-                type: v.type,
-                ref: v.variablesReference,
-              })),
+            r.variables.slice(0, 500).map((v) => ({
+              name: v.name,
+              value: v.value,
+              type: v.type,
+              ref: v.variablesReference,
+            })),
           );
           set({ variables });
         })
