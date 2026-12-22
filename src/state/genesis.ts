@@ -96,7 +96,14 @@ export const useGenesis = create<GenesisState>((set) => ({
       const cur = s.repos[b.repoId] ?? empty();
       return {
         version: s.version + 1,
-        repos: { ...s.repos, [b.repoId]: { ...cur, records: [...cur.records, ...b.records].slice(-MAX_RECORDS) } },
+        repos: {
+          ...s.repos,
+          [b.repoId]: {
+            ...cur,
+            records: [...cur.records, ...b.records].slice(-MAX_RECORDS),
+            overview: cur.overview && { ...cur.overview, watched: b.watched, truncated: b.truncated, error: null },
+          },
+        },
       };
     });
   },

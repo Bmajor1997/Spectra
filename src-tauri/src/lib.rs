@@ -1167,4 +1167,14 @@ mod window_tests {
         assert!(!window_may_call("other", "guardian_request"));
         assert!(!window_may_call("mainx", "start_agent_run"));
     }
+
+    #[test]
+    fn only_the_main_window_reads_editor_genesis() {
+        for command in ["genesis_watch", "genesis_version", "genesis_committed"] {
+            assert!(window_may_call("main", command));
+            for other in ["panel-timeline", "panel-security", "guardian-7"] {
+                assert!(!window_may_call(other, command), "{other} {command}");
+            }
+        }
+    }
 }

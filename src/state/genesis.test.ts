@@ -43,9 +43,9 @@ describe('live view', () => {
   beforeEach(() => useGenesis.setState({ repos: {}, selected: null }));
   it('holds still while paused, counts what waits, and catches up on Return to Live', () => {
     const g = useGenesis.getState();
-    g.receive({ repoId: 'r', records: [rec(1, 'a'), rec(2, 'b')] });
+    g.receive({ repoId: 'r', records: [rec(1, 'a'), rec(2, 'b')], watched: 2, truncated: false });
     g.pause('r');
-    g.receive({ repoId: 'r', records: [rec(3, 'c'), rec(4, 'd')] });
+    g.receive({ repoId: 'r', records: [rec(3, 'c'), rec(4, 'd')], watched: 4, truncated: false });
     let view = shown(useGenesis.getState().repos.r);
     expect(view.records.map((r) => r.seq)).toEqual([1, 2]);
     expect(view.waiting).toBe(2);

@@ -47,8 +47,8 @@ were run for this report.
 | Audit integrity | **D** today. **U** `audit_detects_edits_truncation_and_missing_files_without_storing_subject` | Changing one record from "approved" to "denied" turned the status to "Status unknown · Audit integrity failure" and refused every run. Fixed today: the refusal now says why, and that Spectra does not repair the journal |
 | Application restart behavior | **D** today | After a restart, monitored mode is back to the offline profile and the launch limit back to 1; holds persist. Conversations do not (see above) |
 | Repository switching | **D** today | A run kept going while another repository was open, and its transcript was intact on return. Guardian's status is per worktree. Fixed today: a lone breadcrumb ("ob…") was cut short |
-| Filesystem watching | None | **Not implemented.** Source panels poll their open files; there is no watcher |
-| Editor Genesis | None | **Not implemented** (§12). The sidebar shows it as "soon" |
+| Filesystem watching | **U**, **D** ([GENESIS.md](GENESIS.md)) | Editor Genesis walks the repository every 1.5 s; it is not an operating-system watcher. Source panels also poll their open files |
+| Editor Genesis | **U**, **D** ([GENESIS.md](GENESIS.md)) | Creations, edits, renames, deletions, Pause and Return to Live, comparison and attribution checked with a stand-in CLI in monitored mode. Offline-profile agents write an isolated copy, so their writes appear only once applied |
 | Replay | **D** earlier ([REPLAY.md](REPLAY.md)) | Replay of the activity timeline works. Replay of recorded conversations is PR #24, not in this stack |
 | Desktop notifications | **U** (`desktop_notify`) | Not shown on Xvfb. Not checked on Windows or macOS |
 | Background operation | **D** earlier ([BACKGROUND.md](BACKGROUND.md)) | With a stand-in tray host on a private session bus |
@@ -82,7 +82,6 @@ were run for this report.
   - the installers.
 
   These use your own sign-in and may incur provider usage, so they need your go-ahead.
-- **Not implemented, so not testable:** filesystem watching and Editor Genesis.
 - **In open PRs outside this stack:** persistent conversation history,
   saved Relay decisions and conversation replay (#15, #21, #24).
 - **Not exercised:** the per-run time limit and output caps.

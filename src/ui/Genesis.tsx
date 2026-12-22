@@ -28,6 +28,9 @@ function groups(records: readonly GenesisRecord[]): GenesisRecord[][] {
   return out;
 }
 
+const NO_EARLIER =
+  'No earlier text to compare: Spectra keeps a file’s text only from changes it sees while running, never for binary files or files over 512 KiB, and this file is not in the last commit as text.';
+
 type Text = { text: string | null; label: string };
 
 /** The text before and after a change, from kept versions or the last commit. */
@@ -118,14 +121,13 @@ function Detail({ repoId, r, who }: { repoId: string; r: GenesisRecord; who: str
       ) : compare ? (
         <>
           <p className="genesis__labels">
-            <span>{texts.before.label}</span>
-            <span>{texts.after.label}</span>
+            {texts.before.label} → {texts.after.label}
           </p>
           {texts.before.text === null || texts.after.text === null ? (
             <p className="genesis__msg">
               {texts.after.text === null
                 ? `No text kept for this version (${r.note ?? 'dropped to stay within memory'}).`
-                : 'Spectra did not see this file before this change, and it is not in the last commit.'}
+                : NO_EARLIER}
             </p>
           ) : (
             <div className="genesis__editor">
@@ -143,7 +145,7 @@ function Detail({ repoId, r, who }: { repoId: string; r: GenesisRecord; who: str
         <div className="genesis__editor">
           {r.kind === 'deleted' ? (
             texts.before.text === null ? (
-              <p className="genesis__msg">No earlier text was seen.</p>
+              <p className="genesis__msg">{NO_EARLIER}</p>
             ) : (
               <Editor
                 value={texts.before.text}
@@ -263,7 +265,8 @@ export default function GenesisPage() {
                         {r.path}
                         {r.dir ? '/' : ''}
                       </span>
-                      <span className="genesis__who">{who(r) ?? '—'}</span>
+                      {r.from && <span className="genesis__who">from {r.from}</span>}
+                      {who(r) && <span className="genesis__who">{who(r)}</span>}
                     </button>
                   </li>
                 ))}

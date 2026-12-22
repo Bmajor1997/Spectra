@@ -57,6 +57,8 @@ pub struct Overview {
 struct Batch {
     repo_id: String,
     records: Vec<Record>,
+    watched: usize,
+    truncated: bool,
 }
 
 fn now_ms() -> u64 {
@@ -110,10 +112,11 @@ pub fn watch(app: &AppHandle, watchers: &Watchers, key: &str, root: PathBuf) -> 
                     break;
                 }
                 let started = Instant::now();
-                let result = genesis
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .tick(&root, now_ms());
+                let (result, watched, truncated) = {
+                    let mut g = genesis.lock().unwrap_or_else(|e| e.into_inner());
+                    let r = g.tick(&root, now_ms());
+                    (r, g.watched(), g.truncated())
+                };
                 // A slow walk (a large repository, a slow disk) is not repeated back to back.
                 pause = INTERVAL.max(started.elapsed() * 4);
                 match result {
@@ -126,6 +129,8 @@ pub fn watch(app: &AppHandle, watchers: &Watchers, key: &str, root: PathBuf) -> 
                                 Batch {
                                     repo_id: key2.clone(),
                                     records,
+                                    watched,
+                                    truncated,
                                 },
                             );
                         }

@@ -42,8 +42,8 @@ This work ran in a **remote Linux cloud container**, not on the owner's Windows 
 | D | Overview, Mission Control, Guardian, Source Control, Communication workspaces | Verified (desktop screenshots) | `src/ui/Workspaces.tsx`. All data comes from observed state |
 | D | Navigation never stops or restarts agents | Verified (code path) | Pages overlay the stage; the scene, console and runs stay mounted |
 | E | Live Explorer (spatial view, comets) | Verified | Existing; browser smoke 17/17 |
-| E | Filesystem watcher | Missing | Saved-file polling only |
-| E | Editor Genesis | Missing | Shown as "soon" with an explanation |
+| E | Filesystem watcher | Partial | Editor Genesis walks the repository every 1.5 s (not an operating-system watcher); source panels also poll their open files. [GENESIS.md](GENESIS.md) |
+| E | Editor Genesis | Verified (unit, Linux desktop) | [GENESIS.md](GENESIS.md). History is in memory for this launch; attribution is inferred from reported writes |
 | F | Source Control (stage, commit, branch, worktree, GitHub status) | Partial | [INTEROP.md](INTEROP.md), [REMOTE_WRITES.md](REMOTE_WRITES.md). Push, fetch and pull verified against a controlled remote; push, create-pr and reviewer are checked with the remote or GitHub after they run. Create-pr and reviewer not yet run on GitHub (needs a disposable repository). Hunk staging and worktree removal are in #22 and #23 |
 | F | Diagnostics (checks, problem matchers, agent failures) | Verified | FEATURE_STATUS.md |
 | F | CI failures linked to source (§28): GitHub check runs for HEAD | Verified on Linux against real Spectra CI; GitHub Actions logs only, other CI services by annotation | CI_FAILURES.md |

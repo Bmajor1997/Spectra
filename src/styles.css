@@ -1094,7 +1094,7 @@ body.is-resizing { user-select: none; -webkit-user-select: none; }
 .genesis__detail-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex: 1 1 18em; }
 .genesis__meta { color: var(--text-3); font-size: var(--fs-sm); }
 .genesis__actions { display: flex; gap: 8px; align-items: center; }
-.genesis__labels { display: grid; grid-template-columns: 1fr 1fr; margin: 0; padding: 4px 12px; font-size: var(--fs-xs); color: var(--text-3); border-bottom: 1px solid var(--line); }
+.genesis__labels { margin: 0; padding: 4px 12px; font-size: var(--fs-xs); color: var(--text-3); border-bottom: 1px solid var(--line); }
 .genesis__editor { flex: 1; min-height: 240px; }
 .genesis__msg { padding: var(--sp-3); margin: 0; color: var(--text-2); }
 @container (max-width: 860px) {

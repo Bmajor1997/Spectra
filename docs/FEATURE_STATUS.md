@@ -44,7 +44,7 @@ this environment.
 | Source | Conflict-safe saves: version check, atomic write, refuses `.git`/symlinks/binary/new files | ✅ | U (`source.rs`), D |
 | Source | External change detection (polling), compare / reload / overwrite | ✅ | D |
 | Source | Diff of unsaved changes; pinned scrollable grid with expansion | ✅ | U (store), D |
-| Source | LSP, tabs, commit | ⬜ | — |
+| Source | Editor tabs, search within files and language servers already installed (sections below); commits in Source Control | ✅ | U, D (Linux) |
 | Agents | Claude Code managed runs (`claude -p --output-format stream-json`) | ✅ | U (parser), I (replay of a live stream), D (live run in the app) |
 | Agents | Codex managed runs (`codex exec --experimental-json`) | 🧪 | U (parser); **no live Codex run** (CLI help checked separately) |
 | Agents | Unified agent console: one conversation per repository, provider and slot, continue / new, stop | ✅ | U, D (Claude Code) |
@@ -65,7 +65,7 @@ this environment.
 | Operating modes | Ambient / Workspace / Focus / Compact, state preserved across switches | ✅ | U (`operating.test.ts`), D |
 | Operating modes | Compact window + user-controlled always-on-top (native, no new webview permission) | ✅ | U (geometry), D (resize/restore) |
 | Accessibility | Reduced motion, glow/size controls, high contrast, accessible navigator, ARIA | ✅ | axe audit (browser) and desktop review on Linux: [ACCESSIBILITY_AUDIT.md](ACCESSIBILITY_AUDIT.md); screen readers not checked |
-| Filesystem | Watcher, Genesis | ⬜ | — |
+| Filesystem | Editor Genesis: created, changed, renamed and deleted files found by walking the repository every 1.5 s; versions in memory for this launch; compare with the previous version or the last commit; Pause and Return to Live; inferred agent attribution ([GENESIS.md](GENESIS.md)). Not an operating-system watcher | ✅ | U (`genesis.rs`, `genesis.test.ts`), D (Linux desktop) |
 | Replay | Replay workspace over the activity timeline ([REPLAY.md](REPLAY.md)) | ✅ | U (`playback.test.ts`), D (Linux desktop) |
 | Detached panels and displays | Activity Timeline and security activity in their own windows; move windows between displays ([DETACHED_PANELS.md](DETACHED_PANELS.md)) | ✅ | U, D (Linux desktop, virtual monitors) |
 | Context menus and shortcuts | Right-click and Shift+F10 menus with agent actions; shortcut list ([SHORTCUTS_AND_MENUS.md](SHORTCUTS_AND_MENUS.md)) | ✅ | U, D (Linux desktop) |
@@ -249,7 +249,7 @@ See [isolated coding and Windows verification](EXECUTION.md) for opt-in Claude C
 
 ## Observatory shell
 
-The [gap matrix](GAP_MATRIX.md) tracks the master brief. This milestone adds the Observatory palette and tokens, the orbital emblem and a persistent, collapsible sidebar with Overview, Live Explorer, Communication, Source Control, Mission Control and Guardian workspaces. The sidebar also shows the repository, runtime, Guardian status and Stop all agents. Editor Genesis, Replay and Notifications appear as "soon" and open an explanation, not a mock. Ambient and Compact keep Live Explorer without the sidebar. Verification: U (`shell.test.ts`, `operating.test.ts`), E (browser smoke), D (Linux desktop under Xvfb, each workspace screenshotted). Not verified on Windows.
+The [gap matrix](GAP_MATRIX.md) tracks the master brief. This milestone adds the Observatory palette and tokens, the orbital emblem and a persistent, collapsible sidebar with Overview, Live Explorer, Communication, Source Control, Mission Control and Guardian workspaces. The sidebar also shows the repository, runtime, Guardian status and Stop all agents. Editor Genesis, Replay and Notifications appeared as "soon" and opened an explanation, not a mock; all three are now implemented. Ambient and Compact keep Live Explorer without the sidebar. Verification: U (`shell.test.ts`, `operating.test.ts`), E (browser smoke), D (Linux desktop under Xvfb, each workspace screenshotted). Not verified on Windows.
 
 ## Notifications
 

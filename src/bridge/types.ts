@@ -407,4 +407,7 @@ export interface GenesisOverview {
 export interface GenesisBatch {
   repoId: string;
   records: GenesisRecord[];
+  /** Entries in the walk that found these records. */
+  watched: number;
+  truncated: boolean;
 }
