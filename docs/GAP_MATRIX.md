@@ -69,7 +69,7 @@ This work ran in a **remote Linux cloud container**, not on the owner's Windows 
 | H | Teams / Enterprise (§36) | Partial | Local foundation only: an administrator policy file that can only tighten Guardian and locks when unusable, and the developer identity shown in the Security Center ([ORGANIZATION_POLICY.md](ORGANIZATION_POLICY.md)). Shared workspaces, roles, organization audit and seats need a service and approval |
 | H | Packaging and distribution (§37) | Partial | [DISTRIBUTION.md](DISTRIBUTION.md). Install, upgrade and uninstall checked in CI for the Windows MSI and NSIS and the Linux .deb (Linux also verified locally); draft-release workflow with checksums and provenance attestations (not run); not signed (certificates need purchase approval); no auto-update (needs the owner's updater key) |
 | H | Website (§37) | Partial | Static page in `website/` (purpose, agents, features, Guardian capabilities and limits, platforms, plans, download); not deployed: hosting and domain need approval |
-| I | Verification and report | Partial | Per pull request |
+| I | Verification and report | Partial | [FINAL_REPORT.md](FINAL_REPORT.md) (§43). Independent review and merging (§42) are paused by the owner |
 
 ## Order of work
 
