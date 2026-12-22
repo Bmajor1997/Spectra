@@ -6,7 +6,8 @@ import { useSpectra } from '../state/store';
 
 const SCOPE: Record<ObserveTarget, string> = {
   'claude-user': 'Every Claude Code session on this computer',
-  'claude-project': 'Claude Code sessions in this repository only (a file Git normally ignores)',
+  'claude-project':
+    'Claude Code sessions in this repository only. A personal file: Spectra does not change .gitignore, so keep it out of commits',
   'codex-user': 'Every Codex session on this computer',
 };
 
@@ -104,12 +105,19 @@ export function ExternalSessions({ repoId }: { repoId: string }) {
         });
         reload();
       })
-      .catch((e: unknown) =>
+      .catch((e: unknown) => {
+        // A stale or refused review is closed, so any retry starts from a fresh one.
+        setPlan(null);
+        const reason = String(e);
         setMessage({
           tone: 'tone-warning',
-          text: `Nothing was written: ${String(e)}`,
-        }),
-      )
+          text:
+            reason === 'Cancelled'
+              ? 'Guardian did not approve it (denied, or its dialog could not open). Nothing was written.'
+              : `Nothing was written: ${reason}`,
+        });
+        reload();
+      })
       .finally(() => setBusy(false));
   };
 
@@ -181,6 +189,20 @@ export function ExternalSessions({ repoId }: { repoId: string }) {
           <h3 className="conn-sub">
             {plan.install ? 'Add' : 'Remove'} Spectra's hooks in <code>{plan.path}</code>
           </h3>
+          {plan.changes && (
+            <p>
+              {plan.install
+                ? plan.oursBefore === 0
+                  ? `Adds ${plan.oursAfter} Spectra hook entries.`
+                  : `Replaces ${plan.oursBefore} Spectra hook entries with ${plan.oursAfter}.`
+                : `Removes ${plan.oursBefore} Spectra hook entries.`}{' '}
+              {plan.before === ''
+                ? 'The file does not exist yet and is created.'
+                : plan.reformatted
+                  ? 'The file is written back with standard two-space indentation, so lines whose content does not change may also show as changed.'
+                  : 'Nothing else in the file changes.'}
+            </p>
+          )}
           {plan.changes ? (
             <pre className="ext__diff" tabIndex={0}>
               {lineDiff(plan.before, plan.after).map((l, i) => (

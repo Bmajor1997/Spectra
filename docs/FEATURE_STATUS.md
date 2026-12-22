@@ -51,7 +51,8 @@ this environment.
 | Agents | Group conversations: you and two to four agents taking turns, one Guardian approval per message ([GROUP_CONVERSATIONS.md](GROUP_CONVERSATIONS.md)) | ✅ | U, D (stub CLIs, Linux) |
 | Agents | Resource usage in Mission Control: measured time, CPU, memory, processes and output per run, CLI-reported tokens and cost, and an optional enforced memory ceiling ([RESOURCE_USAGE.md](RESOURCE_USAGE.md)) | ✅ | U, D (stub CLI, Linux) |
 | Agents | Comets from real file events (Claude orange, Codex blue, human white) | ✅ | U, E, D |
-| Agents | Observing sessions Spectra did not start (Claude Code hook relay, Codex app-server) | ⬜ | not implemented; see `INTEGRATIONS.md` |
+| Agents | Observing Claude Code sessions Spectra did not start (lifecycle hooks, installed only after a reviewed diff and Guardian's approval; observation only, not controlled) | ✅ | U (installer, relay protocol, payloads captured live), D (Linux: real `claude -p` sessions at user and repository scope observed; stale review, deny and removal) — [EXTERNAL_SESSIONS.md](EXTERNAL_SESSIONS.md) |
+| Agents | Observing Codex sessions Spectra did not start (Codex lifecycle hooks in `~/.codex/hooks.json`) | 🧪 | U (payloads shaped like Codex's hook schemas), D (Linux: hooks installed through the UI; the installed command run as Codex runs it, with schema-shaped payloads); **no live Codex session** (Codex not installed) |
 | Agents | Permission prompts answered from Spectra | ⬜ | runs use each agent's own settings; prompts are shown, not answered |
 | Diagnostics | Verification checks (one program, no shell) with problem matchers | ✅ | U (matchers, splitter), D (tsc) |
 | Diagnostics | Agent tool failures and git conflicts as problems | ✅ | U |

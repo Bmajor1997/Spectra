@@ -257,6 +257,11 @@ export interface ObservePlan {
   after: string;
   fingerprint: string;
   changes: boolean;
+  /** Spectra hook entries before and after the change. */
+  oursBefore: number;
+  oursAfter: number;
+  /** The rest of the file is rewritten with standard indentation. */
+  reformatted: boolean;
 }
 
 /** A session started outside Spectra, as its hooks reported it. */

@@ -755,6 +755,26 @@ pub struct Plan {
     /// Identifies `before`; the change is written only if the file still has it.
     fingerprint: String,
     changes: bool,
+    /// Spectra handler entries before and after the change.
+    ours_before: usize,
+    ours_after: usize,
+    /// Whether the rest of the file is rewritten with different whitespace.
+    reformatted: bool,
+}
+
+/// How many Spectra handler entries the settings hold.
+fn count_ours(settings: &Map<String, Value>) -> usize {
+    settings
+        .get("hooks")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flat_map(|h| h.values())
+        .filter_map(Value::as_array)
+        .flatten()
+        .filter_map(|g| g.get("hooks").and_then(Value::as_array))
+        .flatten()
+        .filter(|h| ours(h))
+        .count()
 }
 
 fn fingerprint(text: &str) -> String {
@@ -778,6 +798,8 @@ fn planned(
         .ok_or("The settings folder is not known")?;
     let (before, settings) = read_settings(&path)?;
     let mut settings = settings.unwrap_or_default();
+    let ours_before = count_ours(&settings);
+    let reformatted = !before.trim().is_empty() && render(&settings) != before;
     if install {
         let command = relay_command(exe, target.agent())?;
         with_ours(&mut settings, target, &command);
@@ -800,9 +822,12 @@ fn planned(
             path: shorten(&path),
             install,
             fingerprint: fingerprint(&before),
+            ours_after: count_ours(&settings),
             before,
             after,
             changes,
+            ours_before,
+            reformatted,
         },
     ))
 }
@@ -978,7 +1003,11 @@ mod tests {
         let exe = Path::new(EXE);
         let (path, p) = planned(Target::ClaudeProject, root, true, exe).unwrap();
         assert_eq!(path, root.join(".claude/settings.local.json"));
-        assert!(p.changes && p.before.is_empty());
+        assert!(p.changes && p.before.is_empty() && !p.reformatted);
+        assert_eq!(
+            (p.ours_before, p.ours_after),
+            (0, Target::ClaudeProject.events().len())
+        );
         let after: Value = serde_json::from_str(&p.after).unwrap();
         assert_eq!(
             after["hooks"].as_object().unwrap().len(),
@@ -990,9 +1019,10 @@ mod tests {
         std::fs::create_dir_all(root.join(".claude")).unwrap();
         std::fs::write(&path, "{ not json").unwrap();
         assert!(planned(Target::ClaudeProject, root, true, exe).is_err());
-        // Key order of the user's file is kept.
+        // Key order of the user's file is kept; its compact layout is not.
         std::fs::write(&path, "{\"zeta\": 1, \"alpha\": 2}\n").unwrap();
         let (_, p) = planned(Target::ClaudeProject, root, true, exe).unwrap();
+        assert!(p.reformatted);
         assert!(p.after.find("zeta").unwrap() < p.after.find("alpha").unwrap());
         assert_ne!(p.fingerprint, fingerprint(""));
     }

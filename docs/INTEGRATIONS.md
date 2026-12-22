@@ -87,11 +87,15 @@ version layout).
   `TurnCompleted` (turn, not task); `PermissionRequest` → `PermissionRequested`;
   `Notification` with `notification_type` `idle_prompt`/`permission_prompt`
   → waiting/permission states.
-* **Observing sessions Spectra did not start (planned, not implemented):** a tiny `spectra-hook` relay executable
-  forwards stdin to Spectra over a per-user local socket / named pipe with a
-  per-install token. **Hooks are never installed silently**: Spectra will show
-  the exact `settings.json` diff and require explicit approval, and offer
-  project-local (`.claude/settings.local.json`) scope.
+* **Observing sessions Spectra did not start:** the Spectra executable itself is
+  the hook command (`--observe-relay claude-code`); it forwards the hook's JSON
+  to the running Spectra over 127.0.0.1 with a per-launch token, prints nothing
+  and always exits 0. **Hooks are never installed silently**: Agent Connections
+  shows the exact diff, Guardian asks every time, and user
+  (`~/.claude/settings.json`) or repository (`.claude/settings.local.json`)
+  scope is offered. Observation only; see
+  [EXTERNAL_SESSIONS.md](EXTERNAL_SESSIONS.md). Verified live with Claude Code
+  2.1.355.
 * **Permission requests:** managed runs use the user's Claude Code
   settings; a tool those settings do not permit is reported in the console
   ("not permitted by your Claude Code settings"). Answering permission
@@ -113,11 +117,14 @@ version layout).
 * **Reasoning items are dropped.** Spectra does not visualise model reasoning.
 * `file_change` only produces `FileTouched` when `status == completed`; a
   failed patch yields an error event and no comet landing.
-* **Existing interactive sessions:** observing a Codex session Spectra did not
-  start requires a supported surface (the app-server protocol or `notify`
-  configuration). To be evaluated in Phase 4; until verified, Spectra will
-  attribute such activity only as filesystem-observed within that agent's
-  associated worktree.
+* **Existing interactive sessions:** Codex's lifecycle hooks
+  (`~/.codex/hooks.json`) use Claude Code's payload names, so Spectra observes
+  Codex sessions it did not start through the same relay
+  (`--observe-relay codex`), installed the same way. Codex runs a new hook only
+  after you review it in its `/hooks` menu. `notify` is legacy in Codex and
+  reports only turn completion, so it is not used. Verified with payloads
+  shaped like Codex's published hook schemas; **not verified against a live
+  Codex session.** See [EXTERNAL_SESSIONS.md](EXTERNAL_SESSIONS.md).
 
 ## ChatGPT notifications
 
