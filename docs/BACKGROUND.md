@@ -32,7 +32,7 @@ The tray menu has three items:
 - **Show Spectra**;
 - **Quit Spectra**.
 
-Quit takes the same exit path as closing the last window: agent runs are stopped, and if one cannot be cleaned up, the exit is paused with Guardian's explanation. On Windows and macOS, a left click on the icon also shows the window, and the tooltip repeats the status. Linux indicators support neither.
+Quit first gives the page up to 3 seconds to finish saving conversation history and Relay decisions, as closing the window does. Closing to the tray does not wait, because nothing ends. Quit then takes the same exit path as closing the last window: agent runs are stopped, and if one cannot be cleaned up, the exit is paused with Guardian's explanation. On Windows and macOS, a left click on the icon also shows the window, and the tooltip repeats the status. Linux indicators support neither.
 
 While Spectra is in the tray, its runs, checks and Guardian keep going. The tray does not offer Stop all agents: that stays in the window, with its confirmation.
 

@@ -31,7 +31,7 @@ were run for this report.
 | Bidirectional communication | **CI** `two_way_agent_pipes`. **D** earlier ([GUARDIAN.md](GUARDIAN.md#agent-conversations-through-relay)) | Prompts reach each CLI on stdin and its replies come back. Pair conversations ran three turns from one approval |
 | Group conversations | **U**, **D** earlier ([GROUP_CONVERSATIONS.md](GROUP_CONVERSATIONS.md)) | Not repeated today |
 | Live six-question summaries | **U** `relay.test.ts` ("summarizes six questions…"). **D** earlier (Relay handoffs, [RELAY.md](RELAY.md)) | The summaries are deterministic and say so. Not repeated today |
-| Persistent conversation history | **D** today | **Not in this stack.** It is PR #15, open against `main`, with saved Relay decisions (#21) and replay of recorded conversations (#24). After a restart, the console at the top of this stack was empty |
+| Persistent conversation history | **U**, **D** (history fold) | Folded into the stack from #15, with saved Relay decisions (#21) and conversation Replay (#24). After a normal window close and a restart, the conversation was back under "Earlier". A denied Relay request was back under "Earlier launches", decision only (no prompt or quoted reply). Both files are owner-only |
 | Authorized multi-file coding | **D** earlier ([ASSIGNMENTS.md](ASSIGNMENTS.md#verification)). **CI** pinned CLIs edited a disposable file | An assignment run's in-scope file passed and an out-of-scope file was flagged and journaled. No signed-in agent wrote real code |
 | Unauthorized operation prevention | **D** today and earlier. **U** `repository_text_cannot_grant_operations`, `substitution_overbooking_and_stale_grants_are_denied` and others | Refused today, with nothing started: a prompt while dispatch was paused, a second run at the limit, and any prompt while the audit journal failed its check. Deny in Guardian sends nothing ([GUARDIAN.md](GUARDIAN.md)) |
 | Filesystem isolation | **L** today: `offline_probe` (Bubblewrap). **CI** `sandbox` job: `isolated_python` (Docker) | Offline profile: a file outside, `/home`, `/etc/passwd` and `/run` are not visible; nothing is writable; a symlink escape fails; child processes are contained. Docker cells run as user 10001, read-only, with all capabilities dropped. **Monitored mode is not sandboxed**, and the app says so in every approval |
@@ -45,11 +45,11 @@ were run for this report.
 | Resource limits | **D** today (launch ceiling). **CI** `isolated_python`: cgroup `pids.max` ≤ 48, `memory.max` ≤ 768 MiB | The 15-minute run limit and the 8 MiB / 2 MiB output caps were not exercised today |
 | Recovery | **D** (§38 third pass) and today | A hold survived a restart and was released through Guardian. After the tampered journal was restored, Guardian verified again |
 | Audit integrity | **D** today. **U** `audit_detects_edits_truncation_and_missing_files_without_storing_subject` | Changing one record from "approved" to "denied" turned the status to "Status unknown · Audit integrity failure" and refused every run. Fixed today: the refusal now says why, and that Spectra does not repair the journal |
-| Application restart behavior | **D** today | After a restart, monitored mode is back to the offline profile and the launch limit back to 1; holds persist. Conversations do not (see above) |
+| Application restart behavior | **D** today | After a restart, monitored mode is back to the offline profile and the launch limit back to 1; holds persist. Conversations and Relay decisions persist (see above) |
 | Repository switching | **D** today | A run kept going while another repository was open, and its transcript was intact on return. Guardian's status is per worktree. Fixed today: a lone breadcrumb ("ob…") was cut short |
 | Filesystem watching | **U**, **D** ([GENESIS.md](GENESIS.md)) | Editor Genesis walks the repository every 1.5 s; it is not an operating-system watcher. Source panels also poll their open files |
 | Editor Genesis | **U**, **D** ([GENESIS.md](GENESIS.md)) | Creations, edits, renames, deletions, Pause and Return to Live, comparison and attribution checked with a stand-in CLI in monitored mode. Offline-profile agents write an isolated copy, so their writes appear only once applied |
-| Replay | **D** earlier ([REPLAY.md](REPLAY.md)) | Replay of the activity timeline works. Replay of recorded conversations is PR #24, not in this stack |
+| Replay | **D** earlier ([REPLAY.md](REPLAY.md)) and in the history fold | Replay of the activity timeline works. The console's Replay stepped through a conversation saved in an earlier launch |
 | Desktop notifications | **U** (`desktop_notify`) | Not shown on Xvfb. Not checked on Windows or macOS |
 | Background operation | **D** earlier ([BACKGROUND.md](BACKGROUND.md)) | With a stand-in tray host on a private session bus |
 | Multi-monitor layouts | **U** (`window_geometry`), **D** simulated (§38 third pass) | Xvfb shows one monitor. Only a window remembered on a missing monitor was checked |
@@ -82,6 +82,4 @@ were run for this report.
   - the installers.
 
   These use your own sign-in and may incur provider usage, so they need your go-ahead.
-- **In open PRs outside this stack:** persistent conversation history,
-  saved Relay decisions and conversation replay (#15, #21, #24).
 - **Not exercised:** the per-run time limit and output caps.

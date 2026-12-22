@@ -44,7 +44,7 @@ Replay works on the entries recorded when it opened; **Reload** adds newer ones.
 
 ## Relation to the console's Replay
 
-PR #24 (off `main`) adds a Replay inside the agent console. It steps through one
+The agent console also has a Replay (folded in from PR #24). It steps through one
 conversation's saved console lines. That PR and this workspace use different
 files (`state/replay.ts` and `ui/Replay.tsx` there; `state/playback.ts` and
 `ui/ReplayWorkspace.tsx` here) and can both exist: one is a single

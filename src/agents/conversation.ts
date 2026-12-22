@@ -64,6 +64,8 @@ export class Conversation {
    * fails at once can exit before the start call returns).
    */
   private early = new Map<number, { e: RunEnded; stopped: boolean }>();
+  /** Lines of runs whose prompt is not recorded yet (a fast CLI can answer before the start call returns). */
+  private waiting = new Map<number, Omit<Entry, 'id'>[]>();
 
   /** Entries let go to stay within MAX_ENTRIES, so the log can say that it does not start at the beginning. */
   dropped = 0;
@@ -89,6 +91,9 @@ export class Conversation {
   ) {
     this.runs.set(runId, { runId, repoId, agent, status: 'running', startedAt: at, workspace });
     this.push({ at, speaker: 'human', runId, kind: 'prompt', text, ...(via ? { via } : {}) });
+    // The run's own lines follow its prompt, even when they arrived first.
+    for (const e of this.waiting.get(runId) ?? []) this.push(e);
+    this.waiting.delete(runId);
     const ended = this.early.get(runId);
     if (ended) {
       this.early.delete(runId);
@@ -109,13 +114,15 @@ export class Conversation {
     const at = event.receivedAt;
     const k = event.kind;
     const fx: Effect[] = [];
+    const known = this.runs.has(runId);
+    const add = (e: Omit<Entry, 'id'>): void => (known ? this.push(e) : this.wait(runId, e));
     switch (k.type) {
       case 'agentMessage':
-        this.push({ at, speaker, runId, kind: 'message', text: k.text });
+        add({ at, speaker, runId, kind: 'message', text: k.text });
         break;
       case 'fileTouched': {
         const shown = relPath ?? k.path;
-        this.push({ at, speaker, runId, kind: 'file', text: `${k.op} ${shown}`, path: relPath ?? undefined });
+        add({ at, speaker, runId, kind: 'file', text: `${k.op} ${shown}`, path: relPath ?? undefined });
         if (relPath) {
           fx.push({ path: relPath, activity: 'touch', actor, comet: true });
           // The file belongs to the run's most recent tool call.
@@ -126,7 +133,7 @@ export class Conversation {
       }
       case 'toolStarted':
         if (k.toolUseId) this.pendingTool.set(runId, k.toolUseId);
-        this.push({ at, speaker, runId, kind: 'tool', text: k.tool });
+        add({ at, speaker, runId, kind: 'tool', text: k.tool });
         break;
       case 'toolCompleted': {
         const path = k.toolUseId ? this.toolFiles.get(k.toolUseId) : undefined;
@@ -134,7 +141,7 @@ export class Conversation {
         const operation = JSON.stringify([speaker, event.sessionId, path, k.tool]);
         if (!k.ok) {
           if (path) this.failedTools.set(operation, runId);
-          this.push({ at, speaker, runId, kind: 'error', text: `${k.tool} failed`, path, ok: false });
+          add({ at, speaker, runId, kind: 'error', text: `${k.tool} failed`, path, ok: false });
           if (path) fx.push({ path, activity: 'error', actor, comet: false, tool: k.tool });
         } else if (path && this.failedTools.has(operation)) {
           fx.push({ path, activity: 'resolved', actor, comet: false, tool: k.tool, failedRun: this.failedTools.get(operation) });
@@ -143,33 +150,42 @@ export class Conversation {
         break;
       }
       case 'commandStarted':
-        this.push({ at, speaker, runId, kind: 'command', text: k.command });
+        add({ at, speaker, runId, kind: 'command', text: k.command });
         break;
       case 'commandCompleted':
-        this.push({ at, speaker, runId, kind: 'command', text: `${k.command} → exit ${k.exitCode ?? '?'}`, ok: k.exitCode === 0 });
+        add({ at, speaker, runId, kind: 'command', text: `${k.command} → exit ${k.exitCode ?? '?'}`, ok: k.exitCode === 0 });
         break;
       case 'turnCompleted':
-        this.push({ at, speaker, runId, kind: 'result', text: 'Turn complete.', ok: true });
+        add({ at, speaker, runId, kind: 'result', text: 'Turn complete.', ok: true });
         break;
       case 'turnFailed':
-        this.push({ at, speaker, runId, kind: 'error', text: k.message, ok: false });
+        add({ at, speaker, runId, kind: 'error', text: k.message, ok: false });
         break;
       case 'error':
-        this.push({ at, speaker, runId, kind: 'error', text: k.message, ok: false });
+        add({ at, speaker, runId, kind: 'error', text: k.message, ok: false });
         break;
       case 'permissionRequested':
-        this.push({ at, speaker, runId, kind: 'system', text: `Permission needed: ${k.summary}` });
+        add({ at, speaker, runId, kind: 'system', text: `Permission needed: ${k.summary}` });
         break;
       case 'permissionDenied':
-        this.push({ at, speaker, runId, kind: 'system', text: `${k.tool} was not permitted by your ${AGENT_NAME[speaker]} settings.` });
+        add({ at, speaker, runId, kind: 'system', text: `${k.tool} was not permitted by your ${AGENT_NAME[speaker]} settings.` });
         break;
       case 'sessionStarted':
-        this.push({ at, speaker, runId, kind: 'system', text: `${AGENT_NAME[speaker]} session started${k.model ? ` (${k.model})` : ''}.` });
+        add({ at, speaker, runId, kind: 'system', text: `${AGENT_NAME[speaker]} session started${k.model ? ` (${k.model})` : ''}.` });
         break;
       default:
         break;
     }
     return fx;
+  }
+
+  private wait(runId: number, e: Omit<Entry, 'id'>) {
+    const lines = this.waiting.get(runId) ?? [];
+    if (!lines.length) {
+      this.waiting.set(runId, lines);
+      if (this.waiting.size > MAX_EARLY) this.waiting.delete(this.waiting.keys().next().value as number);
+    }
+    if (lines.length < MAX_ENTRIES) lines.push(e);
   }
 
   end(e: RunEnded, stopped = false) {
