@@ -1,4 +1,4 @@
-import { DEFAULT_PANELS, type PanelPrefs } from '../ui/layout';
+import { DEFAULT_PANELS, parsePanels, type PanelPrefs } from '../ui/layout';
 import { isOperating, type Operating } from '../ui/operating';
 import { create } from 'zustand';
 import type { OpenedRepository, SourceFile } from '../bridge/types';
@@ -51,7 +51,7 @@ function loadPrefs(): Preferences {
     return {
       ...defaults,
       ...saved,
-      panels: { ...DEFAULT_PANELS, ...saved.panels },
+      panels: parsePanels(saved.panels),
       operating: isOperating(saved.operating) ? saved.operating : defaults.operating,
     };
   } catch {

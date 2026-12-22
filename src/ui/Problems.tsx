@@ -4,6 +4,7 @@ import { AGENT_NAME } from '../agents/conversation';
 import { useAgents } from '../state/agents';
 import { useDiagnostics, type CheckRun, type Problem } from '../state/diagnostics';
 import { useSpectra } from '../state/store';
+import { DockPicker } from './DockPicker';
 
 const NO_RUNS: CheckRun[] = [];
 const SEVERITY_LABEL = { error: 'Error', warning: 'Warning', note: 'Note' } as const;
@@ -66,7 +67,11 @@ function ProblemRow({ p, open }: { p: Problem; open: boolean }) {
             </details>
           )}
           <div className="problem__actions">
-            <button className="btn btn--ghost" onClick={() => goTo(p)} title="Open the file at this location; press Edit to change it">
+            <button
+              className="btn btn--ghost"
+              onClick={() => goTo(p)}
+              title="Open the file at this location; press Edit to change it"
+            >
               Fix manually
             </button>
             {agents.map((a) =>
@@ -93,12 +98,19 @@ function ProblemRow({ p, open }: { p: Problem; open: boolean }) {
             {p.source.kind === 'check' && (
               <button
                 className="btn btn--ghost"
-                onClick={() => p.source.kind === 'check' && runCheck(p.source.command).catch((e) => setError(String(e?.message ?? e)))}
+                onClick={() =>
+                  p.source.kind === 'check' &&
+                  runCheck(p.source.command).catch((e) => setError(String(e?.message ?? e)))
+                }
               >
                 Re-run check
               </button>
             )}
-            <button className="btn btn--ghost" onClick={() => dismiss(p.id)} title="Hide this problem; it is not marked as resolved">
+            <button
+              className="btn btn--ghost"
+              onClick={() => dismiss(p.id)}
+              title="Hide this problem; it is not marked as resolved"
+            >
               Dismiss
             </button>
           </div>
@@ -110,7 +122,8 @@ function ProblemRow({ p, open }: { p: Problem; open: boolean }) {
 }
 
 /** Problems list and verification checks, over the lower-right of the stage. */
-export function Problems() {
+/** `docked`: shown in a dock at the view's edge rather than floating over it. */
+export function Problems({ docked = false }: { docked?: boolean }) {
   const open = useDiagnostics((s) => s.panelOpen);
   const setPanel = useDiagnostics((s) => s.setPanel);
   const repoId = useSpectra((s) => s.repoId);
@@ -138,7 +151,7 @@ export function Problems() {
   const warnings = problems.filter((p) => p.severity === 'warning').length;
 
   return (
-    <section className="problems" aria-label="Problems">
+    <section className={`problems${docked ? ' problems--docked' : ''}`} aria-label="Problems">
       <header className="console__head">
         <strong>Problems</strong>
         <span className="muted">
@@ -146,6 +159,7 @@ export function Problems() {
         </span>
         <span className="spacer" />
         <span className="muted problems__keys">F8 next · Shift+F8 previous</span>
+        <DockPicker panel="problemsDock" label="Problems" />
         <button className="icon-btn" onClick={() => setPanel(false)} aria-label="Close problems">
           ×
         </button>
@@ -161,7 +175,9 @@ export function Problems() {
           className="search__input mono"
           value={command}
           onChange={(e) => setCommand(e.target.value)}
-          placeholder={bridge.canRunChecks ? 'Check command, e.g. npx tsc --noEmit' : 'Checks need the Spectra desktop app'}
+          placeholder={
+            bridge.canRunChecks ? 'Check command, e.g. npx tsc --noEmit' : 'Checks need the Spectra desktop app'
+          }
           disabled={!bridge.canRunChecks}
           aria-label="Check command"
           list="spectra-check-commands"
@@ -177,8 +193,8 @@ export function Problems() {
         </button>
       </form>
       <p className="problems__hint">
-        Runs one program in the repository root, without a shell, only when you press Run. Its output is parsed for file locations (tsc,
-        eslint, rustc/cargo, gcc/clang, mypy/ruff, pytest, Python tracebacks).
+        Runs one program in the repository root, without a shell, only when you press Run. Its output is parsed for file
+        locations (tsc, eslint, rustc/cargo, gcc/clang, mypy/ruff, pytest, Python tracebacks).
       </p>
       {error && <div className="console__error">{error}</div>}
       {(runs.length > 0 || commands.length > 0) && (
@@ -200,7 +216,7 @@ export function Problems() {
                       ? 'timed out'
                       : r.result.exitCode === null
                         ? 'stopped'
-                        : `exit ${r.result.exitCode} · ${r.result.diagnostics.length} located${r.result.diagnosticsIncomplete ? " (partial)" : ""} · ${(r.result.durationMs / 1000).toFixed(1)} s`}
+                        : `exit ${r.result.exitCode} · ${r.result.diagnostics.length} located${r.result.diagnosticsIncomplete ? ' (partial)' : ''} · ${(r.result.durationMs / 1000).toFixed(1)} s`}
                   </span>
                   <button
                     className="btn btn--ghost"

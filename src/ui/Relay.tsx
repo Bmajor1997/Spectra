@@ -28,7 +28,8 @@ export function EmergencyStop() {
         .then((value) => {
           if (!live) return;
           setEpoch(value);
-          if (value === null) setNotice((n) => (n === 'Dispatch paused' || n === 'Some interrupts unconfirmed' ? '' : n));
+          if (value === null)
+            setNotice((n) => (n === 'Dispatch paused' || n === 'Some interrupts unconfirmed' ? '' : n));
         })
         .catch(() => live && setNotice('Pause status unavailable'));
     read();
@@ -215,9 +216,8 @@ export function Talks({ repo }: { repo: string }) {
           </dl>
           {t.held.length > 0 && (
             <p role="alert">
-              Held, not delivered:{' '}
-              {t.held.map((f) => `${f.rule} (${f.severity}, matched “${f.evidence}”)`).join('; ')}. Read the reply in
-              the sender&apos;s transcript before acting on it.
+              Held, not delivered: {t.held.map((f) => `${f.rule} (${f.severity}, matched “${f.evidence}”)`).join('; ')}.
+              Read the reply in the sender&apos;s transcript before acting on it.
             </p>
           )}
           <details>
@@ -344,7 +344,15 @@ function RecordCard({ record: a, show }: { record: Assignment; show: (s: string)
     </article>
   );
 }
-export function MissionControl({ repo, show, withGuardian = true }: { repo: string; show: (s: string) => void; withGuardian?: boolean }) {
+export function MissionControl({
+  repo,
+  show,
+  withGuardian = true,
+}: {
+  repo: string;
+  show: (s: string) => void;
+  withGuardian?: boolean;
+}) {
   const records = relay.records.filter((a) => a.repo === repo);
   const [limit, setLimit] = useState(relay.limit);
   const pending = records.filter((a) => a.status === 'pending');
@@ -360,10 +368,7 @@ export function MissionControl({ repo, show, withGuardian = true }: { repo: stri
         <div role="status">
           Latest Relay · {latest.status} {latest.failure}{' '}
           {latest.run !== undefined && (
-            <button
-              className="btn"
-              onClick={() => useAgents.getState().openSession(latest.target, latest.destination)}
-            >
+            <button className="btn" onClick={() => useAgents.getState().openSession(latest.target, latest.destination)}>
               Open {participant(latest.target, latest.destination)}
             </button>
           )}
@@ -517,7 +522,11 @@ export function Guardian({ repo, open = false }: { repo: string; open?: boolean 
             <button className="btn" disabled={busy} onClick={() => void act('capacity')}>
               Review capacity
             </button>
-            <p>Controlled tasks · opt-in Docker isolation. Choose an agent and open a saved Python file with unittest. Use Controlled task in the editor. Each assignment gets one worktree, 768 MiB, one CPU and six paid calls at most. Review the resulting draft before saving.</p>
+            <p>
+              Controlled tasks · opt-in Docker isolation. Choose an agent and open a saved Python file with unittest.
+              Use Controlled task in the editor. Each assignment gets one worktree, 768 MiB, one CPU and six paid calls
+              at most. Review the resulting draft before saving.
+            </p>
             <Controlled repo={repo} disabled={busy || report.paused || report.monitored} />
             {report.active.map(([id, a]) => (
               <p key={id}>

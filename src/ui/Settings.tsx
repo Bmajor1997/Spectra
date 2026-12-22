@@ -2,6 +2,7 @@ import type { Density } from '../scene/detail';
 import { useSpectra } from '../state/store';
 import { SetupGuideButton } from './Onboarding';
 import { WindowBehaviorSettings } from './WindowBehavior';
+import { LayoutSettings } from './LayoutSettings';
 
 const DENSITIES: { id: Density; label: string }[] = [
   { id: 'sparse', label: 'Sparse' },
@@ -84,6 +85,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
           onChange={(e) => set({ starScale: +e.target.value })}
         />
       </label>
+      <LayoutSettings />
       <WindowBehaviorSettings />
     </div>
   );

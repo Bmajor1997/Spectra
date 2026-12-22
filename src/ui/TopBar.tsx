@@ -6,11 +6,7 @@ import { RepoSwitcher } from './RepoSwitcher';
 
 function Highlight({ text, matches }: { text: string; matches: number[] }) {
   const set = new Set(matches);
-  return (
-    <>
-      {Array.from(text).map((ch, i) => (set.has(i) ? <mark key={i}>{ch}</mark> : <span key={i}>{ch}</span>))}
-    </>
-  );
+  return <>{Array.from(text).map((ch, i) => (set.has(i) ? <mark key={i}>{ch}</mark> : <span key={i}>{ch}</span>))}</>;
 }
 
 function Breadcrumbs() {
@@ -80,7 +76,14 @@ function SearchBox() {
   };
 
   return (
-    <div ref={box} className="search" role="combobox" aria-expanded={hits.length > 0} aria-haspopup="listbox" aria-owns="search-results">
+    <div
+      ref={box}
+      className="search"
+      role="combobox"
+      aria-expanded={hits.length > 0}
+      aria-haspopup="listbox"
+      aria-owns="search-results"
+    >
       <input
         ref={input}
         className="search__input"
@@ -155,16 +158,33 @@ export function TopBar({ tools, onOpenRepository, inspectorOpen, onToggleInspect
     <header className="topbar">
       <RepoSwitcher onOpen={onOpenRepository} />
       <div className="nav-buttons">
-        <button className="icon-btn" onClick={back} disabled={!history?.canBack} aria-label="Back (Alt+Left)" title="Back (Alt+←)">
+        <button
+          className="icon-btn"
+          onClick={back}
+          disabled={!history?.canBack}
+          aria-label="Back (Alt+Left)"
+          title="Back (Alt+←)"
+        >
           ‹
         </button>
-        <button className="icon-btn" onClick={forward} disabled={!history?.canForward} aria-label="Forward (Alt+Right)" title="Forward (Alt+→)">
+        <button
+          className="icon-btn"
+          onClick={forward}
+          disabled={!history?.canForward}
+          aria-label="Forward (Alt+Right)"
+          title="Forward (Alt+→)"
+        >
           ›
         </button>
         <button className="icon-btn" onClick={overview} aria-label="Repository overview (Home)" title="Overview (Home)">
           ◎
         </button>
-        <button className="icon-btn" onClick={onCommands} aria-label="Command palette and search (Ctrl+K)" title="Commands and search (Ctrl+K)">
+        <button
+          className="icon-btn"
+          onClick={onCommands}
+          aria-label="Command palette and search (Ctrl+K)"
+          title="Commands and search (Ctrl+K)"
+        >
           ⌘
         </button>
       </div>
@@ -180,7 +200,10 @@ export function TopBar({ tools, onOpenRepository, inspectorOpen, onToggleInspect
             <span className="chip chip--muted">not a git repository</span>
           )}
           {repo.worktrees.length > 1 && (
-            <span className="chip chip--worktrees" title={repo.worktrees.map((w) => `${w.branch ?? '?'} — ${w.path}`).join('\n')}>
+            <span
+              className="chip chip--worktrees"
+              title={repo.worktrees.map((w) => `${w.branch ?? '?'} — ${w.path}`).join('\n')}
+            >
               <span className="chip__label">worktrees</span> {repo.worktrees.length}
             </span>
           )}

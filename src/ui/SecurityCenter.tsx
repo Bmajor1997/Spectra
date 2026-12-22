@@ -164,11 +164,25 @@ function Overview({
             }
             to="Agent Monitoring"
           />
-          <Item k="Active threats" v={report ? (threats ? `${threats} need your review` : 'None reported') : 'Unknown'} to="Threats and Incidents" />
-          <Item k="Pending authorizations" v={pending.length ? `${pending.length} open in Guardian windows` : 'None'} to="Authorizations" />
+          <Item
+            k="Active threats"
+            v={report ? (threats ? `${threats} need your review` : 'None reported') : 'Unknown'}
+            to="Threats and Incidents"
+          />
+          <Item
+            k="Pending authorizations"
+            v={pending.length ? `${pending.length} open in Guardian windows` : 'None'}
+            to="Authorizations"
+          />
           <Item
             k="Quarantined agents"
-            v={report ? (report.incidents.length ? report.incidents.map(([s]) => label(s)).join(', ') : 'None') : 'Unknown'}
+            v={
+              report
+                ? report.incidents.length
+                  ? report.incidents.map(([s]) => label(s)).join(', ')
+                  : 'None'
+                : 'Unknown'
+            }
             to="Quarantine and Recovery"
           />
           <Item
@@ -202,8 +216,8 @@ function LiveActivity({ feed, error }: { feed: Activity[]; error: string | null 
   return (
     <Block title="Live security activity">
       <p className="muted">
-        Every Guardian event since Spectra started, newest first, read from the native journal every two seconds. Kept in memory only;
-        previews that look sensitive are withheld.
+        Every Guardian event since Spectra started, newest first, read from the native journal every two seconds. Kept
+        in memory only; previews that look sensitive are withheld.
       </p>
       <div className="sc-filters">
         <label>
@@ -262,7 +276,17 @@ function Threats({ report, talks, feed }: { report: GuardianReport | null; talks
   );
 }
 
-function Authorizations({ report, pending, feed, repo }: { report: GuardianReport | null; pending: PendingInfo[]; feed: Activity[]; repo: string }) {
+function Authorizations({
+  report,
+  pending,
+  feed,
+  repo,
+}: {
+  report: GuardianReport | null;
+  pending: PendingInfo[];
+  feed: Activity[];
+  repo: string;
+}) {
   const [error, setError] = useState('');
   return (
     <div className="cards cards--wide">
@@ -325,8 +349,9 @@ function AuditHistory() {
   return (
     <Block title="Audit history">
       <p className="muted">
-        The latest 200 receipts from Guardian's local journal, across sessions. Each receipt is SHA-256 linked to the one before it; the
-        chain is checked again each time this list loads. Receipts store a digest of the subject, never prompts, file names or output.
+        The latest 200 receipts from Guardian's local journal, across sessions. Each receipt is SHA-256 linked to the
+        one before it; the chain is checked again each time this list loads. Receipts store a digest of the subject,
+        never prompts, file names or output.
       </p>
       <button className="btn" onClick={() => void load()}>
         Check and reload
@@ -373,7 +398,17 @@ function AuditHistory() {
   );
 }
 
-function Recovery({ report, feed, repo, stopped }: { report: GuardianReport | null; feed: Activity[]; repo: string; stopped: boolean | null }) {
+function Recovery({
+  report,
+  feed,
+  repo,
+  stopped,
+}: {
+  report: GuardianReport | null;
+  feed: Activity[];
+  repo: string;
+  stopped: boolean | null;
+}) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const holds = !!report && (report.paused || report.incidents.length > 0);
@@ -434,7 +469,10 @@ function SecurityPolicies() {
   return (
     <div className="cards cards--wide">
       <Block title="Operations">
-        <p className="muted">Computed from the code that enforces it (guardian::classify and guardian::scope). Anything not listed is refused.</p>
+        <p className="muted">
+          Computed from the code that enforces it (guardian::classify and guardian::scope). Anything not listed is
+          refused.
+        </p>
         {error && <p role="alert">{error}</p>}
         <table className="sc-table">
           <thead>
@@ -456,7 +494,9 @@ function SecurityPolicies() {
         </table>
       </Block>
       <Block title="Agent communication screening">
-        <p className="muted">Fixed rules applied to every message in an agent conversation. High or critical holds the conversation.</p>
+        <p className="muted">
+          Fixed rules applied to every message in an agent conversation. High or critical holds the conversation.
+        </p>
         <table className="sc-table">
           <thead>
             <tr>
@@ -485,11 +525,16 @@ function SecurityPolicies() {
       <Block title="Protected paths">
         <p>Saves, file creation and staging are refused for paths through:</p>
         <p className="mono">{data?.protected.join(' · ')}</p>
-        <p className="muted">Checked against guardian::protected; the full rule also covers Guardian's own files and drive or UNC paths.</p>
+        <p className="muted">
+          Checked against guardian::protected; the full rule also covers Guardian's own files and drive or UNC paths.
+        </p>
       </Block>
       <Block title="Not enforced">
         <ul className="plain">
-          <li>Monitored CLI sessions run unsandboxed under your account; Guardian records and can stop them but does not contain them.</li>
+          <li>
+            Monitored CLI sessions run unsandboxed under your account; Guardian records and can stop them but does not
+            contain them.
+          </li>
           <li>There is no network destination broker, spending limit or OS sandbox on Windows or macOS.</li>
           <li>Screening is fixed-rule matching; paraphrased or encoded attempts can pass it.</li>
           <li>Processes Spectra did not start are not controlled.</li>
@@ -515,7 +560,12 @@ export function SecurityCenter({ repo }: { repo: string }) {
   const report = guardian.report;
   const onKey = (e: React.KeyboardEvent) => {
     const i = SECTIONS.indexOf(section);
-    const next = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? i - 1 : null;
+    const next =
+      e.key === 'ArrowDown' || e.key === 'ArrowRight'
+        ? i + 1
+        : e.key === 'ArrowUp' || e.key === 'ArrowLeft'
+          ? i - 1
+          : null;
     if (next === null) return;
     e.preventDefault();
     const s = SECTIONS[(next + SECTIONS.length) % SECTIONS.length];
@@ -524,7 +574,13 @@ export function SecurityCenter({ repo }: { repo: string }) {
   };
   return (
     <div className="sc">
-      <nav className="sc-nav" role="tablist" aria-label="Guardian sections" aria-orientation="vertical" onKeyDown={onKey}>
+      <nav
+        className="sc-nav"
+        role="tablist"
+        aria-label="Guardian sections"
+        aria-orientation="vertical"
+        onKeyDown={onKey}
+      >
         {SECTIONS.map((s, i) => (
           <button
             key={s}
@@ -537,18 +593,27 @@ export function SecurityCenter({ repo }: { repo: string }) {
             onClick={() => go(s)}
           >
             {s}
-            {s === 'Threats and Incidents' && (report?.incidents.length ?? 0) + talks.filter((t) => t.state === 'held').length > 0 && (
-              <span className="sc-badge" aria-label="needs review">
-                ▲
-              </span>
-            )}
+            {s === 'Threats and Incidents' &&
+              (report?.incidents.length ?? 0) + talks.filter((t) => t.state === 'held').length > 0 && (
+                <span className="sc-badge" aria-label="needs review">
+                  ▲
+                </span>
+              )}
             {s === 'Authorizations' && pending.length > 0 && <span className="sc-badge">{pending.length}</span>}
           </button>
         ))}
       </nav>
       <div id="sc-panel" role="tabpanel" aria-labelledby={`sc-tab-${SECTIONS.indexOf(section)}`} className="sc-panel">
         {section === 'Overview' && (
-          <Overview report={report} status={status} pending={pending} talks={talks} feed={feed} rules={policies?.screening.length ?? null} stopped={stopped} />
+          <Overview
+            report={report}
+            status={status}
+            pending={pending}
+            talks={talks}
+            feed={feed}
+            rules={policies?.screening.length ?? null}
+            stopped={stopped}
+          />
         )}
         {section === 'Live Activity' && <LiveActivity feed={feed} error={feedError} />}
         {section === 'Threats and Incidents' && <Threats report={report} talks={talks} feed={feed} />}
@@ -560,12 +625,16 @@ export function SecurityCenter({ repo }: { repo: string }) {
             </Block>
             <Block title="Agent conversations">
               <Talks repo={repo} />
-              {!talks.length && <p className="muted">No conversations yet. Start one from Relay under an agent's reply.</p>}
+              {!talks.length && (
+                <p className="muted">No conversations yet. Start one from Relay under an agent's reply.</p>
+              )}
             </Block>
           </div>
         )}
         {section === 'Audit History' && <AuditHistory />}
-        {section === 'Quarantine and Recovery' && <Recovery report={report} feed={feed} repo={repo} stopped={stopped} />}
+        {section === 'Quarantine and Recovery' && (
+          <Recovery report={report} feed={feed} repo={repo} stopped={stopped} />
+        )}
         {section === 'Security Policies' && <SecurityPolicies />}
       </div>
     </div>

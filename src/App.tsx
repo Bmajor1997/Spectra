@@ -5,7 +5,7 @@ import { bridge, type LibraryItem, type OpenedRepository } from './bridge';
 import { Viewport } from './render/Viewport';
 import { useSpectra } from './state/store';
 import { ErrorBoundary } from './ui/ErrorBoundary';
-import { gridTemplate, LIMITS, resolveColumns } from './ui/layout';
+import { dockSizes, gridTemplate, LIMITS, resolveColumns, type Dock } from './ui/layout';
 import { Splitter } from './ui/Splitter';
 import { Inspector } from './ui/Inspector';
 import { connectAgentEvents, useAgents } from './state/agents';
@@ -66,7 +66,12 @@ function Welcome({
           <ul className="welcome__list">
             {library.map((c) => (
               <li key={c.key}>
-                <button className="btn welcome__repo" disabled={!c.available} onClick={() => onChoose(c.key)} title={c.path}>
+                <button
+                  className="btn welcome__repo"
+                  disabled={!c.available}
+                  onClick={() => onChoose(c.key)}
+                  title={c.path}
+                >
                   {c.favorite && <span aria-label="favorite">★ </span>}
                   {c.name}
                   <span className="mono welcome__path">{c.available ? c.path : 'folder not found'}</span>
@@ -100,6 +105,7 @@ export default function App() {
   const setPrefs = useSpectra((s) => s.setPrefs);
   const workspaceRef = useRef<HTMLDivElement>(null);
   const [workspaceWidth, setWorkspaceWidth] = useState(() => window.innerWidth);
+  const [workspaceHeight, setWorkspaceHeight] = useState(() => window.innerHeight);
   const [inspectorOverlay, setInspectorOverlay] = useState(false);
   const unread = useAgents((s) => s.unread.size);
   const consoleOpen = useAgents((s) => s.consoleOpen);
@@ -107,7 +113,9 @@ export default function App() {
   const runningAgents = useAgents(
     (s) => (
       s.version,
-      repoId ? [...s.conversations].reduce((n, [k, c]) => n + (k.startsWith(repoId + '/') ? c.running().length : 0), 0) : 0
+      repoId
+        ? [...s.conversations].reduce((n, [k, c]) => n + (k.startsWith(repoId + '/') ? c.running().length : 0), 0)
+        : 0
     ),
   );
 
@@ -173,13 +181,19 @@ export default function App() {
     }
     previousOp.current = operating;
   }, [operating, setConsole, setProblems]);
-  const setPanels = useCallback((p: Partial<typeof panels>) => setPrefs({ panels: { ...st().prefs.panels, ...p } }), [setPrefs, st]);
+  const setPanels = useCallback(
+    (p: Partial<typeof panels>) => setPrefs({ panels: { ...st().prefs.panels, ...p } }),
+    [setPrefs, st],
+  );
 
   // Track the workspace width so columns can be resolved to fit the window.
   useEffect(() => {
     const el = workspaceRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(([e]) => setWorkspaceWidth(e.contentRect.width));
+    const ro = new ResizeObserver(([e]) => {
+      setWorkspaceWidth(e.contentRect.width);
+      setWorkspaceHeight(e.contentRect.height);
+    });
     ro.observe(el);
     return () => ro.disconnect();
   }, [model]);
@@ -198,7 +212,10 @@ export default function App() {
         .catch(() => {});
   }, [model]);
 
-  const openSource = useCallback((index: number) => st().openSource(index, (repoId, path) => bridge.readSource(repoId, path)), [st]);
+  const openSource = useCallback(
+    (index: number) => st().openSource(index, (repoId, path) => bridge.readSource(repoId, path)),
+    [st],
+  );
 
   // Clicking a file star opens its source; clicking a folder star explores it.
   const selected = useSpectra((s) => s.selected);
@@ -262,7 +279,8 @@ export default function App() {
       const typing = (e.target as HTMLElement)?.closest('input, textarea, select, .monaco-editor');
       if (e.altKey && e.key === 'ArrowLeft') return (e.preventDefault(), s.back());
       if (e.altKey && e.key === 'ArrowRight') return (e.preventDefault(), s.forward());
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'f') return (e.preventDefault(), useFind.getState().setOpen(true));
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'f')
+        return (e.preventDefault(), useFind.getState().setOpen(true));
       if (typing) return;
       const m = s.model;
       const cur = s.selected ?? s.focus;
@@ -334,6 +352,43 @@ export default function App() {
     sourcePanels > 0 && surf.source && !communication,
   );
   const showSource = sourcePanels > 0 && columns.source > 0;
+  // Docked stage panels take room from the 3D view; floating ones sit over it. Communication
+  // keeps the console filling the view, and layouts without overlays show neither.
+  const docking = surf.overlays && !communication;
+  const consoleDock: Dock = docking && consoleOpen ? panels.consoleDock : 'float';
+  const problemsDock: Dock = docking && problemsOpen ? panels.problemsDock : 'float';
+  const docks = dockSizes(columns.stage, workspaceHeight, panels, [consoleDock, problemsDock]);
+  const agentConsole = (dock: Dock) =>
+    consoleDock === dock && (
+      <ErrorBoundary region="agent console" onClose={() => setConsole(false)}>
+        <AgentConsole docked={dock !== 'float'} dockable={docking} />
+      </ErrorBoundary>
+    );
+  const problemsPanel = (dock: Dock) =>
+    problemsDock === dock && (
+      <ErrorBoundary region="problems" onClose={() => setProblems(false)}>
+        <Problems docked={dock !== 'float'} />
+      </ErrorBoundary>
+    );
+  const sideDock = (dock: 'left' | 'right') =>
+    docks[dock] > 0 && (
+      <div className={`dock dock--${dock}`} style={{ width: docks[dock] }} aria-label={`${dock} dock`} role="region">
+        {agentConsole(dock)}
+        {problemsPanel(dock)}
+      </div>
+    );
+  const sideSplitter = (dock: 'left' | 'right') =>
+    docks[dock] > 0 && (
+      <Splitter
+        label={`Resize ${dock} dock`}
+        panel={dock === 'left' ? 'before' : 'after'}
+        value={docks[dock]}
+        min={LIMITS.dockMin}
+        max={Math.max(LIMITS.dockMin, columns.stage - LIMITS.stageMin)}
+        onChange={(w) => setPanels({ sideDock: w })}
+      />
+    );
+  const inspectorLeft = panels.inspectorSide === 'left';
   const inspectorHidden = columns.inspector === 0;
   const toggleInspector = () => {
     if (columns.inspectorAutoHidden) setInspectorOverlay((v) => !v);
@@ -380,30 +435,74 @@ export default function App() {
           onToggleInspector={toggleInspector}
           onCommands={() => setPalette(true)}
         />
-        <div ref={workspaceRef} className="workspace" style={{ gridTemplateColumns: gridTemplate(columns) }}>
+        <div
+          ref={workspaceRef}
+          className="workspace"
+          style={{ gridTemplateColumns: gridTemplate(columns, panels.inspectorSide) }}
+        >
           {/* Live Explorer stays mounted under a page; covered, it leaves the tab order and ignores input. */}
           <div className="workspace__explorer" inert={covered}>
-            <div className={`stage${surf.overlays ? '' : ' stage--bare'}${consoleOpen && problemsOpen ? ' stage--both' : ''}`}>
-              <ErrorBoundary region="3D view" resetKey={repoId}>
-                <Viewport key={repoId} model={model} onFps={setFps} />
-              </ErrorBoundary>
-              {loading && <div className="stage__loading">Indexing…</div>}
-              {error && (
-                <p className="error stage__error" role="alert">
-                  {error}
-                </p>
-              )}
-              <ErrorBoundary region="agent console" onClose={() => setConsole(false)}>
-                <AgentConsole />
-              </ErrorBoundary>
-              <ErrorBoundary region="problems" onClose={() => setProblems(false)}>
-                <Problems />
-              </ErrorBoundary>
-              {surf.ticker && <Ticker />}
-              {workspace === 'replay' && (
-                <ErrorBoundary region="replay" resetKey={repoId}>
-                  <ReplayDock />
-                </ErrorBoundary>
+            {columns.inspector > 0 && inspectorLeft && (
+              <>
+                {inspector}
+                <Splitter
+                  label="Resize inspector"
+                  panel="before"
+                  value={columns.inspector}
+                  min={LIMITS.inspectorMin}
+                  max={LIMITS.inspectorMax}
+                  onChange={(w) => setPanels({ inspectorWidth: w })}
+                />
+              </>
+            )}
+            <div
+              className={`stage${surf.overlays ? '' : ' stage--bare'}${consoleDock === 'float' && problemsDock === 'float' && consoleOpen && problemsOpen ? ' stage--both' : ''}`}
+            >
+              <div className="stage__row">
+                {sideDock('left')}
+                {sideSplitter('left')}
+                <div className="stage__view">
+                  <ErrorBoundary region="3D view" resetKey={repoId}>
+                    <Viewport key={repoId} model={model} onFps={setFps} />
+                  </ErrorBoundary>
+                  {loading && <div className="stage__loading">Indexing…</div>}
+                  {error && (
+                    <p className="error stage__error" role="alert">
+                      {error}
+                    </p>
+                  )}
+                  {agentConsole('float')}
+                  {problemsPanel('float')}
+                  {surf.ticker && <Ticker />}
+                  {workspace === 'replay' && (
+                    <ErrorBoundary region="replay" resetKey={repoId}>
+                      <ReplayDock />
+                    </ErrorBoundary>
+                  )}
+                </div>
+                {sideSplitter('right')}
+                {sideDock('right')}
+              </div>
+              {docks.bottom > 0 && (
+                <>
+                  <Splitter
+                    label="Resize bottom dock"
+                    panel="below"
+                    value={docks.bottom}
+                    min={LIMITS.bottomDockMin}
+                    max={Math.max(LIMITS.bottomDockMin, workspaceHeight - LIMITS.stageMinHeight)}
+                    onChange={(h) => setPanels({ bottomDock: h })}
+                  />
+                  <div
+                    className="dock dock--bottom"
+                    style={{ height: docks.bottom }}
+                    aria-label="bottom dock"
+                    role="region"
+                  >
+                    {agentConsole('bottom')}
+                    {problemsPanel('bottom')}
+                  </div>
+                </>
               )}
             </div>
             {sourcePanels > 0 && (
@@ -427,7 +526,7 @@ export default function App() {
                 </div>
               </>
             )}
-            {columns.inspector > 0 && (
+            {columns.inspector > 0 && !inspectorLeft && (
               <>
                 <Splitter
                   label="Resize inspector"
@@ -439,7 +538,9 @@ export default function App() {
                 {inspector}
               </>
             )}
-            {inspectorHidden && inspectorOverlay && surf.topbarTools && <div className="inspector-overlay">{inspector}</div>}
+            {inspectorHidden && inspectorOverlay && surf.topbarTools && (
+              <div className={`inspector-overlay${inspectorLeft ? ' inspector-overlay--left' : ''}`}>{inspector}</div>
+            )}
           </div>
           {page}
           {sourceControlPage}

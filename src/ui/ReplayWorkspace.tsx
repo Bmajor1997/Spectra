@@ -337,7 +337,12 @@ export function ReplayDock() {
                             >
                               {r.status}
                             </span>
-                            {r.messages ? <span className="muted"> · {r.messages} {r.messages === 1 ? 'message' : 'messages'}</span> : null}
+                            {r.messages ? (
+                              <span className="muted">
+                                {' '}
+                                · {r.messages} {r.messages === 1 ? 'message' : 'messages'}
+                              </span>
+                            ) : null}
                           </li>
                         ))}
                       </ul>

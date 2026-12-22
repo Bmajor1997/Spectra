@@ -89,7 +89,9 @@ button { font: inherit; color: inherit; }
   display: flex; box-shadow: -18px 0 40px #000a;
 }
 .inspector-overlay > * { flex: 1; min-width: 0; }
-.stage { position: relative; min-width: 0; min-height: 0; }
+.stage { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.stage__row { flex: 1; min-height: 0; display: flex; }
+.stage__view { position: relative; flex: 1; min-width: 0; min-height: 0; }
 .stage__error {
   position: absolute;
   inset: 12px 12px auto;
@@ -250,7 +252,7 @@ button { font: inherit; color: inherit; }
 
 /* ---------- Settings ---------- */
 .settings {
-  position: fixed; right: 12px; bottom: 36px; width: 280px; z-index: 65; padding: 12px;
+  position: fixed; right: 12px; bottom: 36px; width: 280px; z-index: 65; padding: 12px; max-height: calc(100vh - 60px); overflow: auto;
   background: #17191cf5; border: 1px solid var(--line-2); border-radius: var(--radius); box-shadow: 0 20px 50px #000b;
 }
 .field { display: flex; align-items: center; gap: 8px; padding: 6px 0; color: var(--text); }
@@ -866,3 +868,32 @@ button.source__path { background: transparent; color: inherit; border: none; cur
 .wb select { font: inherit; background: var(--surface-2); color: var(--text); border: 1px solid var(--line-2); border-radius: 6px; padding: 4px 6px; }
 .wb__note { font-size: 11.5px; margin: 0; }
 .wb__error { font-size: 11.5px; margin: 0; color: var(--red, #e06c6c); }
+
+/* Docked stage panels (agent console, Problems): they take room from the 3D view. */
+.dock { flex: none; display: flex; min-width: 0; min-height: 0; background: var(--obsidian); overflow: hidden; }
+.dock--left, .dock--right { flex-direction: column; }
+.dock--bottom { flex-direction: row; }
+.dock > * { flex: 1 1 0; min-width: 0; min-height: 0; }
+.dock--left > * + *, .dock--right > * + * { border-top: 1px solid var(--line-2); }
+.dock--bottom > * + * { border-left: 1px solid var(--line-2); }
+.console--docked, .problems--docked {
+  position: static; inset: auto; width: auto !important; max-width: none; max-height: none !important;
+  border: 0; border-radius: 0; box-shadow: none; background: var(--surface);
+}
+.splitter--h { cursor: row-resize; height: 6px; flex: none; }
+.dock-pick { font: inherit; font-size: 11.5px; background: var(--surface-2); color: var(--text-2, var(--text)); border: 1px solid var(--line-2); border-radius: 6px; padding: 2px 4px; }
+.inspector-overlay--left { right: auto; left: 0; box-shadow: 18px 0 40px #000a; }
+.stage__row > .splitter { flex: none; width: 6px; }
+.ly__save { display: flex; gap: 6px; }
+.ly__save input { flex: 1; min-width: 0; font: inherit; background: var(--surface-2); color: var(--text); border: 1px solid var(--line-2); border-radius: 6px; padding: 4px 6px; }
+.ly__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.ly__list li { display: flex; align-items: center; gap: 4px; }
+.ly__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ly__reset { align-self: flex-start; }
+.console--docked .console__log { min-height: 0; }
+.console--docked .console__compose, .console--docked .console__head, .console--docked details { flex: none; }
+body.is-resizing { user-select: none; -webkit-user-select: none; }
+.wb { min-width: 0; min-inline-size: 0; }
+.wb select { width: 100%; min-width: 0; }
+.ly__save input { width: 0; }
+.ly__save .btn { flex: none; }

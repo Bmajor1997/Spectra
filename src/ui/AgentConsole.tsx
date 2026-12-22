@@ -1,10 +1,11 @@
-import {Forward,MissionControl} from './Relay';
+import { Forward, MissionControl } from './Relay';
 import { address, participant, matchesParticipant } from '../agents/participants';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { bridge, type AgentKind } from '../bridge';
 import { AGENT_NAME, type Entry } from '../agents/conversation';
 import { useAgents } from '../state/agents';
 import { useSpectra } from '../state/store';
+import { DockPicker } from './DockPicker';
 
 const AGENTS: AgentKind[] = ['claude-code', 'codex'];
 const SPEAKER: Record<Entry['speaker'], string> = { human: 'You', 'claude-code': 'Claude Code', codex: 'Codex' };
@@ -14,7 +15,11 @@ const SPEAKER: Record<Entry['speaker'], string> = { human: 'You', 'claude-code':
  * addresses Claude Code or Codex, and the integration status of each. Runs
  * use the agents' own CLIs and permission settings; Spectra adds none.
  */
-export function AgentConsole() {
+/**
+ * `docked`: shown in a dock at the view's edge rather than floating over it.
+ * `dockable`: offer the position picker (not in Communication, where the console fills the view).
+ */
+export function AgentConsole({ docked = false, dockable = false }: { docked?: boolean; dockable?: boolean }) {
   const open = useAgents((s) => s.consoleOpen);
   const setOpen = useAgents((s) => s.setConsole);
   const agent = useAgents((s) => s.agent);
@@ -112,8 +117,8 @@ export function AgentConsole() {
 
   return (
     <section
-      className="console"
-      style={expanded ? { width: 'calc(100% - 24px)', maxHeight: 'calc(100% - 24px)' } : undefined}
+      className={`console${docked ? ' console--docked' : ''}`}
+      style={expanded && !docked ? { width: 'calc(100% - 24px)', maxHeight: 'calc(100% - 24px)' } : undefined}
       aria-label="Agent console"
     >
       <header className="console__head">
@@ -156,9 +161,12 @@ export function AgentConsole() {
         <button className="btn" aria-pressed={key === pinned} onClick={() => pin(pinned === key ? null : key)}>
           {key === pinned ? 'Unpin' : 'Pin transcript'}
         </button>
-        <button className="btn" onClick={() => expand(!expanded)}>
-          {expanded ? 'Compact' : 'Expand'}
-        </button>
+        {!docked && (
+          <button className="btn" onClick={() => expand(!expanded)}>
+            {expanded ? 'Compact' : 'Expand'}
+          </button>
+        )}
+        {dockable && <DockPicker panel="consoleDock" label="Agent console" />}
       </div>
       <details className="console__integrations" style={{ overflow: 'auto', maxHeight: 180 }}>
         <summary>
@@ -220,7 +228,7 @@ export function AgentConsole() {
         )}
       </details>
 
-      {repoId && bridge.canRunAgents && <MissionControl key={repoId} repo={repoId} show={show}/>}
+      {repoId && bridge.canRunAgents && <MissionControl key={repoId} repo={repoId} show={show} />}
       <div style={{ display: 'flex', gap: 8, minHeight: 80, overflow: 'hidden', flex: '1 1 auto' }}>
         {beside && pinned && (
           <aside style={{ width: '45%', overflow: 'auto' }}>
@@ -243,7 +251,10 @@ export function AgentConsole() {
             </li>
           )}
           {entries.map((e) => (
-            <li key={key+e.id} className={`entry entry--${e.kind} entry--${e.speaker}${e.ok === false ? ' is-bad' : ''}`}>
+            <li
+              key={key + e.id}
+              className={`entry entry--${e.kind} entry--${e.speaker}${e.ok === false ? ' is-bad' : ''}`}
+            >
               <span className="entry__who">{e.via ?? SPEAKER[e.speaker]}</span>
               {e.path ? (
                 <button className="entry__text entry__link" onClick={() => show(e.path!)} title="Show in space">
@@ -252,7 +263,9 @@ export function AgentConsole() {
               ) : (
                 <span className="entry__text">{e.text}</span>
               )}
-              {e.kind==='message'&&e.runId!==null&&conversation?.runs.get(e.runId)?.status==='done'&&<Forward entry={e} onError={setError}/>}
+              {e.kind === 'message' && e.runId !== null && conversation?.runs.get(e.runId)?.status === 'done' && (
+                <Forward entry={e} onError={setError} />
+              )}
             </li>
           ))}
         </ol>

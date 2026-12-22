@@ -55,7 +55,12 @@ export function FindInFiles() {
   const count = summary?.results.reduce((n, r) => n + r.matches.length, 0) ?? 0;
   return (
     <>
-      <button className="btn btn--ghost" onClick={() => setOpen(!open)} aria-expanded={open} title="Search in files (Ctrl+Shift+F)">
+      <button
+        className="btn btn--ghost"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        title="Search in files (Ctrl+Shift+F)"
+      >
         Find
       </button>
       {open && (

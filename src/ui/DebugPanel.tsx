@@ -11,7 +11,10 @@ export function DebugButton({ repoId, path, disabled }: { repoId: string; path: 
   if (python === undefined) return null;
   if (python === null)
     return (
-      <span className="muted source__lsp" title="Python was not found on PATH. Spectra does not install Python or debugpy.">
+      <span
+        className="muted source__lsp"
+        title="Python was not found on PATH. Spectra does not install Python or debugpy."
+      >
         Debug: no Python
       </span>
     );
@@ -62,7 +65,11 @@ function VariableRow({ v, depth }: { v: Variable; depth: number }) {
         </span>
       </div>
       {open && children?.map((c, i) => <VariableRow key={`${c.name}:${i}`} v={c} depth={depth + 1} />)}
-      {open && !children && <div className="debug__var muted" style={{ paddingLeft: 22 + depth * 14 }}>Loading…</div>}
+      {open && !children && (
+        <div className="debug__var muted" style={{ paddingLeft: 22 + depth * 14 }}>
+          Loading…
+        </div>
+      )}
     </>
   );
 }
@@ -123,7 +130,9 @@ export default function DebugPanel() {
         {session.status === 'ended' && session.exitCode !== undefined && !Number.isNaN(session.exitCode) && (
           <span className="muted">exit code {session.exitCode}</span>
         )}
-        {session.error && <span className={session.status === 'denied' ? 'muted' : 'debug__error'}>{session.error}</span>}
+        {session.error && (
+          <span className={session.status === 'denied' ? 'muted' : 'debug__error'}>{session.error}</span>
+        )}
         <span className="debug__spacer" />
         {authorizing ? null : live ? (
           <>
@@ -132,17 +141,37 @@ export default function DebugPanel() {
                 Continue
               </button>
             ) : (
-              <button className="btn btn--ghost" disabled={session.status !== 'running'} onClick={() => d.control('pause')} title="Pause (F5)">
+              <button
+                className="btn btn--ghost"
+                disabled={session.status !== 'running'}
+                onClick={() => d.control('pause')}
+                title="Pause (F5)"
+              >
                 Pause
               </button>
             )}
-            <button className="btn btn--ghost" disabled={!paused} onClick={() => d.control('next')} title="Step over (F10)">
+            <button
+              className="btn btn--ghost"
+              disabled={!paused}
+              onClick={() => d.control('next')}
+              title="Step over (F10)"
+            >
               Step over
             </button>
-            <button className="btn btn--ghost" disabled={!paused} onClick={() => d.control('stepIn')} title="Step into (F11)">
+            <button
+              className="btn btn--ghost"
+              disabled={!paused}
+              onClick={() => d.control('stepIn')}
+              title="Step into (F11)"
+            >
               Step into
             </button>
-            <button className="btn btn--ghost" disabled={!paused} onClick={() => d.control('stepOut')} title="Step out (Shift+F11)">
+            <button
+              className="btn btn--ghost"
+              disabled={!paused}
+              onClick={() => d.control('stepOut')}
+              title="Step out (Shift+F11)"
+            >
               Step out
             </button>
             <button className="btn btn--ghost" onClick={() => void d.stop()} title="Stop the program and the debugger">
@@ -158,7 +187,9 @@ export default function DebugPanel() {
       <div className="debug__body">
         <div className="debug__col" aria-label="Call stack">
           <div className="debug__title">Call stack</div>
-          {session.frames.length === 0 && <div className="muted debug__empty">{paused ? 'Loading…' : 'Shown when paused'}</div>}
+          {session.frames.length === 0 && (
+            <div className="muted debug__empty">{paused ? 'Loading…' : 'Shown when paused'}</div>
+          )}
           {session.frames.map((f) => (
             <button
               key={f.id}
@@ -175,9 +206,17 @@ export default function DebugPanel() {
         </div>
         <div className="debug__col" aria-label="Variables">
           <div className="debug__title">Variables</div>
-          {session.scopes.length === 0 && <div className="muted debug__empty">{paused ? 'Loading…' : 'Shown when paused'}</div>}
+          {session.scopes.length === 0 && (
+            <div className="muted debug__empty">{paused ? 'Loading…' : 'Shown when paused'}</div>
+          )}
           {session.scopes.map((sc, i) => (
-            <ScopeRow key={sc.ref} name={sc.name} refId={sc.ref} vars={variables.get(sc.ref)} initiallyOpen={i === 0 && !sc.expensive} />
+            <ScopeRow
+              key={sc.ref}
+              name={sc.name}
+              refId={sc.ref}
+              vars={variables.get(sc.ref)}
+              initiallyOpen={i === 0 && !sc.expensive}
+            />
           ))}
         </div>
         <pre className="debug__output mono" ref={out} aria-label="Program output">
@@ -192,7 +231,17 @@ export default function DebugPanel() {
   );
 }
 
-function ScopeRow({ name, refId, vars, initiallyOpen }: { name: string; refId: number; vars?: Variable[]; initiallyOpen: boolean }) {
+function ScopeRow({
+  name,
+  refId,
+  vars,
+  initiallyOpen,
+}: {
+  name: string;
+  refId: number;
+  vars?: Variable[];
+  initiallyOpen: boolean;
+}) {
   const [open, setOpen] = useState(initiallyOpen);
   const expand = useDebug((s) => s.expand);
   return (
@@ -208,8 +257,16 @@ function ScopeRow({ name, refId, vars, initiallyOpen }: { name: string; refId: n
         {open ? '▾' : '▸'} {name}
       </button>
       {open && vars?.map((v, i) => <VariableRow key={`${v.name}:${i}`} v={v} depth={1} />)}
-      {open && !vars && <div className="debug__var muted" style={{ paddingLeft: 22 }}>Loading…</div>}
-      {open && vars?.length === 0 && <div className="debug__var muted" style={{ paddingLeft: 22 }}>None</div>}
+      {open && !vars && (
+        <div className="debug__var muted" style={{ paddingLeft: 22 }}>
+          Loading…
+        </div>
+      )}
+      {open && vars?.length === 0 && (
+        <div className="debug__var muted" style={{ paddingLeft: 22 }}>
+          None
+        </div>
+      )}
     </>
   );
 }

@@ -14,6 +14,8 @@ import { globalSearch, parseSessionKey, type HitTarget, type Sources } from '../
 import { useOnboarding } from '../state/onboarding';
 import { PLANNED, useShell } from '../state/shell';
 import { WORKSPACE_ITEMS } from './Sidebar';
+import { useLayouts } from '../state/layouts';
+import { DOCK_LABEL, DOCKS } from './layout';
 
 const HIT_GROUP = {
   agent: 'Agent',
@@ -169,6 +171,43 @@ function useCommands(query: string, openFile: (index: number) => void): Command[
           terms: 'accessibility',
           run: () => s().setPrefs({ highContrast: !prefs.highContrast }),
         },
+        ...useLayouts.getState().items.map(
+          (l): Command => ({
+            id: `saved-layout-${l.name}`,
+            group: 'Layout',
+            title: `Apply saved layout: ${l.name}`,
+            run: () => useLayouts.getState().apply(l.name),
+          }),
+        ),
+        {
+          id: 'layout-reset',
+          group: 'Layout',
+          title: 'Reset to the default layout',
+          run: () => useLayouts.getState().reset(),
+        },
+        {
+          id: 'inspector-side',
+          group: 'Layout',
+          title: prefs.panels.inspectorSide === 'left' ? 'Move inspector to the right' : 'Move inspector to the left',
+          terms: 'dock',
+          run: () =>
+            s().setPrefs({
+              panels: { ...s().prefs.panels, inspectorSide: prefs.panels.inspectorSide === 'left' ? 'right' : 'left' },
+            }),
+        },
+        ...(surf.overlays
+          ? (['consoleDock', 'problemsDock'] as const).flatMap((key) =>
+              DOCKS.filter((d) => d !== prefs.panels[key]).map(
+                (d): Command => ({
+                  id: `${key}-${d}`,
+                  group: 'Layout',
+                  title: `${key === 'consoleDock' ? 'Agent console' : 'Problems'}: ${DOCK_LABEL[d].toLowerCase()}`,
+                  terms: 'dock panel',
+                  run: () => s().setPrefs({ panels: { ...s().prefs.panels, [key]: d } }),
+                }),
+              ),
+            )
+          : []),
         ...OPERATING.filter((o) => o.id !== prefs.operating).map(
           (o): Command => ({
             id: `layout-${o.id}`,

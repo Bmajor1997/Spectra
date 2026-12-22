@@ -6,10 +6,27 @@
  * column overflows the window (small displays, high DPI scaling).
  */
 
+/** Where a stage panel (agent console, Problems) sits: floating over the view, or docked to an edge. */
+export type Dock = 'float' | 'left' | 'right' | 'bottom';
+export const DOCKS: readonly Dock[] = ['float', 'left', 'right', 'bottom'];
+export const DOCK_LABEL: Record<Dock, string> = {
+  float: 'Floating',
+  left: 'Docked left',
+  right: 'Docked right',
+  bottom: 'Docked bottom',
+};
+
 export interface PanelPrefs {
   inspectorWidth: number;
   inspectorCollapsed: boolean;
   sourceWidth: number;
+  /** The inspector column's side of the workspace. */
+  inspectorSide: 'left' | 'right';
+  consoleDock: Dock;
+  problemsDock: Dock;
+  /** Width of the left and right stage docks, and height of the bottom dock. */
+  sideDock: number;
+  bottomDock: number;
 }
 
 export interface Columns {
@@ -26,9 +43,68 @@ export const LIMITS = {
   inspectorMin: 220,
   inspectorMax: 520,
   splitter: 6,
+  stageMinHeight: 160,
+  dockMin: 220,
+  bottomDockMin: 180,
 } as const;
 
-export const DEFAULT_PANELS: PanelPrefs = { inspectorWidth: 300, inspectorCollapsed: false, sourceWidth: 560 };
+export const DEFAULT_PANELS: PanelPrefs = {
+  inspectorWidth: 300,
+  inspectorCollapsed: false,
+  sourceWidth: 560,
+  inspectorSide: 'right',
+  consoleDock: 'float',
+  problemsDock: 'float',
+  sideDock: 420,
+  bottomDock: 360,
+};
+
+const num = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
+const isDock = (v: unknown): v is Dock => typeof v === 'string' && (DOCKS as readonly string[]).includes(v);
+
+/** Saved panel preferences, with anything missing or invalid at its default. */
+export function parsePanels(v: unknown): PanelPrefs {
+  const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
+  const d = DEFAULT_PANELS;
+  return {
+    inspectorWidth: num(o.inspectorWidth, d.inspectorWidth),
+    inspectorCollapsed: typeof o.inspectorCollapsed === 'boolean' ? o.inspectorCollapsed : d.inspectorCollapsed,
+    sourceWidth: num(o.sourceWidth, d.sourceWidth),
+    inspectorSide: o.inspectorSide === 'left' ? 'left' : 'right',
+    consoleDock: isDock(o.consoleDock) ? o.consoleDock : d.consoleDock,
+    problemsDock: isDock(o.problemsDock) ? o.problemsDock : d.problemsDock,
+    sideDock: num(o.sideDock, d.sideDock),
+    bottomDock: num(o.bottomDock, d.bottomDock),
+  };
+}
+
+export interface DockSizes {
+  left: number;
+  right: number;
+  bottom: number;
+}
+
+/**
+ * Sizes of the stage's docks for the panels docked in them, fitted so the 3D
+ * view keeps at least its minimum (a dock that would not fit is shrunk, never
+ * below its own minimum).
+ */
+export function dockSizes(stageW: number, stageH: number, prefs: PanelPrefs, docked: Dock[]): DockSizes {
+  const has = (d: Dock) => docked.includes(d);
+  const side = clamp(prefs.sideDock, LIMITS.dockMin, Math.max(LIMITS.dockMin, stageW));
+  let left = has('left') ? side : 0;
+  let right = has('right') ? side : 0;
+  const over = left + right - Math.max(0, stageW - LIMITS.stageMin);
+  if (over > 0) {
+    const n = (left ? 1 : 0) + (right ? 1 : 0);
+    if (left) left = Math.max(LIMITS.dockMin, left - over / n);
+    if (right) right = Math.max(LIMITS.dockMin, right - over / n);
+  }
+  const bottom = has('bottom')
+    ? clamp(prefs.bottomDock, LIMITS.bottomDockMin, Math.max(LIMITS.bottomDockMin, stageH - LIMITS.stageMinHeight))
+    : 0;
+  return { left: Math.round(left), right: Math.round(right), bottom: Math.round(bottom) };
+}
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
@@ -44,7 +120,8 @@ export function resolveColumns(viewport: number, prefs: PanelPrefs, sourceOpen: 
     // 1. Shrink the source panel towards its minimum.
     if (source) source = Math.max(LIMITS.sourceMin, source - (LIMITS.stageMin - room()));
     // 2. Shrink the inspector towards its minimum.
-    if (room() < LIMITS.stageMin && inspector) inspector = Math.max(LIMITS.inspectorMin, inspector - (LIMITS.stageMin - room()));
+    if (room() < LIMITS.stageMin && inspector)
+      inspector = Math.max(LIMITS.inspectorMin, inspector - (LIMITS.stageMin - room()));
     // 3. Hide the inspector entirely (it can be reopened over the stage).
     if (room() < LIMITS.stageMin && inspector) {
       inspector = 0;
@@ -61,11 +138,13 @@ export function resolveColumns(viewport: number, prefs: PanelPrefs, sourceOpen: 
   return { stage, source, inspector, inspectorAutoHidden };
 }
 
-/** CSS grid-template-columns for resolved columns (splitters included). */
-export function gridTemplate(c: Columns): string {
-  const cols = [`minmax(0, 1fr)`];
+/** CSS grid-template-columns for resolved columns (splitters included), in DOM order. */
+export function gridTemplate(c: Columns, inspectorSide: 'left' | 'right' = 'right'): string {
+  const cols: string[] = [];
+  if (c.inspector && inspectorSide === 'left') cols.push(`${c.inspector}px`, `${LIMITS.splitter}px`);
+  cols.push(`minmax(0, 1fr)`);
   if (c.source) cols.push(`${LIMITS.splitter}px`, `${c.source}px`);
-  if (c.inspector) cols.push(`${LIMITS.splitter}px`, `${c.inspector}px`);
+  if (c.inspector && inspectorSide === 'right') cols.push(`${LIMITS.splitter}px`, `${c.inspector}px`);
   return cols.join(' ');
 }
 

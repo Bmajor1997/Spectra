@@ -50,7 +50,10 @@ export function RepoSwitcher({ onOpen }: Props) {
   const repo = model?.scene.repo;
   const currentRoot = repo?.root ?? '';
   const worktrees = useMemo(
-    () => (repo?.worktrees ?? []).filter((w) => !w.isCurrent).filter((w) => matches({ name: w.branch ?? '', path: w.path }, q)),
+    () =>
+      (repo?.worktrees ?? [])
+        .filter((w) => !w.isCurrent)
+        .filter((w) => matches({ name: w.branch ?? '', path: w.path }, q)),
     [repo, q],
   );
   const visible = items.filter((i) => matches(i, q));
@@ -110,7 +113,9 @@ export function RepoSwitcher({ onOpen }: Props) {
       >
         <span className="brand__mark" aria-hidden="true" />
         <span className="switcher__current">{repo?.name ?? 'Spectra'}</span>
-        <span aria-hidden="true" className="switcher__caret">▾</span>
+        <span aria-hidden="true" className="switcher__caret">
+          ▾
+        </span>
       </button>
       {open && (
         <div className="switcher__panel" role="dialog" aria-label="Switch repository">
@@ -122,7 +127,11 @@ export function RepoSwitcher({ onOpen }: Props) {
             value={q}
             onChange={(e) => setQ(e.target.value)}
           />
-          {error && <p className="switcher__error" role="alert">{error}</p>}
+          {error && (
+            <p className="switcher__error" role="alert">
+              {error}
+            </p>
+          )}
           {favorites.length > 0 && (
             <>
               <h3 className="switcher__heading">Favorites</h3>
@@ -141,8 +150,14 @@ export function RepoSwitcher({ onOpen }: Props) {
               <ul className="switcher__list">
                 {worktrees.map((w) => (
                   <li key={w.path} className="switcher__item">
-                    <button className="switcher__open" title={w.path} onClick={() => choose(bridge.openWorktree(repoId, w.path))}>
-                      <span className="switcher__name">{w.branch ?? (w.head ? `detached ${w.head.slice(0, 8)}` : 'worktree')}</span>
+                    <button
+                      className="switcher__open"
+                      title={w.path}
+                      onClick={() => choose(bridge.openWorktree(repoId, w.path))}
+                    >
+                      <span className="switcher__name">
+                        {w.branch ?? (w.head ? `detached ${w.head.slice(0, 8)}` : 'worktree')}
+                      </span>
                       <span className="switcher__path mono">{w.path}</span>
                     </button>
                   </li>

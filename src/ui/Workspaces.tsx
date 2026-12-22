@@ -120,7 +120,9 @@ export function Overview() {
             <dt>Name</dt>
             <dd>{repo.name}</dd>
             <dt>Branch</dt>
-            <dd className="mono">{repo.isGit ? (repo.branch ?? `detached ${repo.head?.slice(0, 7) ?? ''}`) : 'not a git repository'}</dd>
+            <dd className="mono">
+              {repo.isGit ? (repo.branch ?? `detached ${repo.head?.slice(0, 7) ?? ''}`) : 'not a git repository'}
+            </dd>
             <dt>Worktree</dt>
             <dd className="mono" title={current?.path ?? repo.root}>
               {current?.path ?? repo.root}
@@ -141,7 +143,10 @@ export function Overview() {
           </p>
         </Card>
 
-        <Card title="Diagnostics" action={{ label: 'Open problems', to: 'explorer', then: () => useDiagnostics.getState().setPanel(true) }}>
+        <Card
+          title="Diagnostics"
+          action={{ label: 'Open problems', to: 'explorer', then: () => useDiagnostics.getState().setPanel(true) }}
+        >
           <p className="stat-row">
             <span className={`stat${errors ? ' stat--error' : ''}`}>{errors}</span>
             <span className="muted">errors</span>
@@ -154,7 +159,11 @@ export function Overview() {
                 <li key={r.runId} className="list__row">
                   <code className="list__main">{r.command}</code>
                   <span className={r.result === null ? 'muted' : r.result.exitCode === 0 ? 'tone-ok' : 'tone-error'}>
-                    {r.result === null ? 'running' : r.result.exitCode === null ? 'stopped' : `exit ${r.result.exitCode}`}
+                    {r.result === null
+                      ? 'running'
+                      : r.result.exitCode === null
+                        ? 'stopped'
+                        : `exit ${r.result.exitCode}`}
                   </span>
                 </li>
               ))}
@@ -190,7 +199,9 @@ export function Overview() {
 
         <Card title="Pending approvals" action={{ label: 'Mission Control', to: 'mission' }}>
           <p className={`stat${pending.length ? ' stat--warning' : ''}`}>{pending.length}</p>
-          <p className="muted">{pending.length ? 'Relay handoffs wait for your decision.' : 'Nothing is waiting for you.'}</p>
+          <p className="muted">
+            {pending.length ? 'Relay handoffs wait for your decision.' : 'Nothing is waiting for you.'}
+          </p>
         </Card>
 
         <Card title="Guardian" action={{ label: 'Guardian', to: 'guardian' }}>
@@ -205,13 +216,17 @@ export function Overview() {
                 <li key={s.key} className="list__row">
                   <span className={`who${s.agent ? ` who--${s.agent}` : ''}`}>{s.name}</span>
                   <span className="list__main muted">{s.prompt?.slice(0, 80) ?? '—'}</span>
-                  <span className={s.status === 'running' ? 'tone-ok' : s.status === 'failed' ? 'tone-error' : 'muted'}>{s.status}</span>
+                  <span className={s.status === 'running' ? 'tone-ok' : s.status === 'failed' ? 'tone-error' : 'muted'}>
+                    {s.status}
+                  </span>
                   <span className="muted mono">{time(s.at)}</span>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="muted">No conversations in this session yet. Conversations are kept in memory until Spectra closes.</p>
+            <p className="muted">
+              No conversations in this session yet. Conversations are kept in memory until Spectra closes.
+            </p>
           )}
         </Card>
       </div>
@@ -261,7 +276,11 @@ export function MissionPage() {
           )}
         </Card>
         <Card title="Relay and approvals">
-          {bridge.canRunAgents ? <MissionControl repo={repoId} show={show} withGuardian={false} /> : <DesktopOnly what="Relay" />}
+          {bridge.canRunAgents ? (
+            <MissionControl repo={repoId} show={show} withGuardian={false} />
+          ) : (
+            <DesktopOnly what="Relay" />
+          )}
         </Card>
       </div>
     </Page>
@@ -304,7 +323,11 @@ export function ConnectionsPage() {
             {data && (
               <span className={data.offlineAvailable ? 'tone-ok' : 'muted'}>
                 Offline profile on this computer:{' '}
-                {data.offlineAvailable ? 'available (bubblewrap)' : data.os === 'linux' ? 'not available: bubblewrap is not installed' : 'not available: Linux only'}
+                {data.offlineAvailable
+                  ? 'available (bubblewrap)'
+                  : data.os === 'linux'
+                    ? 'not available: bubblewrap is not installed'
+                    : 'not available: Linux only'}
               </span>
             )}
           </p>
@@ -345,8 +368,8 @@ export function ConnectionsPage() {
                         </li>
                       </ul>
                       <p className="muted">
-                        These are the arguments Spectra passes. Whether this installed version accepts them is not checked until a run starts; a refusal
-                        shows in the run's output.
+                        These are the arguments Spectra passes. Whether this installed version accepts them is not
+                        checked until a run starts; a refusal shows in the run's output.
                       </p>
                     </>
                   )}
@@ -400,7 +423,11 @@ export function SourceControlPage() {
       title="Source Control"
       lead="Stage, commit, branch, worktrees and GitHub status. Every write asks for confirmation; nothing is pushed or merged automatically."
     >
-      {bridge.kind === 'tauri' ? <SourceControl key={repoId} repoId={repoId} page /> : <DesktopOnly what="Source control" />}
+      {bridge.kind === 'tauri' ? (
+        <SourceControl key={repoId} repoId={repoId} page />
+      ) : (
+        <DesktopOnly what="Source control" />
+      )}
     </Page>
   );
 }

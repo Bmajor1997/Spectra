@@ -68,9 +68,15 @@ export function SourceControl({ repoId, page = false }: { repoId: string; page?:
       // Rebuild branch, worktree and scene data through the same request
       // ordering as the picker. Never reopen a repo the user has left.
       const state = useSpectra.getState();
-      if (state.repoId === repoId && !state.loading &&
-          ['status', 'switch', 'worktree', 'branch', 'pull', 'commit', 'create', 'stage', 'unstage'].includes(op)) {
-        await state.openRepository(bridge.rescan(repoId).then((scene) => ({ repoId, scene })), true);
+      if (
+        state.repoId === repoId &&
+        !state.loading &&
+        ['status', 'switch', 'worktree', 'branch', 'pull', 'commit', 'create', 'stage', 'unstage'].includes(op)
+      ) {
+        await state.openRepository(
+          bridge.rescan(repoId).then((scene) => ({ repoId, scene })),
+          true,
+        );
       }
       if (op === 'status' || writes.has(op)) {
         list((await call('status')).split('\0').filter(Boolean));
@@ -147,8 +153,7 @@ export function SourceControl({ repoId, page = false }: { repoId: string; page?:
           </div>
           {(source || selected) && (
             <div>
-              {source || selected}{' '}
-              {['code', 'diff', 'stage'].map((op) => button(op, source || selected || ''))}
+              {source || selected} {['code', 'diff', 'stage'].map((op) => button(op, source || selected || ''))}
             </div>
           )}
           {files.map((row) => {

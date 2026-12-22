@@ -95,10 +95,18 @@ export function Inspector({ onOpenSource }: { onOpenSource: (index: number) => v
               Explore folder
             </button>
           )}
-          <button className="btn" onClick={() => ask('claude-code', n.path)} title="Open the agent console with a prompt about this; nothing is sent until you press Send">
+          <button
+            className="btn"
+            onClick={() => ask('claude-code', n.path)}
+            title="Open the agent console with a prompt about this; nothing is sent until you press Send"
+          >
             Ask Claude Code
           </button>
-          <button className="btn" onClick={() => ask('codex', n.path)} title="Open the agent console with a prompt about this; nothing is sent until you press Send">
+          <button
+            className="btn"
+            onClick={() => ask('codex', n.path)}
+            title="Open the agent console with a prompt about this; nothing is sent until you press Send"
+          >
             Ask Codex
           </button>
         </div>
@@ -113,7 +121,10 @@ export function Inspector({ onOpenSource }: { onOpenSource: (index: number) => v
           {f.parent !== null && (
             <li role="treeitem" aria-selected={false}>
               <button className="tree__item" onClick={() => focusNode(f.parent!)}>
-                <span className="tree__up" aria-hidden="true">↰</span> ..
+                <span className="tree__up" aria-hidden="true">
+                  ↰
+                </span>{' '}
+                ..
               </button>
             </li>
           )}
