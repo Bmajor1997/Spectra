@@ -1,4 +1,6 @@
 import type {
+  GenesisBatch,
+  GenesisOverview,
   AgentAvailability,
   AgentConnections,
   AgentKind,
@@ -49,6 +51,18 @@ abstract class NoAgents {
     return Promise.reject(new Error('Observation needs the desktop app'));
   }
   onObserved() {
+    return () => undefined;
+  }
+  async genesisWatch(): Promise<GenesisOverview | null> {
+    return null;
+  }
+  async genesisVersion(): Promise<string | null> {
+    return null;
+  }
+  async genesisCommitted(): Promise<string | null> {
+    return null;
+  }
+  onGenesis() {
     return () => undefined;
   }
   async timeline(): Promise<TimelineRead | null> {
@@ -160,6 +174,18 @@ class TauriBridge implements SpectraBridge {
   }
   onObserved(onEvent: (e: ObservedEvent) => void) {
     return listenAll([['observed-event', onEvent]]);
+  }
+  genesisWatch(repoId: string) {
+    return this.invoke<GenesisOverview>('genesis_watch', { repoId });
+  }
+  genesisVersion(repoId: string, id: number) {
+    return this.invoke<string | null>('genesis_version', { repoId, id });
+  }
+  genesisCommitted(repoId: string, path: string) {
+    return this.invoke<string | null>('genesis_committed', { repoId, path });
+  }
+  onGenesis(onBatch: (b: GenesisBatch) => void) {
+    return listenAll([['genesis-changes', onBatch]]);
   }
   timeline(repoId: string) {
     return this.invoke<TimelineRead>('timeline_read', { repoId });

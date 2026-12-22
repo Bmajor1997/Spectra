@@ -28,6 +28,7 @@ mod controlled;
 mod dap;
 mod desktop_notify;
 mod execution;
+mod genesis;
 mod guardian;
 mod interlock;
 mod interop;
@@ -898,6 +899,42 @@ pub fn observe_relay(agent: &str) -> i32 {
     observe::relay(agent)
 }
 
+/// Start watching a repository for Editor Genesis (once) and return what
+/// has been recorded since. Later changes arrive as `genesis-changes`.
+#[tauri::command]
+async fn genesis_watch(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    watchers: State<'_, genesis::Watchers>,
+    repo_id: RepoId,
+) -> Result<genesis::Overview, CommandError> {
+    let root = root_of(&state, &repo_id)?;
+    Ok(genesis::watch(&app, &watchers, repo_id.key(), root))
+}
+
+/// The text of a version Editor Genesis kept, or `None` once it is dropped.
+#[tauri::command]
+fn genesis_version(
+    watchers: State<'_, genesis::Watchers>,
+    repo_id: RepoId,
+    id: u64,
+) -> Option<String> {
+    genesis::version(&watchers, repo_id.key(), id)
+}
+
+/// A file's text in the last commit, to compare a change against.
+#[tauri::command]
+async fn genesis_committed(
+    state: State<'_, AppState>,
+    repo_id: RepoId,
+    path: String,
+) -> Result<Option<String>, CommandError> {
+    let root = root_of(&state, &repo_id)?;
+    tauri::async_runtime::spawn_blocking(move || spectra_core::genesis::committed(&root, &path))
+        .await
+        .map_err(|_| CommandError::Internal)
+}
+
 /// Sessions started outside Spectra that its hooks have reported.
 #[tauri::command]
 fn observe_status(observer: State<'_, observe::Observer>) -> observe::Status {
@@ -960,6 +997,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .manage(desktop_notify::NotifyGate::default())
         .manage(usage::Usage::default())
+        .manage(genesis::Watchers::default())
         .manage(AppState {
             registry: Mutex::new(Registry::default()),
             initial: Mutex::new(initial),
@@ -1019,6 +1057,9 @@ pub fn run() {
                 pick_repository,
                 initial_repository,
                 rescan_repository,
+                genesis_watch,
+                genesis_version,
+                genesis_committed,
                 read_source_file,
                 list_library,
                 open_library_repository,

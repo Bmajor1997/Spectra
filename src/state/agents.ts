@@ -1,6 +1,7 @@
 import { relay, endpoints, context, type Assignment } from '../agents/relay';
 import { draftKey, getDraft } from './drafts';
-import { address, overlap, providers } from '../agents/participants';
+import { address, overlap, participant, providers } from '../agents/participants';
+import { useGenesis } from './genesis';
 import { create } from 'zustand';
 import { bridge, type AgentAvailability, type AgentKind, type RunEnded, type RunEvent } from '../bridge';
 import { AGENT_NAME, Conversation } from '../agents/conversation';
@@ -173,6 +174,9 @@ export const useAgents = create<AgentsState>((set, get) => ({
       e.event.kind.type === 'fileTouched' &&
       ['write', 'create', 'edit', 'delete'].includes(e.event.kind.op)
     ) {
+      useGenesis
+        .getState()
+        .touched(e.repoId, e.relPath, `${AGENT_NAME[e.event.agent]} · ${participant(e.event.agent, e.slot)}`);
       const others = overlap(get().conversations, e.repoId, key, e.relPath, e.event.receivedAt);
       if (getDraft(draftKey(e.repoId, e.relPath))) others.push('unsaved human draft');
       if (others.length)
@@ -217,6 +221,7 @@ export const useAgents = create<AgentsState>((set, get) => ({
     const spectra = useSpectra.getState();
     if (!spectra.repoId || !spectra.model) return;
     spectra.recordActivity(path, 'touch', 'human');
+    useGenesis.getState().touched(spectra.repoId, path, 'You, saved in Spectra');
     const target = spectra.model.byPath.get(path);
     if (target !== undefined && !spectra.prefs.reducedMotion)
       comets.push({ actor: 'human', target, at: performance.now() / 1000 });

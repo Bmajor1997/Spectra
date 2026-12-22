@@ -1,0 +1,159 @@
+import { create } from 'zustand';
+import { bridge, type GenesisBatch, type GenesisOverview, type GenesisRecord } from '../bridge';
+import { useSpectra } from './store';
+
+/**
+ * Editor Genesis (master brief §12): files and folders as they are created,
+ * changed, renamed and deleted. The desktop core walks the repository and
+ * sends what changed; this store keeps it per repository, holds the view
+ * while paused, and names who Spectra saw writing each file.
+ */
+
+/** Changes kept per repository in the view (the core keeps up to 5,000). */
+const MAX_RECORDS = 5000;
+/** How long before a change an agent's report of writing that file counts as its author. */
+export const ATTRIBUTION_MS = 30_000;
+/** A write reported this long after the walk saw the change still counts (the walk can run first). */
+const LATE_MS = 3_000;
+
+export interface Touch {
+  path: string;
+  who: string;
+  at: number;
+}
+
+/** Who wrote a change, from the file writes Spectra saw reported: the latest report before it. */
+export function attribute(r: GenesisRecord, touches: readonly Touch[]): string | null {
+  const paths = new Set([r.path, ...(r.from ? [r.from] : [])]);
+  let best: Touch | null = null;
+  for (const t of touches) {
+    const matches = paths.has(t.path) || (r.dir && t.path.startsWith(r.path + '/'));
+    if (!matches || t.at < r.at - ATTRIBUTION_MS || t.at > r.at + LATE_MS) continue;
+    if (!best || t.at > best.at) best = t;
+  }
+  return best?.who ?? null;
+}
+
+/** Whether a batch changes the repository's structure (so Live Explorer should rescan). */
+export const structural = (records: readonly GenesisRecord[]) => records.some((r) => r.kind !== 'modified');
+
+interface RepoGenesis {
+  records: GenesisRecord[];
+  overview: Omit<GenesisOverview, 'records'> | null;
+  /** While paused, the seq the view stopped at; later records wait. */
+  pausedAt: number | null;
+}
+
+interface GenesisState {
+  repos: Record<string, RepoGenesis>;
+  touches: Record<string, Touch[]>;
+  /** The record whose text is shown. */
+  selected: number | null;
+  /** Bumped on each batch, for views that follow the latest change. */
+  version: number;
+  error: string | null;
+  watch(repoId: string): Promise<void>;
+  receive(b: GenesisBatch): void;
+  pause(repoId: string): void;
+  live(repoId: string): void;
+  select(seq: number | null): void;
+  /** Record that Spectra saw `who` write `path` (agent reports, saves in Spectra). */
+  touched(repoId: string, path: string, who: string): void;
+}
+
+const empty = (): RepoGenesis => ({ records: [], overview: null, pausedAt: null });
+
+export const useGenesis = create<GenesisState>((set) => ({
+  repos: {},
+  touches: {},
+  selected: null,
+  version: 0,
+  error: null,
+  async watch(repoId) {
+    try {
+      const o = await bridge.genesisWatch(repoId);
+      if (!o) {
+        set({ error: 'Editor Genesis needs the Spectra desktop app.' });
+        return;
+      }
+      const { records, ...overview } = o;
+      set((s) => {
+        const cur = s.repos[repoId] ?? empty();
+        // Keep anything that arrived as an event while the call was in flight.
+        const seen = new Set(records.map((r) => r.seq));
+        const merged = [...records, ...cur.records.filter((r) => !seen.has(r.seq))].sort((a, b) => a.seq - b.seq);
+        return {
+          error: null,
+          repos: { ...s.repos, [repoId]: { ...cur, records: merged.slice(-MAX_RECORDS), overview } },
+        };
+      });
+    } catch (e) {
+      set({ error: e instanceof Error ? e.message : String(e) });
+    }
+  },
+  receive(b) {
+    set((s) => {
+      const cur = s.repos[b.repoId] ?? empty();
+      return {
+        version: s.version + 1,
+        repos: { ...s.repos, [b.repoId]: { ...cur, records: [...cur.records, ...b.records].slice(-MAX_RECORDS) } },
+      };
+    });
+  },
+  pause(repoId) {
+    set((s) => {
+      const cur = s.repos[repoId] ?? empty();
+      return { repos: { ...s.repos, [repoId]: { ...cur, pausedAt: cur.records.at(-1)?.seq ?? 0 } } };
+    });
+  },
+  live(repoId) {
+    set((s) => {
+      const cur = s.repos[repoId] ?? empty();
+      return { selected: null, repos: { ...s.repos, [repoId]: { ...cur, pausedAt: null } } };
+    });
+  },
+  select: (seq) => set({ selected: seq }),
+  touched(repoId, path, who) {
+    const now = Date.now();
+    set((s) => {
+      // Reports older than the attribution window can no longer name anyone.
+      const kept = (s.touches[repoId] ?? []).filter((t) => t.at > now - 4 * ATTRIBUTION_MS);
+      return { touches: { ...s.touches, [repoId]: [...kept.slice(-500), { path, who, at: now }] } };
+    });
+  },
+}));
+
+/** The records a view shows: all of them while live, those up to the pause point while paused. */
+export function shown(g: RepoGenesis | undefined): { records: GenesisRecord[]; waiting: number } {
+  if (!g) return { records: [], waiting: 0 };
+  if (g.pausedAt === null) return { records: g.records, waiting: 0 };
+  const records = g.records.filter((r) => r.seq <= g.pausedAt!);
+  return { records, waiting: g.records.length - records.length };
+}
+
+let rescan: ReturnType<typeof setTimeout> | undefined;
+
+/** Connect Genesis events (call once): records, and a rescan so Live Explorer shows new and removed files. */
+export function connectGenesis(): () => void {
+  const off = bridge.onGenesis((b) => {
+    useGenesis.getState().receive(b);
+    const spectra = useSpectra.getState();
+    if (structural(b.records) && spectra.repoId === b.repoId) {
+      clearTimeout(rescan);
+      rescan = setTimeout(() => {
+        const now = useSpectra.getState();
+        if (now.repoId !== b.repoId || now.loading) return;
+        void now.openRepository(
+          bridge.rescan(b.repoId).then((scene) => ({ repoId: b.repoId, scene })),
+          true,
+        );
+      }, 1200);
+    }
+    if (spectra.repoId === b.repoId && spectra.model)
+      for (const r of b.records) if (!r.dir && r.kind !== 'deleted') spectra.recordActivity(r.path, 'touch');
+  });
+  return () => {
+    clearTimeout(rescan);
+    off();
+  };
+}

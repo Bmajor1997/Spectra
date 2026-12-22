@@ -180,7 +180,7 @@ function LanguageServer({
   );
 }
 
-function languageFor(path: string): string {
+export function languageFor(path: string): string {
   const base = path.split("/").pop()!.toLowerCase();
   if (base === "dockerfile") return "dockerfile";
   const ext = base.includes(".") ? base.split(".").pop()! : "";
@@ -215,7 +215,7 @@ function watchContext(
   });
 }
 
-const EDITOR_OPTIONS = {
+export const EDITOR_OPTIONS = {
   minimap: { enabled: false },
   // Show problems in Review mode too (Monaco hides them in read-only editors by default).
   renderValidationDecorations: "on" as const,

@@ -1,4 +1,5 @@
 import { connectObserved } from './state/observed';
+import { connectGenesis, useGenesis } from './state/genesis';
 import { sourceColumns } from './ui/layout';
 import { EmergencyStop } from './ui/Relay';
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
@@ -41,6 +42,7 @@ import { PanelNotice } from './ui/Detached';
 import { connectPanels } from './state/panels';
 
 const SourcePanel = lazy(() => import('./ui/SourcePanel'));
+const GenesisPage = lazy(() => import('./ui/Genesis'));
 import { FindInFiles } from './ui/FindInFiles';
 import { useFind } from './state/search';
 
@@ -131,6 +133,11 @@ export default function App() {
   useEffect(() => connectAgentEvents(), []);
   // Sessions started outside Spectra, through hooks the developer installed (observation only).
   useEffect(() => connectObserved(), []);
+  // Editor Genesis: the repository on screen is walked for created, changed, renamed and deleted files.
+  useEffect(() => connectGenesis(), []);
+  useEffect(() => {
+    if (repoId) void useGenesis.getState().watch(repoId);
+  }, [repoId]);
   // Check results and git conflicts drive the problems list and star states.
   useEffect(() => connectDiagnostics(), []);
   // Finished runs and checks become in-app notifications (desktop only).
@@ -508,6 +515,11 @@ export default function App() {
           {workspace === 'agents' && <ConnectionsPage />}
           {workspace === 'timeline' && <TimelinePage />}
           {workspace === 'notifications' && <NotificationCenter />}
+          {workspace === 'genesis' && (
+            <Suspense fallback={<p className="page__lead">Loading Editor Genesis…</p>}>
+              <GenesisPage />
+            </Suspense>
+          )}
           {PLANNED.has(workspace) && <PlannedPage workspace={workspace} />}
         </ErrorBoundary>
       </div>

@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { bridge, type ObservedEvent } from '../bridge';
-import { actorOf } from '../agents/conversation';
+import { actorOf, AGENT_NAME } from '../agents/conversation';
+import { useGenesis } from './genesis';
 import { comets } from './agents';
 import { useSpectra } from './store';
 
@@ -31,6 +32,8 @@ export function litPath(e: ObservedEvent, repoId: string | null): string | null 
 
 function ingestObserved(e: ObservedEvent) {
   useObserved.getState().note(e);
+  if (e.kind === 'fileTouched' && e.relPath && e.repoId && e.op && ['create', 'write', 'edit', 'delete'].includes(e.op))
+    useGenesis.getState().touched(e.repoId, e.relPath, `${AGENT_NAME[e.agent]} (session outside Spectra)`);
   const spectra = useSpectra.getState();
   const path = litPath(e, spectra.repoId);
   if (!path || !spectra.model) return;

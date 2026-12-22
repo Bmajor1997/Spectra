@@ -1066,3 +1066,37 @@ body.is-resizing { user-select: none; -webkit-user-select: none; }
 .usage__ceiling { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: var(--fs-sm); }
 .usage__notes { margin: 0; font-size: var(--fs-xs, 11px); }
 .usage__table-wrap { overflow-x: auto; }
+
+/* Editor Genesis (§12): changes on the left, the chosen change's text on the right. */
+.page.genesis { max-width: none; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; min-height: 0; }
+.genesis__bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: var(--sp-3); }
+.genesis__state { font-size: var(--fs-sm); color: var(--text-2); padding: 2px 8px; border-radius: 10px; border: 1px solid var(--line); }
+.genesis__state--live { color: var(--verified); border-color: var(--verified-bg); background: var(--verified-bg); }
+.genesis__filter { min-width: 180px; height: 26px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font: inherit; font-size: var(--fs-sm); }
+.genesis__watched { color: var(--text-3); font-size: var(--fs-sm); }
+.genesis__body { flex: 1; min-height: 360px; display: grid; grid-template-columns: minmax(260px, 380px) minmax(0, 1fr); gap: var(--sp-3); }
+.genesis__list { list-style: none; margin: 0; padding: 0; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); min-height: 0; }
+.genesis__list ul { list-style: none; margin: 0; padding: 0; }
+.genesis__empty { padding: var(--sp-3); color: var(--text-3); line-height: 1.5; }
+.genesis__when { position: sticky; top: 0; padding: 4px 10px; font-size: var(--fs-xs); color: var(--text-3); background: var(--obsidian); border-bottom: 1px solid var(--line); }
+.genesis__item { width: 100%; display: grid; grid-template-columns: 64px minmax(0, 1fr); grid-template-rows: auto auto; gap: 0 8px; padding: 5px 10px; border: 0; background: none; color: var(--text); text-align: left; font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.genesis__item:hover { background: var(--surface-2); }
+.genesis__item.is-current { background: #ba854b1f; box-shadow: inset 2px 0 var(--silk); }
+.genesis__item .genesis__who { grid-column: 2; color: var(--text-3); font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.genesis__path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: var(--fs-sm); }
+.genesis__kind { font-size: var(--fs-xs); color: var(--text-2); }
+.genesis__kind--created { color: var(--verified); }
+.genesis__kind--modified { color: var(--champagne); }
+.genesis__kind--renamed { color: var(--codex); }
+.genesis__kind--deleted { color: var(--error); }
+.genesis__detail { display: flex; flex-direction: column; min-width: 0; min-height: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.genesis__detail-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.genesis__detail-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex: 1 1 18em; }
+.genesis__meta { color: var(--text-3); font-size: var(--fs-sm); }
+.genesis__actions { display: flex; gap: 8px; align-items: center; }
+.genesis__labels { display: grid; grid-template-columns: 1fr 1fr; margin: 0; padding: 4px 12px; font-size: var(--fs-xs); color: var(--text-3); border-bottom: 1px solid var(--line); }
+.genesis__editor { flex: 1; min-height: 240px; }
+.genesis__msg { padding: var(--sp-3); margin: 0; color: var(--text-2); }
+@container (max-width: 860px) {
+  .genesis__body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(160px, 40%) minmax(0, 1fr); }
+}

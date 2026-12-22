@@ -332,6 +332,13 @@ export interface SpectraBridge {
     fingerprint: string,
   ): Promise<ObserveTargetState>;
   onObserved(onEvent: (e: ObservedEvent) => void): () => void;
+  /** Start watching for Editor Genesis; null without the desktop runtime. */
+  genesisWatch(repoId: string): Promise<GenesisOverview | null>;
+  /** A kept version's text; null once dropped. */
+  genesisVersion(repoId: string, id: number): Promise<string | null>;
+  /** A file's text in the last commit; null when untracked, binary or too large. */
+  genesisCommitted(repoId: string, path: string): Promise<string | null>;
+  onGenesis(onBatch: (b: GenesisBatch) => void): () => void;
   /** The repository's persistent activity timeline; null without the desktop runtime. */
   timeline(repoId: string): Promise<TimelineRead | null>;
   /** Delete the repository's timeline after a native confirmation; resolves to whether it was deleted. */
@@ -371,4 +378,33 @@ export interface WindowBehavior {
   /** Whether Spectra's tray icon exists; tray choices are offered only then. */
   trayAvailable: boolean;
   trayError: string | null;
+}
+
+/** A change Editor Genesis saw (spectra_core::genesis::Record). */
+export interface GenesisRecord {
+  seq: number;
+  /** Unix milliseconds. */
+  at: number;
+  kind: 'created' | 'modified' | 'deleted' | 'renamed';
+  path: string;
+  from: string | null;
+  dir: boolean;
+  size: number;
+  version: number | null;
+  previous: number | null;
+  note: string | null;
+}
+
+export interface GenesisOverview {
+  records: GenesisRecord[];
+  watched: number;
+  truncated: boolean;
+  maxEntries: number;
+  intervalMs: number;
+  error: string | null;
+}
+
+export interface GenesisBatch {
+  repoId: string;
+  records: GenesisRecord[];
 }

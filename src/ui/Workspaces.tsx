@@ -442,10 +442,6 @@ export function SourceControlPage() {
 }
 
 const PLANNED_TEXT: Record<string, { title: string; body: string }> = {
-  genesis: {
-    title: 'Editor Genesis',
-    body: 'Live creation views, a filesystem watcher and historical source inspection are not implemented yet. Today, source panels in Live Explorer poll the open files for external changes, and agent file events light stars as they happen.',
-  },
 };
 
 export function PlannedPage({ workspace }: { workspace: Workspace }) {
