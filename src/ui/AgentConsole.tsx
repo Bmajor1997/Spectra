@@ -7,8 +7,12 @@ import { useAgents } from '../state/agents';
 import { useSpectra } from '../state/store';
 import { DockPicker } from './DockPicker';
 import { GroupConversation } from './GroupConversation';
+import { toRecords, useHistory } from '../state/history';
+import { Replay } from './Replay';
+import type { HistoryRecord } from '../bridge';
 
 const AGENTS: AgentKind[] = ['claude-code', 'codex'];
+const NONE: HistoryRecord[] = [];
 const SPEAKER: Record<Entry['speaker'], string> = { human: 'You', 'claude-code': 'Claude Code', codex: 'Codex' };
 
 /**
@@ -54,7 +58,12 @@ export function AgentConsole({ docked = false, dockable = false }: { docked?: bo
   const model = useSpectra((s) => s.model);
   const focusNode = useSpectra((s) => s.focusNode);
   const select = useSpectra((s) => s.select);
+  const saved = useHistory((s) => s.saved.get(repoId ?? ''));
+  const keepHistory = useHistory((s) => s.enabled);
+  const historyError = useHistory((s) => s.error);
   const [cont, setCont] = useState(true);
+  // The conversation being replayed, if any (replay closes when another one is selected).
+  const [replaying, setReplaying] = useState<string | null>(null);
   // Writing to a group of agents instead of one session.
   const [group, setGroup] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -82,7 +91,9 @@ export function AgentConsole({ docked = false, dockable = false }: { docked?: bo
   const store = useAgents.getState();
   const conversation = repoId ? store.conversation(key) : null;
   const people = AGENTS.flatMap((a) => {
-    const ids = [...store.conversations.keys()].filter((k) => k.startsWith(address(repoId ?? '', a, 1).slice(0, -2)));
+    const ids = [...store.conversations.keys(), ...(saved?.keys() ?? [])].filter((k) =>
+      k.startsWith(address(repoId ?? '', a, 1).slice(0, -2)),
+    );
     const last = Math.max(1, ...ids.map((k) => Number(k.split('-').pop())));
     return Array.from({ length: last }, (_, i) => {
       const id = participant(a, i + 1);
@@ -101,6 +112,7 @@ export function AgentConsole({ docked = false, dockable = false }: { docked?: bo
   });
   const beside = pinned && pinned !== key && pinned.startsWith(repoId + '/') ? store.conversations.get(pinned) : null;
   const entries = conversation?.entries ?? [];
+  const earlier = saved?.get(key) ?? NONE;
   const running = conversation?.running() ?? [];
   const status = useMemo(() => new Map(availability?.map((a) => [a.agent, a]) ?? []), [availability]);
   const current = status.get(agent);
@@ -114,7 +126,7 @@ export function AgentConsole({ docked = false, dockable = false }: { docked?: bo
   useEffect(() => {
     if (following.current || wasAtEnd) list.current?.scrollTo({ top: list.current.scrollHeight });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- wasAtEnd is read at render on purpose
-  }, [newest, open]);
+  }, [newest, earlier.length, open, replaying]);
   useEffect(() => {
     following.current = true;
   }, [key]);
@@ -134,6 +146,11 @@ export function AgentConsole({ docked = false, dockable = false }: { docked?: bo
     }
   };
 
+  // Replay playback moves the camera without filling Back/Forward with every step.
+  const follow = (path: string) => {
+    const i = model?.byPath.get(path);
+    if (i !== undefined) focusNode(i, { record: false });
+  };
   const show = (path: string) => {
     const i = model?.byPath.get(path);
     if (i === undefined) return;
@@ -190,6 +207,16 @@ export function AgentConsole({ docked = false, dockable = false }: { docked?: bo
       {!group && (
         <div className="console__head">
           <strong>To {participant(agent, slot)}</strong>
+          {earlier.length + entries.length > 1 && (
+            <button
+              className="btn btn--ghost"
+              aria-pressed={replaying === key}
+              onClick={() => setReplaying(replaying === key ? null : key)}
+              title="Step through what this conversation recorded"
+            >
+              Replay
+            </button>
+          )}
           <button
             className="btn"
             disabled={!repoId || people.filter((p) => p.agent === agent).length >= 999}
@@ -268,6 +295,43 @@ export function AgentConsole({ docked = false, dockable = false }: { docked?: bo
         )}
       </details>
 
+      {bridge.canSaveHistory && repoId && (
+        <details className="console__integrations">
+          <summary>
+            History · {keepHistory ? 'saved on this device' : 'not saved'}
+            {historyError ? <span className="console__error"> · {historyError}</span> : null}
+          </summary>
+          <ul className="console__facts">
+            <li>
+              Spectra keeps what this console shows (prompts, agent messages, tools, files, commands and results) in its
+              local app data, readable by your account only. Text that looks like a credential is withheld.
+            </li>
+            <li>
+              Earlier lines are read only. They are not sent to agents, cannot be forwarded and do not resume a session.
+            </li>
+          </ul>
+          <label className="field">
+            <input
+              type="checkbox"
+              checked={keepHistory}
+              onChange={(e) => useHistory.getState().setEnabled(e.target.checked)}
+            />{' '}
+            Save conversations on this device
+          </label>{' '}
+          <button
+            className="btn btn--ghost"
+            onClick={() =>
+              void useHistory
+                .getState()
+                .clear(repoId, store.conversations)
+                .then(() => setError(null))
+                .catch((e) => setError(String((e as Error).message ?? e)))
+            }
+          >
+            Delete saved history for this repository
+          </button>
+        </details>
+      )}
       {repoId && bridge.canRunAgents && <MissionControl key={repoId} repo={repoId} show={show} />}
       {group && repoId ? (
         <GroupConversation
@@ -292,48 +356,86 @@ export function AgentConsole({ docked = false, dockable = false }: { docked?: bo
                 ))}
               </aside>
             )}
-            <ol
-              className="console__log"
-              ref={list}
-              aria-live="polite"
-              onScroll={(e) => {
-                const el = e.currentTarget;
-                following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
-              }}
-            >
-              {!!conversation?.dropped && (
-                <li className="console__empty">
-                  {conversation.dropped} earlier {conversation.dropped === 1 ? 'entry is' : 'entries are'} no longer
-                  shown. This view keeps every prompt and the latest {MAX_ENTRIES} entries; the Activity Timeline keeps
-                  the first 40 messages of each run.
-                </li>
-              )}
-              {entries.length === 0 && (
-                <li className="console__empty">
-                  {bridge.canRunAgents
-                    ? 'Ask Claude Code or Codex about this repository. Their activity appears here and in space.'
-                    : 'Agent runs need the Spectra desktop app.'}
-                </li>
-              )}
-              {entries.map((e) => (
-                <li
-                  key={key + e.id}
-                  className={`entry entry--${e.kind} entry--${e.speaker}${e.ok === false ? ' is-bad' : ''}`}
-                >
-                  <span className="entry__who">{e.via ?? SPEAKER[e.speaker]}</span>
-                  {e.path ? (
-                    <button className="entry__text entry__link" onClick={() => show(e.path!)} title="Show in space">
-                      {e.text}
-                    </button>
-                  ) : (
-                    <span className="entry__text">{e.text}</span>
-                  )}
-                  {e.kind === 'message' && e.runId !== null && conversation?.runs.get(e.runId)?.status === 'done' && (
-                    <Forward entry={e} onError={setError} />
-                  )}
-                </li>
-              ))}
-            </ol>
+            {replaying === key ? (
+              <Replay
+                key={key}
+                records={[...earlier, ...toRecords(entries)]}
+                title={participant(agent, slot)}
+                known={(p) => !!model?.byPath.has(p)}
+                show={show}
+                follow={follow}
+                onClose={() => setReplaying(null)}
+              />
+            ) : (
+              <ol
+                className="console__log"
+                ref={list}
+                aria-live="polite"
+                onScroll={(e) => {
+                  const el = e.currentTarget;
+                  following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+                }}
+              >
+                {!!conversation?.dropped && (
+                  <li className="console__empty">
+                    {conversation.dropped} earlier {conversation.dropped === 1 ? 'entry is' : 'entries are'} no longer
+                    shown. This view keeps every prompt and the latest {MAX_ENTRIES} entries; the Activity Timeline
+                    keeps the first 40 messages of each run.
+                  </li>
+                )}
+                {earlier.length > 0 && (
+                  <>
+                    <li className="console__earlier">Earlier · saved on this device · read only</li>
+                    {earlier.map((e, i) => (
+                      <li
+                        key={`saved-${i}`}
+                        className={`entry entry--saved entry--${e.kind} entry--${e.speaker}${e.ok === false ? ' is-bad' : ''}`}
+                      >
+                        <span className="entry__who">{SPEAKER[e.speaker]}</span>
+                        {e.path && model?.byPath.has(e.path) ? (
+                          <button
+                            className="entry__text entry__link"
+                            onClick={() => show(e.path!)}
+                            title="Show in space"
+                          >
+                            {e.text}
+                          </button>
+                        ) : (
+                          <span className="entry__text">{e.text}</span>
+                        )}
+                        <time className="entry__when">{new Date(e.at).toLocaleString()}</time>
+                      </li>
+                    ))}
+                    {entries.length > 0 && <li className="console__earlier">This launch</li>}
+                  </>
+                )}
+                {entries.length === 0 && earlier.length === 0 && (
+                  <li className="console__empty">
+                    {bridge.canRunAgents
+                      ? 'Ask Claude Code or Codex about this repository. Their activity appears here and in space.'
+                      : 'Agent runs need the Spectra desktop app.'}
+                  </li>
+                )}
+                {entries.map((e) => (
+                  <li
+                    key={key + e.id}
+                    className={`entry entry--${e.kind} entry--${e.speaker}${e.ok === false ? ' is-bad' : ''}`}
+                  >
+                    <span className="entry__who">{e.via ?? SPEAKER[e.speaker]}</span>
+                    {e.path ? (
+                      <button className="entry__text entry__link" onClick={() => show(e.path!)} title="Show in space">
+                        {e.text}
+                      </button>
+                    ) : (
+                      <span className="entry__text">{e.text}</span>
+                    )}
+                    {e.kind === 'message' && e.runId !== null && conversation?.runs.get(e.runId)?.status === 'done' && (
+                      <Forward entry={e} onError={setError} />
+                    )}
+                  </li>
+                ))}
+              </ol>
+            )}
           </div>
 
           {running.map((r) => (

@@ -23,6 +23,7 @@ mod background;
 mod center;
 mod checks;
 mod ci;
+mod closing;
 mod connections;
 mod controlled;
 mod dap;
@@ -30,6 +31,7 @@ mod desktop_notify;
 mod execution;
 mod genesis;
 mod guardian;
+mod history;
 mod interlock;
 mod interop;
 mod library;
@@ -1057,6 +1059,7 @@ pub fn run() {
                 pick_repository,
                 initial_repository,
                 rescan_repository,
+                history::conversation_history,
                 genesis_watch,
                 genesis_version,
                 genesis_committed,
@@ -1079,6 +1082,7 @@ pub fn run() {
                 run_check,
                 stop_check,
                 set_compact_window,
+                closing::ready_to_close,
                 background::glue::get_window_behavior,
                 background::glue::set_window_behavior
             ];
@@ -1103,10 +1107,12 @@ pub fn run() {
         .manage(window_geometry::WindowMemory::default())
         .manage(background::Background::default())
         .manage(panels::glue::Panels::default())
+        .manage(closing::Closing::default())
         .on_window_event(|win, event| {
             window_geometry::on_event(win, event);
             background::on_event(win, event);
             panels::glue::on_event(win, event);
+            closing::on_event(win, event);
         })
         .setup(|app| {
             if let Ok(dir) = app.path().app_config_dir() {

@@ -388,6 +388,9 @@ button { font: inherit; color: inherit; }
 .entry--claude-code .entry__who { color: var(--claude); }
 .entry--codex .entry__who { color: var(--codex); }
 .entry--human .entry__who { color: var(--human); }
+.entry--saved { grid-template-columns: 86px 1fr auto; opacity: 0.72; }
+.entry__when { color: var(--text-3); font-size: 10.5px; padding-top: 2px; white-space: nowrap; }
+.console__earlier { color: var(--text-3); font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; padding: 6px 2px 2px; border-top: 1px solid var(--line-2); list-style: none; }
 .entry__text { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
 .entry--tool .entry__text, .entry--file .entry__text, .entry--command .entry__text { font-family: var(--mono); font-size: 11.5px; color: var(--text-2); }
 .entry--system .entry__text { color: var(--text-3); }
@@ -671,6 +674,15 @@ button.source__path { background: transparent; color: inherit; border: none; cur
 .card .mission { max-height: none; }
 .app--ws-communication .problems, .app--ws-communication .ticker { display: none; }
 .emblem { flex: none; display: block; }
+.replay { flex: 1; display: flex; flex-direction: column; gap: 6px; min-height: 80px; overflow: auto; }
+.replay__head { display: flex; gap: 8px; align-items: baseline; }
+.replay__head .btn { margin-left: auto; }
+.replay__controls { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.replay__controls input[type='range'] { flex: 1; min-width: 120px; accent-color: var(--amber); }
+.replay__log { flex: 0 0 auto; }
+.replay__log .is-current { border-left: 2px solid var(--amber); padding-left: 4px; }
+.replay__files { font-size: 12px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 0; }
+.replay__note { font-size: 11px; margin: 0; }
 /* Notifications (this launch) */
 .notices { position: fixed; right: 12px; bottom: 40px; z-index: 65; width: min(420px, calc(100vw - 24px)); max-height: 60vh; display: flex; flex-direction: column; background: var(--surface-2); border: 1px solid var(--line-2); border-radius: var(--radius); box-shadow: 0 12px 32px #0009; }
 .notices__head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 8px 12px; border-bottom: 1px solid var(--line-2); }

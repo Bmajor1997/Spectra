@@ -5,6 +5,7 @@ import type {
   AgentConnections,
   AgentKind,
   CheckEnded,
+  HistoryRecord,
   LibraryItem,
   ObservedEvent,
   ObservePlan,
@@ -100,6 +101,17 @@ abstract class NoAgents {
   }
   async setWindowBehavior(): Promise<WindowBehavior> {
     throw new Error('Window behavior needs the Spectra desktop app.');
+  }
+  readonly canSaveHistory: boolean = false;
+  async loadHistory(): Promise<Record<string, HistoryRecord[]>> {
+    return {};
+  }
+  async saveHistory() {}
+  async clearHistory() {
+    throw new Error('Saved history needs the Spectra desktop app.');
+  }
+  onClosing() {
+    return () => {};
   }
 }
 
@@ -233,6 +245,27 @@ class TauriBridge implements SpectraBridge {
   }
   onCheckEnded(onEnded: (e: CheckEnded) => void) {
     return listenAll([['check-ended', onEnded]]);
+  }
+  readonly canSaveHistory = true;
+  loadHistory(repoId: string) {
+    return this.invoke<Record<string, HistoryRecord[]>>('conversation_history', { repoId, action: 'load' });
+  }
+  async saveHistory(repoId: string, key: string, records: HistoryRecord[]) {
+    await this.invoke('conversation_history', { repoId, action: 'save', key, records });
+  }
+  async clearHistory(repoId: string) {
+    await this.invoke('conversation_history', { repoId, action: 'clear' });
+  }
+  onClosing(save: () => Promise<unknown>) {
+    return listenAll([
+      [
+        'spectra://closing',
+        () =>
+          void save()
+            .catch(() => {})
+            .then(() => this.invoke('ready_to_close')),
+      ],
+    ]);
   }
   notifyDesktop(title: string, body?: string) {
     return this.invoke<boolean>('desktop_notify', { title, body: body ?? null });

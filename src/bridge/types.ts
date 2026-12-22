@@ -185,6 +185,19 @@ export interface CheckEnded {
   scanner?: { tool: string; findings: number; unplaced: number } | null;
 }
 
+/** One saved transcript line (what the console displayed; never model reasoning). */
+export interface HistoryRecord {
+  at: number;
+  speaker: 'human' | AgentKind;
+  kind: 'prompt' | 'message' | 'tool' | 'file' | 'command' | 'result' | 'error' | 'system';
+  text: string;
+  path?: string;
+  ok?: boolean;
+  runId?: number;
+  /** The text was replaced because it looked like a credential. */
+  withheld?: boolean;
+}
+
 export interface AgentAvailability {
   agent: AgentKind;
   found: boolean;
@@ -363,6 +376,20 @@ export interface SpectraBridge {
   runCheck(repoId: string, command: string): Promise<number>;
   stopCheck(runId: number): Promise<boolean>;
   onCheckEnded(onEnded: (e: CheckEnded) => void): () => void;
+  /** Whether conversation history can be kept on this device (desktop only). */
+  readonly canSaveHistory: boolean;
+  /** Saved conversations of a repository, keyed by conversation address. */
+  loadHistory(repoId: string): Promise<Record<string, HistoryRecord[]>>;
+  /** Replace one conversation's saved lines. */
+  saveHistory(repoId: string, key: string, records: HistoryRecord[]): Promise<void>;
+  /** Delete a repository's saved history after a native confirmation; rejects when cancelled. */
+  clearHistory(repoId: string): Promise<void>;
+  /**
+   * Run `save` when the main window is asked to close; the close waits for it
+   * (a few seconds at most). Use `beforeClose` in state/closing.ts, which runs
+   * every registered save before answering.
+   */
+  onClosing(save: () => Promise<unknown>): () => void;
   /** Show an operating-system notification while Spectra is in the background; resolves to whether one was shown. */
   notifyDesktop(title: string, body?: string): Promise<boolean>;
   /** Resize the window to or from the compact monitor (desktop only; a no-op elsewhere). */

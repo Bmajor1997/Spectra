@@ -7,9 +7,11 @@
 pub mod assignments;
 pub mod ci;
 pub mod diagnostics;
+pub mod file_lock;
 pub mod genesis;
 pub mod git;
 pub mod guardian;
+pub mod history;
 pub mod id;
 pub mod index;
 pub mod layout;

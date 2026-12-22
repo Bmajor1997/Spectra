@@ -290,7 +290,9 @@ pub mod glue {
                 "quit" => {
                     // No close request reaches the window this way: keep its placement.
                     crate::window_geometry::save_now(app);
-                    app.exit(0)
+                    // Pending saves in the page (conversation history, Relay
+                    // decisions) get the same short wait as closing the window.
+                    crate::closing::quit(app)
                 }
                 _ => {}
             })
@@ -338,6 +340,11 @@ pub mod glue {
     }
 
     /// The main window's close and minimize buttons.
+    /// Whether closing the main window only hides it to the tray.
+    pub fn hides_on_close<R: Runtime>(win: &Window<R>) -> bool {
+        win.label() == "main" && win.state::<Background>().now().on_close == OnClose::Tray
+    }
+
     pub fn on_event<R: Runtime>(win: &Window<R>, event: &WindowEvent) {
         if win.label() != "main" {
             return;

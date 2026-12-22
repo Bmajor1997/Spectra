@@ -11,6 +11,7 @@ import { dockSizes, gridTemplate, LIMITS, resolveColumns, type Dock } from './ui
 import { Splitter } from './ui/Splitter';
 import { Inspector } from './ui/Inspector';
 import { connectAgentEvents, useAgents } from './state/agents';
+import { connectHistory, useHistory } from './state/history';
 import { connectNotifications } from './state/notifications';
 import { NotificationCenter } from './ui/NotificationCenter';
 import { connectGuardianActivity } from './guardian/alerts';
@@ -133,10 +134,20 @@ export default function App() {
   useEffect(() => connectAgentEvents(), []);
   // Sessions started outside Spectra, through hooks the developer installed (observation only).
   useEffect(() => connectObserved(), []);
+  // Transcripts are kept on this device (desktop only, can be turned off in the console).
+  useEffect(
+    () =>
+      connectHistory(
+        (changed) => useAgents.subscribe((s, p) => s.version !== p.version && changed()),
+        () => useAgents.getState().conversations,
+      ),
+    [],
+  );
   // Editor Genesis: the repository on screen is walked for created, changed, renamed and deleted files.
   useEffect(() => connectGenesis(), []);
   useEffect(() => {
     if (repoId) void useGenesis.getState().watch(repoId);
+    if (repoId) useHistory.getState().load(repoId).catch(() => {});
   }, [repoId]);
   // Check results and git conflicts drive the problems list and star states.
   useEffect(() => connectDiagnostics(), []);
