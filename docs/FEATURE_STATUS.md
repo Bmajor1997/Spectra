@@ -205,7 +205,7 @@ See [isolated coding and Windows verification](EXECUTION.md) for opt-in Claude C
     - Guardian named the program and GDB;
     - the breakpoint stopped in `rusty::total` on line 10 with `sum` 0, then 700 after Continue, and the first order's `quantity` 2 and `price_cents` 350;
     - Stop ended the session and left no GDB or program process.
-  - Not tested on Windows or macOS.
+  - Not tested on Windows or macOS by hand. On GitHub's Windows runner, GDB's live session passes. LLVM's `lldb-dap` there cannot be loaded (exit 0xC0000135, a DLL it needs is missing), so the live LLDB test skips on that runner and LLDB on Windows is unverified. If an adapter exits before it answers, the debug panel now shows a failure with its exit code and the end of its error output, naming a missing DLL when Windows reports one.
 
 ## Observatory shell
 
