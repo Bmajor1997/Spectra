@@ -7,6 +7,8 @@ import { buildSilk } from '../scene/silk';
 import { useSpectra } from '../state/store';
 import { palette } from '../theme';
 import { haloFragment, haloVertex, starFragment, starVertex } from './shaders/star';
+import { useContextMenu } from '../ui/ContextMenu';
+import { nodeMenu } from '../ui/menus';
 import { silkFragment, silkVertex } from './shaders/silk';
 
 const TEX_WIDTH = 1024;
@@ -116,7 +118,14 @@ export function SpatialScene({ model }: { model: SceneModel }) {
   );
 
   const starMat = useMemo(
-    () => new THREE.ShaderMaterial({ vertexShader: starVertex, fragmentShader: starFragment, uniforms, transparent: true, depthWrite: true }),
+    () =>
+      new THREE.ShaderMaterial({
+        vertexShader: starVertex,
+        fragmentShader: starFragment,
+        uniforms,
+        transparent: true,
+        depthWrite: true,
+      }),
     [uniforms],
   );
   const haloMat = useMemo(
@@ -341,6 +350,16 @@ export function SpatialScene({ model }: { model: SceneModel }) {
     if (e.instanceId === undefined) return;
     focusNode(e.instanceId);
   };
+  // Right-click a star: its file or folder menu (it is selected, not flown to).
+  const onContextMenu = (e: ThreeEvent<MouseEvent>) => {
+    e.stopPropagation();
+    e.nativeEvent.preventDefault();
+    if (e.instanceId === undefined) return;
+    const index = e.instanceId;
+    useSpectra.getState().select(index);
+    const n = model.nodes[index];
+    useContextMenu.getState().open(e.nativeEvent.clientX, e.nativeEvent.clientY, n.path || n.name, nodeMenu(index));
+  };
 
   return (
     <group>
@@ -353,6 +372,7 @@ export function SpatialScene({ model }: { model: SceneModel }) {
         onPointerMove={onMove}
         onPointerOut={() => hover(null)}
         onClick={onClick}
+        onContextMenu={onContextMenu}
       >
         <meshBasicMaterial colorWrite={false} depthWrite={false} transparent opacity={0} />
       </instancedMesh>

@@ -15,6 +15,7 @@ import { useOnboarding } from '../state/onboarding';
 import { PLANNED, useShell } from '../state/shell';
 import { WORKSPACE_ITEMS } from './Sidebar';
 import { useLayouts } from '../state/layouts';
+import { useShortcutsDialog } from './ShortcutsDialog';
 import { DOCK_LABEL, DOCKS } from './layout';
 
 const HIT_GROUP = {
@@ -278,6 +279,14 @@ function useCommands(query: string, openFile: (index: number) => void): Command[
           run: () => useShell.getState().go('explorer'),
         });
     }
+    out.push({
+      id: 'shortcuts',
+      group: 'Workspace',
+      title: 'Keyboard shortcuts',
+      keys: 'Ctrl+/',
+      terms: 'keys help',
+      run: () => useShortcutsDialog.getState().set(true),
+    });
     out.push({
       id: 'setup',
       group: 'Workspace',

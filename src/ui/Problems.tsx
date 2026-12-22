@@ -5,6 +5,8 @@ import { useAgents } from '../state/agents';
 import { useDiagnostics, type CheckRun, type Problem } from '../state/diagnostics';
 import { useSpectra } from '../state/store';
 import { DockPicker } from './DockPicker';
+import { openFromEvent } from './ContextMenu';
+import { problemMenu } from './menus';
 
 const NO_RUNS: CheckRun[] = [];
 const SEVERITY_LABEL = { error: 'Error', warning: 'Warning', note: 'Note' } as const;
@@ -46,7 +48,13 @@ function ProblemRow({ p, open }: { p: Problem; open: boolean }) {
   const agents: AgentKind[] = ['claude-code', 'codex'];
   return (
     <li className={`problem problem--${p.severity}${open ? ' is-open' : ''}`}>
-      <button className="problem__head" onClick={() => goTo(p)} aria-expanded={open}>
+      <button
+        className="problem__head"
+        onClick={() => goTo(p)}
+        aria-expanded={open}
+        onContextMenu={(e) => openFromEvent(e, 'Problem', problemMenu(p))}
+        data-ctx
+      >
         <span className="problem__sev" aria-label={SEVERITY_LABEL[p.severity]} />
         <span className="problem__msg">{p.message || SEVERITY_LABEL[p.severity]}</span>
         <span className="problem__loc mono">{location(p)}</span>

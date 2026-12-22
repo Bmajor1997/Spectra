@@ -1,5 +1,7 @@
 import { useAgents } from '../state/agents';
 import { useSpectra } from '../state/store';
+import { openFromEvent } from './ContextMenu';
+import { nodeMenu } from './menus';
 
 function formatBytes(n: number) {
   if (n < 1024) return `${n} B`;
@@ -142,6 +144,11 @@ export function Inspector({ onOpenSource }: { onOpenSource: (index: number) => v
                   className={`tree__item${c === selected ? ' is-selected' : ''}`}
                   onClick={() => (node.kind === 'dir' ? focusNode(c) : (select(c), focusNode(c)))}
                   onDoubleClick={() => node.kind === 'file' && onOpenSource(c)}
+                  data-ctx
+                  onContextMenu={(e) => {
+                    select(c);
+                    openFromEvent(e, node.path || node.name, nodeMenu(c));
+                  }}
                 >
                   <span className={`dot dot--${node.kind}`} aria-hidden="true" />
                   <span className="tree__name">{node.name}</span>

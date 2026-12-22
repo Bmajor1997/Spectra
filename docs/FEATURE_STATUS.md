@@ -62,6 +62,7 @@ this environment.
 | Accessibility | Reduced motion, glow/size controls, high contrast, accessible navigator, ARIA | ✅ | manual; automated a11y audit pending |
 | Filesystem | Watcher, Genesis | ⬜ | — |
 | Replay | Replay workspace over the activity timeline ([REPLAY.md](REPLAY.md)) | ✅ | U (`playback.test.ts`), D (Linux desktop) |
+| Context menus and shortcuts | Right-click and Shift+F10 menus with agent actions; shortcut list ([SHORTCUTS_AND_MENUS.md](SHORTCUTS_AND_MENUS.md)) | ✅ | U, D (Linux desktop) |
 | Layouts and docking | Named layouts; dockable console and Problems; inspector side ([LAYOUTS.md](LAYOUTS.md)) | ✅ | U, D (Linux desktop) |
 | System tray | Tray status, configurable close and minimize ([BACKGROUND.md](BACKGROUND.md)) | ✅ | U, D (Linux, stand-in tray host) |
 | Command palette | Ctrl+K palette with global search ([COMMAND_PALETTE.md](COMMAND_PALETTE.md)) | ✅ | U, D (Linux desktop) |

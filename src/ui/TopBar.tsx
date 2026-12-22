@@ -60,7 +60,10 @@ function SearchBox() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const typing = (e.target as HTMLElement)?.closest('input, textarea, .monaco-editor');
-      if ((e.key === '/' && !typing) || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p')) {
+      // Plain "/" only: Ctrl+/ is the shortcuts list.
+      const slash = e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !typing;
+      const ctrlP = (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'p';
+      if (!e.defaultPrevented && (slash || ctrlP)) {
         e.preventDefault();
         input.current?.focus();
       }

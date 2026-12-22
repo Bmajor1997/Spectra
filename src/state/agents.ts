@@ -44,6 +44,8 @@ interface AgentsState {
   setDraft(text: string): void;
   /** Open the console addressed to an agent about a file or folder. Nothing is sent until the user presses Send. */
   ask(agent: AgentKind, path: string): void;
+  /** A contextual action's draft (agents/contextual.ts), after any draft already written; never sent. */
+  askAbout(agent: AgentKind, text: string): void;
   conversation(repoId: string): Conversation;
   refreshAvailability(): Promise<void>;
   send(agent: AgentKind, prompt: string, continueConversation: boolean): Promise<void>;
@@ -97,6 +99,17 @@ export const useAgents = create<AgentsState>((set, get) => ({
     const ref = path ? `\`${path}\`` : 'this repository';
     get().setAgent(agent);
     get().setDraft((get().drafts.get(get().key()) ?? '') + `Regarding ${ref}: `);
+    set((s) => ({ consoleOpen: true, draftSeq: s.draftSeq + 1 }));
+  },
+  askAbout(agent, text) {
+    get().setAgent(agent);
+    const before = (get().drafts.get(get().key()) ?? '').trimEnd();
+    get().setDraft(before ? `${before}\n\n${text}` : text);
+    // Show the console where the draft can be read: layouts without overlays switch to
+    // Workspace, and workspace pages go to Communication.
+    const spectra = useSpectra.getState();
+    if (!surfaces(spectra.prefs.operating).overlays) spectra.setPrefs({ operating: 'workspace' });
+    if (isPage(useShell.getState().workspace)) useShell.getState().go('communication');
     set((s) => ({ consoleOpen: true, draftSeq: s.draftSeq + 1 }));
   },
   conversation(repoId) {

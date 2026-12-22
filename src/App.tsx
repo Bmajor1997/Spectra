@@ -31,6 +31,11 @@ import { Notifications } from './ui/Notifications';
 import { Onboarding, SetupGuideButton } from './ui/Onboarding';
 import { CommandPalette } from './ui/CommandPalette';
 import { isPaletteShortcut } from './ui/palette';
+import { ContextMenu, useContextMenu } from './ui/ContextMenu';
+import { nodeMenu } from './ui/menus';
+import { commandFor } from './ui/shortcuts';
+import { ShortcutsDialog, useShortcutsDialog } from './ui/ShortcutsDialog';
+import { WORKSPACE_ITEMS } from './ui/Sidebar';
 
 const SourcePanel = lazy(() => import('./ui/SourcePanel'));
 import { FindInFiles } from './ui/FindInFiles';
@@ -260,6 +265,70 @@ export default function App() {
   useEffect(() => {
     if (!model) setPalette(false);
   }, [model]);
+
+  // Keyboard shortcuts (ui/shortcuts.ts lists them all; ? or Ctrl+/ shows the list).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      // Modal surfaces keep their keys: the palette, the setup guide and an open menu.
+      if (e.defaultPrevented || document.querySelector('.palette, .ob, .ctx')) return;
+      const target = e.target as HTMLElement | null;
+      const typing = !!target?.closest?.('input, textarea, select, [contenteditable="true"], .monaco-editor');
+      const command = commandFor(e, typing);
+      if (!command) return;
+      const s = st();
+      const surf = surfaces(s.prefs.operating);
+      let handled = true;
+      if (command === 'shortcuts') useShortcutsDialog.getState().set(true);
+      else if (command === 'settings') setSettingsOpen((o) => !o);
+      else if (!s.model) handled = false;
+      else if (command === 'console') useAgents.getState().setConsole(!useAgents.getState().consoleOpen);
+      else if (command === 'problems') useDiagnostics.getState().setPanel(!useDiagnostics.getState().panelOpen);
+      else if (command === 'sidebar' && surf.navigation)
+        useShell.getState().setCollapsed(!useShell.getState().collapsed);
+      else if (command === 'emergency') {
+        // Focus only: Stop all agents acts at once, so a stray chord must not press it.
+        const stop = [...document.querySelectorAll<HTMLButtonElement>('.emergency__stop')].find(
+          (b) => b.offsetParent !== null,
+        );
+        if (stop) {
+          // Marked while it holds the focus this shortcut gave it.
+          stop.classList.add('is-summoned');
+          stop.addEventListener('blur', () => stop.classList.remove('is-summoned'), { once: true });
+          stop.focus();
+        } else handled = false;
+      } else if (command === 'menu') {
+        // The focused item's own menu (elements that have one carry data-ctx), else the selected star's.
+        const focused = document.activeElement?.closest?.('[data-ctx]');
+        if (focused) {
+          focused.dispatchEvent(
+            new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 0, clientY: 0 }),
+          );
+        } else if (s.selected !== null && s.model) {
+          const box = document.querySelector('.stage__view')?.getBoundingClientRect();
+          const n = s.model.nodes[s.selected];
+          useContextMenu
+            .getState()
+            .open(
+              (box?.left ?? 0) + (box?.width ?? 0) / 2,
+              (box?.top ?? 0) + (box?.height ?? 0) / 2,
+              n.path || n.name,
+              nodeMenu(s.selected),
+            );
+        } else handled = false;
+      } else if (command.startsWith('workspace-') && surf.navigation) {
+        const items = WORKSPACE_ITEMS.filter((w) => !PLANNED.has(w.id));
+        const w = items[Number(command.slice('workspace-'.length)) - 1];
+        if (w) useShell.getState().go(w.id);
+        else handled = false;
+      } else handled = false;
+      if (handled) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [st]);
 
   // Global keyboard navigation.
   useEffect(() => {
@@ -618,6 +687,8 @@ export default function App() {
         </footer>
         {settingsOpen && <Settings onClose={() => setSettingsOpen(false)} />}
         {palette && <CommandPalette onClose={() => setPalette(false)} openFile={openSource} />}
+        <ContextMenu />
+        <ShortcutsDialog />
         {onboarding}
       </div>
     </div>

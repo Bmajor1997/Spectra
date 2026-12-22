@@ -16,6 +16,8 @@ import { palette } from '../theme';
 import { loadContext, modelPath, releaseForEditor, retainAfterEditor, setupLanguages } from './languageService';
 import DebugPanel, { DebugButton } from './DebugPanel';
 import { bpKey, currentLine, useDebug } from './debugClient';
+import { useContextMenu } from './ContextMenu';
+import { codeMenu } from './menus';
 import { useLsp } from './lspClient';
 
 // Bundle Monaco locally: no CDN loading (CSP: script-src 'self').
@@ -452,6 +454,33 @@ function SourceEditor({
     });
     applyReveal();
     if (repoId) watchContext(editor, repoId, path);
+    // In the editor's own context menu (right-click or Shift+F10): Spectra's agent actions for the
+    // selection, or for the cursor's line when nothing is selected.
+    editor.addAction({
+      id: 'spectra.askAgent',
+      label: 'Ask an agent about this…',
+      contextMenuGroupId: 'navigation',
+      contextMenuOrder: 0,
+      run: (ed) => {
+        const model = ed.getModel();
+        const sel = ed.getSelection();
+        if (!model || !sel) return;
+        const range = sel.isEmpty()
+          ? model
+              .getFullModelRange()
+              .setStartPosition(sel.startLineNumber, 1)
+              .setEndPosition(sel.startLineNumber, model.getLineMaxColumn(sel.startLineNumber))
+          : sel;
+        const text = model.getValueInRange(range);
+        const at = ed.getScrolledVisiblePosition(range.getStartPosition());
+        const box = ed.getDomNode()?.getBoundingClientRect();
+        const x = (box?.left ?? 0) + (at?.left ?? 0) + 40;
+        const y = (box?.top ?? 0) + (at?.top ?? 0) + (at?.height ?? 18);
+        useContextMenu
+          .getState()
+          .open(x, y, `Lines in ${path}`, codeMenu(path, range.startLineNumber, range.endLineNumber, text));
+      },
+    });
     editor.addCommand(m.KeyMod.CtrlCmd | m.KeyCode.KeyS, () => {
       const cur = state.current;
       if (cur.dirty && !cur.saving) void saveRef.current(cur.base.version);
