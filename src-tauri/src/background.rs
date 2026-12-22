@@ -287,7 +287,11 @@ pub mod glue {
                 // Quit as Spectra always does: the exit path (lib.rs) stops agent
                 // runs and pauses the exit with an explanation if one could not
                 // be cleaned up.
-                "quit" => app.exit(0),
+                "quit" => {
+                    // No close request reaches the window this way: keep its placement.
+                    crate::window_geometry::save_now(app);
+                    app.exit(0)
+                }
                 _ => {}
             })
             .on_tray_icon_event(|tray, event| {

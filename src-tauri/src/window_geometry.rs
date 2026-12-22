@@ -338,23 +338,34 @@ mod glue {
                     });
                 }
             }
-            WindowEvent::CloseRequested { .. } => {
-                let saved = win.state::<WindowMemory>().0.lock().ok().and_then(|m| *m);
-                if let (Some(saved), Some(path)) = (saved, store_path(&win)) {
-                    if let Some(dir) = path.parent() {
-                        let _ = std::fs::create_dir_all(dir);
-                    }
-                    if let Ok(json) = serde_json::to_vec(&saved) {
-                        let _ = std::fs::write(path, json);
-                    }
-                }
-            }
+            WindowEvent::CloseRequested { .. } => persist(&win),
             _ => {}
+        }
+    }
+
+    /// Write the main window's last placement to disk.
+    fn persist<R: Runtime>(win: &WebviewWindow<R>) {
+        let saved = win.state::<WindowMemory>().0.lock().ok().and_then(|m| *m);
+        if let (Some(saved), Some(path)) = (saved, store_path(win)) {
+            if let Some(dir) = path.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            if let Ok(json) = serde_json::to_vec(&saved) {
+                let _ = std::fs::write(path, json);
+            }
+        }
+    }
+
+    /// Persist the main window's placement now: quitting from the tray ends
+    /// Spectra without a close request on the window.
+    pub fn save_now<R: Runtime>(app: &tauri::AppHandle<R>) {
+        if let Some(win) = app.get_webview_window("main") {
+            persist(&win);
         }
     }
 }
 
-pub use glue::{apply, on_event, set_compact, WindowMemory};
+pub use glue::{apply, on_event, save_now, set_compact, WindowMemory};
 
 #[cfg(test)]
 mod tests {
