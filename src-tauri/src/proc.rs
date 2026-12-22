@@ -128,18 +128,47 @@ exit 0
         }
     }
 
-    static WATCHDOG: std::sync::Mutex<Option<Watchdog>> = std::sync::Mutex::new(None);
+    struct Guarded {
+        dog: Option<Watchdog>,
+        /// The groups still guarded, so a watchdog that ended can be replaced
+        /// with all of them, not only the groups started after it.
+        live: std::collections::BTreeSet<u32>,
+    }
+
+    static WATCHDOG: std::sync::Mutex<Guarded> = std::sync::Mutex::new(Guarded {
+        dog: None,
+        live: std::collections::BTreeSet::new(),
+    });
 
     pub(super) fn tell(line: &str) {
-        let mut w = WATCHDOG.lock().unwrap_or_else(|e| e.into_inner());
-        if w.is_none() {
-            *w = Watchdog::start().ok();
-        }
-        if !w.as_mut().is_some_and(|d| d.tell(line)) {
-            // It ended: reap it; the next group starts a new one.
-            if let Some(mut d) = w.take() {
-                let _ = d.process.wait();
+        let mut g = WATCHDOG.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(id) = line.get(1..).and_then(|i| i.parse::<u32>().ok()) {
+            if line.starts_with('+') {
+                g.live.insert(id);
+            } else {
+                g.live.remove(&id);
             }
+        }
+        if g.dog.as_mut().is_some_and(|d| d.tell(line)) {
+            return;
+        }
+        // None yet, or it ended (killed from outside): end and reap it, without
+        // letting it act on its list, then start one with every group still guarded.
+        if let Some(mut d) = g.dog.take() {
+            let _ = d.process.kill();
+            let _ = d.process.wait();
+        }
+        if g.live.is_empty() {
+            return;
+        }
+        let Ok(mut d) = Watchdog::start() else {
+            return;
+        };
+        if g.live.iter().all(|id| d.tell(&format!("+{id}"))) {
+            g.dog = Some(d);
+        } else {
+            let _ = d.process.kill();
+            let _ = d.process.wait();
         }
     }
 }
