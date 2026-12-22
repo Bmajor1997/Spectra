@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { bridge } from '../bridge';
 
 import { useSpectra } from '../state/store';
@@ -9,6 +9,8 @@ const writes = new Set([
   'create',
   'stage',
   'unstage',
+  'hunk-stage',
+  'hunk-unstage',
   'commit',
   'branch',
   'switch',
@@ -20,6 +22,19 @@ const writes = new Set([
   'reviewer',
   'code',
 ]);
+/** One change block of a file, as listed by the desktop shell. */
+interface Hunk {
+  index: number;
+  hash: string;
+  text: string;
+}
+interface Parts {
+  path: string;
+  worktree: Hunk[];
+  staged: Hunk[];
+  error?: string;
+}
+
 export function SourceControl({ repoId, page = false }: { repoId: string; page?: boolean }) {
   const [shown, toggle] = useState(false);
   const open = page || shown;
@@ -30,7 +45,8 @@ export function SourceControl({ repoId, page = false }: { repoId: string; page?:
   const [remote, associate] = useState('');
   const [output, show] = useState('');
   const [busy, wait] = useState(false);
-  const [confirmation, confirm] = useState<{ op: string; arg: string; proof: string } | null>(null);
+  const [confirmation, confirm] = useState<{ op: string; arg: string; proof: string; preview?: string } | null>(null);
+  const [parts, setParts] = useState<Parts | null>(null);
   const repo = useSpectra((s) => s.model?.scene.repo);
   const source = useSpectra((s) => s.source?.path);
   const selected = useSpectra((s) => (s.selected === null ? null : s.model?.nodes[s.selected]?.path));
@@ -38,10 +54,37 @@ export function SourceControl({ repoId, page = false }: { repoId: string; page?:
     import('@tauri-apps/api/core').then(({ invoke }) =>
       invoke<string>('interoperate', { repoId, op, value: arg, proof }),
     );
+  // Parts belong to one repository and one listed file.
+  useEffect(() => setParts(null), [repoId]);
+  useEffect(() => {
+    if (parts && !files.some((row) => row.slice(3) === parts.path)) setParts(null);
+  }, [files, parts]);
+  async function loadParts(path: string) {
+    // Each side stands alone: one that cannot be split still shows the other.
+    const [worktree, staged] = await Promise.allSettled(
+      ['worktree', 'staged'].map((side) => call('hunks', path, side).then((json) => JSON.parse(json) as Hunk[])),
+    );
+    const errors = [
+      worktree.status === 'rejected' && `Not staged: ${String(worktree.reason)}`,
+      staged.status === 'rejected' && `Staged: ${String(staged.reason)}`,
+    ].filter(Boolean);
+    setParts({
+      path,
+      worktree: worktree.status === 'fulfilled' ? worktree.value : [],
+      staged: staged.status === 'fulfilled' ? staged.value : [],
+      ...(errors.length ? { error: errors.join(' · ') } : {}),
+    });
+  }
   async function act(op: string, arg = '', authorized = false, proof = '') {
     if (busy) return;
     wait(true);
     try {
+      if ((op === 'hunk-stage' || op === 'hunk-unstage') && !authorized) {
+        const side = op === 'hunk-stage' ? parts?.worktree : parts?.staged;
+        const hunk = side?.find((h) => `${h.index}:${h.hash}` === proof);
+        confirm({ op, arg, proof, preview: hunk?.text });
+        return;
+      }
       if (writes.has(op) && !authorized) {
         const token = ['push', 'pull', 'fetch'].includes(op)
           ? await call(`${op}-target`)
@@ -71,13 +114,32 @@ export function SourceControl({ repoId, page = false }: { repoId: string; page?:
       if (
         state.repoId === repoId &&
         !state.loading &&
-        ['status', 'switch', 'worktree', 'branch', 'pull', 'commit', 'create', 'stage', 'unstage'].includes(op)
+        [
+          'status',
+          'switch',
+          'worktree',
+          'branch',
+          'pull',
+          'commit',
+          'create',
+          'stage',
+          'unstage',
+          'hunk-stage',
+          'hunk-unstage',
+        ].includes(op)
       ) {
         await state.openRepository(
           bridge.rescan(repoId).then((scene) => ({ repoId, scene })),
           true,
         );
       }
+      // Index changes, and Refresh changes (the files may have changed on disk), reload open parts
+      // so the shown blocks and their staging proofs match the current diff.
+      if (
+        parts &&
+        ['status', 'stage', 'unstage', 'hunk-stage', 'hunk-unstage', 'commit', 'switch', 'pull'].includes(op)
+      )
+        await loadParts(parts.path);
       if (op === 'status' || writes.has(op)) {
         list((await call('status')).split('\0').filter(Boolean));
       }
@@ -132,7 +194,7 @@ export function SourceControl({ repoId, page = false }: { repoId: string; page?:
               <strong>
                 Confirm {confirmation.op} {confirmation.arg}
               </strong>
-              <pre>{confirmation.proof}</pre>
+              <pre>{confirmation.preview ?? confirmation.proof}</pre>
               <button
                 className="btn"
                 disabled={busy}
@@ -166,6 +228,14 @@ export function SourceControl({ repoId, page = false }: { repoId: string; page?:
                 {['diff', 'cached', 'stage', 'unstage'].map((op) => button(op, path))}
                 <button
                   className="btn"
+                  disabled={busy || !!confirmation}
+                  aria-expanded={parts?.path === path}
+                  onClick={() => (parts?.path === path ? setParts(null) : void loadParts(path))}
+                >
+                  parts
+                </button>
+                <button
+                  className="btn"
                   onClick={() => {
                     const s = useSpectra.getState();
                     const index = s.model?.byPath.get(path);
@@ -177,6 +247,39 @@ export function SourceControl({ repoId, page = false }: { repoId: string; page?:
                 >
                   Locate
                 </button>
+                {parts?.path === path && (
+                  <div className="git-parts">
+                    {parts.error && <p role="alert">{parts.error}</p>}
+                    {!parts.error && !parts.worktree.length && !parts.staged.length && <p>No text changes to split.</p>}
+                    {(
+                      [
+                        ['Not staged', parts.worktree, 'hunk-stage', 'Stage change'],
+                        ['Staged', parts.staged, 'hunk-unstage', 'Unstage change'],
+                      ] as const
+                    ).map(
+                      ([title, hunks, op, label]) =>
+                        hunks.length > 0 && (
+                          <div key={op}>
+                            <strong>
+                              {title} · {hunks.length}
+                            </strong>
+                            {hunks.map((h) => (
+                              <div key={`${op}${h.index}${h.hash}`} className="git-hunk">
+                                <pre>{h.text}</pre>
+                                <button
+                                  className="btn"
+                                  disabled={busy || !!confirmation}
+                                  onClick={() => void act(op, path, false, `${h.index}:${h.hash}`)}
+                                >
+                                  {label}
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        ),
+                    )}
+                  </div>
+                )}
               </div>
             );
           })}

@@ -52,7 +52,7 @@ h1 { margin: 0; font-size: 17px; font-weight: 600; color: var(--platinum); }
 .g-more dl { margin: 8px 0 0; }
 .g-more dl > div { display: grid; grid-template-columns: 130px 1fr; gap: 10px; padding: 3px 0; }
 .g-more dt { color: var(--text-3); }
-.g-more dd { margin: 0; word-break: break-all; }
+.g-more dd { margin: 0; word-break: break-all; white-space: pre-wrap; }
 .g-more p { margin: 8px 0 0; }
 
 .g-error { margin: 0; color: var(--error); }

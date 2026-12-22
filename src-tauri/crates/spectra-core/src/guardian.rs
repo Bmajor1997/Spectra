@@ -40,6 +40,7 @@ pub const OPERATIONS: &[&str] = &[
     "review",
     "diff",
     "cached",
+    "hunks",
     "fetch-target",
     "pull-target",
     "push-target",
@@ -47,6 +48,8 @@ pub const OPERATIONS: &[&str] = &[
     "check",
     "stage",
     "unstage",
+    "hunk-stage",
+    "hunk-unstage",
     "commit",
     "create",
     "branch",
@@ -75,11 +78,12 @@ pub const OPERATIONS: &[&str] = &[
 pub fn classify(operation: &str) -> Decision {
     match operation {
         "status" | "branches" | "trees" | "history" | "summary" | "review" | "diff" | "cached"
-        | "fetch-target" | "pull-target" | "push-target" => Decision::Allow,
-        "save" | "check" | "stage" | "unstage" | "commit" | "create" | "branch" | "switch"
-        | "worktree" | "fetch" | "pull" | "push" | "rules" | "comments" | "protection" | "prs"
-        | "runs" | "pr" | "patch" | "checks" | "create-pr" | "reviewer" | "code" | "prompt"
-        | "relay" | "language-server" | "debugger" | "integration" => Decision::Confirm,
+        | "hunks" | "fetch-target" | "pull-target" | "push-target" => Decision::Allow,
+        "save" | "check" | "stage" | "unstage" | "hunk-stage" | "hunk-unstage" | "commit"
+        | "create" | "branch" | "switch" | "worktree" | "fetch" | "pull" | "push" | "rules"
+        | "comments" | "protection" | "prs" | "runs" | "pr" | "patch" | "checks" | "create-pr"
+        | "reviewer" | "code" | "prompt" | "relay" | "language-server" | "debugger"
+        | "integration" => Decision::Confirm,
         _ => Decision::Deny,
     }
 }
@@ -100,9 +104,9 @@ pub enum Scope {
 /// The deterministic table behind "Approve for this session". No model decides it.
 pub fn scope(operation: &str) -> Scope {
     match operation {
-        "save" | "stage" | "unstage" | "commit" | "create" | "branch" | "switch" | "fetch"
-        | "rules" | "protection" | "comments" | "prs" | "pr" | "runs" | "checks" | "patch"
-        | "code" => Scope::Operation,
+        "save" | "stage" | "unstage" | "hunk-stage" | "hunk-unstage" | "commit" | "create"
+        | "branch" | "switch" | "fetch" | "rules" | "protection" | "comments" | "prs" | "pr"
+        | "runs" | "checks" | "patch" | "code" => Scope::Operation,
         "check" | "debugger" | "language-server" => Scope::Exact,
         _ => Scope::Once,
     }
