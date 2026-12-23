@@ -22,6 +22,21 @@ pub fn set_unsaved(state: State<'_, Unsaved>, files: u32) {
     state.files.store(files, Ordering::SeqCst);
 }
 
+/// How many files have unsaved edits, as the webview last reported.
+pub fn files<R: Runtime>(app: &AppHandle<R>) -> u32 {
+    app.state::<Unsaved>().files.load(Ordering::SeqCst)
+}
+
+/// Why an update is not installed now, if files have unsaved edits.
+pub fn blocks_update(files: u32) -> Option<String> {
+    (files > 0).then(|| {
+        format!(
+            "{files} file{} unsaved changes in the editor. Installing an update closes Spectra, so save or discard them first.",
+            if files == 1 { " has" } else { "s have" }
+        )
+    })
+}
+
 /// Message for the question, or None when nothing is unsaved.
 pub fn question(files: u32, action: &str) -> Option<String> {
     match files {
@@ -96,6 +111,17 @@ mod tests {
     #[test]
     fn nothing_unsaved_asks_nothing() {
         assert_eq!(question(0, "Quit Spectra"), None);
+    }
+
+    #[test]
+    fn an_update_waits_for_unsaved_edits() {
+        assert_eq!(super::blocks_update(0), None);
+        assert!(super::blocks_update(1)
+            .unwrap()
+            .starts_with("1 file has unsaved changes"));
+        assert!(super::blocks_update(2)
+            .unwrap()
+            .starts_with("2 files have unsaved changes"));
     }
 
     #[test]
