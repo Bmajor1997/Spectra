@@ -11,6 +11,7 @@ import { Inspector } from './ui/Inspector';
 import { connectAgentEvents, useAgents } from './state/agents';
 import { connectNotifications } from './state/notifications';
 import { NotificationCenter } from './ui/NotificationCenter';
+import { connectUnsavedReport } from './state/unsavedReport';
 import { connectGuardianActivity } from './guardian/alerts';
 import { AgentConsole } from './ui/AgentConsole';
 import { Problems } from './ui/Problems';
@@ -118,6 +119,8 @@ export default function App() {
   // Finished runs and checks become in-app notifications (desktop only).
   useEffect(() => connectNotifications(), []);
   useEffect(() => connectGuardianActivity(), []);
+  // Quitting, closing or updating asks before unsaved editor edits are lost.
+  useEffect(() => connectUnsavedReport(), []);
   const problemsOpen = useDiagnostics((s) => s.panelOpen);
   const setProblems = useDiagnostics((s) => s.setPanel);
   const problemCounts = useDiagnostics((s) => {

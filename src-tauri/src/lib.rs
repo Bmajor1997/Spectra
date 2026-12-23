@@ -36,6 +36,7 @@ mod proc;
 mod registry;
 mod talks;
 mod timeline;
+mod unsaved;
 mod window_geometry;
 
 use library::{Library, LibraryItem};
@@ -927,7 +928,8 @@ pub fn run() {
                 stop_check,
                 set_compact_window,
                 background::glue::get_window_behavior,
-                background::glue::set_window_behavior
+                background::glue::set_window_behavior,
+                unsaved::set_unsaved
             ];
             move |invoke: tauri::ipc::Invoke<tauri::Wry>| {
                 if !window_may_call(invoke.message.webview().label(), invoke.message.command()) {
@@ -949,9 +951,11 @@ pub fn run() {
         .manage(authorization::Pending::default())
         .manage(window_geometry::WindowMemory::default())
         .manage(background::Background::default())
+        .manage(unsaved::Unsaved::default())
         .on_window_event(|win, event| {
             window_geometry::on_event(win, event);
             background::on_event(win, event);
+            unsaved::on_event(win, event);
         })
         .setup(|app| {
             if let Ok(dir) = app.path().app_config_dir() {
