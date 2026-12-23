@@ -15,6 +15,15 @@ use serde_json::{Map, Value};
 
 /// The agents a policy may name.
 const AGENTS: [&str; 2] = ["claude-code", "codex"];
+
+/// The agent family a run provider belongs to, for `allowedAgents`.
+fn agent_of(provider: &str) -> Option<&'static str> {
+    match provider {
+        "claude-code" | "claude-cell" | "anthropic-api" => Some("claude-code"),
+        "codex" | "codex-cell" | "openai-api" => Some("codex"),
+        _ => None,
+    }
+}
 /// Operations that write to a remote (Git push, GitHub pull request, reviewer).
 pub const REMOTE_WRITES: [&str; 3] = ["push", "create-pr", "reviewer"];
 const CAPACITIES: [usize; 4] = [1, 2, 3, 6];
@@ -179,16 +188,21 @@ impl OrgPolicy {
                 "Organization policy cannot be used ({problem}); agent runs are locked"
             ));
         }
-        if AGENTS.contains(&provider) {
-            if let Some(allowed) = &self.allowed_agents {
-                if !allowed.iter().any(|a| a == provider) {
-                    let name = if provider == "codex" {
-                        "Codex"
-                    } else {
-                        "Claude Code"
-                    };
-                    return Some(format!("Organization policy does not allow {name} runs"));
-                }
+        if let Some(allowed) = &self.allowed_agents {
+            // Every way Spectra runs an agent counts as that agent: a
+            // controlled task (`*-cell`) and a cloud review (`*-api`) too.
+            let Some(agent) = agent_of(provider) else {
+                return Some(format!(
+                    "Organization policy lists allowed agents; {provider} is not one Spectra knows"
+                ));
+            };
+            if !allowed.iter().any(|a| a == agent) {
+                let name = if agent == "codex" {
+                    "Codex"
+                } else {
+                    "Claude Code"
+                };
+                return Some(format!("Organization policy does not allow {name} runs"));
             }
         }
         if !isolated && !self.allow_monitored_runs {
@@ -339,6 +353,9 @@ mod tests {
         for (provider, isolated) in [("claude-code", true), ("codex", false)] {
             assert!(p.refuses_run(provider, isolated).is_none());
         }
+        for provider in ["claude-cell", "anthropic-api", "codex-cell", "openai-api"] {
+            assert!(p.refuses_run(provider, true).is_none());
+        }
         for op in ["push", "integration", "save", "commit"] {
             assert!(p.refuses_operation(op).is_none());
         }
@@ -392,5 +409,31 @@ mod tests {
         let p = OrgPolicy::load(&f);
         assert_eq!(p.state, "locked");
         assert!(p.problem.unwrap().contains("writable by root only"));
+    }
+
+    #[test]
+    fn allowed_agents_covers_controlled_tasks_and_cloud_reviews() {
+        let only_codex = OrgPolicy::parse(r#"{"version":1,"allowedAgents":["codex"]}"#).unwrap();
+        for provider in [
+            "claude-code",
+            "claude-cell",
+            "anthropic-api",
+            "someone-else",
+        ] {
+            assert!(
+                only_codex.refuses_run(provider, true).is_some(),
+                "{provider}"
+            );
+        }
+        for provider in ["codex", "codex-cell", "openai-api"] {
+            assert!(
+                only_codex.refuses_run(provider, true).is_none(),
+                "{provider}"
+            );
+        }
+        let none = OrgPolicy::parse(r#"{"version":1,"allowedAgents":[]}"#).unwrap();
+        for provider in ["claude-cell", "codex-cell", "anthropic-api", "openai-api"] {
+            assert!(none.refuses_run(provider, true).is_some(), "{provider}");
+        }
     }
 }
