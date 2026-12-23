@@ -49,14 +49,41 @@ For a recent Spectra save use Compare previous local save in the source header. 
 | H1 | Partial. Sensitive prompts, rejected handoffs, malformed streams and resource limits can quarantine a slot. Review incidents before release. Holds are process-local and restart returns to offline. |
 | H2 | Partial. 15 minutes, 8 MiB stdout, 256 KiB lines, 20,000 lines and 2 MiB stderr per run. Isolated Linux adds 120 CPU seconds, 2 GiB address space, 128 descriptors, 256 process limit and 16 MiB file size. OS limits have per-process or UID semantics. Mission Control shows each run's measured CPU, memory and processes (Linux, Windows) and CLI-reported tokens; an optional per-run memory ceiling is checked every two seconds and stops and quarantines a run above it ([RESOURCE_USAGE.md](RESOURCE_USAGE.md)). No OS memory controller for monitored runs, no metered spending, and reported tokens are not verified. |
 | H3 | Partial. Version-checked editor checkpoints only. No automated Git reset or cross-agent attribution inferred from file changes. |
-| H4 | Partial. Local SHA-256 linked receipts, Unix creation mode 0600, no prompts, filenames or raw command bodies. See retention below. No externally anchored signature. |
+| H4 | Partial. Local SHA-256 linked receipts, Unix creation mode 0600, no prompts, filenames or raw command bodies. See retention below. A checkpoint of the chain in the OS key store makes a rewrite detectable (see "Key-store checkpoint" below); no externally anchored signature. |
 | H5 | Partial. Native launch IDs and dedicated child pipes establish local provenance. Provider account authentication stays with the CLI. A provider label or claimed activity cannot authorize execution. |
 | H6 | Native adversarial fixtures, browser checks and existing desktop matrix. No live account tests. |
 | H7 | No automatic retries. Only successful original turns can source a Relay. Quarantine invalidates approval epochs and blocks the affected slot. Existing independent agents continue. No arbitrary workflow dependency graph. |
 
 ## Audit, trust and verification
 
-The Guardian view shows the most recent 24 local receipts across worktrees. Times are Unix milliseconds, followed by event and a subject digest. The native journal guardian-v1.log lives under Tauri app-local data. See Phase II for rotation and restart verification. Keep all numbered segments and the head together with the active log. Preserve evidence separately before remediation. Changed chains, truncation or deletion during the process lifetime should trigger investigation. Stop remains available. Same-account attackers can recompute chains or replace an entire history between restarts. No remote logging, AI judge or secret storage. Record linkage is limited. A consent record is distinct from process success and neither confirms a provider claim.
+The Guardian view shows the most recent 24 local receipts across worktrees. Times are Unix milliseconds, followed by event and a subject digest. The native journal guardian-v1.log lives under Tauri app-local data. See Phase II for rotation and restart verification. Keep all numbered segments and the head together with the active log. Preserve evidence separately before remediation. Changed chains, truncation or deletion during the process lifetime should trigger investigation. Stop remains available. Same-account attackers can recompute chains or replace an entire history between restarts; the key-store checkpoint below makes that detectable, not impossible. No remote logging or AI judge. Record linkage is limited. A consent record is distinct from process success and neither confirms a provider claim.
+
+### Key-store checkpoint
+
+The journal and its head file sit side by side, so someone with your file access could replace both with a different chain that verifies on its own, or put back an older copy. Spectra therefore also keeps a **checkpoint** in the operating system's key store: the number of receipts and the chain's hash at that receipt.
+
+- **Where:** Windows Credential Manager (a generic credential), the macOS login Keychain (a generic password) or, on Linux, the Secret Service's default collection (GNOME Keyring, KWallet and others) over D-Bus. There is one entry per audit folder, named "Spectra audit checkpoint". It holds integrity data, not a secret. Only crates already in Spectra's dependency tree are used: `windows-sys`, `security-framework` and `gio`.
+- **When:** a few seconds after launch, every minute, when Audit History is checked and when Spectra exits. The chain on disk must still have that hash at that receipt. If it does, the checkpoint moves forward to the latest receipt.
+- **A mismatch** is shown as Critical in Audit History, with the reason, and journaled once as `audit-anchor-mismatch`. Possible reasons: receipt N differs (the journal was rewritten); fewer receipts than at the checkpoint (receipts removed or an older copy restored); the checkpoint was removed during this launch; or the checkpoint cannot be read. The checkpoint is then left alone, so the warning stays.
+- **Accept the journal as it is now…** asks in a native dialog. After OK, the acceptance is journaled (`audit-anchor-accept`, High) and a new checkpoint is saved. Cancel changes nothing.
+- **Without a key store** (none installed, locked, or no session bus), Audit History says that tamper evidence relies on the journal files alone. Spectra does not unlock a key store or answer its prompts.
+- **Limits:** this makes a rewrite *detectable*, not impossible. A program running as your user can usually write the key store too. Someone who rewrites the journal and deletes the checkpoint while Spectra is closed looks like a first run, and a new checkpoint is taken. Receipts appended after the last checkpoint (up to a minute) are covered by the hash chain and head file only.
+
+![A journal cut back to 101 receipts, detected against the checkpoint](media/audit-checkpoint-mismatch.png)
+
+**Verification.**
+- *Unit* (`spectra-core/src/guardian/anchor.rs`, with an in-memory key store and real journal files):
+  - the checkpoint follows a growing journal across launches;
+  - a log and head file replaced with a different, self-consistent chain is detected, stays reported and is cleared only by accepting;
+  - an older copy put back, a checkpoint removed during a launch, and an unreadable checkpoint are each detected;
+  - a missing or locked key store is reported as unavailable.
+- *Synthetic integration* (`src-tauri/src/keystore.rs`): Spectra's Secret Service calls against a stand-in service on a private D-Bus bus. A value round-trips and is replaced, entries are kept per audit folder, every session is closed, and a locked collection is reported and not written. This checks Spectra's D-Bus calls, not GNOME Keyring or KWallet.
+- *Linux desktop* (Xvfb, the same stand-in as the session bus):
+  - Audit History showed the checkpoint matching at receipt 167;
+  - Spectra was stopped and the journal cut back to 100 receipts with a matching head file, so the files verified on their own;
+  - after relaunching, Audit History showed the Critical mismatch (101 receipts against 167) and an `audit-anchor-mismatch` receipt;
+  - Accept: Cancel left the warning, and OK journaled `audit-anchor-accept` and showed the checkpoint matching again.
+- *Not run:* the Windows Credential Manager code (compiled here for Windows) and the macOS Keychain code (compiled only by the macOS CI job), and real GNOME Keyring or KWallet.
 
 The design applies least privilege and OWASP Agentic Top 10 (2026) guidance on goal hijacking, tool misuse, identity, inter-agent communication and cascading failures, plus OWASP LLM Top 10 guidance on prompt injection, sensitive information and excessive agency. This is a threat analysis, not certification.
 
@@ -236,7 +263,7 @@ The Guardian workspace is now the security center. A section list on the left ho
 | Threats and Incidents | Quarantined sessions with their reasons, held agent conversations with the rule and the matched text, and high or critical events | report, `relay_talks`, feed |
 | Authorizations | Requests waiting in a Guardian window, with risk, who asked and time left; session approvals in force with **Ask every time again**; authorization history | `guardian_pending`, report, feed |
 | Agent Monitoring | The existing Guardian controls (stop this worktree, monitored mode, capacity, audit) and agent conversations with Stop | existing components |
-| Audit History | The latest 200 receipts from the hash-linked journal, across sessions. The chain is verified again on each load; a broken chain shows the error instead of the list | `guardian_audit` |
+| Audit History | The latest 200 receipts from the hash-linked journal, across sessions. The chain is verified again on each load; a broken chain shows the error instead of the list. The key-store checkpoint's state is shown above the list, with "Accept the journal as it is now…" after a mismatch | `guardian_audit`, `guardian_anchor_check`, `guardian_anchor_accept` |
 | Quarantine and Recovery | What is held in this worktree, **Review and release holds…**, the global emergency stop and its state, and the stop, quarantine and recovery history | report, `agent_pause_state`, feed |
 | Security Policies | Each operation's decision and whether "Approve for this session" is offered, the conversation screening rules with both severities and examples, protected path samples, and what is not enforced | `guardian_policies`, computed from `guardian::classify`, `guardian::scope`, `talk::rules` and `guardian::protected` |
 

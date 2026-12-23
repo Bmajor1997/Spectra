@@ -82,7 +82,7 @@ Full detail and residual risk: [GUARDIAN.md](GUARDIAN.md), "Enforcement and resi
 | H1 Incidents and quarantine | Sensitive prompts, rejected handoffs, malformed streams and limits quarantine a slot; holds persist | Review needed before release |
 | H2 Resource limits | Run time, output and line caps; Linux isolated rlimits; optional memory ceiling | No disk, network or spending limit; time and output caps not exercised by hand |
 | H3 Recovery | Version-checked saves and editor checkpoints | No automatic Git reset |
-| H4 Audit | SHA-256-linked journal, owner-only, no prompt bodies; tampering detected (checked by hand) | Not anchored outside this computer |
+| H4 Audit | SHA-256-linked journal, owner-only, no prompt bodies; tampering detected (checked by hand); checkpoint in the OS key store detects a rewrite or rollback (unit tests; Linux desktop against a stand-in Secret Service) | Not anchored outside this computer; the Windows and macOS key-store code is compiled (Windows locally, macOS in CI) but not run; detection, not prevention |
 | H5 Identity and provenance | Native launch IDs and child pipes | Provider account identity stays with the CLI |
 | H6 Testing | Native adversarial fixtures, sandbox CI job | No live-account tests |
 | H7 Dependencies and retries | No automatic retries; quarantine blocks the slot | No general workflow graph |
