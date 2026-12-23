@@ -11,8 +11,14 @@ use crate::authorization::{Pending, Risk};
 use crate::CommandError;
 
 /// Activity newer than `after` (this session only, memory only).
+/// Async, like every command that takes Guardian's gate: a synchronous command
+/// runs on the main thread, so waiting for the gate there would freeze every
+/// window while it is held.
 #[tauri::command]
-pub fn guardian_activity(runs: State<'_, Runs>, after: u64) -> Result<Vec<Activity>, CommandError> {
+pub async fn guardian_activity(
+    runs: State<'_, Runs>,
+    after: u64,
+) -> Result<Vec<Activity>, CommandError> {
     let gate = runs.gate.lock().map_err(|_| CommandError::Internal)?;
     Ok(gate.guardian.journal.feed.since(after, 500))
 }
@@ -65,7 +71,7 @@ pub struct Audit {
 /// The chain was verified when Spectra opened the log; this reopens it, so a
 /// broken or edited log is reported here as an error.
 #[tauri::command]
-pub fn guardian_audit(app: AppHandle, runs: State<'_, Runs>) -> Result<Audit, CommandError> {
+pub async fn guardian_audit(app: AppHandle, runs: State<'_, Runs>) -> Result<Audit, CommandError> {
     let dir = app
         .path()
         .app_local_data_dir()
@@ -184,5 +190,51 @@ pub fn guardian_policies() -> Policies {
             .copied()
             .filter(|p| guardian::protected(p))
             .collect(),
+    }
+}
+
+#[cfg(test)]
+mod command_thread_tests {
+    /// A synchronous Tauri command runs on the main thread. One that waits for
+    /// Guardian's gate freezes every window while the gate is held (during a
+    /// worktree removal, say), so every command that takes the gate is async.
+    #[test]
+    fn no_synchronous_command_takes_guardians_gate() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut offenders = Vec::new();
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().and_then(|e| e.to_str()) != Some("rs") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            let lines: Vec<&str> = text.lines().collect();
+            for (i, line) in lines.iter().enumerate() {
+                if line.trim() != "#[tauri::command]" {
+                    continue;
+                }
+                let Some(sig) = lines[i + 1..].iter().find(|l| l.contains("fn ")) else {
+                    continue;
+                };
+                if sig.contains("async fn") {
+                    continue;
+                }
+                // The body: up to the closing brace at the attribute's indentation.
+                let indent = &line[..line.len() - line.trim_start().len()];
+                let end = format!("{indent}}}");
+                let body: Vec<&str> = lines[i + 1..]
+                    .iter()
+                    .take_while(|l| l.trim_end() != end)
+                    .copied()
+                    .collect();
+                if body.iter().any(|l| l.contains("gate.lock()")) {
+                    offenders.push(format!("{}: {}", path.display(), sig.trim()));
+                }
+            }
+        }
+        assert!(
+            offenders.is_empty(),
+            "synchronous commands take Guardian's gate: {offenders:#?}"
+        );
     }
 }
