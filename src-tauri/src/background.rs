@@ -112,7 +112,7 @@ mod tests {
     }
 }
 
-pub use glue::{on_event, setup, Background};
+pub use glue::{hides_on_close, on_event, setup, Background};
 
 pub mod glue {
     use super::*;
@@ -288,9 +288,16 @@ pub mod glue {
                 // runs and pauses the exit with an explanation if one could not
                 // be cleaned up.
                 "quit" => {
-                    // No close request reaches the window this way: keep its placement.
-                    crate::window_geometry::save_now(app);
-                    app.exit(0)
+                    // Unsaved editor edits are asked about first (a blocking
+                    // question, so off the main thread).
+                    let app = app.clone();
+                    std::thread::spawn(move || {
+                        if crate::unsaved::may_discard(&app, "Quit Spectra", "Discard and quit") {
+                            // No close request reaches the window this way: keep its placement.
+                            crate::window_geometry::save_now(&app);
+                            app.exit(0)
+                        }
+                    });
                 }
                 _ => {}
             })
@@ -335,6 +342,11 @@ pub mod glue {
             gate.guardian.capacity(),
             gate.is_paused(),
         )
+    }
+
+    /// Whether the main window's close button hides it to the tray instead of closing.
+    pub fn hides_on_close<R: Runtime>(win: &Window<R>) -> bool {
+        win.state::<Background>().now().on_close == OnClose::Tray
     }
 
     /// The main window's close and minimize buttons.
