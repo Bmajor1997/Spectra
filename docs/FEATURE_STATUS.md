@@ -48,7 +48,7 @@ this environment.
 | Agents | Claude Code managed runs (`claude -p --output-format stream-json`) | ✅ | U (parser), I (replay of a live stream), D (live run in the app) |
 | Agents | Codex managed runs (`codex exec --experimental-json`) | 🧪 | U (parser); **no live Codex run** (CLI help checked separately) |
 | Agents | Unified agent console: one conversation per repository, provider and slot, continue / new, stop | ✅ | U, D (Claude Code) |
-| Agents | Group conversations: you and two to four agents taking turns, one Guardian approval per message ([GROUP_CONVERSATIONS.md](GROUP_CONVERSATIONS.md)) | ✅ | U, D (stub CLIs, Linux) |
+| Agents | Group conversations: you and two to four agents taking turns, agents choosing the next speaker, per-agent turns, messages added mid-group, one Guardian approval per message ([GROUP_CONVERSATIONS.md](GROUP_CONVERSATIONS.md)) | ✅ | U, D (stub CLIs, Linux) |
 | Agents | Resource usage in Mission Control: measured time, CPU, memory, processes and output per run, CLI-reported tokens and cost, and an optional enforced memory ceiling ([RESOURCE_USAGE.md](RESOURCE_USAGE.md)) | ✅ | U, D (stub CLI, Linux) |
 | Agents | Comets from real file events (Claude orange, Codex blue, human white) | ✅ | U, E, D |
 | Agents | Observing Claude Code sessions Spectra did not start (lifecycle hooks, installed only after a reviewed diff and Guardian's approval; observation only, not controlled) | ✅ | U (installer, relay protocol, payloads captured live), D (Linux: real `claude -p` sessions at user and repository scope observed; stale review, deny and removal) — [EXTERNAL_SESSIONS.md](EXTERNAL_SESSIONS.md) |

@@ -288,7 +288,8 @@ Each item lists its security implication and the work needed to resolve it.
    - Work: a validated sandbox for authenticated CLIs on each OS, and a network destination broker.
 3. **Persistent conversation history** is in the stack (#15 and #21 were folded in): transcripts and Relay decisions survive a restart, with redaction, size limits and a confirmed delete. Editor Genesis versions are still kept for the current launch only.
 4. **Group conversations** are implemented ([GROUP_CONVERSATIONS.md](GROUP_CONVERSATIONS.md)): the developer and two to four agents take turns, approved once per developer message.
-   - Remaining: agents speak in a fixed rotation and cannot address one another directly. The developer cannot add a message while the group is talking. There is no per-participant scope or budget.
+   - Agents can choose the next speaker or hand the floor back, each has its own turns, and the developer can add a message while the group talks, after Guardian's approval.
+   - Remaining: no per-agent scope, because a turn's permissions come from the agent's own settings and a narrower scope could not be enforced.
 5. **Screening is fixed-rule matching.**
    - Implication: paraphrased or encoded attempts can pass.
    - This is deliberate, because critical decisions stay deterministic. Execution still needs its own approval whatever a message says.
