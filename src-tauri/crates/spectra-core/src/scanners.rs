@@ -66,7 +66,7 @@ pub fn parse(output: &str, map: &dyn Fn(&str) -> Option<String>) -> Option<Repor
 
 /// One line, at most [`MAX_MESSAGE`] characters, withheld if sensitive.
 fn clean(text: &str) -> String {
-    if crate::guardian::sensitive(text) {
+    if crate::guardian::secret_like(text) {
         return WITHHELD.to_owned();
     }
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
