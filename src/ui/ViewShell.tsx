@@ -17,7 +17,12 @@ import { RepoSwitcher } from './RepoSwitcher';
 import { Icon } from './Sidebar';
 import { Breadcrumbs, NavButtons, SearchBox } from './TopBar';
 
-const RAIL_ICON = { explorer: 'explorer', agents: 'communication', review: 'source-control', history: 'timeline' } as const;
+const RAIL_ICON = {
+  explorer: 'explorer',
+  agents: 'communication',
+  review: 'source-control',
+  history: 'timeline',
+} as const;
 
 /** Four views and Settings. What must be seen from everywhere is in the title bar, not here. */
 export function Rail({ onSettings, settingsOpen }: { onSettings: () => void; settingsOpen: boolean }) {
@@ -81,7 +86,16 @@ function AgentChips() {
       if (!who || !at) return [];
       const working = c.running().length > 0;
       const failed = !working && [...c.runs.values()].at(-1)?.status === 'failed';
-      return [{ ...who, key, at, working, unread: unread.has(key), state: working ? 'working' : failed ? 'failed' : 'idle' }];
+      return [
+        {
+          ...who,
+          key,
+          at,
+          working,
+          unread: unread.has(key),
+          state: working ? 'working' : failed ? 'failed' : 'idle',
+        },
+      ];
     })
     .sort((a, b) => +b.working - +a.working || +b.unread - +a.unread || b.at - a.at);
   const agents = () => useViews.getState().open('agents');
@@ -146,7 +160,11 @@ export function TitleBar({ onOpenRepository }: { onOpenRepository: (p: Promise<O
   );
 }
 
-const WIDTH_LABEL: Record<PanelWidth, string> = { narrow: 'Narrow', half: 'Half', full: 'Full' };
+const WIDTH_LABEL: Record<PanelWidth, string> = {
+  narrow: 'Narrow',
+  half: 'Half',
+  full: 'Full',
+};
 
 /** The current view's tabs, where the map is, and how much room the panel takes. */
 export function ViewBar({
@@ -169,12 +187,17 @@ export function ViewBar({
   const width = useViews((s) => s.widths[view.id]) ?? useViews.getState().widthOf(view.id);
   const setWidth = useViews((s) => s.setWidth);
   return (
-    <div className="viewbar">
+    <section className="viewbar" aria-label="Current view">
       <h1 className="viewbar__title">{view.label}</h1>
       {view.id === 'review' ? (
         <nav className="viewbar__tabs" aria-label="Review steps">
           {REVIEW_STEPS.map((s, i) => (
-            <button key={s.id} className="viewbar__tab" aria-current={s.id === step ? 'step' : undefined} onClick={() => setStep(s.id)}>
+            <button
+              key={s.id}
+              className="viewbar__tab"
+              aria-current={s.id === step ? 'step' : undefined}
+              onClick={() => setStep(s.id)}
+            >
               <span className="viewbar__n">{i + 1}</span> {s.label}
             </button>
           ))}
@@ -224,7 +247,7 @@ export function ViewBar({
           </div>
         )
       )}
-    </div>
+    </section>
   );
 }
 

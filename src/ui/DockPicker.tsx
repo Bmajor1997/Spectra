@@ -1,9 +1,12 @@
+import { useShell } from '../state/shell';
 import { useSpectra } from '../state/store';
 import { DOCK_LABEL, DOCKS, type Dock } from './layout';
 
 /** Where the agent console or Problems sits: floating over the view, or docked to an edge of it. */
 export function DockPicker({ panel, label }: { panel: 'consoleDock' | 'problemsDock'; label: string }) {
   const dock = useSpectra((s) => s.prefs.panels[panel]);
+  // The new layout has no floating panels: there, that choice is a drawer under the map.
+  const views = useShell((s) => s.views);
   const set = (d: Dock) => {
     const s = useSpectra.getState();
     s.setPrefs({ panels: { ...s.prefs.panels, [panel]: d } });
@@ -16,9 +19,9 @@ export function DockPicker({ panel, label }: { panel: 'consoleDock' | 'problemsD
       aria-label={`${label} position`}
       title={`${label} position`}
     >
-      {DOCKS.map((d) => (
+      {DOCKS.filter((d) => !views || d !== 'bottom' || dock === 'bottom').map((d) => (
         <option key={d} value={d}>
-          {DOCK_LABEL[d]}
+          {views && d === 'float' ? 'Drawer' : DOCK_LABEL[d]}
         </option>
       ))}
     </select>

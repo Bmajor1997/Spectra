@@ -9,7 +9,7 @@ This covers part of master brief §34: persistent workspace layouts, and panels 
 These are unchanged here:
 - The source panel and the inspector resize with drag splitters, which also work from the keyboard.
 - Their widths are saved and fitted to the window.
-- The operating layouts are Ambient, Workspace, Focus and Compact.
+- The operating layouts are Ambient, Standard, Focus and Compact.
 - The sidebar collapses.
 
 All of this persisted between launches.

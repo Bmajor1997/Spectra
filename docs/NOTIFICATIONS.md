@@ -45,7 +45,7 @@ desktop. Repeats of one notice within ten minutes are grouped with a count.
   - Problems, for checks;
   - the right Guardian section, for security notices;
   - Mission Control, for assignments.
-  From Ambient or Compact it first switches to the Workspace layout.
+  From Ambient or Compact it first switches to the Standard layout.
 
 ## History
 
@@ -86,7 +86,7 @@ choices are kept on this device.
 The status bar keeps **Notifications** in every layout. While an incident,
 quarantine or error-level security warning is unread, it reads
 **Security · N**, in the error color. The panel links to the full center,
-switching to the Workspace layout. On windows narrower than 1600 px, the status
+switching to the Standard layout. On windows narrower than 1600 px, the status
 bar now hides its decorative group captions, so the layout switch no longer
 scrolls out of reach when the button appears.
 

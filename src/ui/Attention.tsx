@@ -54,6 +54,9 @@ export function Attention({ guardian }: { guardian: ReturnType<typeof useGuardia
   const unread = items.filter((n) => !n.read);
   const urgent = waiting.some((d) => d.tone === 'error') || criticalUnread(items) > 0;
   const total = waiting.length + unread.length;
+  // Going somewhere else, by key or by link, puts the tray away.
+  const workspace = useShell((s) => s.workspace);
+  useEffect(() => setOpen(false), [workspace, setOpen]);
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -94,7 +97,9 @@ export function Attention({ guardian }: { guardian: ReturnType<typeof useGuardia
           )}
           {waiting.length === 0 ? (
             <p className="muted">
-              {bridge.canRunAgents ? 'Nothing needs a decision.' : 'No conflicts. Approvals need the Spectra desktop app.'}
+              {bridge.canRunAgents
+                ? 'Nothing needs a decision.'
+                : 'No conflicts. Approvals need the Spectra desktop app.'}
             </p>
           ) : (
             <ul className="tray__list">

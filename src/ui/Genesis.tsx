@@ -212,14 +212,17 @@ export default function GenesisPage() {
       <header className="page__head">
         <h1 className="page__title">{title}</h1>
         <p className="page__lead">
-          Files and folders as they are created, changed, renamed and deleted in this repository, while Spectra runs.{' '}
+          Files and folders as they are created, changed, renamed and deleted in this repository, while Spectra runs.
+        </p>
+        <details className="how page__lead">
+          <summary>How this works, and what is saved</summary>
           {watch === 'on'
             ? 'The operating system reports changes here, and Spectra then reads the repository with the explorer’s rules (.gitignore and the default exclusions). It also reads it every 15 s in case a change was missed.'
             : `The operating system is not watching this repository for Spectra, so Spectra reads it every ${((o?.intervalMs ?? 1500) / 1000).toFixed(1)} s with the explorer’s rules (.gitignore and the default exclusions).`}{' '}
           {o?.saving === false
             ? 'Versions are kept in memory only, for this launch.'
             : 'Changes and file versions are saved on this device, readable by your user account only, and shown again when you reopen the repository: up to 5,000 changes and 16 MiB of text, without text that looks like it holds a credential. Changes made while Spectra is closed are not recorded.'}
-        </p>
+        </details>
       </header>
       <div className="genesis__bar" role="toolbar" aria-label="Live view">
         <span className={`genesis__state${paused ? '' : ' genesis__state--live'}`} role="status">

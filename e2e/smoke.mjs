@@ -142,6 +142,54 @@ if (alternate) {
   check('switches repositories through the library', (await page.locator('.switcher__current').textContent()) === alternate.name);
 }
 
+// The new layout (Settings → New layout): the map stays beside every view.
+await page.setViewportSize({ width: 1440, height: 900 });
+await page.goto(`${base}/?repo=dev0`);
+await page.waitForSelector('canvas');
+await page.keyboard.press('Control+k');
+await page.keyboard.type('new layout');
+await page.keyboard.press('Enter');
+await page.waitForSelector('.titlebar');
+const mapShown = () => page.evaluate(() => {
+  const r = document.querySelector('canvas').getBoundingClientRect();
+  const panel = [...document.querySelectorAll('.ws-page')].find((e) => e.offsetParent);
+  return r.width > 300 && (!panel || panel.getBoundingClientRect().left >= r.right - 2);
+});
+const seen = [];
+for (const [key, title] of [['2', 'Agents'], ['3', 'Review'], ['4', 'History'], ['5', 'Guardian'], ['1', 'Explorer']]) {
+  await page.keyboard.press(`Alt+${key}`);
+  await page.waitForFunction((t) => document.querySelector('.viewbar__title')?.textContent === t, title);
+  await page.waitForTimeout(400);
+  if (await mapShown()) seen.push(title);
+}
+check('new layout: the map stays beside all five views', seen.length === 5, seen.join(', '));
+await page.keyboard.press('Alt+3');
+await page.getByRole('radio', { name: 'Full' }).click();
+await page.keyboard.press('/');
+await page.keyboard.type('silk.ts');
+await page.waitForSelector('#search-results li');
+await page.keyboard.press('Enter');
+await page.waitForSelector('.source__path');
+check('new layout: a file found from a full-width view opens in Explorer', (await page.textContent('.viewbar__title')) === 'Explorer');
+await page.keyboard.press('Alt+3');
+await page.getByRole('radio', { name: 'Half' }).click();
+await page.locator('.crumb').first().click();
+await page.waitForTimeout(600);
+check('new layout: moving the map to a folder keeps the open view', (await page.textContent('.viewbar__title')) === 'Review');
+await page.screenshot({ path: path.join(out, 'new-layout-review.png') });
+for (const width of [1100, 700]) {
+  await page.setViewportSize({ width, height: 700 });
+  await page.waitForTimeout(400);
+  const cut = await page.evaluate(() => [...document.querySelectorAll('.titlebar, .viewbar, .rail, .ws-page')].filter((e) => e.offsetParent && e.scrollWidth > e.clientWidth + 1).map((e) => e.className));
+  const controls = await page.evaluate(() => ['.attention > button', '.tb-guardian__open'].every((s) => { const r = document.querySelector(s).getBoundingClientRect(); return r.width > 0 && r.right <= innerWidth; }));
+  check(`new layout: nothing is cut off at ${width} px, with Guardian and Attention in reach`, !cut.length && controls, cut.join(' | '));
+}
+await page.setViewportSize({ width: 1440, height: 900 });
+await page.keyboard.press('Control+k');
+await page.keyboard.type('classic layout');
+await page.keyboard.press('Enter');
+check('returns to the classic layout', await page.locator('.sidebar').isVisible());
+
 check('no console or page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
 await browser.close();
 fs.writeFileSync(path.join(out, 'results.json'), JSON.stringify(results, null, 2));

@@ -48,7 +48,7 @@ Typing also searches what Spectra holds for the open repository, at most five hi
 Files and folders come from the existing path search.
 - Order: commands whose title contains the query, then files, then search hits.
   Commands matched only by scattered letters come last.
-- From Ambient or Compact, choosing a hit that opens a page switches to Workspace first.
+- From Ambient or Compact, choosing a hit that opens a page switches to Standard first.
 - Search only reads. Conversations and incidents are what this launch holds. The
   [activity timeline](TIMELINE.md) keeps the longer record, and its page has its own search.
 
