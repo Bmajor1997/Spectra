@@ -53,8 +53,11 @@ impl Store {
     /// read is an error: the caller must not save over it.
     pub fn load(&self, repo: &str) -> Result<Option<Saved>, String> {
         let file = self.file(repo)?;
-        let Ok(meta) = fs::symlink_metadata(&file) else {
-            return Ok(None);
+        let meta = match fs::symlink_metadata(&file) {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            // Present but not readable now (permissions, say): never save over it.
+            Err(_) => return Err("Cannot read saved Editor Genesis history".into()),
         };
         if !meta.is_file() || meta.len() > MAX_FILE_BYTES as u64 {
             return Err("Saved Editor Genesis history is not a regular file or is too large. Clear it to start saving again.".into());
@@ -93,6 +96,7 @@ impl Store {
             let drop = saved.versions.len().div_ceil(4);
             saved.versions.drain(..drop);
         };
+        self.sweep();
         write_private(&self.dir, &name, &json)
             .map_err(|e| e.replace("{what}", "Editor Genesis history"))?;
         self.prune(&name);
@@ -111,6 +115,25 @@ impl Store {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(_) => Err("Cannot delete saved Editor Genesis history".into()),
+        }
+    }
+
+    /// Delete temporary files a write left behind (Spectra ended mid-write).
+    /// Called holding the folder's lock, so no other write is under way.
+    fn sweep(&self) {
+        let Ok(entries) = fs::read_dir(&self.dir) else {
+            return;
+        };
+        for e in entries.flatten() {
+            let name = e.file_name();
+            let name = name.to_string_lossy();
+            let ours = name.strip_suffix(".tmp").is_some_and(|n| {
+                n.split_once(".json.")
+                    .is_some_and(|(repo, _)| valid_repo(repo))
+            });
+            if ours && e.file_type().is_ok_and(|t| t.is_file()) {
+                let _ = fs::remove_file(e.path());
+            }
         }
     }
 
@@ -203,6 +226,38 @@ mod tests {
         assert!(next[0].version > a.version);
         store.clear(REPO).unwrap();
         assert!(store.load(REPO).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_saved_file_that_cannot_be_looked_at_is_an_error_not_missing() {
+        let store_dir = tempfile::tempdir().unwrap();
+        // The folder is a file: looking up the history fails with something
+        // other than "not found" (as a permission error would).
+        let folder = store_dir.path().join("genesis");
+        fs::write(&folder, "in the way").unwrap();
+        assert!(Store::new(folder).load(REPO).is_err());
+    }
+
+    #[test]
+    fn temporary_files_left_by_an_earlier_write_are_swept() {
+        let (_d, g) = repo_with_history();
+        let store_dir = tempfile::tempdir().unwrap();
+        let folder = store_dir.path().join("genesis");
+        fs::create_dir_all(&folder).unwrap();
+        let stale = folder.join(format!("{REPO}.json.4242.7.tmp"));
+        let other = folder.join("notes.tmp");
+        fs::write(&stale, "partial").unwrap();
+        fs::write(&other, "not ours").unwrap();
+        Store::new(folder.clone()).save(REPO, g.saved()).unwrap();
+        assert!(!stale.exists());
+        assert!(other.exists(), "only Spectra's own temporary files go");
+        let left: Vec<_> = fs::read_dir(&folder)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(".tmp"))
+            .collect();
+        assert_eq!(left, vec!["notes.tmp".to_string()]);
     }
 
     #[test]

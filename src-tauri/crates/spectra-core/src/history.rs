@@ -161,9 +161,12 @@ pub(crate) fn write_private(dir: &Path, name: &str, bytes: &[u8]) -> Result<(), 
     let mut out = options
         .open(&tmp)
         .map_err(|_| "Cannot write {what}".to_string())?;
-    out.write_all(bytes)
-        .and_then(|_| out.sync_all())
-        .map_err(|_| "Cannot write {what}".to_string())?;
+    if out.write_all(bytes).and_then(|_| out.sync_all()).is_err() {
+        // Disk full or an I/O error: never leave a partial copy behind.
+        drop(out);
+        let _ = fs::remove_file(&tmp);
+        return Err("Cannot write {what}".into());
+    }
     drop(out);
     fs::rename(&tmp, dir.join(name)).map_err(|_| {
         let _ = fs::remove_file(&tmp);
