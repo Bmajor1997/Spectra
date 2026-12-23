@@ -36,12 +36,12 @@ The page refreshes every two seconds.
   - every descendant of the group leader, which includes an isolated run's sandbox, since the sandbox starts a new session.
 
   Memory is resident memory summed per process. Pages that processes share are counted more than once, so the total can be higher than the memory really in use.
-- **Windows.** Each run is put in a job object of its own, nested in Spectra's kill-on-close job, which still ends everything when Spectra exits. Spectra reads three values from that job:
+- **Windows.** Each run is put in a job object of its own, nested in Spectra's kill-on-close job, which still ends everything when Spectra exits. Spectra reads from that job:
   - total CPU time;
   - active processes;
-  - **peak committed memory**.
+  - the list of its processes, whose working sets (resident memory) are summed, as on Linux.
 
-  The job only gives a peak, so on Windows the page shows the peak, and the ceiling is compared against the peak. This code is compiled and checked with clippy for Windows, but it has not been run on a Windows desktop.
+  The ceiling is compared against that current memory, not the job's peak, so a run whose memory went down again is not stopped for what it used earlier. This code is compiled and checked with clippy for Windows, and a Windows-only test samples a real process in a run job on CI's Windows runner; it has not been run on a Windows desktop.
 - **macOS and other platforms.** CPU, memory and processes are not measured. The page says "not measured". Output and reported usage are still shown.
 
 ## Memory ceiling (enforced)
@@ -78,7 +78,7 @@ The ceiling is per run. Choose Off, 1, 2, 4 or 8 GiB and press **Review memory c
   - sizes and durations;
   - the cells shown while running and after the end;
   - "not measured" and "none reported";
-  - the Windows peak-only memory wording.
+  - Windows memory shown as on Linux.
 - **Desktop on Linux, with a stub Claude CLI.** The stub started two child processes holding 300 and 200 MiB.
   - Mission Control showed 530 MiB and 3 processes while the run went.
   - After it ended, it showed the peaks and the stub's reported 4,600 tokens in, 560 out and $0.0421 estimate.
