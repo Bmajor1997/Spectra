@@ -2,7 +2,8 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { AGENT_NAME } from '../agents/conversation';
-import { presences, type Presence } from '../agents/presence';
+import { GROUP_PAST } from '../agents/grouping';
+import { marks, presences, type Mark, type Presence } from '../agents/presence';
 import type { SceneModel } from '../scene/model';
 import { starRadius } from '../scene/model';
 import { useAgents } from '../state/agents';
@@ -37,7 +38,7 @@ const tags = new Map<string, HTMLElement>();
 
 /** Names beside the spheres, in the DOM layer over the canvas. The agent console says the same in text. */
 export function AgentTags({ model }: { model: SceneModel }) {
-  const list = usePresences(model);
+  const list = marks(usePresences(model));
   return (
     <div className="label-layer" aria-hidden="true">
       {list.map((p) => (
@@ -50,6 +51,7 @@ export function AgentTags({ model }: { model: SceneModel }) {
           }}
         >
           {p.id}
+          {p.others.length > 0 && ` +${p.others.length}`}
           {p.working ? '' : ' · idle'}
         </div>
       ))}
@@ -84,7 +86,28 @@ const fragment = /* glsl */ `
   }
 `;
 
-function Sphere({ presence, model, order }: { presence: Presence; model: SceneModel; order: number }) {
+/** Past six agents, a name that would cover another agent's is left out: earlier ones (working first) keep theirs. */
+const tagRects = new Map<string, { rank: number; box: [number, number, number, number] }>();
+function crowded(key: string, rank: number, [l, t, r, b]: [number, number, number, number]): boolean {
+  for (const [other, { rank: before, box }] of tagRects)
+    if (other !== key && before < rank && l < box[2] && r > box[0] && t < box[3] && b > box[1]) return true;
+  return false;
+}
+
+function Sphere({
+  presence,
+  model,
+  order,
+  rank,
+  many,
+}: {
+  presence: Mark;
+  model: SceneModel;
+  order: number;
+  /** Its place in the list of agents, working ones first. */
+  rank: number;
+  many: boolean;
+}) {
   const { size, gl } = useThree();
   const still = useSpectra((s) => s.prefs.reducedMotion || s.prefs.pauseAnimation);
   const mesh = useRef<THREE.Mesh>(null!);
@@ -110,7 +133,13 @@ function Sphere({ presence, model, order }: { presence: Presence; model: SceneMo
     [presence.agent],
   );
   useEffect(() => () => material.dispose(), [material]);
-  useEffect(() => () => void taken.delete(presence.key), [presence.key]);
+  useEffect(
+    () => () => {
+      taken.delete(presence.key);
+      tagRects.delete(presence.key);
+    },
+    [presence.key],
+  );
 
   useFrame(({ camera }, dt) => {
     const node = model.nodes[presence.node];
@@ -140,12 +169,17 @@ function Sphere({ presence, model, order }: { presence: Presence; model: SceneMo
     const tag = tags.get(presence.key);
     if (!tag) return;
     goal.copy(shown).project(cam);
-    const visible = goal.z > -1 && goal.z < 1 && Math.abs(goal.x) < 1.05 && Math.abs(goal.y) < 1.05;
-    tag.style.opacity = visible ? '' : '0';
     const x = (goal.x * 0.5 + 0.5) * size.width + r / px + 4;
     const y = (-goal.y * 0.5 + 0.5) * size.height - 8;
+    const end = x + (tag.offsetWidth || 60);
+    const visible = goal.z > -1 && goal.z < 1 && Math.abs(goal.x) < 1.05 && Math.abs(goal.y) < 1.05;
+    const named = visible && !(many && crowded(presence.key, rank, [x, y, end, y + 16]));
+    if (named) tagRects.set(presence.key, { rank, box: [x, y, end, y + 16] });
+    else tagRects.delete(presence.key);
+    tag.style.opacity = named ? '' : '0';
     tag.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
-    if (visible) taken.set(presence.key, [x - (2 * r) / px - 4, y, x + (tag.offsetWidth || 60), y + 16]);
+    // The sphere itself still needs its room when its name is left out.
+    if (visible) taken.set(presence.key, [x - (2 * r) / px - 4, y, named ? end : x, y + 16]);
     else taken.delete(presence.key);
   });
 
@@ -161,7 +195,7 @@ function Sphere({ presence, model, order }: { presence: Presence; model: SceneMo
       onPointerOver={(e) => {
         e.stopPropagation();
         gl.domElement.style.cursor = 'pointer';
-        gl.domElement.title = `${presence.id} · ${AGENT_NAME[presence.agent]} · ${presence.working ? 'working' : 'idle'}, last seen at ${model.nodes[presence.node]?.path || model.scene.repo.name}. Click to open the session.`;
+        gl.domElement.title = `${presence.id} · ${AGENT_NAME[presence.agent]} · ${presence.working ? 'working' : 'idle'}, last seen at ${model.nodes[presence.node]?.path || model.scene.repo.name}.${presence.others.length ? ` Also here: ${presence.others.map((o) => o.id).join(', ')}.` : ''} Click to open the session.`;
       }}
       onPointerOut={() => {
         gl.domElement.style.cursor = '';
@@ -179,14 +213,17 @@ function Sphere({ presence, model, order }: { presence: Presence; model: SceneMo
  * between them. Solid while a run is active, hollow once it is idle.
  */
 export function AgentSpheres({ model }: { model: SceneModel }) {
-  const list = usePresences(model);
+  const all = usePresences(model);
+  const list = marks(all);
   const seen = new Map<number, number>();
   return (
     <>
-      {list.map((p) => {
+      {list.map((p, rank) => {
         const order = seen.get(p.node) ?? 0;
         seen.set(p.node, order + 1);
-        return <Sphere key={p.key} presence={p} model={model} order={order} />;
+        return (
+          <Sphere key={p.key} presence={p} model={model} order={order} rank={rank} many={all.length > GROUP_PAST} />
+        );
       })}
     </>
   );

@@ -1,6 +1,8 @@
 //! Native shell adapters. The webview can ask for a decision but cannot submit one.
 use crate::{agents::Runs, registry::RepoId, root_of, AppState, CommandError};
-use spectra_core::guardian::{classify, digest, Assignment, Decision, Permit, Session};
+use spectra_core::guardian::{
+    classify, digest, Assignment, Decision, Permit, Session, CEILING_REACHED,
+};
 use std::{path::Path, time::Instant};
 use tauri::{AppHandle, Manager, State};
 
@@ -564,7 +566,12 @@ pub fn request(
             }
             saved?;
         } else {
-            g.journal.append("blocked", &subject)?
+            // The limit on agents running at once is recorded apart from a policy refusal.
+            let event = match &result {
+                Err(why) if why.starts_with(CEILING_REACHED) => "launch-over-ceiling",
+                _ => "blocked",
+            };
+            g.journal.append(event, &subject)?
         }
     }
     result

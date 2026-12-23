@@ -42,6 +42,9 @@ const ICON: Record<Workspace | 'settings', ReactNode> = {
     </>
   ),
   timeline: <path d="M4 3v10M4 4.5h8M4 8h6M4 11.5h7" />,
+  'past-conversations': <path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2zM5 6h6M5 8.2h3.5" />,
+  'file-history': <path d="M4 2.5h5l3 3v8H4zM9 2.5v3h3M8 7.5v2.2l1.6 1" />,
+  decisions: <path d="M2.5 8.5l3 3 3-3.5M8 4.5h5.5M10 8h3.5M10 11.5h3.5" />,
   replay: <path d="M3 8a5 5 0 1 0 1.5-3.6M3 2.5v2.5h2.5M8 5v3l2 1.5" />,
   notifications: <path d="M4 11V7.5a4 4 0 0 1 8 0V11l1 1.5H3zM6.5 13.5a1.6 1.6 0 0 0 3 0" />,
   settings: (
@@ -77,7 +80,15 @@ const GROUPS: { label: string; items: { id: Workspace; label: string }[] }[] = [
       { id: 'mission', label: 'Mission Control' },
       { id: 'guardian', label: 'Guardian' },
       { id: 'agents', label: 'Agent Connections' },
+    ],
+  },
+  {
+    label: 'History',
+    items: [
       { id: 'timeline', label: 'Activity Timeline' },
+      { id: 'past-conversations', label: 'Past Conversations' },
+      { id: 'file-history', label: 'File History' },
+      { id: 'decisions', label: 'Decisions' },
       { id: 'replay', label: 'Replay' },
     ],
   },

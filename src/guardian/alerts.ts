@@ -39,6 +39,14 @@ const RULES: Record<string, Rule> = {
     title: (who) => `Guardian refused a request from ${who}`,
     detail: 'Policy refused it, so nothing ran.',
   },
+  // The one notice for it, however the launch was started. Its card in the console has the numbers.
+  'launch-over-ceiling': {
+    category: 'resource',
+    tone: 'warning',
+    section: 'Live Activity',
+    title: (who) => `${who} could not start: launch ceiling reached`,
+    detail: 'Nothing ran. Wait for a run to end, or raise the ceiling in Guardian.',
+  },
   'sharing-blocked': {
     category: 'security',
     tone: 'warning',

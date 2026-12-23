@@ -1,6 +1,7 @@
-import { useEffect, useRef } from 'react';
-import { bridge, type OpenedRepository } from '../bridge';
+import { useEffect, useRef, type ReactNode } from 'react';
+import { bridge, type AgentKind, type OpenedRepository } from '../bridge';
 import { AGENT_NAME } from '../agents/conversation';
+import { GROUP_PAST, byAssignment } from '../agents/grouping';
 import { participant } from '../agents/participants';
 import { guardianStatus, useGuardianReport } from '../state/guardian';
 import { parseSessionKey } from '../state/globalSearch';
@@ -15,6 +16,7 @@ import { OperatingSwitch } from './OperatingSwitch';
 import { EmergencyStop } from './Relay';
 import { RepoSwitcher } from './RepoSwitcher';
 import { Icon } from './Sidebar';
+import { useBoard } from './useBoard';
 import { Breadcrumbs, NavButtons, SearchBox } from './TopBar';
 
 const RAIL_ICON = {
@@ -84,6 +86,76 @@ export function Rail({ onSettings, settingsOpen }: { onSettings: () => void; set
 
 const SHOWN = 3;
 
+interface Session {
+  key: string;
+  agent: AgentKind;
+  slot: number;
+  working: boolean;
+  unread: boolean;
+  state: 'working' | 'failed' | 'idle';
+}
+
+function Chip({ session: s }: { session: Session }) {
+  return (
+    <button
+      className={`tb-chip tb-chip--${s.agent} is-${s.state}`}
+      onClick={() => useAgents.getState().openSession(s.agent, s.slot)}
+      title={`${AGENT_NAME[s.agent]} ${participant(s.agent, s.slot)} · ${s.state}`}
+      aria-label={`${AGENT_NAME[s.agent]} ${participant(s.agent, s.slot)}, ${s.state}${s.unread ? ', unread' : ''}`}
+    >
+      <span className="tb-orb" aria-hidden="true" />
+      {participant(s.agent, s.slot)}
+      <span className="tb-long"> {s.state}</span>
+      {s.unread && <span className="tb-unread" aria-hidden="true" />}
+    </button>
+  );
+}
+
+/** Past six sessions: one chip for each assignment, which opens to its sessions. */
+function GroupedChips({ repoId, sessions }: { repoId: string; sessions: Session[] }) {
+  const { board } = useBoard(repoId);
+  const groups = byAssignment(sessions, board?.items ?? []);
+  const shown = groups.length > SHOWN ? groups.slice(0, SHOWN - 1) : groups;
+  const rest = groups.slice(shown.length).flatMap((g) => g.sessions);
+  const chips = [...shown, ...(rest.length ? [{ id: -1, label: 'Others', sessions: rest }] : [])];
+  return (
+    <div className="tb-agents" role="group" aria-label="Agents">
+      {chips.map((g) => {
+        // With nothing assigned there is one group, and it is simply the agents.
+        const label = g.id === null && chips.length === 1 ? 'Agents' : g.label;
+        const working = g.sessions.filter((s) => s.working).length;
+        const unread = g.sessions.some((s) => s.unread);
+        const n = `${g.sessions.length} sessions${working ? `, ${working} working` : ''}${unread ? ', unread' : ''}`;
+        return (
+          <Pop
+            key={g.id ?? 'none'}
+            className="tb-group"
+            summary={
+              <summary
+                className={`tb-chip${working ? ' is-working' : ''}`}
+                title={`${label} · ${n}`}
+                aria-label={`${label}, ${n}`}
+              >
+                {working > 0 && <span className="tb-orb" aria-hidden="true" />}
+                <span className="tb-group__name">{label}</span>
+                {g.sessions.length}
+                {working > 0 && <span className="tb-long"> · {working} working</span>}
+                {unread && <span className="tb-unread" aria-hidden="true" />}
+              </summary>
+            }
+          >
+            <div className="tb-group__pop">
+              {g.sessions.map((s) => (
+                <Chip key={s.key} session={s} />
+              ))}
+            </div>
+          </Pop>
+        );
+      })}
+    </div>
+  );
+}
+
 /** The repository's agent sessions with something to show: working first, then unread, then the most recent. */
 function AgentChips() {
   const repoId = useSpectra((s) => s.repoId);
@@ -92,7 +164,7 @@ function AgentChips() {
   void version; // conversations change in place
   if (!repoId) return null;
   const sessions = [...useAgents.getState().conversations]
-    .flatMap(([key, c]) => {
+    .flatMap(([key, c]): (Session & { at: number })[] => {
       const who = parseSessionKey(key, repoId);
       const at = c.entries.at(-1)?.at ?? 0;
       if (!who || !at) return [];
@@ -117,21 +189,11 @@ function AgentChips() {
         Agents
       </button>
     );
+  if (sessions.length > GROUP_PAST) return <GroupedChips key={repoId} repoId={repoId} sessions={sessions} />;
   return (
     <div className="tb-agents" role="group" aria-label="Agents">
       {sessions.slice(0, SHOWN).map((s) => (
-        <button
-          key={s.key}
-          className={`tb-chip tb-chip--${s.agent} is-${s.state}`}
-          onClick={() => useAgents.getState().openSession(s.agent, s.slot)}
-          title={`${AGENT_NAME[s.agent]} ${participant(s.agent, s.slot)} · ${s.state}`}
-          aria-label={`${AGENT_NAME[s.agent]} ${participant(s.agent, s.slot)}, ${s.state}${s.unread ? ', unread' : ''}`}
-        >
-          <span className="tb-orb" aria-hidden="true" />
-          {participant(s.agent, s.slot)}
-          <span className="tb-long"> {s.state}</span>
-          {s.unread && <span className="tb-unread" aria-hidden="true" />}
-        </button>
+        <Chip key={s.key} session={s} />
       ))}
       {sessions.length > SHOWN && (
         <button className="tb-chip" onClick={agents} aria-label={`${sessions.length - SHOWN} more agent sessions`}>
@@ -216,6 +278,8 @@ export function ViewBar({
   const setStep = useViews((s) => s.setStep);
   const width = useViews((s) => s.widths[view.id]) ?? useViews.getState().widthOf(view.id);
   const setWidth = useViews((s) => s.setWidth);
+  const list = useViews((s) => s.list);
+  const setList = useViews((s) => s.setList);
   return (
     <section className="viewbar" aria-label="Current view">
       <h1 className="viewbar__title">{view.label}</h1>
@@ -252,14 +316,29 @@ export function ViewBar({
       <NavButtons onCommands={onCommands} />
       <Breadcrumbs />
       {workspace === 'explorer' ? (
-        <button
-          className={`btn btn--ghost${inspectorOpen ? ' is-on' : ''}`}
-          aria-pressed={inspectorOpen}
-          onClick={onToggleInspector}
-          title="Details of the selected file or folder, and the file list"
-        >
-          Details
-        </button>
+        <>
+          <div className="segmented" role="radiogroup" aria-label="Show the repository as">
+            {[false, true].map((l) => (
+              <button
+                key={String(l)}
+                role="radio"
+                aria-checked={l === list}
+                className={`segmented__btn${l === list ? ' is-on' : ''}`}
+                onClick={() => setList(l)}
+              >
+                {l ? 'List' : 'Map'}
+              </button>
+            ))}
+          </div>
+          <button
+            className={`btn btn--ghost${inspectorOpen ? ' is-on' : ''}`}
+            aria-pressed={inspectorOpen}
+            onClick={onToggleInspector}
+            title="Details of the selected file or folder, and the file list"
+          >
+            Details
+          </button>
+        </>
       ) : (
         sizable && (
           <div className="segmented" role="radiogroup" aria-label="Panel width">
@@ -313,8 +392,8 @@ export function ChangesButton({ count }: { count: number }) {
   );
 }
 
-/** How the map and the window are drawn: star detail and layout, in one menu. */
-export function ViewMenu() {
+/** A button that opens a small panel; a click elsewhere or Escape closes it. */
+function Pop({ className, summary, children }: { className: string; summary: ReactNode; children: ReactNode }) {
   const root = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     const away = (e: PointerEvent) => {
@@ -325,7 +404,7 @@ export function ViewMenu() {
   }, []);
   return (
     <details
-      className="viewmenu"
+      className={className}
       ref={root}
       onKeyDown={(e) => {
         if (e.key !== 'Escape' || !root.current?.open) return;
@@ -335,11 +414,20 @@ export function ViewMenu() {
         root.current.querySelector('summary')?.focus();
       }}
     >
-      <summary className="btn btn--ghost">View</summary>
+      {summary}
+      {children}
+    </details>
+  );
+}
+
+/** How the map and the window are drawn: star detail and layout, in one menu. */
+export function ViewMenu() {
+  return (
+    <Pop className="viewmenu" summary={<summary className="btn btn--ghost">View</summary>}>
       <div className="viewmenu__pop">
         <ModeSwitch />
         <OperatingSwitch />
       </div>
-    </details>
+    </Pop>
   );
 }

@@ -57,10 +57,12 @@ describe('the new layout', () => {
   });
 
   it('restores only valid widths and tabs', () => {
-    expect(parseViews('nope')).toEqual({ widths: {}, tabs: {} });
-    expect(parseViews('null')).toEqual({ widths: {}, tabs: {} });
+    expect(parseViews('nope')).toEqual({ widths: {}, tabs: {}, list: false });
+    expect(parseViews('null')).toEqual({ widths: {}, tabs: {}, list: false });
+    expect(parseViews('{"list":"yes"}').list).toBe(false);
+    expect(parseViews('{"list":true}').list).toBe(true);
     expect(
       parseViews(JSON.stringify({ widths: { review: 'full', agents: 'huge' }, tabs: { history: 'replay', review: 'mission' } })),
-    ).toEqual({ widths: { review: 'full' }, tabs: { history: 'replay' } });
+    ).toEqual({ widths: { review: 'full' }, tabs: { history: 'replay' }, list: false });
   });
 });

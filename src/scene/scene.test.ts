@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Scene, SceneNode } from '../bridge/types';
 import { NavHistory } from './history';
-import { SceneModel, idUnit, starRadius } from './model';
+import { SceneModel, idUnit, listRows, starRadius } from './model';
 import { fuzzyScore, search } from './search';
 import { buildSilk, segmentsFor } from './silk';
 
@@ -42,6 +42,19 @@ function fixture(): Scene {
     stats: { dirs: 3, files: 5, maxDepth: 3, changed: 1, truncated: false, radius: 30, indexMs: 0, layoutMs: 0 },
   };
 }
+
+describe('the map as a list', () => {
+  const lines = (open: string[]) =>
+    listRows(new SceneModel(fixture()).nodes, new Set(open)).map((r) => `${r.level} ${r.at}/${r.of} ${r.node}`);
+  it('lists open folders only, folders first, each with its place', () => {
+    expect(lines([])).toEqual(['1 1/1 0']);
+    // docs, src, README.md; then src holds ui before app.tsx.
+    expect(lines([''])).toEqual(['1 1/1 0', '2 1/3 6', '2 2/3 1', '2 3/3 8']);
+    expect(lines(['', 'src'])).toEqual(['1 1/1 0', '2 1/3 6', '2 2/3 1', '3 1/2 3', '3 2/2 2', '2 3/3 8']);
+    // An open folder inside a closed one is not listed.
+    expect(lines(['', 'src/ui'])).toHaveLength(4);
+  });
+});
 
 describe('SceneModel', () => {
   it('computes trails and ancestors', () => {

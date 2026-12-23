@@ -25,7 +25,7 @@ come back after a restart (see [History](#history)); the
 | Guardian incidents | Guardian incidents | Guardian held a message, or an agent reported a write during a read-only run |
 | Quarantine events | Quarantine | Guardian quarantined an agent and stopped its runs |
 | Runtime disconnection | Runtime | Three failed reads in a row of Guardian's activity feed (about 6 s), and its recovery; or a stop signal that could not be confirmed |
-| Resource exhaustion | Resources | A launch refused because the concurrent run ceiling was reached. The shell now reports this apart from a busy session |
+| Resource exhaustion | Resources | A launch refused because the concurrent run ceiling was reached. The shell now reports this apart from a busy session. One notice, from Guardian's own event (`launch-over-ceiling`); any other refusal is still a security warning |
 | GitHub activity | — | **Not available.** This build does not read GitHub events, and the page says so |
 
 The same rules as before apply. Something you did yourself (a pause, a

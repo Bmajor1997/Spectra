@@ -1,6 +1,6 @@
 # Activity timeline
 
-The **Activity Timeline** workspace (Operations in the sidebar) is a persistent,
+The **Activity Timeline** workspace (History in the sidebar) is a persistent,
 chronological record of what happened in a repository (master brief §29). It is
 read-only: it shows retained entries and never re-runs, re-sends or changes
 anything.
@@ -57,6 +57,10 @@ Free-text search over summaries, files, outcomes, actors and categories;
 source checkboxes; category chips; and an actor menu. Entries are grouped by
 day, newest first; the page shows the latest 400 matches. A file entry opens
 that file in Live Explorer when it still exists.
+
+## Files and Decisions
+
+History's *Files* and *Decisions* tabs (File History and Decisions in the classic layout) are this timeline, sorted by file and narrowed to answers and refusals. They store nothing of their own.
 
 ## Relation to Replay
 

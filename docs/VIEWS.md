@@ -9,7 +9,7 @@
 | Explorer | Map and files · File changes · Summary | Live Explorer · Editor Genesis · Overview |
 | Agents | Conversations · Assignments and handoffs · Connections | Communication · Mission Control · Agent Connections |
 | Review | Changes · Checks · Commit · Pull request · Ready to merge | Source Control |
-| History | Timeline · Replay | Activity Timeline · Replay |
+| History | Timeline · Conversations · Files · Decisions · Replay | Activity Timeline · Past Conversations · File History · Decisions · Replay |
 | Guardian (title bar) | Now · Approvals · Incidents · Limits and rules · Audit | Guardian's eight sections |
 | Attention (title bar) | Waiting for you · New; all notices and rules | Notifications |
 
@@ -26,6 +26,27 @@
 - **Replay** puts a silver frame on the map, and the status bar says *History*.
 - Ambient and Compact are the same in both layouts.
 - Alt+1 to Alt+4 open the views and Alt+5 Guardian.
+
+## The map as a list
+
+Explorer → *Map* or *List* (or "Show the repository as a list" in the command palette). The list shows the same files and folders, changes, errors and agents, and shares the map's selection. It is for a screen reader, for the keyboard alone, and for a computer that cannot draw the map: if the 3D view fails, it offers the list. It is remembered, and it stands beside the other views too. Replay plays on the map, so there the map is shown.
+
+Arrow keys move, Right and Left open and close a folder, Enter opens a file. Only the rows on screen are built, so a large repository costs no more than a small one.
+
+## History
+
+- **Conversations:** what each session said and did, from earlier launches and this one, with search and playback. Read only; "Open in Agents" is the way to write.
+- **Files:** the timeline file by file. It holds what agents reported changing and what you saved in Spectra, not changes made by other programs.
+- **Decisions:** handoffs between agents, then approvals, denials and refusals. Guardian's sealed journal stays the authoritative record.
+
+All three only read what the timeline, saved conversations and saved handoffs already hold (`src/state/past.ts`). Nothing new is stored.
+
+## More than six agents
+
+- The title bar shows one chip for each assignment, with its number of sessions; it opens to them. Sessions without an assignment are together, last.
+- On the map, sessions at the same star share one sphere ("CL-01 +3"). Where names would overlap, working agents keep theirs.
+
+Up to six, every session has its own.
 
 ## Attention
 
@@ -47,6 +68,5 @@ Two names meant two things each, in both layouts:
 
 ## Not done yet
 
-- History has no tabs for conversations, files and decisions.
-- The map has no list view and does not group agents past three chips in the title bar.
-- A launch refused at the limit still gives two notices, one from the launch and one from Guardian: Guardian's event does not say why it refused, and guessing could hide a different refusal.
+- With many agents spread over one folder, their spheres are not joined at a distance; only names give way.
+- Sessions started outside Spectra and people have no chip.

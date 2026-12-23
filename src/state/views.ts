@@ -43,6 +43,9 @@ export const VIEWS: readonly ViewDef[] = [
     label: 'History',
     tabs: [
       { workspace: 'timeline', label: 'Timeline' },
+      { workspace: 'past-conversations', label: 'Conversations' },
+      { workspace: 'file-history', label: 'Files' },
+      { workspace: 'decisions', label: 'Decisions' },
       { workspace: 'replay', label: 'Replay' },
     ],
   },
@@ -106,14 +109,17 @@ interface Saved {
   widths: Partial<Record<View, PanelWidth>>;
   /** The tab each view was left on. */
   tabs: Partial<Record<View, Workspace>>;
+  /** The repository as a list in the map's place. */
+  list: boolean;
 }
 
 const KEY = 'spectra.views.v1';
 
 export function parseViews(raw: string | null): Saved {
-  const out: Saved = { widths: {}, tabs: {} };
+  const out: Saved = { widths: {}, tabs: {}, list: false };
   try {
-    const v = JSON.parse(raw ?? '{}') as { widths?: Record<string, unknown>; tabs?: Record<string, unknown> };
+    const v = JSON.parse(raw ?? '{}') as { widths?: Record<string, unknown>; tabs?: Record<string, unknown>; list?: unknown };
+    out.list = v?.list === true;
     for (const { id, tabs } of VIEWS) {
       const width = v?.widths?.[id];
       if (WIDTHS.includes(width as PanelWidth)) out.widths[id] = width as PanelWidth;
@@ -132,6 +138,7 @@ interface ViewsState extends Saved {
   setStep(step: ReviewStep): void;
   /** Whether what is on screen covers the map; the app sets it. */
   mapHidden: boolean;
+  setList(list: boolean): void;
   setWidth(view: View, width: PanelWidth): void;
   widthOf(view: View): PanelWidth;
   /** Open a view on the tab it was left on. */
@@ -141,7 +148,7 @@ interface ViewsState extends Saved {
 export const useViews = create<ViewsState>((set, get) => {
   const save = () => {
     try {
-      globalThis.localStorage?.setItem(KEY, JSON.stringify({ widths: get().widths, tabs: get().tabs }));
+      globalThis.localStorage?.setItem(KEY, JSON.stringify({ widths: get().widths, tabs: get().tabs, list: get().list }));
     } catch {
       /* Storage unavailable: kept for this session. */
     }
@@ -152,7 +159,7 @@ export const useViews = create<ViewsState>((set, get) => {
     set({ tabs: { ...get().tabs, [viewOf(s.workspace).id]: s.workspace } });
     save();
   });
-  let saved: Saved = { widths: {}, tabs: {} };
+  let saved: Saved = { widths: {}, tabs: {}, list: false };
   try {
     saved = parseViews(globalThis.localStorage?.getItem(KEY) ?? null);
   } catch {
@@ -163,6 +170,10 @@ export const useViews = create<ViewsState>((set, get) => {
     step: 'changes',
     mapHidden: false,
     setStep: (step) => set({ step }),
+    setList(list) {
+      set({ list });
+      save();
+    },
     setWidth(view, width) {
       set({ widths: { ...get().widths, [view]: width } });
       save();

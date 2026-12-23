@@ -1,3 +1,4 @@
+import { HistoryControls } from './HistoryControls';
 import { Forward, MissionControl } from './Relay';
 import { address, participant, matchesParticipant } from '../agents/participants';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -75,8 +76,6 @@ export function AgentConsole({
   const focusNode = useSpectra((s) => s.focusNode);
   const select = useSpectra((s) => s.select);
   const saved = useHistory((s) => s.saved.get(repoId ?? ''));
-  const keepHistory = useHistory((s) => s.enabled);
-  const historyError = useHistory((s) => s.error);
   const [cont, setCont] = useState(true);
   // The conversation being replayed, if any (replay closes when another one is selected).
   const [replaying, setReplaying] = useState<string | null>(null);
@@ -341,43 +340,7 @@ export function AgentConsole({
         )}
       </details>
 
-      {bridge.canSaveHistory && repoId && (
-        <details className="console__integrations">
-          <summary>
-            History · {keepHistory ? 'saved on this device' : 'not saved'}
-            {historyError ? <span className="console__error"> · {historyError}</span> : null}
-          </summary>
-          <ul className="console__facts">
-            <li>
-              Spectra keeps what this console shows (prompts, agent messages, tools, files, commands and results) in its
-              local app data, readable by your account only. Text that looks like a credential is withheld.
-            </li>
-            <li>
-              Earlier lines are read only. They are not sent to agents, cannot be forwarded and do not resume a session.
-            </li>
-          </ul>
-          <label className="field">
-            <input
-              type="checkbox"
-              checked={keepHistory}
-              onChange={(e) => useHistory.getState().setEnabled(e.target.checked)}
-            />{' '}
-            Save conversations on this device
-          </label>{' '}
-          <button
-            className="btn btn--ghost"
-            onClick={() =>
-              void useHistory
-                .getState()
-                .clear(repoId, store.conversations)
-                .then(() => setError(null))
-                .catch((e) => setError(String((e as Error).message ?? e)))
-            }
-          >
-            Delete saved history for this repository
-          </button>
-        </details>
-      )}
+      {bridge.canSaveHistory && repoId && <HistoryControls repoId={repoId} onError={setError} />}
       {repoId && bridge.canRunAgents && <MissionControl key={repoId} repo={repoId} show={show} />}
       {group && repoId ? (
         <GroupConversation

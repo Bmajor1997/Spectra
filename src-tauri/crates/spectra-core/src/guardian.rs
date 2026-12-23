@@ -31,6 +31,9 @@ pub enum Decision {
     Deny,
 }
 
+/// How a refusal at the limit on agents running at once begins.
+pub const CEILING_REACHED: &str = "Launch ceiling reached";
+
 /// Every operation Guardian knows, for the security center's policy table.
 pub const OPERATIONS: &[&str] = &[
     "status",
@@ -602,7 +605,7 @@ impl Guardian {
         }
         if self.active.len() >= self.capacity() {
             return Err(format!(
-                "Launch ceiling reached: {} of {} agent runs are active",
+                "{CEILING_REACHED}: {} of {} agent runs are active",
                 self.active.len(),
                 self.capacity()
             ));

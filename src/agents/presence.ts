@@ -1,5 +1,6 @@
 import type { AgentKind } from '../bridge';
 import type { Conversation } from './conversation';
+import { GROUP_PAST } from './grouping';
 
 /** Spheres drawn at once; working sessions come first, then the most recent. */
 export const MAX_SPHERES = 24;
@@ -54,4 +55,22 @@ export function presences(
     )
     .slice(0, MAX_SPHERES)
     .map((x) => x.presence);
+}
+
+/** What is drawn for one or more sessions. */
+export interface Mark extends Presence {
+  /** The other sessions at the same star, when they share this mark. */
+  others: Presence[];
+}
+
+/** Each session has its own sphere up to six. Past that, sessions at the same star share one. */
+export function marks(list: readonly Presence[]): Mark[] {
+  if (list.length <= GROUP_PAST) return list.map((p) => ({ ...p, others: [] }));
+  const at = new Map<number, Mark>();
+  for (const p of list) {
+    const mark = at.get(p.node);
+    if (mark) mark.others.push(p);
+    else at.set(p.node, { ...p, others: [] });
+  }
+  return [...at.values()];
 }

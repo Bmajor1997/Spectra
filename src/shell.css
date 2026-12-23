@@ -85,6 +85,16 @@
 .tb-chip--urgent { border-color: var(--error); }
 .tb-count { padding: 0 6px; line-height: 18px; border-radius: 9px; background: var(--champagne); color: var(--obsidian); font-size: var(--type-note); font-weight: var(--weight-strong); }
 .tb-chip--urgent .tb-count { background: var(--error-text); }
+/* Past six sessions: one chip for each assignment. */
+.tb-group > summary { list-style: none; }
+.tb-group > summary::-webkit-details-marker { display: none; }
+.tb-group > summary { --who: var(--brand); }
+.tb-group__name { max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
+.tb-group__pop {
+  position: fixed; z-index: var(--layer-tray); top: calc(var(--bar) + 6px); display: grid; gap: var(--sp-1); max-height: calc(100vh - 96px); overflow: auto;
+  padding: var(--sp-2); background: var(--surface-2); border: 1px solid var(--line-2); border-radius: var(--round-3); box-shadow: var(--shadow);
+}
+.tb-group__pop .tb-long { display: inline; }
 /* Guardian and Stop are one control: what supervises, and what ends it. */
 .tb-guardian { display: flex; align-items: center; flex: 0 1 auto; min-width: 0; border: 1px solid var(--line-2); border-radius: var(--round-2); overflow: hidden; }
 .tb-guardian > * { flex: none; }
@@ -171,6 +181,40 @@
 .review__fact { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: var(--sp-2); }
 .review__fact > :first-child { font-weight: var(--weight-strong); }
 .review__fact .btn { justify-self: start; }
+
+/* ---------- The map as a list ---------- */
+.stage__view--list > .viewport, .stage__view--list > .label-layer { visibility: hidden; }
+.maplist { position: absolute; inset: 0; overflow: auto; background: var(--obsidian); font-size: var(--type-ui); }
+.maplist:focus-visible { outline: var(--focus); outline-offset: -2px; }
+.maplist__rows { position: relative; min-width: 100%; }
+.maplist__row {
+  position: absolute; left: 0; right: 0; display: flex; align-items: center; gap: var(--sp-2); height: 28px; padding: 0 var(--sp-4) 0 0;
+  color: var(--text); white-space: nowrap; cursor: pointer;
+}
+.maplist__row:hover { background: var(--surface); }
+.maplist__row[aria-selected='true'] { background: var(--surface-2); color: var(--champagne); box-shadow: inset 2px 0 var(--brand); }
+.maplist__twist { width: 16px; flex: none; text-align: center; color: var(--text-2); }
+.maplist__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.maplist__facts { display: flex; gap: var(--sp-2); margin-left: auto; color: var(--text-2); font-size: var(--type-note); }
+.maplist__agent { display: inline-flex; align-items: center; gap: var(--sp-1); }
+
+/* ---------- History ---------- */
+.past__bar { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-bottom: var(--sp-2); }
+.past__search { display: block; width: 100%; max-width: 420px; margin-bottom: var(--sp-3); }
+.past__list, .past__lines { display: grid; gap: var(--sp-2); margin: 0 0 var(--sp-3); padding: 0; list-style: none; }
+.past__row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-1) var(--sp-3); width: 100%; padding: var(--sp-3); text-align: left;
+  border: 1px solid var(--line-2); border-radius: var(--round-2); background: var(--obsidian); color: var(--text); font-size: var(--type-ui);
+}
+button.past__row { cursor: pointer; }
+button.past__row:hover { background: var(--surface-2); }
+.past__name { min-width: 0; overflow-wrap: anywhere; font-weight: var(--weight-medium); }
+.past__when { color: var(--text-2); font-size: var(--type-note); white-space: nowrap; }
+.past__text { grid-column: 1 / -1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); font-size: var(--type-note); }
+li.past__row .past__text { white-space: normal; }
+.past__detail { padding: var(--sp-2) var(--sp-3); }
+.past__line { grid-template-columns: 86px minmax(0, 1fr) auto; }
+.past__next { margin-top: var(--sp-5); }
 
 /* ---------- Attention ---------- */
 .attention { flex: none; }
