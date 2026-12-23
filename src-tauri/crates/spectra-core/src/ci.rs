@@ -72,14 +72,18 @@ pub fn checks(answer: &str) -> Result<Checks, String> {
         total: runs.len(),
         ..Checks::default()
     };
-    // A re-run leaves the earlier run in the list; the newest of a name counts.
+    // A re-run leaves the earlier run in the list; the newest counts. A run is
+    // the same job as another only with the same name, app and check suite (a
+    // GitHub Actions workflow run): two workflows can each have a job "build".
     let mut seen = HashSet::new();
     let mut runs: Vec<&Value> = runs.iter().collect();
     runs.sort_by_key(|r| std::cmp::Reverse(r.get("id").and_then(Value::as_u64).unwrap_or(0)));
     out.total = 0;
     for r in runs {
         let s = |k: &str| r.get(k).and_then(Value::as_str).unwrap_or("");
-        if !seen.insert(s("name").to_owned()) {
+        let suite = r.pointer("/check_suite/id").and_then(Value::as_u64);
+        let app = r.pointer("/app/slug").and_then(Value::as_str).unwrap_or("");
+        if !seen.insert((s("name").to_owned(), app.to_owned(), suite)) {
             continue;
         }
         out.total += 1;
@@ -112,7 +116,7 @@ pub fn checks(answer: &str) -> Result<Checks, String> {
 
 fn one_line(s: &str) -> String {
     let line = s.split_whitespace().collect::<Vec<_>>().join(" ");
-    if crate::guardian::sensitive(&line) {
+    if crate::guardian::secret_like(&line) {
         return WITHHELD.to_owned();
     }
     let mut short: String = line.chars().take(LINE_CHARS).collect();
@@ -248,27 +252,36 @@ pub fn log_errors(log: &str, job: &str, map: &dyn Fn(&str) -> Option<String>) ->
 
 /// Map a path as CI reported it onto a tracked file of the local checkout.
 pub fn ci_path(reported: &str, tracked: &HashSet<String>) -> Option<String> {
-    let mut p = reported.trim().replace('\\', "/");
-    // The runner's workspace: /home/runner/work/R/R/, /Users/runner/work/R/R/,
-    // D:/a/R/R/ (Windows) or /__w/R/R/ (container jobs).
+    let p = reported.trim().replace('\\', "/");
+    // A repository-relative path as reported, before any runner prefix is
+    // stripped: `services/work/api/user.go` is a tracked file, not a workspace.
+    if let Ok(rel) = crate::security::normalize_rel(p.trim_start_matches("./")) {
+        if tracked.contains(&rel) {
+            return Some(rel);
+        }
+    }
+    // The runner's workspace, only at the start: /home/runner/work/R/R/,
+    // /Users/runner/work/R/R/, D:/a/R/R/ (Windows), /__w/R/R/ (container jobs)
+    // or a self-hosted runner's …/_work/R/R/.
     let skip_two = |rest: &str| -> Option<String> {
         let mut it = rest.splitn(3, '/');
         let (_, _, tail) = (it.next()?, it.next()?, it.next()?);
         Some(tail.to_owned())
     };
-    if let Some(i) = p.find("/work/") {
-        if let Some(t) = skip_two(&p[i + 6..]) {
-            p = t;
-        }
-    } else if let Some(rest) = p.strip_prefix("/__w/") {
-        if let Some(t) = skip_two(rest) {
-            p = t;
-        }
-    } else if p.len() > 5 && p.as_bytes()[1] == b':' && p[2..].starts_with("/a/") {
-        if let Some(t) = skip_two(&p[5..]) {
-            p = t;
-        }
-    }
+    let windows = p.len() > 5 && p.as_bytes()[1] == b':' && p[2..].starts_with("/a/");
+    let workspace = ["/home/runner/work/", "/Users/runner/work/", "/__w/"]
+        .iter()
+        .find_map(|pre| p.strip_prefix(pre))
+        .or_else(|| windows.then(|| &p[5..]))
+        .or_else(|| {
+            p.starts_with('/')
+                .then(|| p.find("/_work/").map(|i| &p[i + 7..]))
+                .flatten()
+        });
+    let p = match workspace {
+        Some(rest) => skip_two(rest)?,
+        None => p.clone(),
+    };
     let rel = crate::security::normalize_rel(p.trim_start_matches("./")).ok()?;
     if rel.is_empty() {
         return None;
@@ -296,6 +309,8 @@ mod tests {
             "src/app.ts",
             "a/lib.rs",
             "b/lib.rs",
+            "services/work/api/handlers/user.go",
+            "other/user.go",
         ]
         .iter()
         .map(|s| s.to_string())
@@ -325,6 +340,16 @@ mod tests {
             Some("src/app.ts")
         );
         assert_eq!(m("./src/app.ts").as_deref(), Some("src/app.ts"));
+        assert_eq!(
+            m("services/work/api/handlers/user.go").as_deref(),
+            Some("services/work/api/handlers/user.go"),
+            "a folder named work is not the runner's workspace"
+        );
+        assert_eq!(
+            m("/opt/actions-runner/_work/Spectra/Spectra/src/app.ts").as_deref(),
+            Some("src/app.ts"),
+            "self-hosted runner"
+        );
         assert_eq!(m("lib.rs"), None, "ambiguous tail");
         assert_eq!(m(".github"), None);
         assert_eq!(m("../outside.rs"), None);
@@ -357,6 +382,23 @@ mod tests {
         );
         assert_eq!(lint.url, "", "only github.com links");
         assert!(checks("{}").is_err() && checks("nope").is_err());
+    }
+
+    #[test]
+    fn jobs_of_the_same_name_in_different_workflows_are_both_counted() {
+        // CI's build failed; Release's build, newer, passed. Re-runs within a
+        // workflow run share its check suite and still count once.
+        let answer = r#"{"check_runs": [
+          {"id": 2, "name": "build", "status": "completed", "conclusion": "failure",
+           "check_suite": {"id": 100}, "app": {"slug": "github-actions"}},
+          {"id": 3, "name": "build", "status": "completed", "conclusion": "success",
+           "check_suite": {"id": 200}, "app": {"slug": "github-actions"}},
+          {"id": 1, "name": "build", "status": "completed", "conclusion": "failure",
+           "check_suite": {"id": 200}, "app": {"slug": "github-actions"}}
+        ]}"#;
+        let c = checks(answer).unwrap();
+        assert_eq!((c.total, c.passed, c.failed.len()), (2, 1, 1));
+        assert_eq!(c.failed[0].id, 2);
     }
 
     #[test]
