@@ -733,7 +733,8 @@ pub fn states(root: &Path) -> Vec<TargetState> {
         .filter_map(|t| {
             let path = t.path(root)?;
             let command = exe.as_deref().map(|e| relay_command(e, t.agent()));
-            let (state, detail) = match (read_settings(&path), command) {
+            let read = no_links_in_repository(t, root).and_then(|()| read_settings(&path));
+            let (state, detail) = match (read, command) {
                 (Err(e), _) => ("unreadable", Some(e)),
                 (_, Some(Err(e))) => ("unreadable", Some(e)),
                 (_, None) => ("unreadable", Some("Spectra's own path is not known".into())),
@@ -795,6 +796,32 @@ fn render(m: &Map<String, Value>) -> String {
     s
 }
 
+/// A repository's own Claude Code settings are written only where they appear
+/// to be. A `.claude` folder or settings file inside the repository that is a
+/// link (or a Windows junction) could send the write, and the approval naming
+/// the in-repository path, to any file the link names, such as the user-wide
+/// settings. The repository's content is untrusted, so such a link is refused.
+fn no_links_in_repository(target: Target, root: &Path) -> Result<(), String> {
+    if target != Target::ClaudeProject {
+        return Ok(());
+    }
+    let dir = root.join(".claude");
+    for (p, what) in [
+        (dir.clone(), "folder"),
+        (dir.join("settings.local.json"), "file"),
+    ] {
+        if let Ok(meta) = std::fs::symlink_metadata(&p) {
+            if meta.file_type().is_symlink() {
+                return Err(format!(
+                    "{} is a link in this repository. Spectra does not change repository settings through a link, because it could point anywhere. Replace it with a real {what} first.",
+                    shorten(&p)
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn planned(
     target: Target,
     root: &Path,
@@ -804,6 +831,7 @@ fn planned(
     let path = target
         .path(root)
         .ok_or("The settings folder is not known")?;
+    no_links_in_repository(target, root)?;
     let (before, settings) = read_settings(&path)?;
     let mut settings = settings.unwrap_or_default();
     let ours_before = count_ours(&settings);
@@ -926,6 +954,8 @@ pub fn apply(
             plan.path
         ));
     }
+    // Checked again: a link may have appeared while the dialog was open.
+    no_links_in_repository(target, root)?;
     write_settings(&path, &plan.after)?;
     states(root)
         .into_iter()
@@ -963,6 +993,48 @@ mod tests {
     use super::*;
 
     const EXE: &str = "/opt/Spectra/spectra";
+
+    #[cfg(unix)]
+    #[test]
+    fn repository_settings_are_never_written_through_a_link() {
+        let elsewhere = tempfile::tempdir().unwrap();
+        let outside = elsewhere.path().join("settings.json");
+        std::fs::write(&outside, "{\"model\": \"opus\"}").unwrap();
+        let exe = Path::new(EXE);
+
+        // The settings file is a link to a file outside the repository.
+        let repo = tempfile::tempdir().unwrap();
+        std::fs::create_dir(repo.path().join(".claude")).unwrap();
+        std::os::unix::fs::symlink(&outside, repo.path().join(".claude/settings.local.json"))
+            .unwrap();
+        let err = planned(Target::ClaudeProject, repo.path(), true, exe).unwrap_err();
+        assert!(err.contains("is a link in this repository"), "{err}");
+        let state = states(repo.path())
+            .into_iter()
+            .find(|s| s.target == Target::ClaudeProject)
+            .unwrap();
+        assert_eq!(state.state, "unreadable");
+
+        // The .claude folder is a link to a folder outside the repository.
+        let repo = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(elsewhere.path(), repo.path().join(".claude")).unwrap();
+        std::fs::write(elsewhere.path().join("settings.local.json"), "{}").unwrap();
+        let err = planned(Target::ClaudeProject, repo.path(), true, exe).unwrap_err();
+        assert!(err.contains("is a link in this repository"), "{err}");
+
+        assert_eq!(
+            std::fs::read_to_string(&outside).unwrap(),
+            "{\"model\": \"opus\"}"
+        );
+        // A real folder and file are planned as before.
+        let repo = tempfile::tempdir().unwrap();
+        assert!(
+            planned(Target::ClaudeProject, repo.path(), true, exe)
+                .unwrap()
+                .1
+                .changes
+        );
+    }
 
     fn cmd(agent: AgentKind) -> String {
         relay_command(Path::new(EXE), agent).unwrap()

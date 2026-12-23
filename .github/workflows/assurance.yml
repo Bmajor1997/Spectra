@@ -211,9 +211,16 @@ jobs:
           "$RUNNER_TEMP/zizmor-venv/bin/python" -m pip install 'zizmor==1.11.0'
           "$RUNNER_TEMP/zizmor-venv/bin/zizmor" --offline .github/workflows
       - name: Secret scanning
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           go install github.com/zricethezav/gitleaks/v8@v8.24.3
-          "$(go env GOPATH)/bin/gitleaks" git --redact --no-banner .
+          # Scan the history this run is about, not every branch the full checkout
+          # fetched: a pull request's own commits, or everything reachable from HEAD
+          # on a push. Scanning all branches made each pull request fail for test
+          # fixtures that live on other, unmerged branches with their own pins.
+          if [ -n "$BASE_SHA" ]; then range="$BASE_SHA..HEAD"; else range="HEAD"; fi
+          "$(go env GOPATH)/bin/gitleaks" git --redact --no-banner --log-opts="$range" .
   sandbox:
     # Ubuntu 24.04 denies unprivileged namespace setup on hosted runners.
     # Keep its desktop coverage intact and test on a separate namespace-capable host.
