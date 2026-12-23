@@ -72,6 +72,8 @@ pub fn guardian_audit(app: AppHandle, runs: State<'_, Runs>) -> Result<Audit, Co
         .path()
         .app_local_data_dir()
         .map_err(|_| CommandError::Agent("No local audit directory".into()))?;
+    // Read before taking Guardian's gate: the checkpoint is locked before the gate.
+    let anchor = crate::audit_anchor::view(&app);
     let mut gate = runs.gate.lock().map_err(|_| CommandError::Internal)?;
     gate.guardian
         .journal
@@ -100,7 +102,7 @@ pub fn guardian_audit(app: AppHandle, runs: State<'_, Runs>) -> Result<Audit, Co
         .collect();
     Ok(Audit {
         receipts,
-        anchor: crate::audit_anchor::view(&app),
+        anchor,
         location: dir.join("guardian-v1.log").display().to_string(),
     })
 }
