@@ -1316,7 +1316,7 @@ pub fn run() {
 pub(crate) fn shutdown(app: &AppHandle) {
     let _ = app.state::<agents::Runs>().shutdown();
     app.state::<genesis::Watchers>().save_all();
-    audit_anchor::refresh(app);
+    audit_anchor::last_check(app);
     proc::shutdown(&app.state::<checks::Checks>().children);
     app.state::<lsp::Sessions>().shutdown();
     app.state::<dap::Sessions>().shutdown();

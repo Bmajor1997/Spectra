@@ -16,12 +16,24 @@ use crate::CommandError;
 
 const EVERY: Duration = Duration::from_secs(60);
 
-/// The key-store checkpoint. Lock order: this before Guardian's gate.
-pub struct AuditAnchor(Mutex<Option<Anchor>>);
+/// The key-store checkpoint. Lock order: `anchor` before Guardian's gate.
+/// `anchor` is held for a whole key-store round trip, which can be slow (a
+/// D-Bus timeout, a Keychain prompt); `last` is held only to copy a result, so
+/// the window never waits on the key store.
+#[derive(Default)]
+pub struct AuditAnchor {
+    anchor: Mutex<Option<Anchor>>,
+    last: Mutex<Option<AnchorView>>,
+}
 
-impl Default for AuditAnchor {
-    fn default() -> Self {
-        Self(Mutex::new(None))
+impl AuditAnchor {
+    fn remember(&self, anchor: &Anchor) -> AnchorView {
+        let v = AnchorView {
+            state: anchor.state().clone(),
+            store: anchor.store_name(),
+        };
+        *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some(v.clone());
+        v
     }
 }
 
@@ -38,7 +50,7 @@ pub struct AnchorView {
 pub fn refresh(app: &AppHandle) -> Option<AnchorView> {
     let dir = app.path().app_local_data_dir().ok()?;
     let holder = app.state::<AuditAnchor>();
-    let mut slot = holder.0.lock().unwrap_or_else(|e| e.into_inner());
+    let mut slot = holder.anchor.lock().unwrap_or_else(|e| e.into_inner());
     let anchor = slot.get_or_insert_with(|| Anchor::new(crate::keystore::for_audit(&dir)));
     let runs = app.state::<Runs>();
     let newly = anchor.refresh(|cp| {
@@ -58,20 +70,27 @@ pub fn refresh(app: &AppHandle) -> Option<AnchorView> {
             }
         }
     }
-    Some(AnchorView {
-        state: anchor.state().clone(),
-        store: anchor.store_name(),
-    })
+    Some(holder.remember(anchor))
 }
 
-/// The last check's result, without checking again.
+/// The last check's result, without checking again or waiting for a check.
 pub fn view(app: &AppHandle) -> Option<AnchorView> {
-    let holder = app.state::<AuditAnchor>();
-    let slot = holder.0.lock().unwrap_or_else(|e| e.into_inner());
-    slot.as_ref().map(|a| AnchorView {
-        state: a.state().clone(),
-        store: a.store_name(),
-    })
+    app.state::<AuditAnchor>()
+        .last
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+}
+
+/// Spectra is exiting: check once more, but wait for the key store only briefly.
+pub fn last_check(app: &AppHandle) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let app = app.clone();
+    std::thread::spawn(move || {
+        refresh(&app);
+        let _ = tx.send(());
+    });
+    let _ = rx.recv_timeout(Duration::from_secs(3));
 }
 
 /// Check now (Audit History's "Check and reload"), off the main thread.
@@ -106,7 +125,7 @@ pub async fn guardian_anchor_accept(app: AppHandle) -> Result<AnchorView, Comman
         let mismatched = |a: &Anchor| matches!(a.state(), State::Mismatch { .. });
         let store = {
             let holder = app.state::<AuditAnchor>();
-            let slot = holder.0.lock().unwrap_or_else(|e| e.into_inner());
+            let slot = holder.anchor.lock().unwrap_or_else(|e| e.into_inner());
             match slot.as_ref() {
                 Some(a) if mismatched(a) => a.store_name(),
                 _ => return Err("The journal does not differ from its checkpoint".to_owned()),
@@ -126,7 +145,7 @@ pub async fn guardian_anchor_accept(app: AppHandle) -> Result<AnchorView, Comman
             return Err("Cancelled".to_owned());
         }
         let holder = app.state::<AuditAnchor>();
-        let mut slot = holder.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut slot = holder.anchor.lock().unwrap_or_else(|e| e.into_inner());
         let Some(anchor) = slot.as_mut().filter(|a| mismatched(a)) else {
             return Err("The journal no longer differs from its checkpoint".to_owned());
         };
@@ -139,10 +158,7 @@ pub async fn guardian_anchor_accept(app: AppHandle) -> Result<AnchorView, Comman
             journal.current().ok_or("No audit journal")?
         };
         anchor.accept(&current);
-        Ok(AnchorView {
-            state: anchor.state().clone(),
-            store: anchor.store_name(),
-        })
+        Ok(holder.remember(anchor))
     })
     .await
     .map_err(|_| CommandError::Internal)?
