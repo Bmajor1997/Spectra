@@ -112,7 +112,7 @@ mod tests {
     }
 }
 
-pub use glue::{on_event, setup, Background};
+pub use glue::{hides_on_close, on_event, setup, Background};
 
 pub mod glue {
     use super::*;
@@ -288,11 +288,18 @@ pub mod glue {
                 // runs and pauses the exit with an explanation if one could not
                 // be cleaned up.
                 "quit" => {
-                    // No close request reaches the window this way: keep its placement.
-                    crate::window_geometry::save_now(app);
-                    // Pending saves in the page (conversation history, Relay
-                    // decisions) get the same short wait as closing the window.
-                    crate::closing::quit(app)
+                    // Unsaved editor edits are asked about first (a blocking
+                    // question, so off the main thread).
+                    let app = app.clone();
+                    std::thread::spawn(move || {
+                        if crate::unsaved::may_discard(&app, "Quit Spectra", "Discard and quit") {
+                            // No close request reaches the window this way: keep its placement.
+                            crate::window_geometry::save_now(&app);
+                            // Pending saves in the page (conversation history, Relay
+                            // decisions) get the same short wait as closing the window.
+                            crate::closing::quit(&app)
+                        }
+                    });
                 }
                 _ => {}
             })

@@ -42,9 +42,13 @@ export function UpdateSettings() {
     // On success Spectra restarts; it only comes back here on a refusal or failure.
     bridge.installUpdate().catch((e) => {
       const m = message(e);
-      // A refusal before the dialog (agent runs) or a cancel keeps the offer;
-      // a failed download or check uses it up, so check again.
-      const kept = m === 'Cancelled' || m.startsWith('Agent runs or checks') || m.startsWith('An agent run or check');
+      // A refusal (agent runs, unsaved editor edits) or a cancel keeps the
+      // offer; a failed download or check uses it up, so check again.
+      const kept =
+        m === 'Cancelled' ||
+        m.startsWith('Agent runs or checks') ||
+        m.startsWith('An agent run or check') ||
+        m.includes('unsaved changes in the editor');
       if (m === 'Cancelled') setPhase({ kind: 'available', update });
       else setPhase(kept ? { kind: 'error', message: m, update } : { kind: 'error', message: m });
     });

@@ -113,7 +113,8 @@ pub async fn update_check(
 
 /// Download, verify and install the update the last check found, then restart.
 /// Refused while an agent run or a check is active, because installing ends
-/// Spectra and every process it started.
+/// Spectra and every process it started, and while files have unsaved editor
+/// edits, which would be lost.
 #[tauri::command]
 pub async fn update_install(
     app: AppHandle,
@@ -123,6 +124,9 @@ pub async fn update_install(
         return Err(CommandError::Agent(
             "Agent runs or checks are active. Installing an update closes Spectra and ends them: stop them first.".into(),
         ));
+    }
+    if let Some(why) = crate::unsaved::blocks_update(crate::unsaved::files(&app)) {
+        return Err(CommandError::Agent(why));
     }
     let (update, bytes) = pending
         .0
@@ -167,6 +171,11 @@ pub async fn update_install(
             "An agent run or check started while the update was prepared. Stop it, then install."
                 .into(),
         ));
+    }
+    // Edits made while the dialog was open or the download ran are kept too.
+    if let Some(why) = crate::unsaved::blocks_update(crate::unsaved::files(&app)) {
+        keep(Some(bytes), update)?;
+        return Err(CommandError::Agent(why));
     }
     // Let the webview finish its pending saves before Spectra is replaced.
     let flushing = app.clone();
