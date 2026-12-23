@@ -219,10 +219,12 @@ mod command_thread_tests {
                 if sig.contains("async fn") {
                     continue;
                 }
-                // The body: up to the closing brace at the start of a line.
+                // The body: up to the closing brace at the attribute's indentation.
+                let indent = &line[..line.len() - line.trim_start().len()];
+                let end = format!("{indent}}}");
                 let body: Vec<&str> = lines[i + 1..]
                     .iter()
-                    .take_while(|l| !l.starts_with('}'))
+                    .take_while(|l| l.trim_end() != end)
                     .copied()
                     .collect();
                 if body.iter().any(|l| l.contains("gate.lock()")) {
