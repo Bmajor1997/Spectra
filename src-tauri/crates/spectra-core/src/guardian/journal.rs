@@ -105,6 +105,16 @@ impl Journal {
         &self.recent
     }
     pub fn open(&mut self, dir: &Path) -> Result<(), String> {
+        self.open_at(dir, None).map(|_| ())
+    }
+
+    /// [`open`](Self::open), and whether the chain passes through `at`, from
+    /// the same read of the files (`None` when no checkpoint is given).
+    pub fn open_at(
+        &mut self,
+        dir: &Path,
+        at: Option<&Checkpoint>,
+    ) -> Result<Option<Passes>, String> {
         fs::create_dir_all(dir).map_err(|_| "Audit directory unavailable")?;
         if self.timeline.is_none() {
             self.timeline = Some(crate::timeline::Timeline::new(dir.join("timeline")));
@@ -147,6 +157,7 @@ impl Journal {
             return Err("Incomplete audit log".into());
         }
         let mut count = 0;
+        let mut passes = at.map(|_| Passes::Shorter);
         for line in text.lines() {
             let (hash, receipt) = line.split_once(' ').ok_or("Broken audit record")?;
             head = digest(format!("{head}:{receipt}"));
@@ -154,6 +165,13 @@ impl Journal {
                 return Err("Audit integrity failure".into());
             }
             count += 1;
+            if let Some(cp) = at.filter(|cp| cp.records == count) {
+                passes = Some(if hash == cp.head {
+                    Passes::Yes
+                } else {
+                    Passes::Differs
+                });
+            }
         }
         if self.path.is_some() && (length != self.length || self.head != head) {
             return Err("Audit log changed externally".into());
@@ -185,7 +203,25 @@ impl Journal {
         if !anchored {
             self.append("v2-start", "local")?;
         }
-        Ok(())
+        Ok(passes)
+    }
+
+    /// Whether `e`, from [`open`](Self::open), means the files were changed
+    /// outside Spectra (as opposed to being unreadable for now).
+    pub fn is_tampering(e: &str) -> bool {
+        [
+            "Unsafe audit location",
+            "Audit log moved or deleted",
+            "Incomplete audit log",
+            "Broken audit record",
+            "Audit integrity failure",
+            "Audit log changed externally",
+            "Audit head mismatch. Preserve files for recovery.",
+            "Audit anchor removed",
+            "Invalid audit segment",
+            "Incomplete archive",
+        ]
+        .contains(&e)
     }
 
     /// The archives, oldest first, then the active log; and how many archives.
@@ -223,21 +259,6 @@ impl Journal {
         })
     }
 
-    /// Whether the chain on disk still passes through `cp`. The journal must be
-    /// open; the files are read again.
-    pub fn passes(&self, cp: &Checkpoint) -> Result<Passes, String> {
-        let path = self.path.as_ref().ok_or("No audit log")?;
-        let dir = path.parent().ok_or("Missing audit parent")?;
-        let (text, _) = Self::read_chain(dir, path)?;
-        let index = usize::try_from(cp.records - 1).map_err(|_| "Checkpoint out of range")?;
-        Ok(
-            match text.lines().nth(index).and_then(|l| l.split_once(' ')) {
-                None => Passes::Shorter,
-                Some((hash, _)) if hash == cp.head => Passes::Yes,
-                Some(_) => Passes::Differs,
-            },
-        )
-    }
     fn rotate(&mut self) -> Result<(), String> {
         let path = self.path.as_ref().ok_or("Missing log")?;
         let dir = path.parent().ok_or("Missing audit parent")?;

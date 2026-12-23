@@ -5,7 +5,7 @@
  * audit journal and the policy tables computed from the enforcing code.
  * Controls are the existing native ones; nothing here approves anything.
  */
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { TalkInfo } from '../agents/talks';
 import {
   filterActivity,
@@ -267,13 +267,27 @@ function AuditHistory() {
   const [audit, setAudit] = useState<Audit | null>(null);
   const [error, setError] = useState('');
   const [anchor, setAnchor] = useState<AnchorView | null>(null);
+  const loads = useRef(0);
   const load = () => {
+    // Only the latest load answers, and the fresh check wins over the last
+    // result that came with the list, whichever arrives first.
+    const n = ++loads.current;
+    let checked = false;
     invoke<Audit>('guardian_audit')
-      .then((a) => (setAudit(a), setAnchor(a.anchor), setError('')))
-      .catch((e) => (setAudit(null), setError(describe(e))));
+      .then((a) => {
+        if (n !== loads.current) return;
+        setAudit(a);
+        if (!checked) setAnchor(a.anchor);
+        setError('');
+      })
+      .catch((e) => n === loads.current && (setAudit(null), setError(describe(e))));
     // The key store is checked off the main thread; it can take a moment.
     invoke<AnchorView | null>('guardian_anchor_check')
-      .then((a) => a && setAnchor(a))
+      .then((a) => {
+        if (n !== loads.current || !a) return;
+        checked = true;
+        setAnchor(a);
+      })
       .catch(() => undefined);
   };
   const accept = () =>

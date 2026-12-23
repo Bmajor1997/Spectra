@@ -14,7 +14,7 @@
 //! the checkpoint is not overwritten until the developer accepts the journal
 //! as it is now.
 
-use super::journal::{Checkpoint, Passes};
+use super::journal::{Checkpoint, Journal, Passes};
 use serde::Serialize;
 
 /// Where the checkpoint is kept.
@@ -70,14 +70,18 @@ impl Anchor {
     /// Check the journal against the stored checkpoint and, when it matches,
     /// move the checkpoint to the journal's current point. `look` opens the
     /// journal (verifying its chain) and compares it with a checkpoint. Returns
-    /// true when this check found a mismatch the previous one had not.
+    /// true when this check found a mismatch. A mismatch stays, unchecked and
+    /// unchanged, until the developer accepts the journal: a key store that is
+    /// briefly unavailable must not hide it, nor report it twice.
     pub fn refresh(
         &mut self,
         look: impl FnOnce(Option<&Checkpoint>) -> Result<Look, String>,
     ) -> bool {
-        let was = matches!(self.state, State::Mismatch { .. });
+        if matches!(self.state, State::Mismatch { .. }) {
+            return false;
+        }
         self.state = self.check(look);
-        !was && matches!(self.state, State::Mismatch { .. })
+        matches!(self.state, State::Mismatch { .. })
     }
 
     fn check(&mut self, look: impl FnOnce(Option<&Checkpoint>) -> Result<Look, String>) -> State {
@@ -93,6 +97,16 @@ impl Anchor {
         let parsed = stored.as_deref().map(Checkpoint::decode);
         let (current, passes) = match look(parsed.as_ref().and_then(Option::as_ref)) {
             Ok(v) => v,
+            // The files changed under Spectra while it ran, or fail their own
+            // chain: that is the tampering the checkpoint is for.
+            Err(e) if Journal::is_tampering(&e) => {
+                return State::Mismatch {
+                    reason: format!(
+                        "The journal files fail their own checks ({e}): they were changed outside Spectra. Restart Spectra after restoring them."
+                    ),
+                    records: 0,
+                }
+            }
             Err(e) => {
                 return State::Unavailable {
                     reason: format!("The journal could not be read: {e}"),
@@ -172,7 +186,6 @@ impl Anchor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::guardian::journal::Journal;
     use std::fs;
     use std::sync::{Arc, Mutex};
 
@@ -198,8 +211,7 @@ mod tests {
     fn check(a: &mut Anchor, dir: &std::path::Path) -> bool {
         a.refresh(|cp| {
             let mut j = Journal::default();
-            j.open(dir)?;
-            let passes = cp.map(|c| j.passes(c)).transpose()?;
+            let passes = j.open_at(dir, cp)?;
             Ok((j.current(), passes))
         })
     }
@@ -292,12 +304,57 @@ mod tests {
         *store.0.lock().unwrap() = None;
         check(&mut a, fresh.path());
         assert!(matches!(a.state(), State::Mismatch { reason, .. } if reason.contains("removed")));
-        // A value that is not a checkpoint.
+        // A value that is not a checkpoint (seen by a new launch: a mismatch
+        // already reported stays as it was).
         *store.0.lock().unwrap() = Some("spectra-audit-1 x y".into());
-        check(&mut a, fresh.path());
+        let mut b = Anchor::new(Some(Box::new(store.clone())));
+        check(&mut b, fresh.path());
         assert!(
-            matches!(a.state(), State::Mismatch { reason, .. } if reason.contains("cannot be read"))
+            matches!(b.state(), State::Mismatch { reason, .. } if reason.contains("cannot be read"))
         );
+    }
+
+    #[test]
+    fn a_mismatch_stays_while_the_key_store_is_briefly_unavailable() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = tempfile::tempdir().unwrap();
+        journal(dir.path(), &["blocked"]);
+        for f in ["guardian-v1.log", "guardian-v2.head"] {
+            fs::copy(dir.path().join(f), old.path().join(f)).unwrap();
+        }
+        journal(dir.path(), &["denied"]);
+        let store = Memory::default();
+        let mut a = Anchor::new(Some(Box::new(store.clone())));
+        check(&mut a, dir.path());
+        for f in ["guardian-v1.log", "guardian-v2.head"] {
+            fs::copy(old.path().join(f), dir.path().join(f)).unwrap();
+        }
+        assert!(check(&mut a, dir.path()));
+        let reported = a.state().clone();
+        // The key store locks: the warning neither goes away nor repeats.
+        *store.1.lock().unwrap() = true;
+        assert!(!check(&mut a, dir.path()));
+        assert_eq!(a.state(), &reported);
+        *store.1.lock().unwrap() = false;
+        assert!(!check(&mut a, dir.path()), "reported once");
+        assert_eq!(a.state(), &reported);
+    }
+
+    #[test]
+    fn journal_files_that_fail_their_own_checks_are_a_mismatch() {
+        let dir = tempfile::tempdir().unwrap();
+        journal(dir.path(), &["blocked", "approved"]);
+        let mut a = Anchor::new(Some(Box::new(Memory::default())));
+        check(&mut a, dir.path());
+        let log = dir.path().join("guardian-v1.log");
+        let text = fs::read_to_string(&log).unwrap();
+        fs::write(&log, text.replacen("approved", "denied", 1)).unwrap();
+        assert!(check(&mut a, dir.path()));
+        assert!(
+            matches!(a.state(), State::Mismatch { reason, .. } if reason.contains("fail their own checks"))
+        );
+        // A journal that cannot be read for now is not tampering.
+        assert!(!Journal::is_tampering("Cannot open audit log"));
     }
 
     #[test]

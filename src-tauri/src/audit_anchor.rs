@@ -56,8 +56,7 @@ pub fn refresh(app: &AppHandle) -> Option<AnchorView> {
     let newly = anchor.refresh(|cp| {
         let mut gate = runs.gate.lock().map_err(|_| "Guardian unavailable")?;
         let journal = &mut gate.guardian.journal;
-        journal.open(&dir)?;
-        let passes = cp.map(|c| journal.passes(c)).transpose()?;
+        let passes = journal.open_at(&dir, cp)?;
         Ok((journal.current(), passes))
     });
     if newly {
