@@ -122,9 +122,13 @@ update itself, and it never contacts an update server.
   Drafts and pre-releases are never offered.
 - **Install.**
   - **Install and restart** asks for a native confirmation first.
-  - It is refused while agent runs are active, because installing closes
-    Spectra and ends them.
-  - It is checked again after the dialog, in case a run started meanwhile.
+  - It is refused while agent runs or checks are active, because installing
+    closes Spectra and ends them.
+  - It is checked again after the dialog and the download, in case a run or
+    check started meanwhile; the download is then kept for later.
+  - Before installing, Spectra waits for the webview's pending saves
+    (conversation history, notifications), then exits through its normal
+    shutdown and restarts.
 - **Verified before it is installed.**
   - The download must be signed by your release key; the public half is
     compiled into the build.
@@ -151,12 +155,16 @@ update itself, and it never contacts an update server.
    (not pre-) release when you choose.
 
 The release workflow:
-- with the key, signs the update packages (Windows NSIS installer, macOS
-  `.app.tar.gz`, Linux AppImage) and adds `latest.json` to the draft;
+- builds without the private key: it is given only to a separate step that
+  runs the Tauri CLI's signer and no project code (Vite plugins, Cargo build
+  scripts), which signs each update package bound to the release version;
+- with the key, signs the update packages (Windows NSIS and MSI installers,
+  macOS `.app.tar.gz`, Linux AppImage and `.deb`) and adds `latest.json` to
+  the draft. Each package is listed under its installer kind
+  (`windows-x86_64-msi`, `linux-x86_64-deb`, …), so an install is only ever
+  offered its own kind of package;
 - with neither the variable nor the secret, builds as before;
 - with only one of the two set, stops.
-The `.deb` and `.msi` packages are not updated in place; their users install
-newer packages.
 
 **Verified**
 - **Unit:** release notes are plain and short; the default source is this
@@ -177,7 +185,8 @@ newer packages.
   - after a refused download, the offer is withdrawn: check again.
 - **Not verified:** a real install and restart, on any platform. That needs a
   published release signed with your key.
-- **Not tested:** the refusal while agent runs are active.
+- **Not tested:** the refusal while agent runs or checks are active, the
+  save flush before installing, and the signing step on GitHub's runners.
 
 ## Not done, and why
 

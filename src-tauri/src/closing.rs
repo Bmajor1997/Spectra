@@ -5,7 +5,7 @@
 //! calls `ready_to_close` once its saves have finished. If it does not answer
 //! in time (it is unresponsive or the page never loaded), the window closes
 //! anyway, so a stuck page can never keep it open.
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, Runtime, Window, WindowEvent};
 
@@ -22,6 +22,23 @@ pub struct Closing {
     done: AtomicBool,
     /// The held close is a quit from the tray: exit the app, not just the window.
     exit: AtomicBool,
+    /// How many times the webview has said its saves finished.
+    answers: AtomicU64,
+}
+
+/// Ask the webview to finish its pending saves and wait until it says so, or
+/// until the usual timeout, without closing anything (used before an update
+/// replaces Spectra). Blocking: call it off the main thread.
+pub fn flush<R: Runtime>(app: &AppHandle<R>) {
+    let state = app.state::<Closing>();
+    let before = state.answers.load(Ordering::SeqCst);
+    if app.emit_to("main", CLOSING_EVENT, ()).is_err() {
+        return;
+    }
+    let started = std::time::Instant::now();
+    while state.answers.load(Ordering::SeqCst) == before && started.elapsed() < WAIT {
+        std::thread::sleep(Duration::from_millis(25));
+    }
 }
 
 pub fn on_event<R: Runtime>(w: &Window<R>, event: &WindowEvent) {
@@ -85,5 +102,8 @@ fn close<R: Runtime>(app: &AppHandle<R>) {
 /// The webview's saves have finished: let the held close go ahead.
 #[tauri::command]
 pub fn ready_to_close<R: Runtime>(app: AppHandle<R>) {
+    app.state::<Closing>()
+        .answers
+        .fetch_add(1, Ordering::SeqCst);
     close(&app);
 }
