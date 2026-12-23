@@ -101,9 +101,17 @@ fn save(dir: Option<&Path>, key: &str, genesis: &Mutex<Genesis>, saving: &Mutex<
         return;
     }
     let saved = genesis.lock().unwrap_or_else(|e| e.into_inner()).saved();
-    s.dirty = false;
     s.last = Instant::now();
     s.error = Store::new(dir.to_path_buf()).save(key, saved).err();
+    // A failed save (another window holds the file, say) is tried again.
+    s.dirty = s.error.is_some();
+}
+
+/// `key` stops being watched: save it now, before the map lets a new watch
+/// of `key` load the file, and keep its walker from saving an older copy later.
+fn retire(dir: Option<&Path>, key: &str, w: &Watch) {
+    save(dir, key, &w.genesis, &w.saving);
+    w.saving.lock().unwrap_or_else(|e| e.into_inner()).blocked = Some("No longer watched".into());
 }
 
 impl Watchers {
@@ -167,10 +175,11 @@ impl Watchers {
 
     /// Stop watching `key` (a removed worktree): its walker saves and ends.
     pub fn forget(&self, key: &str) {
-        self.map
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(key);
+        let mut map = self.map.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(w) = map.get(key) {
+            retire(self.dir.get().map(PathBuf::as_path), key, w);
+        }
+        map.remove(key);
     }
 
     /// Files changed in `key`: walk it now.
@@ -267,6 +276,9 @@ fn watch_with(
                 .min_by_key(|(_, w)| w.started)
                 .map(|(k, _)| k.clone())
             {
+                if let Some(w) = map.get(&oldest) {
+                    retire(dir.as_deref(), &oldest, w);
+                }
                 map.remove(&oldest);
             }
         }
@@ -528,6 +540,47 @@ mod tests {
             .join("genesis")
             .join(format!("{key}.json"))
             .exists());
+    }
+
+    #[test]
+    fn a_repository_reopened_right_after_it_stops_keeps_its_changes() {
+        let d = repo(&["a.txt"]);
+        let store = tempfile::tempdir().unwrap();
+        let key = "r00000000000000cc";
+        let w = Watchers::default();
+        w.save_in(store.path().join("genesis"));
+        let (_, rx) = start(&w, key, d.path());
+        std::fs::write(d.path().join("a.txt"), "second\n").unwrap();
+        rx.recv_timeout(WAIT).expect("the change is reported");
+        // Stopped and watched again at once, before its walker wakes to save.
+        w.forget(key);
+        let (again, _rx) = start(&w, key, d.path());
+        assert_eq!(again.records.len(), 1, "the change was saved on stopping");
+        assert_eq!(again.restored_through, again.records[0].seq);
+    }
+
+    #[test]
+    fn a_failed_save_is_tried_again() {
+        let d = repo(&["a.txt"]);
+        let store = tempfile::tempdir().unwrap();
+        let key = "r00000000000000dd";
+        let dir = store.path().join("genesis");
+        // A file where the folder should be: saving fails.
+        std::fs::write(&dir, "in the way").unwrap();
+        let w = Watchers::default();
+        w.save_in(dir.clone());
+        let (_, rx) = start(&w, key, d.path());
+        std::fs::write(d.path().join("a.txt"), "second\n").unwrap();
+        rx.recv_timeout(WAIT).expect("the change is reported");
+        w.save_all();
+        {
+            let map = w.map.lock().unwrap();
+            let s = map[key].saving.lock().unwrap();
+            assert!(s.error.is_some() && s.dirty, "still to be saved");
+        }
+        std::fs::remove_file(&dir).unwrap();
+        w.save_all();
+        assert!(dir.join(format!("{key}.json")).exists());
     }
 
     #[test]
