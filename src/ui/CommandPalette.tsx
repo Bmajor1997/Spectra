@@ -13,7 +13,7 @@ import { useCenter } from '../guardian/center';
 import { globalSearch, parseSessionKey, type HitTarget, type Sources } from '../state/globalSearch';
 import { useOnboarding } from '../state/onboarding';
 import { PLANNED, useShell } from '../state/shell';
-import { placeName } from '../state/views';
+import { placeName, showProblems } from '../state/views';
 import { WORKSPACE_ITEMS } from './Sidebar';
 import { canDetach, mainToNextDisplay, PANEL_NAME, PANELS, usePanels } from '../state/panels';
 import { useLayouts } from '../state/layouts';
@@ -274,7 +274,7 @@ function useCommands(query: string, openFile: (index: number) => void): Command[
           id: 'problems',
           group: 'Diagnostics',
           title: 'Open problems and checks',
-          run: () => useDiagnostics.getState().setPanel(true),
+          run: () => showProblems(true),
         },
         {
           id: 'next-problem',

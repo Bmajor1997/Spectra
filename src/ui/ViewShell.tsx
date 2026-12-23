@@ -30,9 +30,21 @@ export function Rail({ onSettings, settingsOpen }: { onSettings: () => void; set
   const open = useViews((s) => s.open);
   const changed = useSpectra((s) => s.model?.scene.stats.changed ?? 0);
   const unread = useAgents((s) => s.unread.size);
+  const repoId = useSpectra((s) => s.repoId);
+  const working = useAgents((s) =>
+    repoId
+      ? [...s.conversations].reduce((n, [k, c]) => n + (k.startsWith(repoId + '/') ? c.running().length : 0), 0)
+      : 0,
+  );
   const badge = {
     explorer: null,
-    agents: unread ? { n: unread, text: `${unread} unread` } : null,
+    agents:
+      working || unread
+        ? {
+            n: working || unread,
+            text: [working && `${working} working`, unread && `${unread} unread`].filter(Boolean).join(', '),
+          }
+        : null,
     review: changed ? { n: changed, text: `${changed} uncommitted` } : null,
     history: null,
   };
@@ -48,13 +60,13 @@ export function Rail({ onSettings, settingsOpen }: { onSettings: () => void; set
             className="rail__item"
             aria-current={view === id ? 'page' : undefined}
             aria-label={b ? `${label}, ${b.text}` : label}
-            title={`${label} (Alt+${i + 1})`}
+            title={`${label}${b ? ` · ${b.text}` : ''} (Alt+${i + 1})`}
             onClick={() => open(id)}
           >
             <Icon id={RAIL_ICON[id as keyof typeof RAIL_ICON]} />
             <span className="rail__text">{label}</span>
             {b && (
-              <span className="rail__badge" aria-hidden="true">
+              <span className={`rail__badge${id === 'agents' && working ? ' is-working' : ''}`} aria-hidden="true">
                 {b.n > 99 ? '99+' : b.n}
               </span>
             )}

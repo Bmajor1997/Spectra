@@ -460,7 +460,9 @@ export default function App() {
           break;
         }
         case 'Enter':
-          // A focused button or link takes Enter itself.
+          // A focused button or link takes Enter itself. Beside a panel the focus must be on the map:
+          // it falls back to the page when a pressed button goes away, and Enter must not leave then.
+          if (elsewhere && target === document.body) break;
           if (s.selected !== null && !target?.closest?.('button, a, summary, [role="button"]')) {
             if (m.nodes[s.selected].kind === 'file') {
               if (elsewhere) shell.go('explorer');
@@ -762,7 +764,7 @@ export default function App() {
                 {inspector}
               </>
             )}
-            {inspectorHidden && inspectorOverlay && surf.topbarTools && (
+            {inspectorHidden && inspectorOverlay && surf.topbarTools && (!views || workspace === 'explorer') && (
               <div className={`inspector-overlay${inspectorLeft ? ' inspector-overlay--left' : ''}`}>{inspector}</div>
             )}
           </div>

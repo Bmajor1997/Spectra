@@ -439,7 +439,13 @@ export function SourceControl({ repoId, page = false, step }: { repoId: string; 
             </section>
           )}
           {step === 'ready' && (
-            <ReadyToMerge repoId={repoId} conflicts={files && !unread ? conflicts.length : null}>
+            <ReadyToMerge
+              repoId={repoId}
+              conflicts={files && !unread ? conflicts.length : null}
+              changed={
+                files && !unread ? new Set([...conflicts, ...staged, ...unstaged].map((f) => f.path)).size : null
+              }
+            >
               {argument('PR number')}
               <div>
                 {button('checks', value)}

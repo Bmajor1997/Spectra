@@ -55,18 +55,21 @@ export function ReviewChecks({ repoId }: { repoId: string }) {
 export function ReadyToMerge({
   repoId,
   conflicts: listed,
+  changed: files,
   children,
 }: {
   repoId: string;
   /** Conflicts in the last status Git gave; null when it gave none. */
   conflicts: number | null;
+  /** Changed files in that status; null when it gave none. */
+  changed: number | null;
   children: ReactNode;
 }) {
-  // The scan and the status can each be the newer one: a conflict in either counts.
+  // The scan and the status can each be the newer one: what either found counts.
   const scanned = useSpectra((s) => s.model?.nodes.filter((n) => n.change === 'conflicted').length ?? 0);
   const count = useSpectra((s) => s.model?.scene.stats.changed ?? 0);
   const conflicts = Math.max(scanned, listed ?? 0) || (listed === null ? null : 0);
-  const changed = count || (listed === null ? null : 0);
+  const changed = Math.max(count, files ?? 0) || (files === null ? null : 0);
   const runs = useDiagnostics((s) => s.runs.get(repoId) ?? NONE);
   const problems = useDiagnostics((s) => s.forRepo(repoId));
   useAgents((s) => s.version);

@@ -56,6 +56,9 @@
   background: var(--obsidian); border: 1px solid var(--line-2); color: var(--text); font-size: var(--type-note);
 }
 
+/* Filled, as a working agent is everywhere else: agents are at work, not only something to read. */
+.rail__badge.is-working { background: var(--brand); border-color: var(--brand); color: var(--obsidian); }
+
 /* ---------- Title bar ---------- */
 .titlebar {
   display: flex; align-items: center; gap: var(--sp-2); min-width: 0; padding: 0 var(--sp-3);
@@ -85,6 +88,7 @@
 /* Guardian and Stop are one control: what supervises, and what ends it. */
 .tb-guardian { display: flex; align-items: center; flex: 0 1 auto; min-width: 0; border: 1px solid var(--line-2); border-radius: var(--round-2); overflow: hidden; }
 .tb-guardian > * { flex: none; }
+.tb-guardian > [role='status'] { flex: 0 1 auto; min-width: 0; }
 /* The state in words gives way last, and then with an ellipsis: never to a colour alone while there is room. */
 .tb-guardian > .tb-guardian__open { display: block; flex: 0 1 auto; min-width: 84px; overflow: hidden; text-overflow: ellipsis; border: 0; border-radius: 0; }
 .tb-guardian__open .guardian-chip__dot { display: inline-block; margin-right: 6px; }
@@ -218,6 +222,7 @@
 }
 @media (max-width: 1180px) {
   .shell.shell--views { --rail: 60px; }
+  .rail__badge { top: 0; right: 0; }
   .viewbar .crumbs { display: none; }
 }
 @media (max-width: 900px) {
@@ -229,6 +234,11 @@
   .settings__nav { display: flex; border-right: 0; border-bottom: 1px solid var(--line-2); }
 }
 /* Guardian, Stop and Resume always fit; their words shorten before anything is cut off. */
+@media (max-width: 1100px) {
+  .tb-guardian:has(.emergency__resume) .btn { font-size: 0; }
+  .tb-guardian:has(.emergency__resume) .emergency__stop::after { content: 'Stop'; font-size: var(--type-ui); }
+  .tb-guardian .emergency__resume::after { content: 'Resume'; font-size: var(--type-ui); }
+}
 @media (max-width: 860px) {
   .tb-guardian .btn { font-size: 0; }
   .tb-guardian .emergency__stop::after { content: 'Stop'; font-size: var(--type-ui); }
