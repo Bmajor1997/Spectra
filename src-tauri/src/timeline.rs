@@ -299,7 +299,7 @@ pub fn seen(app: &AppHandle, repo: &str, branch: Option<&str>, head: Option<&str
 }
 
 #[tauri::command]
-pub fn timeline_read(
+pub async fn timeline_read(
     app: AppHandle,
     runs: State<'_, Runs>,
     repo_id: RepoId,
