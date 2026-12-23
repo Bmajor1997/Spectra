@@ -342,7 +342,7 @@ pub mod glue {
 
     /// The timeline of the repository this panel is bound to (timeline panel).
     #[tauri::command]
-    pub fn panel_timeline(
+    pub async fn panel_timeline(
         window: WebviewWindow,
         runs: State<'_, crate::agents::Runs>,
     ) -> Result<spectra_core::timeline::Read, CommandError> {
