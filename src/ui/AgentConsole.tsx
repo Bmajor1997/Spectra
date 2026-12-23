@@ -3,21 +3,20 @@ import { Forward, MissionControl } from './Relay';
 import { address, participant, matchesParticipant } from '../agents/participants';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { bridge, type AgentKind } from '../bridge';
-import { AGENT_NAME, MAX_ENTRIES, type Entry } from '../agents/conversation';
+import { AGENT_NAME, MAX_ENTRIES } from '../agents/conversation';
 import { useAgents } from '../state/agents';
 import { useSpectra } from '../state/store';
 import { DockPicker } from './DockPicker';
 import { RaiseLimit } from './RaiseLimit';
 import { nextLimit } from '../state/guardian';
 import { GroupConversation } from './GroupConversation';
-import { toRecords, useHistory } from '../state/history';
+import { sender, toRecords, useHistory } from '../state/history';
 import { Replay } from './Replay';
 import type { HistoryRecord } from '../bridge';
 import { viewsShown } from '../state/shell';
 
 const AGENTS: AgentKind[] = ['claude-code', 'codex'];
 const NONE: HistoryRecord[] = [];
-const SPEAKER: Record<Entry['speaker'], string> = { human: 'You', 'claude-code': 'Claude Code', codex: 'Codex' };
 
 /**
  * Unified agent communication: one transcript per session, a composer that
@@ -360,7 +359,7 @@ export function AgentConsole({
                 </button>
                 {beside.entries.map((e) => (
                   <p key={e.id} className="entry__text">
-                    {e.via ?? SPEAKER[e.speaker]} · {e.text}
+                    {sender(e)} · {e.text}
                   </p>
                 ))}
               </aside>
@@ -400,7 +399,7 @@ export function AgentConsole({
                         key={`saved-${i}`}
                         className={`entry entry--saved entry--${e.kind} entry--${e.speaker}${e.ok === false ? ' is-bad' : ''}`}
                       >
-                        <span className="entry__who">{SPEAKER[e.speaker]}</span>
+                        <span className="entry__who">{sender(e)}</span>
                         {e.path && model?.byPath.has(e.path) ? (
                           <button
                             className="entry__text entry__link"
@@ -430,7 +429,7 @@ export function AgentConsole({
                     key={key + e.id}
                     className={`entry entry--${e.kind} entry--${e.speaker}${e.ok === false ? ' is-bad' : ''}`}
                   >
-                    <span className="entry__who">{e.via ?? SPEAKER[e.speaker]}</span>
+                    <span className="entry__who">{sender(e)}</span>
                     {e.path ? (
                       <button className="entry__text entry__link" onClick={() => show(e.path!)} title="Show in space">
                         {e.text}

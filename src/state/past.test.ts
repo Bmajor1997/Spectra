@@ -66,6 +66,18 @@ describe('the timeline by file and by decision', () => {
     expect(list.map((e) => e.event)).toEqual(['launch-over-ceiling', 'operation-denied', 'launch-approved']);
   });
 
+  it('leaves out no refusal', () => {
+    const refusals = [
+      'operation-refused-by-policy',
+      'blocked',
+      'sharing-blocked',
+      'talk-turn-refused',
+      'assignment-run-refused',
+      'assignment-relay-refused',
+    ];
+    expect(decided(refusals.map((event) => entry({ event })))).toHaveLength(refusals.length);
+  });
+
   it('shows a handoff once when it is both saved and in this launch', () => {
     const h = (id: string, at: number, status: RelayLogEntry['status'] = 'started') =>
       ({ id, at, status }) as RelayLogEntry;

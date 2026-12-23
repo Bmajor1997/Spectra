@@ -7,6 +7,7 @@ import {
   connectHistory,
   noConversationsNote,
   repoOf,
+  sender,
   toRecords,
   useHistory,
 } from "./history";
@@ -41,6 +42,13 @@ describe("conversation history", () => {
     expect(next.records.map((r) => r.text)).toEqual(["after"]);
     expect(next.last).toBe(c.entries.at(-1)!.id);
     expect(appended(next, c.entries)).toEqual(next);
+  });
+
+  it("keeps who sent a prompt that the user did not type", () => {
+    const c = new Conversation();
+    c.prompt(1, "r", "codex", "typed", 1);
+    c.prompt(2, "r", "codex", "relayed", 2, undefined, "Relay · conversation 3");
+    expect(toRecords(c.entries).map(sender)).toEqual(["You", "Relay · conversation 3"]);
   });
 
   it("derives the repository from an address", () => {

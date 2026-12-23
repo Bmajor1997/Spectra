@@ -5,7 +5,7 @@ import { relay } from '../agents/relay';
 import { bridge, type HistoryRecord, type RelayLogEntry } from '../bridge';
 import { useAgents } from '../state/agents';
 import { parseSessionKey } from '../state/globalSearch';
-import { toRecords, useHistory } from '../state/history';
+import { sender, toRecords, useHistory } from '../state/history';
 import { decided, filePasts, handoffs, lastMatch, pastConversations } from '../state/past';
 import { toEntry, useRelayLog } from '../state/relayLog';
 import { useShell } from '../state/shell';
@@ -16,11 +16,6 @@ import { HistoryControls } from './HistoryControls';
 import { Replay } from './Replay';
 import { SHOWN, TimelineList, useTimelineRead } from './Timeline';
 
-const SPEAKER: Record<HistoryRecord['speaker'], string> = {
-  human: 'You',
-  'claude-code': 'Claude Code',
-  codex: 'Codex',
-};
 const when = (at: number) =>
   `${day(at)}, ${new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
@@ -171,7 +166,7 @@ export function PastConversationsPage() {
                     {when(c.records.at(-1)!.at)} · {plural(c.records.length, 'line')}
                   </span>
                   <span className="past__text">
-                    {SPEAKER[c.line.speaker]}: {c.line.text}
+                    {sender(c.line)}: {c.line.text}
                   </span>
                 </button>
               </li>
@@ -211,7 +206,7 @@ function Lines({
               </h2>
             )}
             <div className={`entry past__line entry--${e.kind} entry--${e.speaker}${e.ok === false ? ' is-bad' : ''}`}>
-              <span className="entry__who">{SPEAKER[e.speaker]}</span>
+              <span className="entry__who">{sender(e)}</span>
               {e.path && known(e.path) ? (
                 <button className="entry__text entry__link" onClick={() => show(e.path!)} title="Show in Explorer">
                   {e.text}

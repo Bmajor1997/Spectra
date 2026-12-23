@@ -244,6 +244,16 @@ const after = await mapTree.getByRole('treeitem').count();
 check('the list opens and closes folders from the keyboard', closed ? after > before : after < before, `${before} to ${after} rows`);
 const activeRow = await mapTree.evaluate((t) => document.getElementById(t.getAttribute('aria-activedescendant'))?.getAttribute('aria-selected'));
 check('the list tells a screen reader which row is active', activeRow === 'true');
+// Closing the folder that holds the selected file: the folder is the active line, not nothing.
+const srcRow = mapTree.locator('[aria-level="2"]').filter({ has: page.locator('.maplist__name', { hasText: /^src$/ }) });
+await srcRow.click();
+await page.waitForTimeout(100);
+if ((await srcRow.getAttribute('aria-expanded')) === 'false') await srcRow.locator('.maplist__twist').click();
+await page.keyboard.press('ArrowDown');
+const inside = (await srcRow.getAttribute('aria-selected')) === 'false';
+await srcRow.locator('.maplist__twist').click();
+await page.waitForTimeout(100);
+check('closing a folder keeps the place in the list', inside && (await srcRow.getAttribute('aria-selected')) === 'true');
 await page.reload();
 await page.waitForSelector('.maplist');
 check('the list is remembered', await page.getByRole('radio', { name: 'List', exact: true }).isChecked());

@@ -39,7 +39,10 @@ export function MapList({ model }: { model: SceneModel }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activePath]);
   const rows = useMemo(() => listRows(model.nodes, open), [model, open]);
-  const at = rows.findIndex((r) => r.node === active);
+  // What is inside a closed folder is shown on the folder, the selection too: there is always an active line.
+  const listed = useMemo(() => new Set(rows.map((r) => r.node)), [rows]);
+  const line = lineFor(model.nodes, listed, active);
+  const at = rows.findIndex((r) => r.node === line);
   useEffect(() => {
     const el = box.current;
     if (!el || at < 0) return;
@@ -47,7 +50,7 @@ export function MapList({ model }: { model: SceneModel }) {
     else if ((at + 1) * ROW > el.scrollTop + el.clientHeight) el.scrollTop = (at + 1) * ROW - el.clientHeight;
     // Only when the selection moves: scrolling away from it is the reader's choice.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activePath, at < 0]);
+  }, [activePath, line === active]);
   useEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -58,8 +61,6 @@ export function MapList({ model }: { model: SceneModel }) {
     return () => seen.disconnect();
   }, []);
 
-  // What is inside a closed folder is shown on the folder.
-  const listed = useMemo(() => new Set(rows.map((r) => r.node)), [rows]);
   const errors = useMemo(() => {
     const n = new Map<number, number>();
     for (const p of problems) {
@@ -147,7 +148,7 @@ export function MapList({ model }: { model: SceneModel }) {
               aria-posinset={r.at}
               aria-setsize={r.of}
               aria-expanded={r.open ?? undefined}
-              aria-selected={r.node === active}
+              aria-selected={r.node === line}
               style={{ top: (first + i) * ROW, paddingLeft: 8 + (r.level - 1) * 16 }}
               onClick={(e) => {
                 // The arrow opens and closes; the rest of the line goes there, as a star does.

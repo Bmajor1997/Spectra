@@ -119,7 +119,7 @@ function GroupedChips({ repoId, sessions }: { repoId: string; sessions: Session[
   const rest = groups.slice(shown.length).flatMap((g) => g.sessions);
   const chips = [...shown, ...(rest.length ? [{ id: -1, label: 'Others', sessions: rest }] : [])];
   return (
-    <div className="tb-agents" role="group" aria-label="Agents">
+    <div className="tb-agents tb-agents--grouped" role="group" aria-label="Agents">
       {chips.map((g) => {
         // With nothing assigned there is one group, and it is simply the agents.
         const label = g.id === null && chips.length === 1 ? 'Agents' : g.label;

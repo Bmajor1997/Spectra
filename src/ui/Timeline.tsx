@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { bridge, type TimelineEntry, type TimelineRead, type TimelineSource } from '../bridge';
 import { usePageTitle } from '../state/views';
 import { useShell } from '../state/shell';
@@ -27,14 +27,30 @@ export interface TimelineSourceProps {
 
 /** Read the timeline now, every five seconds, and when asked to. */
 export function useTimelineRead(available: boolean, readTimeline: () => Promise<TimelineRead | null>) {
-  const [read, setRead] = useState<TimelineRead | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // What was read belongs to its reader (one per repository): a new one starts empty, and an answer
+  // that arrives after the change is dropped.
+  const [got, setGot] = useState<{ from: unknown; read: TimelineRead | null; error: string | null }>({
+    from: readTimeline,
+    read: null,
+    error: null,
+  });
+  const reader = useRef(readTimeline);
+  useEffect(() => {
+    reader.current = readTimeline;
+  }, [readTimeline]);
+  const { read, error } = got.from === readTimeline ? got : { read: null, error: null };
+  const setError = useCallback(
+    (error: string | null) =>
+      setGot((g) => ({ from: readTimeline, read: g.from === readTimeline ? g.read : null, error })),
+    [readTimeline],
+  );
   const load = useCallback(() => {
     if (!available) return;
+    const current = () => reader.current === readTimeline;
     readTimeline()
-      .then((r) => (setRead(r), setError(null)))
-      .catch((e: unknown) => setError(String(e)));
-  }, [available, readTimeline]);
+      .then((read) => current() && setGot({ from: readTimeline, read, error: null }))
+      .catch((e: unknown) => current() && setError(String(e)));
+  }, [available, readTimeline, setError]);
   useEffect(() => {
     load();
     const t = setInterval(load, 5000);

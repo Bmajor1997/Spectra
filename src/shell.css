@@ -89,7 +89,11 @@
 .tb-group > summary { list-style: none; }
 .tb-group > summary::-webkit-details-marker { display: none; }
 .tb-group > summary { --who: var(--brand); }
-.tb-group__name { max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
+/* Their names give way, never Guardian or Stop. */
+.tb-agents--grouped { flex: 0 2 auto; min-width: 0; }
+.tb-group { flex: 0 1 auto; min-width: 0; }
+.tb-group > summary { max-width: 100%; overflow: hidden; }
+.tb-group__name { min-width: 0; max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
 .tb-group__pop {
   position: fixed; z-index: var(--layer-tray); top: calc(var(--bar) + 6px); display: grid; gap: var(--sp-1); max-height: calc(100vh - 96px); overflow: auto;
   padding: var(--sp-2); background: var(--surface-2); border: 1px solid var(--line-2); border-radius: var(--round-3); box-shadow: var(--shadow);

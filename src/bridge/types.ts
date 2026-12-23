@@ -194,6 +194,8 @@ export interface HistoryRecord {
   path?: string;
   ok?: boolean;
   runId?: number;
+  /** Who really sent a prompt the user did not type, such as a Relay conversation. */
+  via?: string;
   /** The text was replaced because it looked like a credential. */
   withheld?: boolean;
 }
