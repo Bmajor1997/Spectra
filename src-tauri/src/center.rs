@@ -197,7 +197,8 @@ pub fn guardian_policies() -> Policies {
 mod command_thread_tests {
     /// A synchronous Tauri command runs on the main thread. One that waits for
     /// Guardian's gate freezes every window while the gate is held (during a
-    /// worktree removal, say), so every command that takes the gate is async.
+    /// worktree removal, say), so every command that takes the gate, or is
+    /// given the `Runs` state that holds it, is async.
     #[test]
     fn no_synchronous_command_takes_guardians_gate() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -227,7 +228,13 @@ mod command_thread_tests {
                     .take_while(|l| l.trim_end() != end)
                     .copied()
                     .collect();
-                if body.iter().any(|l| l.contains("gate.lock()")) {
+                // Whitespace aside, so `runs\n.gate\n.lock()` counts. A command given
+                // the `Runs` state counts too: it can reach the gate through a helper.
+                let text: String = body.concat().split_whitespace().collect();
+                let takes_runs = text
+                    .split_once('{')
+                    .is_some_and(|(params, _)| params.contains("Runs>"));
+                if text.contains("gate.lock()") || takes_runs {
                     offenders.push(format!("{}: {}", path.display(), sig.trim()));
                 }
             }
