@@ -14,7 +14,15 @@ Editor Genesis (master brief §12) shows the repository's files and folders as t
   - renames. A deleted file and a new file with the same content are one rename. A folder whose files all moved under the same names is one folder rename.
 
   Changes found in the same walk are grouped, so a burst of files written together appears as one group. The first walk is where watching starts and records nothing.
-- **Keeps the text of each version.** For text files up to 512 KiB, the text after each change is kept, and a renamed file keeps its versions. Binary files, files that are not UTF-8, links and larger files are recorded without text, and the change says why. Versions are kept in memory only, within 48 MiB per repository. The oldest versions that are not a file's latest are dropped first; if many files change, the oldest latest versions go too, and a comparison then says "No longer kept (memory limit)" rather than comparing with the last commit. Nothing is written to disk, and history ends when Spectra closes. The newest 5,000 changes are listed.
+- **Keeps the text of each version.** For text files up to 512 KiB, the text after each change is kept, and a renamed file keeps its versions. Binary files, files that are not UTF-8, links and larger files are recorded without text, and the change says why. Versions are kept in memory within 48 MiB per repository. The oldest versions that are not a file's latest are dropped first; if many files change, the oldest latest versions go too, and a comparison then says "No longer kept" rather than comparing with the last commit. The newest 5,000 changes are listed.
+- **Keeps history across launches.** Each repository's changes and the newest of their versions are saved on this device and shown again the next time you open the repository. Changes from an earlier launch are marked "earlier launch" and dated.
+  - **Where:** one file per repository, `genesis/<repository id>.json` in Spectra's local data folder (on Linux `~/.local/share/<app id>/genesis/`). It is written atomically and, on Unix, readable by your user account only.
+  - **When:** at most every 10 s while there are new changes, when a repository stops being watched, and when Spectra exits. If Spectra is ended abruptly, changes from the last 10 to 15 seconds may be missing.
+  - **Limits:** 5,000 changes and 16 MiB of text per repository (the newest text is kept), files of at most 40 MiB, and 16 repositories: saving a seventeenth deletes the one saved longest ago.
+  - **Credentials:** text that looks like it holds a credential (Guardian's check: keys, tokens, passwords assigned in text, URLs with a user and password) is kept in memory for the launch but never saved. Its change is saved without text.
+  - **Checked on load:** a saved file is read like any input. Paths must be plain relative paths, notes must be known, and text must fit the limits; anything else is dropped. A file that cannot be read is reported on the page and never overwritten. Clearing it starts saving again.
+  - **Between launches:** changes made while Spectra is closed are not recorded. A file that changed in between is no longer linked to its saved text: its next change is compared with the last commit.
+  - **Clear history…** deletes the repository's saved file and the history shown, after a native confirmation. Cancel keeps both. It does not change the repository's files.
 - **Says who wrote it, when Spectra knows.** A change is labelled with the writer Spectra saw report a write to that file in the 30 seconds before it (or up to 3 seconds after, since the walk can run first):
   - an agent run started from Spectra ("Claude Code · CL-01");
   - a session outside Spectra reported by hooks you installed ("Codex (session outside Spectra)");
@@ -23,7 +31,7 @@ Editor Genesis (master brief §12) shows the repository's files and folders as t
   Otherwise it says "Not reported by an agent Spectra sees". The label is inferred from these reports. It is not proof: anything else writing the same file in that window gets the same label.
 - **Live, Pause and Return to Live.** While live, the newest changed file is shown as it changes. Pause holds the list still. New changes are counted ("Paused · 3 new changes") and added on Return to Live. Choosing an older change pauses the view, so inspecting history is not interrupted.
 - **Compares.** Compare shows the change in Monaco's diff editor against one of:
-  - the version Spectra saw before it in this launch;
+  - the version Spectra saw before it, in this launch or saved from an earlier one;
   - for the first change Spectra sees to a file, the file in the last commit (`git show HEAD:<path>`, text up to 512 KiB);
   - nothing, for a new file.
 
@@ -40,7 +48,7 @@ Editor Genesis (master brief §12) shows the repository's files and folders as t
 
 - The operating system only says that something changed; what changed is found by walking. If a file changes twice before the next walk, only the second text is seen. A walk that takes long is not repeated back to back: after each walk Spectra waits four times as long as it took, even when the OS reports changes all the time.
 - Walks stop at 20,000 entries. The page then says so, and changes beyond the limit are not seen.
-- History is for this launch only, and in memory only.
+- Changes made while Spectra is closed are not recorded, and saved history is a convenience record, not audit evidence: anyone with access to your user account can edit or delete the file. Guardian's journal stays the audit record.
 - Agents in the offline profile work on an isolated copy of the repository, so their writes do not reach the folder Spectra walks. Editor Genesis shows them only once the changes are applied to the worktree. In monitored mode agents write the worktree directly, and their writes appear as they happen.
 - It is not a separate IDE. Editing, tabs, search within files, diff views, conflict-safe saving and language servers live in the source panel. They are described in [FEATURE_STATUS.md](FEATURE_STATUS.md#editor-tabs-and-search-within-files).
 - The browser development build does not watch anything; the page says that Editor Genesis needs the desktop app.
@@ -54,12 +62,13 @@ Editor Genesis (master brief §12) shows the repository's files and folders as t
   - identical new files not mistaken for a move;
   - ignored, binary, large and linked files;
   - committed text, including refusing paths outside the repository.
-- `src-tauri/src/genesis.rs` runs one walker thread per watched repository and sends `genesis-changes` to the main window only. The commands `genesis_watch`, `genesis_version` and `genesis_committed` resolve the repository from Spectra's own list, never from a path the page sends. Detached panels cannot call them.
+- `spectra-core/src/genesis_store.rs` saves, loads and deletes the per-repository files. `Genesis::saved` and `Genesis::restore` decide what is saved and check what is read back. Unit tests cover a restart that continues numbering and links the next change to the saved text, a file changed while closed, credential-looking text left out, the text limit, a hand-edited file with unsafe paths and oversized text, an unreadable file, and the 16-repository limit.
+- `src-tauri/src/genesis.rs` runs one walker thread per watched repository, saves its history and sends `genesis-changes` to the main window only. The commands `genesis_watch`, `genesis_version`, `genesis_committed` and `genesis_clear` resolve the repository from Spectra's own list, never from a path the page sends. Detached panels cannot call them.
 - `src/state/genesis.ts` holds the changes per repository, Pause and Return to Live, the attribution window and the rescan. `src/ui/Genesis.tsx` is the page. It is loaded on demand, like the source panel, so Monaco stays out of the main bundle.
 
 ## Verification
 
-- **U:** 7 Rust unit tests (`genesis.rs`) and 5 Vitest tests (`genesis.test.ts`: attribution, pause and return, rescans).
+- **U:** Rust unit tests in `genesis.rs` (8), `genesis_store.rs` (5) and the desktop `genesis.rs` (6, two of them for saving, restoring, clearing and an unreadable saved file), and 7 Vitest tests (`genesis.test.ts`: attribution, pause and return, rescans, clearing).
 - **Cost:** measured on a generated tree of 20,000 files (the limit). In a release build the first walk took 209 ms and later walks 99 ms, so at the 1.5 s interval it costs about 7% of one CPU core; while the OS watches the repository, a quiet repository is walked every 15 s instead. On this project's own checkout (378 indexed entries) a walk took 3 ms.
 - **D (Linux desktop under Xvfb, disposable repository, stand-in CLI):** these were checked:
   - a folder and three files written at once (one group);
@@ -75,6 +84,15 @@ Editor Genesis (master brief §12) shows the repository's files and folders as t
   - Live Explorer's file count following creations and deletions.
 
   The same run showed the offline-profile limit above: the stand-in CLI could not start offline, and the approval dialog states that offline runs use an isolated copy.
+- **D, history across launches (Linux desktop under Xvfb, disposable repository):**
+  - a created and a changed file were saved within 10 s, to an owner-only (0600) file;
+  - Spectra was then ended without a clean exit, so only the periodic save counted;
+  - after relaunching, both changes were listed as "earlier launch", and a new edit was compared with the text saved before the restart ("Before (seen earlier)");
+  - Clear history… showed the native confirmation; Cancel kept the file, and OK deleted it and emptied the page.
+
+  ![Changes from an earlier launch, and a new edit compared with saved text](media/genesis-restored.png)
+
+  The save on a clean exit is covered by a unit test only (`save_all`), not by the desktop check.
 - **Not tested:** Windows and macOS, network drives, repositories near the 20,000-entry limit in the desktop app, and real Claude Code or Codex writing files (the stand-in CLI reports writes the same way).
 
 ## Operating-system watching (folded in from #16)

@@ -286,7 +286,7 @@ Each item lists its security implication and the work needed to resolve it.
 2. **Monitored CLI sessions are unsandboxed.**
    - Implication: an agent's tools can reach everything the OS account can.
    - Work: a validated sandbox for authenticated CLIs on each OS, and a network destination broker.
-3. **Persistent conversation history** is in the stack (#15 and #21 were folded in): transcripts and Relay decisions survive a restart, with redaction, size limits and a confirmed delete. Editor Genesis versions are still kept for the current launch only.
+3. **Persistent conversation history** is in the stack (#15 and #21 were folded in): transcripts and Relay decisions survive a restart, with redaction, size limits and a confirmed delete. Editor Genesis history and versions are saved across launches too, with limits, credential-looking text left out and a confirmed clear.
 4. **Group conversations** are implemented ([GROUP_CONVERSATIONS.md](GROUP_CONVERSATIONS.md)): the developer and two to four agents take turns, approved once per developer message.
    - Agents can choose the next speaker or hand the floor back, each has its own turns, and the developer can add a message while the group talks, after Guardian's approval.
    - Remaining: no per-agent scope, because a turn's permissions come from the agent's own settings and a narrower scope could not be enforced.

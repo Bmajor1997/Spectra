@@ -43,7 +43,7 @@ The work ran in a **Linux cloud container**, not on your Windows PC.
 | Claude Code and Codex integration (official CLIs, stream parsing, console, comets) | Unit with recorded streams; CI runs the pinned binaries against offline replies | No Spectra-driven run with a signed-in account |
 | Relay, pair and group conversations, ongoing collaboration | Unit, integration, Linux desktop with stand-in CLIs | Not tried with two signed-in CLIs |
 | Six-question summaries | Unit tests against the native record | Deterministic, not model-written; they say so |
-| Persistent history (console transcripts, Relay decisions, activity timeline, notifications) | Unit; Linux desktop: back after restart, saved before quit, owner-only files | Editor Genesis history is for the current launch only |
+| Persistent history (console transcripts, Relay decisions, activity timeline, notifications, Editor Genesis) | Unit; Linux desktop: back after restart, saved before quit, owner-only files | Editor Genesis history is also saved now (Linux desktop: restored after restart, confirmed clear); the save on a clean exit is unit-tested only |
 | Mission Control (assignments, autonomy levels, resource usage, Guardian controls) | Unit, Linux desktop | Scope is observed, not enforced, for monitored CLIs; macOS resource usage not measured |
 | Live Explorer | Unit, browser smoke, Linux desktop | — |
 | Editor Genesis (creations, edits, renames, deletions, history, compare, attribution) | Unit and watcher-thread integration tests, Linux desktop | Walks when the OS watcher reports a change (from #16); 1.5 s walks for repositories it does not watch |
