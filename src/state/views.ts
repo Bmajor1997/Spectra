@@ -1,5 +1,8 @@
 import { create } from 'zustand';
-import { WORKSPACES, useShell, type Workspace } from './shell';
+import { WORKSPACES, useShell, useViewsShown, viewsShown, type Workspace } from './shell';
+import { surfaces } from '../ui/operating';
+import { useDiagnostics } from './diagnostics';
+import { useSpectra } from './store';
 
 /**
  * The new layout: four views and Guardian over a map that stays on screen.
@@ -63,7 +66,7 @@ export function placeName(w: Workspace): string {
 
 /** A page's title: its tab's name in the new layout, so the two always agree. */
 export function usePageTitle(classic: string): string {
-  const views = useShell((s) => s.views);
+  const views = useViewsShown();
   const workspace = useShell((s) => s.workspace);
   const { tabs } = viewOf(workspace);
   return (views && tabs.length > 1 && tabs.find((t) => t.workspace === workspace)?.label) || classic;
@@ -171,3 +174,13 @@ export const useViews = create<ViewsState>((set, get) => {
     },
   };
 });
+
+/** The new layout shows the map beside the open panel: something can move it without leaving the view. */
+export const mapBeside = () => viewsShown() && !useViews.getState().mapHidden;
+
+/** Show or hide Problems. It sits by the map, so it is opened where the map is on screen. */
+export function showProblems(open: boolean) {
+  const navigation = surfaces(useSpectra.getState().prefs.operating).navigation;
+  if (open && navigation && useViews.getState().mapHidden) useShell.getState().go('explorer');
+  useDiagnostics.getState().setPanel(open);
+}

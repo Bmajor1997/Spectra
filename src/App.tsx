@@ -43,7 +43,7 @@ import { commandFor } from './ui/shortcuts';
 import { ShortcutsDialog, useShortcutsDialog } from './ui/ShortcutsDialog';
 import { WORKSPACE_ITEMS } from './ui/Sidebar';
 import { ChangesButton, LiveState, Rail, TitleBar, ViewBar, ViewMenu } from './ui/ViewShell';
-import { NUMBERED, ONE_AT_A_TIME, panelPixels, useViews, viewOf } from './state/views';
+import { NUMBERED, ONE_AT_A_TIME, mapBeside, panelPixels, showProblems, useViews, viewOf } from './state/views';
 import { PanelNotice } from './ui/Detached';
 import { connectPanels } from './state/panels';
 
@@ -192,7 +192,9 @@ export default function App() {
   const views = useShell((s) => s.views) && surf.navigation;
   const view = viewOf(workspace).id;
   const panelWidth = useViews((s) => s.widths[view]) ?? useViews.getState().widthOf(view);
-  const panel = views && workspace !== 'explorer' ? panelPixels(panelWidth, workspaceWidth) : 0;
+  // Without room for both, Replay's controls sit over the map: the map is what it replays on.
+  const replayOver = workspace === 'replay' && (!views || workspaceWidth < ONE_AT_A_TIME);
+  const panel = views && workspace !== 'explorer' && !replayOver ? panelPixels(panelWidth, workspaceWidth) : 0;
   const panelFull = panel > 0 && panel >= workspaceWidth;
   // Source Control keeps its draft commit message, review and pending confirmation (and shows
   // the result of a running push or pull) after you leave it: once opened for a repository, its
@@ -311,7 +313,7 @@ export default function App() {
     if (shell.workspace === 'explorer') return;
     // In the new layout the map is beside the panel: a folder moves it there. A file opens, which Explorer shows.
     const folder = camera.kind === 'overview' || st().model?.nodes[camera.index]?.kind !== 'file';
-    if (shell.views && !useViews.getState().mapHidden && folder) return;
+    if (mapBeside() && folder) return;
     shell.go('explorer');
   }, [camera, st]);
   useEffect(() => {
@@ -359,7 +361,10 @@ export default function App() {
       else if (command === 'settings') setSettingsOpen((o) => !o);
       else if (!s.model) handled = false;
       else if (command === 'console') toggleConsole();
-      else if (command === 'problems') useDiagnostics.getState().setPanel(!useDiagnostics.getState().panelOpen);
+      else if (command === 'problems') showProblems(
+          // Open but covered counts as closed: the key shows it.
+          !useDiagnostics.getState().panelOpen || (surf.navigation && useViews.getState().mapHidden),
+        );
       else if (command === 'sidebar' && surf.navigation)
         useShell.getState().setCollapsed(!useShell.getState().collapsed);
       else if (command === 'emergency') {
@@ -445,7 +450,8 @@ export default function App() {
           s.overview();
           break;
         case 'Escape':
-          if (s.source) s.setSource(null);
+          // Beside a panel the open file is out of sight: leave it.
+          if (s.source && !elsewhere) s.setSource(null);
           else s.select(null);
           break;
         case 'Backspace': {
@@ -454,7 +460,8 @@ export default function App() {
           break;
         }
         case 'Enter':
-          if (s.selected !== null) {
+          // A focused button or link takes Enter itself.
+          if (s.selected !== null && !target?.closest?.('button, a, summary, [role="button"]')) {
             if (m.nodes[s.selected].kind === 'file') {
               if (elsewhere) shell.go('explorer');
               openSource(s.selected);
@@ -507,7 +514,7 @@ export default function App() {
         panels.inspectorCollapsed || !surf.inspector || communication || workspace === 'replay' || panel > 0,
       sourceWidth: panels.sourceWidth * sourceColumns(sourcePanels),
     },
-    sourcePanels > 0 && surf.source && !communication && panel === 0,
+    sourcePanels > 0 && surf.source && !communication && panel === 0 && !(views && workspace === 'replay'),
   );
   const showSource = sourcePanels > 0 && columns.source > 0;
   // Docked stage panels take room from the 3D view; floating ones sit over it. Communication
@@ -689,7 +696,7 @@ export default function App() {
                   {agentConsole('float')}
                   {problemsPanel('float')}
                   {surf.ticker && <Ticker />}
-                  {workspace === 'replay' && !views && (
+                  {replayOver && (
                     <ErrorBoundary region="replay" resetKey={repoId}>
                       <ReplayDock />
                     </ErrorBoundary>
@@ -760,7 +767,7 @@ export default function App() {
             )}
           </div>
           {page}
-          {views && workspace === 'replay' && (
+          {views && workspace === 'replay' && !replayOver && (
             <div className={pageClass} style={panelStyle}>
               <ErrorBoundary region="replay" resetKey={repoId}>
                 <ReplayDock />
@@ -804,9 +811,7 @@ export default function App() {
             className={`btn btn--ghost problems-toggle${checking ? ' is-live' : ''}`}
             onClick={() => {
               // Problems shows over Live Explorer only (pages and Communication cover it).
-              const away = mapHidden;
-              if (away) useShell.getState().go('explorer');
-              setProblems(away || !problemsOpen);
+              showProblems(mapHidden || !problemsOpen);
             }}
             aria-expanded={problemsOpen}
             title="Problems and checks (F8 next problem)"

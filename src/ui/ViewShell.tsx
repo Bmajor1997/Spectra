@@ -130,6 +130,23 @@ function AgentChips() {
   );
 }
 
+/** Which branch, and which of the worktrees, everything on screen is about. */
+function Branch() {
+  const repo = useSpectra((s) => s.model?.scene.repo);
+  if (!repo) return null;
+  const name = repo.isGit
+    ? (repo.branch ?? (repo.head ? `detached ${repo.head.slice(0, 7)}` : 'no commits'))
+    : 'not a git repository';
+  const trees = repo.worktrees.length;
+  return (
+    <span className="tb-branch" title={`${name}${trees > 1 ? ` · one of ${trees} worktrees` : ''}\n${repo.root}`}>
+      {repo.isGit && <span className="visually-hidden">Branch </span>}
+      {name}
+      {trees > 1 && ` · ${trees} worktrees`}
+    </span>
+  );
+}
+
 /** Repository, search, agents, Attention, and Guardian joined to Stop: on screen in every view and at every size. */
 export function TitleBar({ onOpenRepository }: { onOpenRepository: (p: Promise<OpenedRepository | null>) => void }) {
   const repoId = useSpectra((s) => s.repoId);
@@ -140,6 +157,7 @@ export function TitleBar({ onOpenRepository }: { onOpenRepository: (p: Promise<O
   return (
     <header className="titlebar">
       <RepoSwitcher onOpen={onOpenRepository} />
+      <Branch />
       <SearchBox />
       <AgentChips />
       <Attention guardian={guardian} />

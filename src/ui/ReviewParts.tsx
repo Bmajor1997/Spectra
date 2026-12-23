@@ -3,7 +3,7 @@ import { useAgents } from '../state/agents';
 import { useDiagnostics, type CheckRun } from '../state/diagnostics';
 import { readiness, type Fact } from '../state/readiness';
 import { useSpectra } from '../state/store';
-import { useViews } from '../state/views';
+import { showProblems, useViews } from '../state/views';
 
 const NONE: CheckRun[] = [];
 const WORD: Record<Fact['state'], [string, string]> = {
@@ -20,6 +20,9 @@ export function ReviewChecks({ repoId }: { repoId: string }) {
   const runs = useDiagnostics((s) => s.runs.get(repoId) ?? NONE);
   const problems = useDiagnostics((s) => s.forRepo(repoId));
   const open = useDiagnostics((s) => s.panelOpen);
+  // Open behind a panel that covers the map is not shown.
+  const covered = useViews((s) => s.mapHidden);
+  const shown = open && !covered;
   const count = (severity: string) => problems.filter((p) => p.severity === severity).length;
   return (
     <section className="review__card" aria-label="Checks">
@@ -41,16 +44,29 @@ export function ReviewChecks({ repoId }: { repoId: string }) {
       <p>
         {count('error')} errors · {count('warning')} warnings
       </p>
-      <button className="btn" aria-expanded={open} onClick={() => useDiagnostics.getState().setPanel(!open)}>
-        {open ? 'Hide problems and checks' : 'Open problems and checks'}
+      <button className="btn" aria-expanded={shown} onClick={() => showProblems(!shown)}>
+        {shown ? 'Hide problems and checks' : 'Open problems and checks'}
       </button>
     </section>
   );
 }
 
 /** Review, step 5: what Spectra knows, then what only GitHub can say (`children`). */
-export function ReadyToMerge({ repoId, conflicts, children }: { repoId: string; conflicts: number; children: ReactNode }) {
-  const changed = useSpectra((s) => s.model?.scene.stats.changed ?? 0);
+export function ReadyToMerge({
+  repoId,
+  conflicts: listed,
+  children,
+}: {
+  repoId: string;
+  /** Conflicts in the last status Git gave; null when it gave none. */
+  conflicts: number | null;
+  children: ReactNode;
+}) {
+  // The scan and the status can each be the newer one: a conflict in either counts.
+  const scanned = useSpectra((s) => s.model?.nodes.filter((n) => n.change === 'conflicted').length ?? 0);
+  const count = useSpectra((s) => s.model?.scene.stats.changed ?? 0);
+  const conflicts = Math.max(scanned, listed ?? 0) || (listed === null ? null : 0);
+  const changed = count || (listed === null ? null : 0);
   const runs = useDiagnostics((s) => s.runs.get(repoId) ?? NONE);
   const problems = useDiagnostics((s) => s.forRepo(repoId));
   useAgents((s) => s.version);

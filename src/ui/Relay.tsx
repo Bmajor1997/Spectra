@@ -87,7 +87,7 @@ export function EmergencyStop() {
           Resume dispatch
         </button>
       )}
-      {notice && <span role="status">{notice}</span>}
+      {notice && <span role="status" title={notice}>{notice}</span>}
     </>
   );
 }

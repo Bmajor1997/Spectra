@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { bridge } from '../bridge';
 
 import { useSpectra } from '../state/store';
 import { hasDrafts, hasOtherDrafts } from '../state/drafts';
 import { useAgents } from '../state/agents';
 import { useShell } from '../state/shell';
-import { useViews, type ReviewStep } from '../state/views';
+import { mapBeside, type ReviewStep } from '../state/views';
 import { ReadyToMerge, ReviewChecks } from './ReviewParts';
 import { parseStatus, type Change, type GitStatus } from './gitStatus';
 
@@ -96,20 +96,26 @@ export function SourceControl({ repoId, page = false, step }: { repoId: string; 
     );
   // Parts belong to one repository and one listed file.
   useEffect(() => setParts(null), [repoId]);
-  // A review opens on what changed, without a press of Refresh (this only reads).
-  const steps = step !== undefined;
+  // A review shows what changed without a press of Refresh: read again whenever the repository
+  // was rescanned and the page is on screen (this only reads).
+  const reading = useShell((s) => s.workspace === 'source-control') && step !== undefined;
+  const scan = useSpectra((s) => s.model);
+  const [unread, setUnread] = useState<string | null>(null);
+  /** Counts requests, so an answer from before a write never replaces the one after it. */
+  const asked = useRef(0);
   useEffect(() => {
-    let live = true;
-    if (steps)
-      call('status').then(
-        (s) => live && list((f) => f ?? parseStatus(s)),
-        (e) => live && show(String(e)),
-      );
-    return () => {
-      live = false;
-    };
+    if (!reading) return;
+    const id = ++asked.current;
+    call('status').then(
+      (s) => {
+        if (id !== asked.current) return;
+        list(parseStatus(s));
+        setUnread(null);
+      },
+      (e) => id === asked.current && setUnread(String(e)),
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [steps, repoId]);
+  }, [reading, repoId, scan]);
   const { conflicts, staged, unstaged } = files ?? CLEAN;
   useEffect(() => {
     if (parts && files && ![...files.staged, ...files.unstaged, ...files.conflicts].some((f) => f.path === parts.path))
@@ -192,7 +198,12 @@ export function SourceControl({ repoId, page = false, step }: { repoId: string; 
       )
         await loadParts(parts.path);
       if (op === 'status' || writes.has(op)) {
-        list(parseStatus(await call('status')));
+        const id = ++asked.current;
+        const now = parseStatus(await call('status'));
+        if (id === asked.current) {
+          list(now);
+          setUnread(null);
+        }
       }
       show(op === 'status' ? await call('summary') : result || 'Command completed without output.');
     } catch (e) {
@@ -251,7 +262,7 @@ export function SourceControl({ repoId, page = false, step }: { repoId: string; 
     if (index !== undefined) {
       s.select(index);
       // The new layout shows the map beside this panel: move it there and stay here.
-      s.focusNode(index, { quiet: useShell.getState().views && !useViews.getState().mapHidden });
+      s.focusNode(index, { quiet: mapBeside() });
     } else show('Path unavailable in this scene. Refresh the repository.');
   };
   /** One side of the changes. The heading, not a letter's column, says which. */
@@ -342,7 +353,10 @@ export function SourceControl({ repoId, page = false, step }: { repoId: string; 
       {open && (
         <section className={`git-panel${page ? ' git-panel--page' : ''}`} aria-label="Source control">
           <header>
-            <strong>Source control · {repo?.name}</strong>
+            <strong>
+              Source control · {repo?.name}
+              {repo?.isGit && ` · ${repo.branch ?? 'detached'}`}
+            </strong>
             {!page && (
               <button
                 className="btn"
@@ -356,6 +370,11 @@ export function SourceControl({ repoId, page = false, step }: { repoId: string; 
             {repo?.root} · Only run Git in trusted repositories. Local hooks and configuration apply. Refresh after
             external edits.
           </small>
+          {step && unread && (
+            <p className="tone-error" role="alert">
+              Git status could not be read: {unread}
+            </p>
+          )}
           {(!step || step === 'changes') && (
             <>
               <div>
@@ -420,7 +439,7 @@ export function SourceControl({ repoId, page = false, step }: { repoId: string; 
             </section>
           )}
           {step === 'ready' && (
-            <ReadyToMerge repoId={repoId} conflicts={conflicts.length}>
+            <ReadyToMerge repoId={repoId} conflicts={files && !unread ? conflicts.length : null}>
               {argument('PR number')}
               <div>
                 {button('checks', value)}

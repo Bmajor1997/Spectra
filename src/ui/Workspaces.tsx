@@ -14,7 +14,7 @@ import { useAgents } from "../state/agents";
 import { useDiagnostics, type CheckRun } from "../state/diagnostics";
 import { noConversationsNote, useHistory } from "../state/history";
 import { guardianStatus, useGuardianReport } from "../state/guardian";
-import { useShell, type Workspace } from "../state/shell";
+import { useShell, useViewsShown, type Workspace } from "../state/shell";
 import { useSpectra } from "../state/store";
 import { REVIEW_STEPS, placeName, usePageTitle, useViews } from "../state/views";
 import { WORKSPACE_ITEMS } from "./Sidebar";
@@ -593,7 +593,7 @@ export function GuardianPage() {
 
 export function SourceControlPage() {
   const repoId = useSpectra((s) => s.repoId);
-  const views = useShell((s) => s.views);
+  const views = useViewsShown();
   const step = useViews((s) => s.step);
   if (!repoId) return null;
   return (

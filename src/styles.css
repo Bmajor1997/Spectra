@@ -561,7 +561,7 @@ button.source__path { background: transparent; color: inherit; border: none; cur
 .source-tab.is-active { color: var(--text); background: var(--surface-2); box-shadow: inset 0 -2px 0 var(--amber); }
 .source-tab__x { padding: 5px 6px 5px 0 !important; opacity: 0.6; }
 .source-tab__x:disabled { opacity: 0.25; cursor: not-allowed; }
-.find { white-space: normal; position: fixed; right: 12px; bottom: 44px; width: min(760px, calc(100% - 24px)); height: min(480px, 65vh); z-index: 30; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--radius); box-shadow: 0 12px 40px rgb(0 0 0 / 0.45); }
+.find { white-space: normal; position: fixed; right: 12px; bottom: 44px; width: min(760px, calc(100% - 24px)); height: min(480px, 65vh); z-index: 62; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--radius); box-shadow: 0 12px 40px rgb(0 0 0 / 0.45); }
 .find__head { display: flex; gap: 8px; align-items: center; }
 .find__head form { display: flex; gap: 8px; align-items: center; flex: 1; }
 .find__head input[type='text'], .find__head input:not([type]) { flex: 1; min-width: 0; }

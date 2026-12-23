@@ -1,4 +1,6 @@
 import { create } from 'zustand';
+import { surfaces } from '../ui/operating';
+import { useSpectra } from './store';
 
 /**
  * Which workspace the desktop shell shows. Switching workspaces never
@@ -97,3 +99,10 @@ export const useShell = create<ShellState>((set, get) => {
     },
   };
 });
+
+/** The new layout is on screen: chosen, and not replaced by Ambient or Compact, which have neither views nor panels. */
+export const viewsShown = () => useShell.getState().views && surfaces(useSpectra.getState().prefs.operating).navigation;
+export function useViewsShown(): boolean {
+  const navigation = useSpectra((s) => surfaces(s.prefs.operating).navigation);
+  return useShell((s) => s.views) && navigation;
+}

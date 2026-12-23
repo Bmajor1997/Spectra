@@ -6,6 +6,10 @@ const state = (i: Partial<Parameters<typeof readiness>[0]>) =>
   Object.fromEntries(readiness({ ...clean, ...i }).map((f) => [f.id, f.state]));
 
 describe('Ready to merge', () => {
+  it('says unknown, not yes, when Git could not be read', () => {
+    expect(state({ conflicts: null, changed: null })).toMatchObject({ conflicts: 'unknown', changed: 'unknown' });
+  });
+
   it('says unknown, not ready, when no check has run or one is still running', () => {
     expect(state({})).toEqual({ conflicts: 'yes', changed: 'yes', checks: 'unknown', problems: 'yes' });
     expect(state({ runs: [{ result: null }] }).checks).toBe('unknown');

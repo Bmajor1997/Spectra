@@ -11,8 +11,9 @@ export interface Fact {
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 export function readiness(i: {
-  conflicts: number;
-  changed: number;
+  /** null: Git could not be read, so it is not known. */
+  conflicts: number | null;
+  changed: number | null;
   runs: Pick<CheckRun, 'result'>[];
   problems: Pick<Problem, 'severity'>[];
   /** Agent runs that may still be writing here. */
@@ -21,10 +22,14 @@ export function readiness(i: {
   const errors = i.problems.filter((p) => p.severity === 'error').length;
   const last = i.runs[0];
   return [
-    i.conflicts
+    i.conflicts === null
+      ? { id: 'conflicts', state: 'unknown', text: 'Git status could not be read', step: 'changes' }
+      : i.conflicts
       ? { id: 'conflicts', state: 'no', text: `${plural(i.conflicts, 'file')} with merge conflicts`, step: 'changes' }
       : { id: 'conflicts', state: 'yes', text: 'No merge conflicts in this worktree', step: 'changes' },
-    i.changed
+    i.changed === null
+      ? { id: 'changed', state: 'unknown', text: 'Uncommitted changes could not be read', step: 'changes' }
+      : i.changed
       ? { id: 'changed', state: 'no', text: `${plural(i.changed, 'changed file')} not committed yet`, step: 'changes' }
       : { id: 'changed', state: 'yes', text: 'Everything is committed', step: 'changes' },
     !last

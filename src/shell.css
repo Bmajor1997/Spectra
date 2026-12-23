@@ -61,8 +61,9 @@
   display: flex; align-items: center; gap: var(--sp-2); min-width: 0; padding: 0 var(--sp-3);
   background: var(--surface); border-bottom: 1px solid var(--line-2);
 }
-.titlebar .search { flex: 1 1 160px; max-width: 420px; min-width: 60px; width: auto; margin: 0 auto; }
+.titlebar .search { flex: 1 100 160px; max-width: 420px; min-width: 60px; width: auto; margin: 0 auto; }
 .titlebar .switcher { flex: 0 1 auto; min-width: 48px; }
+.tb-branch { flex: 0 2 auto; min-width: 40px; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); font-size: var(--type-note); }
 .tb-agents { display: flex; gap: var(--sp-1); flex: none; }
 .tb-chip, .tb-guardian__open {
   display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; white-space: nowrap;
@@ -82,8 +83,11 @@
 .tb-count { padding: 0 6px; line-height: 18px; border-radius: 9px; background: var(--champagne); color: var(--obsidian); font-size: var(--type-note); font-weight: var(--weight-strong); }
 .tb-chip--urgent .tb-count { background: var(--error-text); }
 /* Guardian and Stop are one control: what supervises, and what ends it. */
-.tb-guardian { display: flex; align-items: center; flex: none; border: 1px solid var(--line-2); border-radius: var(--round-2); overflow: hidden; }
-.tb-guardian > .tb-guardian__open { border: 0; border-radius: 0; }
+.tb-guardian { display: flex; align-items: center; flex: 0 1 auto; min-width: 0; border: 1px solid var(--line-2); border-radius: var(--round-2); overflow: hidden; }
+.tb-guardian > * { flex: none; }
+/* The state in words gives way last, and then with an ellipsis: never to a colour alone while there is room. */
+.tb-guardian > .tb-guardian__open { display: block; flex: 0 1 auto; min-width: 84px; overflow: hidden; text-overflow: ellipsis; border: 0; border-radius: 0; }
+.tb-guardian__open .guardian-chip__dot { display: inline-block; margin-right: 6px; }
 .tb-guardian--warning { border-color: var(--warning); }
 .tb-guardian--error { border-color: var(--error); }
 .tb-guardian--ok .guardian-chip__dot { background: var(--verified); }
@@ -91,7 +95,8 @@
 .tb-guardian--error .guardian-chip__dot { background: var(--error); }
 .tb-guardian .btn { height: 32px; border: 0; border-left: 1px solid var(--line-2); border-radius: 0; font-size: var(--type-ui); }
 .tb-guardian .emergency__stop { background: var(--stop-bg); color: var(--stop-text); font-weight: var(--weight-strong); }
-.tb-guardian [role='status'] { padding: 0 var(--sp-2); font-size: var(--type-note); }
+/* A failure's reason can be long: it is cut here, never the bar, and whole on hover. */
+.tb-guardian [role='status'] { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 var(--sp-2); font-size: var(--type-note); }
 .tb-guardian [role='status']:empty { display: none; }
 .tb-guardian :focus-visible { outline-offset: -3px; }
 
@@ -209,7 +214,7 @@
 
 /* ---------- Smaller windows ---------- */
 @media (max-width: 1360px) {
-  .tb-agents .tb-long, .tb-guardian__open .tb-long { display: none; }
+  .tb-agents .tb-long { display: none; }
 }
 @media (max-width: 1180px) {
   .shell.shell--views { --rail: 60px; }
@@ -217,7 +222,7 @@
 }
 @media (max-width: 900px) {
   /* The rail's Agents says the same. */
-  .tb-agents, .titlebar > .tb-chip { display: none; }
+  .tb-agents, .titlebar > .tb-chip, .tb-branch { display: none; }
   .titlebar .switcher__toggle { max-width: 130px; }
   .viewbar .nav-buttons { display: none; }
   .settings.settings--sheet { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
@@ -228,7 +233,7 @@
   .tb-guardian .btn { font-size: 0; }
   .tb-guardian .emergency__stop::after { content: 'Stop'; font-size: var(--type-ui); }
   .tb-guardian .emergency__resume::after { content: 'Resume'; font-size: var(--type-ui); }
-  .tb-guardian [role='status'] { max-width: 92px; white-space: normal; line-height: 1.2; }
+  .tb-guardian [role='status'] { max-width: 92px; max-height: 2.4em; white-space: normal; line-height: 1.2; }
 }
 @media (max-width: 620px) {
   .shell.shell--views { --rail: 48px; }

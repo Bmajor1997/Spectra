@@ -82,6 +82,21 @@ describe('Guardian status label', () => {
   });
 });
 
+describe('the new layout on screen', () => {
+  it('is off in Ambient and Compact, which have no view bar to change a step or a tab', async () => {
+    const { useShell, viewsShown } = await import('./shell');
+    const { useSpectra } = await import('./store');
+    const layout = (operating: 'workspace' | 'focus' | 'ambient' | 'compact') =>
+      useSpectra.setState({ prefs: { ...useSpectra.getState().prefs, operating } });
+    const shown = (['workspace', 'focus', 'ambient', 'compact'] as const).map((o) => (layout(o), viewsShown()));
+    expect(shown).toEqual([true, true, false, false]);
+    layout('workspace');
+    useShell.setState({ views: false });
+    expect(viewsShown()).toBe(false);
+    useShell.setState({ views: true });
+  });
+});
+
 describe('agent console visibility', () => {
   it('counts the console as shown only when no page or minimal layout hides it', async () => {
     const { useAgents } = await import('./agents');

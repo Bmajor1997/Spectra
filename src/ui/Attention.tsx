@@ -4,7 +4,7 @@ import { relay } from '../agents/relay';
 import { useCenter } from '../guardian/center';
 import { useAgents } from '../state/agents';
 import { decisions, type Decision } from '../state/attention';
-import { guardianAlerts, useGuardian, type useGuardianReport } from '../state/guardian';
+import { guardianAlerts, type useGuardianReport } from '../state/guardian';
 import { criticalUnread, useNotifications } from '../state/notifications';
 import { useShell } from '../state/shell';
 import { useSpectra } from '../state/store';
@@ -41,14 +41,13 @@ export function Attention({ guardian }: { guardian: ReturnType<typeof useGuardia
   const open = useNotifications((s) => s.open);
   const setOpen = useNotifications((s) => s.setOpen);
   const markRead = useNotifications((s) => s.markRead);
-  const held = useGuardian((s) => (s.repo === repoId ? (s.snapshot?.heldTalks ?? 0) : 0));
   useAgents((s) => s.version); // Relay records change in place and bump this.
   const approvals = usePending();
   const waiting = decisions({
     approvals,
     handoffs: relay.records.filter((a) => a.repo === repoId && a.status === 'pending').length,
     alerts: guardianAlerts(guardian.report, guardian.available, guardian.error),
-    heldTalks: held,
+    heldTalks: guardian.report?.heldTalks ?? 0,
     conflicts,
   });
   const unread = items.filter((n) => !n.read);

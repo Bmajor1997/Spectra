@@ -190,6 +190,32 @@ for (const width of [1100, 700]) {
   const controls = await page.evaluate(() => ['.attention > button', '.tb-guardian__open'].every((s) => { const r = document.querySelector(s).getBoundingClientRect(); return r.width > 0 && r.right <= innerWidth; }));
   check(`new layout: nothing is cut off at ${width} px, with Guardian and Attention in reach`, !cut.length && controls, cut.join(' | '));
 }
+// Small window (700 px): the panel covers the map, so what lives by the map must bring it back.
+const onTop = (sel) => page.evaluate((q) => {
+  const e = document.querySelector(q);
+  if (!e) return false;
+  const r = e.getBoundingClientRect();
+  return e.contains(document.elementFromPoint(r.left + r.width * 0.7, r.top + r.height * 0.5));
+}, sel);
+await page.keyboard.press('Control+Shift+M');
+await page.waitForTimeout(300);
+check('new layout: Problems opened from a covering panel is on screen', await onTop('.problems'));
+await page.keyboard.press('Control+Shift+M');
+await page.keyboard.press('Alt+4');
+await page.getByRole('button', { name: 'Replay', exact: true }).click();
+await page.waitForTimeout(400);
+check('new layout: Replay keeps its map in a small window', (await onTop('.rp-dock')) && (await page.evaluate(() => !document.querySelector('.workspace__explorer').inert)));
+await page.setViewportSize({ width: 1280, height: 800 });
+await page.keyboard.press('Alt+3');
+await page.locator('.statusbar').getByRole('button', { name: /^Find/ }).click();
+check('new layout: Find in files opens over the panel', await onTop('.find'));
+await page.getByRole('button', { name: 'Close search' }).click();
+const branch = await page.locator('.tb-branch').textContent();
+check('new layout: the title bar says which branch is open', !!branch?.trim(), branch ?? '');
+await page.evaluate(() => document.activeElement?.blur());
+await page.keyboard.press('Escape');
+await page.keyboard.press('Alt+1');
+check('new layout: Escape beside a panel leaves the open file alone', await page.locator('.source__path').isVisible());
 await page.setViewportSize({ width: 1440, height: 900 });
 await page.keyboard.press('Control+k');
 await page.keyboard.type('classic layout');

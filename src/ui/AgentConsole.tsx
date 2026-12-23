@@ -12,6 +12,7 @@ import { GroupConversation } from './GroupConversation';
 import { toRecords, useHistory } from '../state/history';
 import { Replay } from './Replay';
 import type { HistoryRecord } from '../bridge';
+import { viewsShown } from '../state/shell';
 
 const AGENTS: AgentKind[] = ['claude-code', 'codex'];
 const NONE: HistoryRecord[] = [];
@@ -147,6 +148,10 @@ export function AgentConsole({
     if (following.current || wasAtEnd) list.current?.scrollTo({ top: list.current.scrollHeight });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- wasAtEnd is read at render on purpose
   }, [newest, earlier.length, open, replaying]);
+  // Scrolling has no effect while hidden: catch up when shown again.
+  useEffect(() => {
+    if (!hidden && following.current) list.current?.scrollTo({ top: list.current.scrollHeight });
+  }, [hidden]);
   useEffect(() => {
     following.current = true;
   }, [key]);
@@ -181,7 +186,8 @@ export function AgentConsole({
   // Replay playback moves the camera without filling Back/Forward with every step.
   const follow = (path: string) => {
     const i = model?.byPath.get(path);
-    if (i !== undefined) focusNode(i, { record: false });
+    // The new layout keeps the conversation beside the map: moving the map must not leave it.
+    if (i !== undefined) focusNode(i, { record: false, quiet: viewsShown() });
   };
   const show = (path: string) => {
     const i = model?.byPath.get(path);
