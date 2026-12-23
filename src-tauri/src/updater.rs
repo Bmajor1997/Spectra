@@ -26,9 +26,10 @@ const DEFAULT_ENDPOINT: &str =
     "https://github.com/Bmajor1997/Spectra/releases/latest/download/latest.json";
 const MAX_NOTES: usize = 2000;
 
-/// The update found by the last check, waiting for the developer to install it.
+/// The update found by the last check, waiting for the developer to install
+/// it, with its verified download once fetched.
 #[derive(Default)]
-pub struct Pending(Mutex<Option<Update>>);
+pub struct Pending(Mutex<Option<(Update, Option<Vec<u8>>)>>);
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -90,6 +91,11 @@ pub async fn update_check(
         .updater_builder()
         .pubkey(key)
         .endpoints(vec![endpoint().map_err(CommandError::Agent)?])
+        .map(|b| {
+            // On Windows the installer ends the process without an Exit event.
+            let app = app.clone();
+            b.on_before_exit(move || crate::shutdown(&app))
+        })
         .and_then(|b| b.build())
         .map_err(|e| CommandError::Agent(format!("Updates are not available: {e}")))?;
     let found = updater
@@ -101,13 +107,13 @@ pub async fn update_check(
         notes: plain(u.body.as_deref().unwrap_or("")),
         date: u.date.map(|d| d.date().to_string()),
     });
-    *pending.0.lock().map_err(|_| CommandError::Internal)? = found;
+    *pending.0.lock().map_err(|_| CommandError::Internal)? = found.map(|u| (u, None));
     Ok(answer)
 }
 
 /// Download, verify and install the update the last check found, then restart.
-/// Refused while an agent run is active, because installing ends Spectra and
-/// every process it started.
+/// Refused while an agent run or a check is active, because installing ends
+/// Spectra and every process it started.
 #[tauri::command]
 pub async fn update_install(
     app: AppHandle,
@@ -115,15 +121,19 @@ pub async fn update_install(
 ) -> Result<(), CommandError> {
     if runs_active(&app) {
         return Err(CommandError::Agent(
-            "Agent runs are active. Installing an update closes Spectra and ends them: stop them first.".into(),
+            "Agent runs or checks are active. Installing an update closes Spectra and ends them: stop them first.".into(),
         ));
     }
-    let update = pending
+    let (update, bytes) = pending
         .0
         .lock()
         .map_err(|_| CommandError::Internal)?
         .take()
         .ok_or_else(|| CommandError::Agent("Check for updates first".into()))?;
+    let keep = |bytes: Option<Vec<u8>>, update: Update| -> Result<(), CommandError> {
+        *pending.0.lock().map_err(|_| CommandError::Internal)? = Some((update, bytes));
+        Ok(())
+    };
     let (dialog, version) = (app.clone(), update.version.clone());
     let ok = tauri::async_runtime::spawn_blocking(move || {
         dialog
@@ -139,21 +149,36 @@ pub async fn update_install(
     .map_err(|_| CommandError::Internal)?;
     if !ok {
         // Kept, so the developer can install it later without checking again.
-        *pending.0.lock().map_err(|_| CommandError::Internal)? = Some(update);
+        keep(bytes, update)?;
         return Err(CommandError::Agent("Cancelled".into()));
     }
-    // A run started while the dialog was open is not ended either.
+    let bytes = match bytes {
+        Some(b) => b,
+        None => update
+            .download(|_, _| {}, || {})
+            .await
+            .map_err(|e| CommandError::Agent(format!("The update was not installed: {e}")))?,
+    };
+    // A run or check started while the dialog was open or the download ran is
+    // not ended either; the download is kept for later.
     if runs_active(&app) {
-        *pending.0.lock().map_err(|_| CommandError::Internal)? = Some(update);
+        keep(Some(bytes), update)?;
         return Err(CommandError::Agent(
-            "An agent run started while you were deciding. Stop it, then install.".into(),
+            "An agent run or check started while the update was prepared. Stop it, then install."
+                .into(),
         ));
     }
-    update
-        .download_and_install(|_, _| {}, || {})
+    // Let the webview finish its pending saves before Spectra is replaced.
+    let flushing = app.clone();
+    tauri::async_runtime::spawn_blocking(move || crate::closing::flush(&flushing))
         .await
+        .map_err(|_| CommandError::Internal)?;
+    update
+        .install(bytes)
         .map_err(|e| CommandError::Agent(format!("The update was not installed: {e}")))?;
-    app.restart();
+    // Exits through Spectra's normal shutdown, then starts the new version.
+    app.request_restart();
+    Ok(())
 }
 
 fn runs_active(app: &AppHandle) -> bool {
@@ -165,7 +190,13 @@ fn runs_active(app: &AppHandle) -> bool {
         .lock()
         .map(|g| g.guardian.any_active())
         .unwrap_or(true);
-    children || cells || guarded
+    let checks = app
+        .state::<crate::checks::Checks>()
+        .children
+        .lock()
+        .map(|c| !c.is_empty())
+        .unwrap_or(true);
+    children || cells || guarded || checks
 }
 
 /// Release notes as one block of plain text: control characters removed,

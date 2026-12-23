@@ -44,7 +44,7 @@ export function UpdateSettings() {
       const m = message(e);
       // A refusal before the dialog (agent runs) or a cancel keeps the offer;
       // a failed download or check uses it up, so check again.
-      const kept = m === 'Cancelled' || m.startsWith('Agent runs') || m.startsWith('An agent run');
+      const kept = m === 'Cancelled' || m.startsWith('Agent runs or checks') || m.startsWith('An agent run or check');
       if (m === 'Cancelled') setPhase({ kind: 'available', update });
       else setPhase(kept ? { kind: 'error', message: m, update } : { kind: 'error', message: m });
     });
@@ -83,7 +83,8 @@ export function UpdateSettings() {
                 Install and restart
               </button>
               <p className="muted">
-                Asks first. Refused while agent runs are active, since installing closes Spectra and ends them.
+                Asks first. Refused while agent runs or checks are active, since installing closes Spectra and ends
+                them.
               </p>
             </div>
           )}

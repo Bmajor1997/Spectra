@@ -1266,15 +1266,21 @@ pub fn run() {
                 }
             }
             if matches!(event, tauri::RunEvent::Exit) {
-                let _ = app.state::<agents::Runs>().shutdown();
-                proc::shutdown(&app.state::<checks::Checks>().children);
-                app.state::<lsp::Sessions>().shutdown();
-                app.state::<dap::Sessions>().shutdown();
-                if let Some(o) = app.try_state::<observe::Observer>() {
-                    observe::stop(&o);
-                }
+                shutdown(app);
             }
         });
+}
+
+/// End everything Spectra started, as it exits (also before an update's
+/// installer ends the process on Windows, where no Exit event follows).
+pub(crate) fn shutdown(app: &AppHandle) {
+    let _ = app.state::<agents::Runs>().shutdown();
+    proc::shutdown(&app.state::<checks::Checks>().children);
+    app.state::<lsp::Sessions>().shutdown();
+    app.state::<dap::Sessions>().shutdown();
+    if let Some(o) = app.try_state::<observe::Observer>() {
+        observe::stop(&o);
+    }
 }
 
 #[cfg(test)]
