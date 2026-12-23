@@ -240,15 +240,23 @@ async fn interoperate(
         }
         // For a single change, show its text in the native dialog so the
         // person approves what will be applied, not only an opaque proof.
-        let details = if matches!(op.as_str(), "hunk-stage" | "hunk-unstage") {
-            format!(
-                "{value:?} / {proof:?}\nChange:\n{}",
-                interop::hunk_preview(&root, &op, &value, &proof)?
-            )
+        let change = if matches!(op.as_str(), "hunk-stage" | "hunk-unstage") {
+            Some(interop::hunk_preview(&root, &op, &value, &proof)?)
         } else {
-            format!("{value:?} / {proof:?}")
+            None
         };
-        guardian::authorize(&app, &root, &op, &details)?;
+        let details = match &change {
+            Some(text) => format!("{value:?} / {proof:?}\nChange:\n{text}"),
+            None => format!("{value:?} / {proof:?}"),
+        };
+        // Named from the index itself, not from what the window listed.
+        let files = if op == "commit" {
+            interop::staged_files(&root)?
+        } else {
+            vec![]
+        };
+        let ask = guardian::describe_git(&root, &op, &value, &proof, &details, &files, change);
+        guardian::authorize_ask(&app, &root, &op, &details, ask)?;
         let Some(key) = held else {
             return interop::run(&root, &op, &value, &proof);
         };
@@ -982,20 +990,16 @@ async fn write_source_file(
         let provenance = assignment
             .as_deref()
             .unwrap_or("No exact controlled draft match");
-        let authorize = if assignment.is_some() {
-            guardian::authorize_each_time
-        } else {
-            guardian::authorize
-        };
-        authorize(
+        guardian::authorize_save(
             &app,
             &root,
-            "save",
+            &path,
             &format!(
                 "{path:?} · {} bytes · SHA256 {} · previous {expected_version} · {provenance}",
                 text.len(),
                 spectra_core::guardian::digest(&text)
             ),
+            assignment.is_some(),
         )
         .map_err(CommandError::Source)?;
         if let Some(origin) = &assignment {

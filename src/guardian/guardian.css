@@ -21,7 +21,7 @@ html, body, #root { height: 100%; margin: 0; }
 body { background: var(--obsidian); color: var(--text); font: 13px/1.5 var(--font); -webkit-font-smoothing: antialiased; }
 .mono { font-family: var(--mono); font-size: 12px; }
 
-.g-auth { min-height: 100%; display: flex; flex-direction: column; gap: 14px; padding: 22px 24px 18px; }
+.g-auth { min-height: 100%; display: flex; flex-direction: column; gap: 14px; padding: 22px 24px 0; }
 .g-auth--empty { align-items: center; justify-content: center; color: var(--text-2); }
 .g-shield { flex: none; fill: #b0b7bc1a; stroke: var(--silver); stroke-width: 1.2; }
 .g-shield__inner { fill: none; stroke: #b0b7bc80; }
@@ -56,7 +56,8 @@ h1 { margin: 0; font-size: 17px; font-weight: 600; color: var(--platinum); }
 .g-more p { margin: 8px 0 0; }
 
 .g-error { margin: 0; color: var(--error); }
-.g-foot { margin-top: auto; display: flex; align-items: center; gap: 10px; padding-top: 14px; border-top: 1px solid var(--line); }
+/* Pinned: the decision stays in reach however many files a request names. */
+.g-foot { position: sticky; bottom: 0; margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 14px 0 18px; background: var(--obsidian); border-top: 1px solid var(--line); }
 .g-expiry { flex: 1; color: var(--text-3); font-size: 12px; }
 .g-btn { height: 32px; padding: 0 16px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--graphite-2); color: var(--text); font: inherit; cursor: pointer; }
 .g-btn:hover:not(:disabled) { border-color: #b0b7bc66; }

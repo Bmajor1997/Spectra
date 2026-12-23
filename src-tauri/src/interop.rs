@@ -313,6 +313,26 @@ fn split_hunks(diff: &str) -> Result<(String, Vec<String>), String> {
     Ok((header, hunks))
 }
 
+/// The files a commit would contain, read from the index.
+pub fn staged_files(root: &Path) -> Result<Vec<String>, String> {
+    Ok(execute(
+        root,
+        "git",
+        &[
+            "diff",
+            "--cached",
+            "--no-ext-diff",
+            "--no-renames",
+            "--name-only",
+            "-z",
+        ],
+    )?
+    .split('\0')
+    .filter(|f| !f.is_empty())
+    .map(str::to_owned)
+    .collect())
+}
+
 /// The text of the change a hunk write would apply, for the native
 /// confirmation: computed here, not taken from the webview's preview.
 pub fn hunk_preview(root: &Path, op: &str, path: &str, proof: &str) -> Result<String, String> {

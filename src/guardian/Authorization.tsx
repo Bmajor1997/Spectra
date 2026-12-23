@@ -39,7 +39,8 @@ export default function Authorization() {
   }, []);
   useEffect(() => {
     if (!ask) return;
-    deny.current?.focus();
+    // Without scrolling: a long request opens at its title and risk, not at its buttons.
+    deny.current?.focus({ preventScroll: true });
     const t = window.setInterval(() => setLeft(deadline.current - Date.now()), 500);
     return () => window.clearInterval(t);
   }, [ask]);

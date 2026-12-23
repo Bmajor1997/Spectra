@@ -140,6 +140,180 @@ pub(crate) fn describe(op: &str, argument: &str) -> Ask {
     ask.technical.push(("Details".into(), argument.into()));
     ask
 }
+/// Text from a file name, branch or message, safe to read in an approval: characters
+/// that could hide or reorder it are written out, and a long one says it was cut.
+fn visible(text: &str, max: usize) -> String {
+    let mut out = String::new();
+    for (i, c) in text.chars().enumerate() {
+        if i == max {
+            out.push_str("… (shortened)");
+            break;
+        }
+        if c.is_control()
+            || matches!(c, '\u{ad}' | '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+        {
+            out.extend(c.escape_unicode());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// [`visible`] for a message of several lines.
+fn visible_lines(text: &str, max: usize) -> String {
+    let short: String = text.chars().take(max).collect();
+    let mut out = short
+        .lines()
+        .map(|l| visible(l, max))
+        .collect::<Vec<_>>()
+        .join("\n");
+    if short.len() < text.len() {
+        out.push_str("\n… (shortened)");
+    }
+    out
+}
+
+/// How many files an approval names before it counts the rest.
+const NAMED_FILES: usize = 12;
+
+/// The request for a Source Control operation, naming the exact files, branch,
+/// remote or message. `proof` comes from the webview, so it is only shown for
+/// operations that compare it with the repository again after the approval
+/// (`interop::run`): a false one can be displayed but never carried out.
+pub(crate) fn describe_git(
+    root: &Path,
+    op: &str,
+    value: &str,
+    proof: &str,
+    argument: &str,
+    files: &[String],
+    change: Option<String>,
+) -> Ask {
+    let mut ask = describe(op, argument);
+    let v = visible(value, 200);
+    let folder = root
+        .file_name()
+        .map(|n| visible(&n.to_string_lossy(), 80))
+        .unwrap_or_default();
+    let mut lines = proof.lines().map(|l| visible(l, 200));
+    let mut next = || lines.next().unwrap_or_else(|| "(unknown)".into());
+    let mut affects: Vec<String> = vec![];
+    let action = match op {
+        "stage" | "unstage" | "hunk-stage" | "hunk-unstage" | "code" | "create" => {
+            affects.push(v.clone());
+            match op {
+                "stage" => format!("stage {v}"),
+                "unstage" => format!("unstage {v}"),
+                "hunk-stage" => format!("stage one change in {v}"),
+                "hunk-unstage" => format!("unstage one change in {v}"),
+                "create" => format!("create the empty file {v}"),
+                _ => format!("open {v} in your external editor"),
+            }
+        }
+        "commit" => {
+            affects.extend(files.iter().take(NAMED_FILES).map(|f| visible(f, 200)));
+            if files.len() > NAMED_FILES {
+                affects.push(format!(
+                    "and {} more, listed under Technical details",
+                    files.len() - NAMED_FILES
+                ));
+                ask.technical.push((
+                    "All staged files".into(),
+                    visible_lines(&files.join("\n"), 20_000),
+                ));
+            }
+            format!(
+                "commit {} staged {}",
+                files.len(),
+                if files.len() == 1 { "file" } else { "files" }
+            )
+        }
+        "branch" => format!("create the branch {v}"),
+        "switch" => format!("switch to the branch {v}"),
+        "worktree" => {
+            affects.push(format!("New folder ../spectra-{v}"));
+            format!("create the branch {v} in a new worktree")
+        }
+        "worktree-remove" => {
+            affects.push(format!("Folder ../spectra-{v}"));
+            format!("remove the worktree folder spectra-{v}")
+        }
+        "fetch" => format!("fetch from {}", next()),
+        "pull" | "push" => {
+            let (url, branch, head) = (next(), next(), next());
+            let head: String = head.chars().take(12).collect();
+            affects.push(format!("Branch {branch} at {head}"));
+            affects.push(format!("Remote {url}"));
+            if op == "push" {
+                format!("push {branch} ({head}) to {url}")
+            } else {
+                format!("pull {branch} from {url}")
+            }
+        }
+        "create-pr" => {
+            affects.push(next());
+            format!("open the pull request \u{201c}{v}\u{201d} on GitHub")
+        }
+        "reviewer" => {
+            affects.push(next());
+            format!("request a review from {v} on GitHub")
+        }
+        "pr" | "patch" | "comments" | "checks" if !v.is_empty() => format!(
+            "read {} pull request {v} on GitHub",
+            match op {
+                "patch" => "the changes in",
+                "comments" => "the comments on",
+                "checks" => "the CI checks of",
+                _ => "",
+            }
+        )
+        .replace("  ", " "),
+        _ => ask.action.clone(),
+    };
+    affects.push(format!("Repository {folder}"));
+    ask.summary = format!("Spectra is requesting permission to {action}.");
+    if op != "worktree-remove" {
+        ask.approve = format!("Spectra will {action} once.");
+    }
+    ask.action = action;
+    ask.resources = affects;
+    ask.quote = match op {
+        "commit" => Some(visible_lines(value, 2000)),
+        _ => change.map(|c| visible_lines(&c, 6500)),
+    };
+    ask
+}
+
+/// [`authorize`] for a save, naming the file. `each_time`: always asked, with
+/// no session approval used or offered. For content that came from an agent, so
+/// receiving it never stands in for approving it.
+pub fn authorize_save(
+    app: &AppHandle,
+    root: &Path,
+    path: &str,
+    argument: &str,
+    each_time: bool,
+) -> Result<(), String> {
+    authorize_scoped(
+        app,
+        root,
+        "save",
+        argument,
+        describe_save(path, argument),
+        !each_time,
+    )
+}
+
+fn describe_save(path: &str, argument: &str) -> Ask {
+    let mut ask = describe("save", argument);
+    let file = visible(path, 300);
+    ask.summary = format!("Spectra is requesting permission to write your edits to {file}.");
+    ask.action = format!("Overwrite {file} with the editor's text");
+    ask.resources = vec![file];
+    ask
+}
+
 pub fn record(app: &AppHandle, event: &'static str, subject: &str) -> Result<(), String> {
     let runs = app.state::<Runs>();
     let mut lock = runs.gate.lock().map_err(|_| "Guardian unavailable")?;
@@ -153,17 +327,6 @@ pub fn record(app: &AppHandle, event: &'static str, subject: &str) -> Result<(),
 }
 pub fn authorize(app: &AppHandle, root: &Path, op: &str, argument: &str) -> Result<(), String> {
     authorize_ask(app, root, op, argument, describe(op, argument))
-}
-
-/// [`authorize`], always asked: no session approval covers it or is offered. Used when
-/// the content came from an agent, so receiving it never stands in for approving it.
-pub fn authorize_each_time(
-    app: &AppHandle,
-    root: &Path,
-    op: &str,
-    argument: &str,
-) -> Result<(), String> {
-    authorize_scoped(app, root, op, argument, describe(op, argument), false)
 }
 
 /// [`authorize`] with a request the caller describes itself.
@@ -385,6 +548,67 @@ pub async fn guardian_control(
     .map_err(CommandError::Agent)
 }
 
+/// The request for a policy change, naming the exact new value and what it covers.
+fn policy_ask(root: &Path, action: &str, value: usize, current: usize) -> Option<Ask> {
+    let worktree = visible(&root.display().to_string(), 300);
+    let (title, action_text, approve, resource) = match action {
+        "release" => (
+            "Release holds",
+            "Release this worktree and its quarantined sessions, after you have checked their processes and changes".to_owned(),
+            "New agent runs can start here again. Nothing restarts by itself.".to_owned(),
+            worktree,
+        ),
+        "offline" => (
+            "Require offline runs",
+            "Allow only isolated offline agent runs in this worktree".to_owned(),
+            "Agents here get no provider network and no access to the worktree on this computer.".to_owned(),
+            worktree,
+        ),
+        "monitored" => (
+            "Enable monitored mode",
+            "Allow agent CLIs to run in this worktree WITHOUT A SANDBOX".to_owned(),
+            "CLI tools can access files, credentials and the network with your permissions and incur charges. Only use trusted agents and worktrees.".to_owned(),
+            worktree,
+        ),
+        "capacity" => (
+            "Change how many agents can run at once",
+            format!("Change the limit on agents running at once from {current} to {value}"),
+            format!(
+                "Up to {value} {} at the same time. Each start is still approved separately. Running agents continue; other open approvals, session approvals and Relay conversations end and must be approved again.",
+                if value == 1 { "agent can run" } else { "agents can run" }
+            ),
+            "Every repository open in Spectra on this computer".to_owned(),
+        ),
+        "memory" if value == 0 => (
+            "Turn off the memory ceiling",
+            "Turn off the memory ceiling for each agent run".to_owned(),
+            "Runs are still measured but no longer stopped for their memory use.".to_owned(),
+            "Every agent run in Spectra on this computer".to_owned(),
+        ),
+        "memory" => (
+            "Set the memory ceiling",
+            format!("Set the memory ceiling for each agent run to {value} MiB"),
+            format!("A run measured above {value} MiB is stopped and its session quarantined. Spectra measures every two seconds; use between measurements is not caught."),
+            "Every agent run in Spectra on this computer".to_owned(),
+        ),
+        _ => return None,
+    };
+    let mut ask = authorization::notice(
+        title,
+        &format!("{action_text}?"),
+        if action == "monitored" {
+            Risk::Critical
+        } else {
+            Risk::High
+        },
+        format!("{action} {value} · requested in {}", root.display()),
+    );
+    ask.action = action_text;
+    ask.approve = approve;
+    ask.resources = vec![resource];
+    Some(ask)
+}
+
 fn apply_control(
     app: &AppHandle,
     root: &Path,
@@ -425,42 +649,12 @@ fn apply_control(
             .revoke(&root.display().to_string());
         record(app, "session-grants-revoked", &format!("{repo}/{n}"))?;
     } else if action != "status" {
-        let description=match action{
- "release"=>"Release this worktree and its quarantined slots after manually verifying processes and changes. No restarts.",
- "offline"=>"Require isolated offline execution. No provider network or host worktree.",
- "monitored"=>"Enable monitored CLI launches for this worktree. NO SANDBOX. CLI tools can access files, credentials and the network with your permissions and incur charges. Only use trusted agents and worktrees.",
- "capacity"=>"Set global concurrent launch ceiling. This does not grant provider entitlements.",
- "memory"=>if capacity == 0 {"Turn off the per-run memory ceiling. Runs are measured but no longer stopped for their memory use."} else {"Set the per-run memory ceiling. Spectra measures each agent run's processes every two seconds; a run above the ceiling is stopped and its session quarantined, as with the 15-minute limit. Memory used between measurements is not caught."},
- _=>return Err("Unknown policy action".into())
- };
-        if !confirm(
-            app,
-            authorization::notice(
-                "Guardian policy change",
-                description,
-                if action == "monitored" {
-                    Risk::Critical
-                } else {
-                    Risk::High
-                },
-                if action == "memory" {
-                    format!(
-                        "Workspace: {}\nMemory ceiling request: {}",
-                        root.display(),
-                        if capacity == 0 {
-                            "off".to_owned()
-                        } else {
-                            format!("{capacity} MiB per run")
-                        }
-                    )
-                } else {
-                    format!(
-                        "Workspace: {}\nCapacity request: {capacity}",
-                        root.display()
-                    )
-                },
-            ),
-        ) {
+        let current = {
+            let gate = runs.gate.lock().map_err(|_| "Guardian unavailable")?;
+            gate.guardian.capacity()
+        };
+        let ask = policy_ask(root, action, capacity, current).ok_or("Unknown policy action")?;
+        if !confirm(app, ask) {
             return Err("Cancelled".into());
         }
         record(
@@ -618,5 +812,68 @@ pub fn load_org_policy(app: &AppHandle) {
     }
     if let Some(event) = event {
         let _ = record(app, event, &subject);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn git(op: &str, value: &str, proof: &str, files: &[String]) -> Ask {
+        describe_git(
+            Path::new("/work/atlas"),
+            op,
+            value,
+            proof,
+            "raw",
+            files,
+            None,
+        )
+    }
+
+    #[test]
+    fn approvals_name_the_exact_files_and_values() {
+        let stage = git("stage", "src/cache.ts", "", &[]);
+        assert!(stage.action.contains("src/cache.ts") && stage.approve.contains("src/cache.ts"));
+        assert_eq!(stage.resources, ["src/cache.ts", "Repository atlas"]);
+
+        let files = ["a.ts".to_owned(), "b.ts".to_owned()];
+        let commit = git("commit", "Fix the cache\n\nBody", "review", &files);
+        assert_eq!(commit.action, "commit 2 staged files");
+        assert_eq!(commit.resources, ["a.ts", "b.ts", "Repository atlas"]);
+        assert_eq!(commit.quote.as_deref(), Some("Fix the cache\n\nBody"));
+
+        let push = git(
+            "push",
+            "",
+            "https://github.com/o/r.git\nfeature/x\n0123456789abcdef0123\n",
+            &[],
+        );
+        assert_eq!(
+            push.action,
+            "push feature/x (0123456789ab) to https://github.com/o/r.git"
+        );
+        assert_eq!(describe_save("src/a.ts", "raw").resources, ["src/a.ts"]);
+        let limit = policy_ask(Path::new("/work/atlas"), "capacity", 3, 1).unwrap();
+        assert!(limit.action.ends_with("from 1 to 3"));
+        assert!(policy_ask(Path::new("/w"), "anything", 1, 1).is_none());
+    }
+
+    #[test]
+    fn a_long_commit_counts_what_it_does_not_name() {
+        let files: Vec<_> = (0..20).map(|i| format!("f{i}.ts")).collect();
+        let ask = git("commit", "m", "p", &files);
+        assert!(ask.resources.iter().any(|r| r.starts_with("and 8 more")));
+        assert!(ask
+            .technical
+            .iter()
+            .any(|(k, v)| k == "All staged files" && v.contains("f19.ts")));
+    }
+
+    #[test]
+    fn names_cannot_hide_or_reorder_themselves() {
+        let ask = git("stage", "a\u{202e}st.exe\nb", "", &[]);
+        assert_eq!(ask.resources[0], "a\\u{202e}st.exe\\u{a}b");
+        assert!(visible(&"x".repeat(300), 200).ends_with("(shortened)"));
     }
 }
