@@ -157,8 +157,8 @@ update itself, and it never contacts an update server.
 The release workflow:
 - builds without the private key. The key is given only to a separate job,
   on a fresh runner that never checks out or builds the project (no Vite
-  plugins or Cargo build scripts ran there) and installs only the pinned
-  Tauri CLI. That job signs each update package, bound to the release version;
+  plugins or Cargo build scripts ran there) and installs only the Tauri CLI,
+  from the lockfile in `.github/signer` that pins every package by hash. That job signs each update package, bound to the release version;
 - packs the macOS update package without extended attributes or AppleDouble
   entries, and checks that every entry is inside the app bundle;
 - with the key, signs the update packages (Windows NSIS and MSI installers,

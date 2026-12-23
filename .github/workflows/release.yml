@@ -101,7 +101,8 @@ jobs:
           retention-days: 7
   # Signs the update packages on a fresh runner that never checks out or builds
   # the project: the private key is never on a machine where Vite plugins or
-  # Cargo build scripts ran. Only the pinned Tauri CLI is installed.
+  # Cargo build scripts ran. Only the Tauri CLI is installed, from the lockfile in
+# .github/signer, which pins every package by hash.
   sign:
     needs: build
     if: vars.SPECTRA_UPDATER_PUBKEY != ''
@@ -115,13 +116,20 @@ jobs:
           pattern: installers-*
           path: release-files
           merge-multiple: true
+      # Only the signer's package.json and lockfile; no project code is checked out.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/signer
+          sparse-checkout-cone-mode: false
+          path: src
       - name: Install the Tauri CLI only
-        working-directory: ${{ runner.temp }}
         run: |
           set -euo pipefail
-          mkdir signer && cd signer
-          npm init -y >/dev/null
-          npm install --no-save --ignore-scripts --no-audit --no-fund @tauri-apps/cli@2.13.1
+          mv src/.github/signer "$RUNNER_TEMP/signer" && rm -rf src
+          cd "$RUNNER_TEMP/signer"
+          # The lockfile's sha512 hashes are checked for every package.
+          npm ci --ignore-scripts --no-audit --no-fund
       - name: Sign update packages
         working-directory: release-files
         env:
