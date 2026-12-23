@@ -63,7 +63,7 @@ asks every time: no session approval is offered. The file is written only if:
 
 Otherwise nothing is written and you review again.
 
-The new file replaces the old one atomically. If the settings file is a symbolic link (into a dotfiles repository, for example), Spectra writes the file it points to, so the link stays a link.
+The new file replaces the old one atomically. If a user-wide settings file is a symbolic link (into a dotfiles repository, for example), Spectra writes the file it points to, so the link stays a link. A repository's `.claude` folder or `.claude/settings.local.json` that is a link (or a Windows junction) is refused instead, before the review and again before the write: the repository's content is untrusted, and such a link could send the change to any file, such as the user-wide settings, while the approval names the in-repository path. Agent Connections shows the repository target as unreadable with the reason.
 
 A hook that connects in the moment between Spectra publishing `observe.json` and being ready is dropped (its relay gives up quietly); observation continues.
 

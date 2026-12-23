@@ -39,6 +39,7 @@ mod proc;
 mod registry;
 mod talks;
 mod timeline;
+mod unsaved;
 mod usage;
 mod window_geometry;
 
@@ -1039,7 +1040,8 @@ pub fn run() {
                 stop_check,
                 set_compact_window,
                 background::glue::get_window_behavior,
-                background::glue::set_window_behavior
+                background::glue::set_window_behavior,
+                unsaved::set_unsaved
             ];
             move |invoke: tauri::ipc::Invoke<tauri::Wry>| {
                 if !window_may_call(invoke.message.webview().label(), invoke.message.command()) {
@@ -1062,9 +1064,11 @@ pub fn run() {
         .manage(window_geometry::WindowMemory::default())
         .manage(background::Background::default())
         .manage(panels::glue::Panels::default())
+        .manage(unsaved::Unsaved::default())
         .on_window_event(|win, event| {
             window_geometry::on_event(win, event);
             background::on_event(win, event);
+            unsaved::on_event(win, event);
             panels::glue::on_event(win, event);
         })
         .setup(|app| {
