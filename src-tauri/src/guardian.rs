@@ -336,6 +336,9 @@ pub fn request(
         &subject,
     )?;
     let mut gate = runs.gate.lock().map_err(|_| "Lock unavailable")?;
+    if gate.being_removed(&assignment.session.repo) {
+        return Err("This worktree is being removed".into());
+    }
     let g = &mut gate.guardian;
     assignment.isolated = !g.monitored(&assignment.session.repo);
     let session = assignment.session.clone();

@@ -168,11 +168,29 @@ pub(crate) fn root_of(
 }
 
 /// Why a worktree cannot be removed now, besides Guardian: a process Spectra
-/// started is working in it and would lose its directory.
+/// started is working in it and would lose its directory. (Language servers
+/// only read it; they are stopped once it is removed.)
 fn worktree_in_use(app: &AppHandle, key: &str) -> Option<String> {
-    app.state::<checks::Checks>()
+    if app.state::<checks::Checks>().running_in(key) {
+        return Some("A check is running in this worktree. Stop it first.".to_owned());
+    }
+    app.state::<dap::Sessions>()
         .running_in(key)
-        .then(|| "A check is running in this worktree. Stop it first.".to_owned())
+        .then(|| "A debug session is open in this worktree. Stop it first.".to_owned())
+}
+
+/// Ends a worktree's "being removed" mark however the removal ends.
+struct Removing<'a> {
+    runs: &'a agents::Runs,
+    key: &'a str,
+}
+
+impl Drop for Removing<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut gate) = self.runs.gate.lock() {
+            gate.end_removal(self.key);
+        }
+    }
 }
 
 #[tauri::command]
@@ -231,21 +249,27 @@ async fn interoperate(
         let Some(key) = held else {
             return interop::run(&root, &op, &value, &proof);
         };
-        // The state may have changed while the prompt was open: check again, and keep
-        // Guardian's admission lock until the removal is done so no agent starts there.
-        let runs = app.state::<agents::Runs>();
-        let gate = runs.gate.lock().map_err(|_| "Guardian state unavailable")?;
-        if gate.guardian.paused(key.key()) || !gate.guardian.active(key.key()).is_empty() {
-            return Err(
-                "Guardian holds this worktree or agents are running in it. Release it in Guardian first.".into(),
-            );
-        }
+        // The state may have changed while the prompt was open: check again, and
+        // mark the worktree as being removed so Guardian admits no agent there.
+        // The gate itself is not held while git removes the folder, which can take
+        // a while: everything else that needs Guardian keeps working meanwhile.
         if let Some(why) = worktree_in_use(&app, key.key()) {
             return Err(why);
         }
-        let result = interop::run(&root, &op, &value, &proof);
-        drop(gate);
-        result
+        let runs = app.state::<agents::Runs>();
+        let _removing = {
+            let mut gate = runs.gate.lock().map_err(|_| "Guardian state unavailable")?;
+            if gate.guardian.paused(key.key()) || !gate.guardian.active(key.key()).is_empty() {
+                return Err(
+                    "Guardian holds this worktree or agents are running in it. Release it in Guardian first.".into(),
+                );
+            }
+            if !gate.begin_removal(key.key()) {
+                return Err("This worktree is already being removed.".into());
+            }
+            Removing { runs: &runs, key: key.key() }
+        };
+        interop::run(&root, &op, &value, &proof)
     })
     .await
     .map_err(|_| CommandError::Internal)?
@@ -265,6 +289,8 @@ async fn interoperate(
         }
         // Editor Genesis stops walking it (its history for this launch goes with it).
         app.state::<genesis::Watchers>().forget(key.key());
+        // Language servers that read it have nothing left to read.
+        let _ = lsp::stop(&app.state::<lsp::Sessions>(), key.key(), None);
     }
     Ok(result)
 }
