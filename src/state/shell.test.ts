@@ -4,10 +4,12 @@ import { guardianAlerts, guardianStatus, nextLimit, type GuardianReport } from '
 
 describe('shell navigation', () => {
   it('restores only known workspaces and falls back to Live Explorer', () => {
-    expect(parseShell(JSON.stringify({ workspace: 'guardian', collapsed: true }))).toEqual({ workspace: 'guardian', collapsed: true, views: false });
-    expect(parseShell(JSON.stringify({ workspace: 'teams', collapsed: 'yes' }))).toEqual({ workspace: 'explorer', collapsed: false, views: false });
-    expect(parseShell('not json')).toEqual({ workspace: 'explorer', collapsed: false, views: false });
-    expect(parseShell(null)).toEqual({ workspace: 'explorer', collapsed: false, views: false });
+    expect(parseShell(JSON.stringify({ workspace: 'guardian', collapsed: true }))).toEqual({ workspace: 'guardian', collapsed: true, views: true });
+    expect(parseShell(JSON.stringify({ workspace: 'teams', collapsed: 'yes' }))).toEqual({ workspace: 'explorer', collapsed: false, views: true });
+    expect(parseShell('not json')).toEqual({ workspace: 'explorer', collapsed: false, views: true });
+    // Only an explicit choice keeps the classic layout.
+    expect(parseShell(JSON.stringify({ workspace: 'explorer', collapsed: false, views: false })).views).toBe(false);
+    expect(parseShell(null)).toEqual({ workspace: 'explorer', collapsed: false, views: true });
   });
 
   it('draws pages over Live Explorer; Communication and Replay reuse its stage', () => {
@@ -88,6 +90,14 @@ describe('agent console visibility', () => {
     const layout = (operating: 'workspace' | 'ambient') => useSpectra.setState({ prefs: { ...useSpectra.getState().prefs, operating } });
     useAgents.setState({ consoleOpen: true });
     layout('workspace');
+    // The default layout: conversations have one place.
+    useShell.setState({ views: true });
+    for (const workspace of WORKSPACES) {
+      useShell.setState({ workspace });
+      expect(useAgents.getState().shown()).toBe(workspace === 'communication');
+    }
+    // The classic layout.
+    useShell.setState({ views: false });
     useShell.setState({ workspace: 'explorer' });
     expect(useAgents.getState().shown()).toBe(true);
     useShell.setState({ workspace: 'guardian' });
@@ -117,7 +127,7 @@ describe('agent console visibility', () => {
       () => useAgents.getState().ask('codex', 'a.ts'),
       () => useAgents.getState().askAbout('codex', 'Please fix this.'),
     ];
-    for (const go of open)
+    for (const views of [true, false]) for (const go of open)
       for (const [operating, workspace] of [
         ['ambient', 'explorer'],
         ['compact', 'explorer'],
@@ -126,15 +136,15 @@ describe('agent console visibility', () => {
       ] as const) {
         useAgents.setState({ consoleOpen: false, group: true });
         layout(operating);
-        useShell.setState({ workspace });
+        useShell.setState({ workspace, views });
         go();
         expect(useAgents.getState().shown()).toBe(true);
         // The group composer would hide the session or the draft.
         expect(useAgents.getState().group).toBe(false);
       }
-    // Already visible: the user stays where they are.
+    // Already visible, in the classic layout: the user stays where they are.
     layout('workspace');
-    useShell.setState({ workspace: 'explorer' });
+    useShell.setState({ workspace: 'explorer', views: false });
     useAgents.getState().openSession('codex', 1);
     expect(useShell.getState().workspace).toBe('explorer');
   });

@@ -43,6 +43,12 @@ for (const repo of repos) {
     check('first run opens the setup guide', await guide.isVisible().catch(() => false));
     await page.getByRole('button', { name: 'Continue later' }).click();
     check('Continue later closes the guide', await guide.isHidden());
+    check('a fresh profile starts in the new layout', await page.locator('.titlebar').isVisible());
+    // The classic layout first; the choice is remembered for the loads below.
+    await page.keyboard.press('Control+k');
+    await page.keyboard.type('classic layout');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.sidebar');
   }
   await page.waitForSelector('.statusbar');
   await page.waitForTimeout(2500); // let ignition animation settle
@@ -142,7 +148,7 @@ if (alternate) {
   check('switches repositories through the library', (await page.locator('.switcher__current').textContent()) === alternate.name);
 }
 
-// The new layout (Settings → New layout): the map stays beside every view.
+// The new layout, the default: the map stays beside every view.
 await page.setViewportSize({ width: 1440, height: 900 });
 await page.goto(`${base}/?repo=dev0`);
 await page.waitForSelector('canvas');

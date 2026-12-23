@@ -48,7 +48,7 @@ New shortcuts:
 | Ctrl+Shift+M | Show or hide Problems |
 | Ctrl+, | View settings |
 | Ctrl+B | Collapse or expand the sidebar (not while typing) |
-| Alt+1 … Alt+9 | Go to a workspace, in sidebar order, counting only the workspaces that work. Matched by physical key, so Alt-modified characters do not matter. |
+| Alt+1 … Alt+9 | In the default layout, 1 to 4 open its [views](VIEWS.md) and 5 Guardian. In the classic layout: go to a workspace, in sidebar order, counting only the workspaces that work. Matched by physical key, so Alt-modified characters do not matter. |
 | Ctrl+Alt+S | Move focus to Stop all agents, outlined. Press Enter to stop. |
 | Shift+F10 · Menu | Context menu |
 

@@ -68,11 +68,10 @@ export function Settings({ onClose, sheet = false }: { onClose: () => void; shee
             <SetupGuideButton className="btn btn--ghost settings__guide" onOpen={onClose} />
             <label className="field">
               <input type="checkbox" checked={views} onChange={(e) => setViews(e.target.checked)} />
-              New layout <span className="muted">(preview)</span>
+              New layout
             </label>
             <p className="settings__note">
-              Four views beside a map that stays on screen. Everything in the current layout is still there; turn this
-              off to go back.
+              Four views beside a map that stays on screen. Turn this off for the classic layout; both have everything.
             </p>
           </>
         )}

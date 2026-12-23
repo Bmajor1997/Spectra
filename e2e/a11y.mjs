@@ -77,6 +77,11 @@ if (await later.isVisible().catch(() => false)) {
   await later.click();
 }
 await page.waitForTimeout(1500);
+// The classic layout first; the new one, the default, follows below.
+await page.keyboard.press('Control+k');
+await page.keyboard.type('classic layout');
+await page.keyboard.press('Enter');
+await page.waitForSelector('.sidebar');
 
 for (const contrast of [false, true]) {
   const prefix = contrast ? 'High contrast · ' : '';

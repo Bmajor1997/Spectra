@@ -1,6 +1,6 @@
 # The new layout: four views beside a permanent map
 
-**Status: preview, off by default.** Turn it on in Settings → *New layout*, or with "Try the new layout" in the command palette. Turning it off returns to the classic layout with nothing lost: both show the same workspaces.
+**Status: the default**, also for people who used Spectra before it. To go back, turn off Settings → *New layout*, or choose "Return to the classic layout" in the command palette. Nothing is lost either way: both layouts show the same workspaces, and Spectra remembers the choice. The other pages in this folder name places as the classic layout does; the table below translates.
 
 ## Where everything is
 
@@ -50,4 +50,3 @@ Two names meant two things each, in both layouts:
 - History has no tabs for conversations, files and decisions.
 - The map has no list view and does not group agents past three chips in the title bar.
 - A launch refused at the limit still gives two notices, one from the launch and one from Guardian: Guardian's event does not say why it refused, and guessing could hide a different refusal.
-- The new layout is not the default.

@@ -1,5 +1,7 @@
 # Workspace layouts and docking
 
+This page describes the classic layout. [VIEWS.md](VIEWS.md) describes the default one.
+
 This covers part of master brief §34: persistent workspace layouts, and panels that can be docked and resized.
 
 ![Inspector on the left, Problems docked right, agent console docked bottom](media/docked-layout.png)

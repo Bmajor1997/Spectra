@@ -298,7 +298,7 @@ function useCommands(query: string, openFile: (index: number) => void): Command[
       out.push({
         id: 'new-layout',
         group: 'Layout',
-        title: views ? 'Return to the classic layout' : 'Try the new layout (preview)',
+        title: views ? 'Return to the classic layout' : 'Switch to the new layout',
         terms: 'four views permanent map shell',
         run: () => setViews(!views),
       });

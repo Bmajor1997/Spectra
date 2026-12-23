@@ -36,12 +36,12 @@ export const hidesConsole = (w: Workspace, views = useShell.getState().views) =>
 interface ShellPrefs {
   workspace: Workspace;
   collapsed: boolean;
-  /** The new layout: four views beside a permanent map (state/views.ts). Off unless chosen in Settings. */
+  /** The new layout: four views beside a permanent map (state/views.ts). On unless turned off in Settings. */
   views: boolean;
 }
 
 const KEY = 'spectra.shell.v1';
-const DEFAULTS: ShellPrefs = { workspace: 'explorer', collapsed: false, views: false };
+const DEFAULTS: ShellPrefs = { workspace: 'explorer', collapsed: false, views: true };
 
 /** Validate stored preferences; anything unknown falls back to the defaults. */
 export function parseShell(raw: string | null): ShellPrefs {
@@ -50,7 +50,8 @@ export function parseShell(raw: string | null): ShellPrefs {
     return {
       workspace: WORKSPACES.includes(v.workspace as Workspace) ? (v.workspace as Workspace) : DEFAULTS.workspace,
       collapsed: typeof v.collapsed === 'boolean' ? v.collapsed : DEFAULTS.collapsed,
-      views: v.views === true,
+      // Preferences saved before the new layout existed have no choice in them, so they get it too.
+      views: v.views !== false,
     };
   } catch {
     return DEFAULTS;
