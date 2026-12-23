@@ -38,6 +38,8 @@ pub struct Checks {
     next: AtomicU64,
     pub(crate) children: crate::proc::Children,
     cancelled: Mutex<std::collections::HashSet<u64>>,
+    /// The repository (worktree) key each running check works in.
+    places: Mutex<std::collections::HashMap<u64, String>>,
 }
 
 #[derive(Serialize, Clone)]
@@ -171,6 +173,16 @@ fn tail(s: &str, max: usize) -> (String, bool) {
 }
 
 impl Checks {
+    /// Whether a check is running in the repository or worktree with this key
+    /// (a worktree is not removed from under it). Unknown when the state is
+    /// unavailable: answered as running.
+    pub fn running_in(&self, key: &str) -> bool {
+        self.places
+            .lock()
+            .map(|p| p.values().any(|k| k == key))
+            .unwrap_or(true)
+    }
+
     pub fn start(
         &self,
         app: AppHandle,
@@ -193,6 +205,9 @@ impl Checks {
         let err = read_capped(child.stderr.take().ok_or("no stderr")?);
 
         let run_id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
+        if let Ok(mut places) = self.places.lock() {
+            places.insert(run_id, RepoId::for_root(&root).key().to_owned());
+        }
         let child = Arc::new(Mutex::new(child));
         self.children
             .lock()
@@ -271,6 +286,11 @@ impl Checks {
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
                         .remove(&run_id);
+                    checks
+                        .places
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .remove(&run_id);
                     let mut stopped = checks.cancelled.lock().unwrap_or_else(|e| e.into_inner());
                     stopped.remove(&run_id)
                 }
@@ -318,6 +338,17 @@ impl Checks {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_running_check_is_known_by_its_worktree() {
+        let checks = Checks::default();
+        assert!(!checks.running_in("r1"));
+        checks.places.lock().unwrap().insert(7, "r1".into());
+        assert!(checks.running_in("r1"));
+        assert!(!checks.running_in("r2"));
+        checks.places.lock().unwrap().remove(&7);
+        assert!(!checks.running_in("r1"));
+    }
 
     #[test]
     fn splits_words_and_quotes() {
