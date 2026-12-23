@@ -55,6 +55,13 @@ export function listRows(nodes: readonly SceneNode[], open: ReadonlySet<string>)
   return out;
 }
 
+/** The listed line that stands for a file or folder: its own, or the closed folder it is in. */
+export function lineFor(nodes: readonly SceneNode[], listed: ReadonlySet<number>, node: number): number {
+  let at = node;
+  while (!listed.has(at) && nodes[at].parent !== null) at = nodes[at].parent!;
+  return at;
+}
+
 export class SceneModel {
   readonly scene: Scene;
   readonly nodes: SceneNode[];

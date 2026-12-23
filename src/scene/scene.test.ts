@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Scene, SceneNode } from '../bridge/types';
 import { NavHistory } from './history';
-import { SceneModel, idUnit, listRows, starRadius } from './model';
+import { SceneModel, idUnit, lineFor, listRows, starRadius } from './model';
 import { fuzzyScore, search } from './search';
 import { buildSilk, segmentsFor } from './silk';
 
@@ -53,6 +53,14 @@ describe('the map as a list', () => {
     expect(lines(['', 'src'])).toEqual(['1 1/1 0', '2 1/3 6', '2 2/3 1', '3 1/2 3', '3 2/2 2', '2 3/3 8']);
     // An open folder inside a closed one is not listed.
     expect(lines(['', 'src/ui'])).toHaveLength(4);
+  });
+  it('shows what is inside a closed folder on that folder', () => {
+    const { nodes } = new SceneModel(fixture());
+    const at = (open: string[], node: number) =>
+      lineFor(nodes, new Set(listRows(nodes, new Set(open)).map((r) => r.node)), node);
+    expect(at([], 4)).toBe(0);
+    expect(at([''], 4)).toBe(1);
+    expect(at(['', 'src', 'src/ui'], 4)).toBe(4);
   });
 });
 

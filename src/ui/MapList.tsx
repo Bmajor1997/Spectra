@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { AGENT_NAME } from '../agents/conversation';
 import { usePresences } from '../render/AgentSpheres';
-import { listRows, type SceneModel } from '../scene/model';
+import { lineFor, listRows, type SceneModel } from '../scene/model';
 import { useAgents } from '../state/agents';
 import { useDiagnostics } from '../state/diagnostics';
 import { useSpectra } from '../state/store';
@@ -58,11 +58,26 @@ export function MapList({ model }: { model: SceneModel }) {
     return () => seen.disconnect();
   }, []);
 
+  // What is inside a closed folder is shown on the folder.
+  const listed = useMemo(() => new Set(rows.map((r) => r.node)), [rows]);
   const errors = useMemo(() => {
-    const n = new Map<string, number>();
-    for (const p of problems) if (p.severity === 'error') n.set(p.path, (n.get(p.path) ?? 0) + 1);
+    const n = new Map<number, number>();
+    for (const p of problems) {
+      const node = p.severity === 'error' ? model.byPath.get(p.path) : undefined;
+      if (node === undefined) continue;
+      const line = lineFor(model.nodes, listed, node);
+      n.set(line, (n.get(line) ?? 0) + 1);
+    }
     return n;
-  }, [problems]);
+  }, [problems, model, listed]);
+  const agentsAt = useMemo(() => {
+    const at = new Map<number, typeof agents>();
+    for (const a of agents) {
+      const line = lineFor(model.nodes, listed, a.node);
+      at.set(line, [...(at.get(line) ?? []), a]);
+    }
+    return at;
+  }, [agents, model, listed]);
 
   const st = useSpectra.getState;
   const toggle = (path: string, on: boolean) =>
@@ -121,7 +136,7 @@ export function MapList({ model }: { model: SceneModel }) {
       <div className="maplist__rows" role="presentation" style={{ height: rows.length * ROW }}>
         {rows.slice(first, last).map((r, i) => {
           const n = model.nodes[r.node];
-          const bad = errors.get(n.path);
+          const bad = errors.get(r.node);
           return (
             <div
               key={n.id}
@@ -156,22 +171,20 @@ export function MapList({ model }: { model: SceneModel }) {
               <span className="maplist__name">{n.name}</span>
               {n.change && <span className={`badge badge--${n.change}`}>{n.change}</span>}
               <span className="maplist__facts">
-                {agents
-                  .filter((a) => a.node === r.node)
-                  .map((a) => (
-                    <button
-                      key={a.key}
-                      className="tl-link maplist__agent"
-                      tabIndex={-1}
-                      title={`${AGENT_NAME[a.agent]} was last seen here. Open the session.`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        useAgents.getState().openSession(a.agent, a.slot);
-                      }}
-                    >
-                      {a.id} {a.working ? 'working' : 'idle'}
-                    </button>
-                  ))}
+                {(agentsAt.get(r.node) ?? []).map((a) => (
+                  <button
+                    key={a.key}
+                    className="tl-link maplist__agent"
+                    tabIndex={-1}
+                    title={`${AGENT_NAME[a.agent]} was last seen at ${model.nodes[a.node].path || n.name}. Open the session.`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      useAgents.getState().openSession(a.agent, a.slot);
+                    }}
+                  >
+                    {a.id} {a.working ? 'working' : 'idle'}
+                  </button>
+                ))}
                 {bad && <span className="tone-error">{bad === 1 ? '1 error' : `${bad} errors`}</span>}
                 {n.kind !== 'file' && n.changedBelow > 0 && <span>{n.changedBelow} changed</span>}
                 {n.kind !== 'file' && <span>{n.files === 1 ? '1 file' : `${n.files} files`}</span>}
