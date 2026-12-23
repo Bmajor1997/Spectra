@@ -155,9 +155,12 @@ update itself, and it never contacts an update server.
    (not pre-) release when you choose.
 
 The release workflow:
-- builds without the private key: it is given only to a separate step that
-  runs the Tauri CLI's signer and no project code (Vite plugins, Cargo build
-  scripts), which signs each update package bound to the release version;
+- builds without the private key. The key is given only to a separate job,
+  on a fresh runner that never checks out or builds the project (no Vite
+  plugins or Cargo build scripts ran there) and installs only the pinned
+  Tauri CLI. That job signs each update package, bound to the release version;
+- packs the macOS update package without extended attributes or AppleDouble
+  entries, and checks that every entry is inside the app bundle;
 - with the key, signs the update packages (Windows NSIS and MSI installers,
   macOS `.app.tar.gz`, Linux AppImage and `.deb`) and adds `latest.json` to
   the draft. Each package is listed under its installer kind
@@ -186,7 +189,7 @@ The release workflow:
 - **Not verified:** a real install and restart, on any platform. That needs a
   published release signed with your key.
 - **Not tested:** the refusal while agent runs or checks are active, the
-  save flush before installing, and the signing step on GitHub's runners.
+  save flush before installing, and the signing job on GitHub's runners.
 
 ## Not done, and why
 
