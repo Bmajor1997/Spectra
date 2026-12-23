@@ -227,7 +227,7 @@ fn authorize_scoped(
     let gate = app.state::<Runs>();
     // Human recovery remains available during a pause. A new stop invalidates pending confirmations.
     let root_key = root.display().to_string();
-    let ticket = {
+    let (ticket, asked) = {
         let g = gate.gate.lock().map_err(|_| "Lock unavailable")?;
         // An earlier "Approve for this session" covers this use if nothing has been
         // stopped, paused or quarantined since. Every use is still journaled.
@@ -243,7 +243,7 @@ fn authorize_scoped(
             record(app, "operation-granted-use", &subject)?;
             return Ok(());
         }
-        g.human_epoch()
+        (g.human_epoch(), g.epochs())
     };
     ask.session = sessions.then(|| session_offer(op, argument)).flatten();
     let revision = spectra_core::git::revision(root);
@@ -278,10 +278,18 @@ fn authorize_scoped(
         return Err("Stop state changed. Confirm again.".into());
     }
     if outcome == Outcome::ApprovedForSession && offered {
-        let epochs = g.epochs();
-        if g.guardian.grants.grant(&root_key, op, argument, epochs) {
+        // A pause or quarantine while the dialog was open ends session approvals:
+        // this one is used once and not kept.
+        let now = g.epochs();
+        if g.guardian
+            .grants
+            .grant_if_unchanged(&root_key, op, argument, asked, now)
+        {
             drop(g);
             record(app, "operation-session-grant", &subject)?;
+        } else if asked != now {
+            drop(g);
+            record(app, "operation-session-grant-dropped", &subject)?;
         }
     }
     Ok(())
