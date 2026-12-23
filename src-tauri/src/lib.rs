@@ -1007,11 +1007,17 @@ pub fn observe_relay(agent: &str) -> i32 {
 async fn genesis_watch(
     app: AppHandle,
     state: State<'_, AppState>,
-    watchers: State<'_, genesis::Watchers>,
     repo_id: RepoId,
 ) -> Result<genesis::Overview, CommandError> {
     let root = root_of(&state, &repo_id)?;
-    Ok(genesis::watch(&app, &watchers, repo_id.key(), root))
+    // The first walk reads and hashes up to the entry limit: off the async
+    // runtime, so other commands are not held behind it.
+    let key = repo_id.key().to_owned();
+    tauri::async_runtime::spawn_blocking(move || {
+        genesis::watch(&app, &app.state::<genesis::Watchers>(), &key, root)
+    })
+    .await
+    .map_err(|_| CommandError::Internal)
 }
 
 /// The text of a version Editor Genesis kept, or `None` once it is dropped.

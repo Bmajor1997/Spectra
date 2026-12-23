@@ -159,6 +159,20 @@ fn watch_with(
     root: PathBuf,
     send: impl Fn(Batch) + Send + 'static,
 ) -> Overview {
+    // The first walk is where watching starts; take it before answering, so a
+    // change made right after this call is seen as a change. It can take
+    // seconds on a large repository, so it is taken without holding the map:
+    // other repositories' walks, versions and the OS watcher's wake-ups go on.
+    let started = !watchers
+        .map
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains_key(key);
+    let first = started.then(|| {
+        let mut g = Genesis::new(MAX_NODES);
+        let r = g.tick(&root, now_ms());
+        (g, r)
+    });
     let mut map = watchers.map.lock().unwrap_or_else(|e| e.into_inner());
     if !map.contains_key(key) {
         if map.len() >= MAX_WATCHED {
@@ -170,6 +184,13 @@ fn watch_with(
                 map.remove(&oldest);
             }
         }
+        // Rarely the repository stopped being watched between the two looks:
+        // then the walk is taken here.
+        let (genesis, first) = first.unwrap_or_else(|| {
+            let mut g = Genesis::new(MAX_NODES);
+            let r = g.tick(&root, now_ms());
+            (g, r)
+        });
         let covered = watchers
             .covered
             .lock()
@@ -177,20 +198,13 @@ fn watch_with(
             .as_deref()
             == Some(key);
         let watch = Watch {
-            genesis: Arc::new(Mutex::new(Genesis::new(MAX_NODES))),
+            genesis: Arc::new(Mutex::new(genesis)),
             stop: Arc::new(AtomicBool::new(false)),
             wake: Arc::new(Wake::default()),
             os: Arc::new(AtomicBool::new(covered)),
             started: Instant::now(),
             error: Arc::new(Mutex::new(None)),
         };
-        // The first walk is where watching starts; take it before answering, so
-        // a change made right after this call is seen as a change.
-        let first = watch
-            .genesis
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .tick(&root, now_ms());
         if let Err(e) = first {
             *watch.error.lock().unwrap_or_else(|e| e.into_inner()) = Some(e.to_string());
         }
