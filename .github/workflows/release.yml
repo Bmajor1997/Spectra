@@ -182,6 +182,7 @@ jobs:
             jq -n --arg k "$1" --arg url "$base/$2" --rawfile sig "$2.sig" '{($k): {url: $url, signature: ($sig | rtrimstr("\n"))}}'
           }
           one() { # the single file matching a pattern
+            # shellcheck disable=SC2086 # the pattern is meant to expand to file names
             set -- $1
             [ "$#" -eq 1 ] && [ -f "$1" ] || { echo "Expected one update package, found: $*"; exit 1; }
             echo "$1"
