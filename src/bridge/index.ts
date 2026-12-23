@@ -22,6 +22,8 @@ import type {
   SourceFile,
   SpectraBridge,
   WindowBehavior,
+  UpdateInfo,
+  AvailableUpdate,
   TimelineRead,
 } from './types';
 
@@ -104,6 +106,15 @@ abstract class NoAgents {
   }
   async setWindowBehavior(): Promise<WindowBehavior> {
     throw new Error('Window behavior needs the Spectra desktop app.');
+  }
+  async updateInfo() {
+    return null;
+  }
+  async checkUpdate(): Promise<AvailableUpdate | null> {
+    throw new Error('Updates need the Spectra desktop app.');
+  }
+  async installUpdate() {
+    throw new Error('Updates need the Spectra desktop app.');
   }
   readonly canSaveHistory: boolean = false;
   async loadHistory(): Promise<Record<string, HistoryRecord[]>> {
@@ -329,6 +340,15 @@ class TauriBridge implements SpectraBridge {
   }
   setWindowBehavior(behavior: Pick<WindowBehavior, 'onClose' | 'onMinimize'>) {
     return this.invoke<WindowBehavior>('set_window_behavior', { behavior });
+  }
+  updateInfo() {
+    return this.invoke<UpdateInfo>('update_info');
+  }
+  checkUpdate() {
+    return this.invoke<AvailableUpdate | null>('update_check');
+  }
+  installUpdate() {
+    return this.invoke<void>('update_install');
   }
 }
 

@@ -448,6 +448,12 @@ export interface SpectraBridge {
   /** What the main window's close and minimize buttons do; null outside the desktop app. */
   windowBehavior(): Promise<WindowBehavior | null>;
   setWindowBehavior(choice: Pick<WindowBehavior, 'onClose' | 'onMinimize'>): Promise<WindowBehavior>;
+  /** Whether this build can update itself (desktop only; `null` elsewhere). */
+  updateInfo(): Promise<UpdateInfo | null>;
+  /** Ask the update server for a newer version; nothing is downloaded. */
+  checkUpdate(): Promise<AvailableUpdate | null>;
+  /** Download, verify and install the update found, after a native confirmation; then restart. */
+  installUpdate(): Promise<void>;
 }
 
 export interface WindowBehavior {
@@ -456,6 +462,20 @@ export interface WindowBehavior {
   /** Whether Spectra's tray icon exists; tray choices are offered only then. */
   trayAvailable: boolean;
   trayError: string | null;
+}
+
+export interface UpdateInfo {
+  configured: boolean;
+  current: string;
+  /** Where updates come from (host only), when configured. */
+  source: string | null;
+}
+
+export interface AvailableUpdate {
+  version: string;
+  /** Plain text from the update server; shown as text, never as markup. */
+  notes: string;
+  date: string | null;
 }
 
 /** A change Editor Genesis saw (spectra_core::genesis::Record). */

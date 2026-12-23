@@ -61,7 +61,7 @@ The work ran in a **Linux cloud container**, not on your Windows PC.
 |---|---|---|
 | Guardian safeguards (below) | All fourteen have native enforcement or checks | Containment only on Linux, and only offline; see the table |
 | Source Control | Stage, commit, branch, worktree; push, fetch, pull against a controlled remote | Create-PR and reviewer requests not run on GitHub (needs a disposable repository you approve). Hunk staging and worktree removal are in the stack (#70) |
-| Desktop distribution | MSI, NSIS and .deb install/upgrade/uninstall in CI; macOS app built and launched in CI; draft-release workflow | Unsigned; no auto-update; no release published (each needs your decision) |
+| Desktop distribution | MSI, NSIS and .deb install/upgrade/uninstall in CI; macOS app built and launched in CI; draft-release workflow | Unsigned; auto-update built and checked against a local signed server, waiting for your release key; no release published (each needs your decision) |
 | Website | Static page in `website/` | Not deployed (hosting and domain need approval) |
 | Subscription architecture | No tiers in code; every safety control works the same for everyone | Entitlements and billing deliberately not built: they need your decisions and must not go live without approval |
 | Teams and Enterprise | Local organization policy that can only tighten Guardian, and locks when unusable | Shared workspaces, roles, organization audit and seats need a service and your approval |
@@ -123,7 +123,7 @@ None merged. Codex review not requested (paused at your request).
 ## Remaining blockers
 
 - Independent review and merging (§42): paused by you.
-- Signing, auto-update, releases, website hosting: each needs your decision or purchase.
+- Signing, releases, website hosting: each needs your decision or purchase. Auto-update needs only your release key (DISTRIBUTION.md, Updates).
 - Entitlements and billing: need your decisions; must not go live without approval.
 - Containment on Windows and macOS: no enforceable mechanism found for monitored CLIs.
 
@@ -131,7 +131,7 @@ None merged. Codex review not requested (paused at your request).
 
 1. **Decide when to resume reviews and merging.** Every open PR's work is now in the stack; #16, #22, #23, #41 and #56 can be closed as superseded once the fold PRs are in, after you compare #17, #18 and #25 with their rebuilt versions.
 2. **Choose code signing:** a Windows certificate and an Apple Developer ID (both paid).
-3. **Create the updater key pair** and store the private key as a repository secret.
+3. **Create the updater key pair:** store the private key as the secret `TAURI_SIGNING_PRIVATE_KEY` and the public key as the variable `SPECTRA_UPDATER_PUBKEY` (DISTRIBUTION.md, Updates). Updates are built; this switches them on.
 4. **Choose website hosting and a domain**, or decide not to publish yet.
 5. **Decide the subscription model**: where entitlements come from and the default tier.
 6. **Run Spectra on your Windows PC**, in a disposable repository and a separate account or virtual machine:

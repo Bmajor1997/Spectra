@@ -2,8 +2,14 @@ name: Release (draft)
 # Builds release installers on Windows, macOS and Linux and attaches them to a
 # DRAFT pre-release with SHA-256 checksums and GitHub build provenance
 # attestations. It runs only when someone with write access starts it; it never
-# publishes a release, pushes code or signs anything. Publishing the draft is a
-# separate, manual decision on GitHub.
+# publishes a release or pushes code. Publishing the draft is a separate, manual
+# decision on GitHub.
+#
+# Updates (docs/DISTRIBUTION.md): when the repository variable
+# SPECTRA_UPDATER_PUBKEY and the secret TAURI_SIGNING_PRIVATE_KEY are both set,
+# the builds carry the public key, the update packages are signed with the
+# private key, and the draft gets latest.json. With neither set, the builds
+# cannot update themselves. With only one set, the release stops.
 on:
   workflow_dispatch:
     inputs:
@@ -53,12 +59,25 @@ jobs:
         shell: bash
         env:
           TARGETS: ${{ matrix.targets }}
+          SPECTRA_UPDATER_PUBKEY: ${{ vars.SPECTRA_UPDATER_PUBKEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          npm run tauri -- build --bundles "$TARGETS"
+          extra=()
+          if [ -n "$SPECTRA_UPDATER_PUBKEY" ] && [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "Updates: on. Update packages are signed."
+            extra=(--config '{"bundle":{"createUpdaterArtifacts":true}}')
+          elif [ -n "$SPECTRA_UPDATER_PUBKEY$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "Set both the SPECTRA_UPDATER_PUBKEY variable and the TAURI_SIGNING_PRIVATE_KEY secret, or neither."
+            exit 1
+          else
+            echo "Updates: off. These builds cannot update themselves."
+          fi
+          npm run tauri -- build --bundles "$TARGETS" "${extra[@]}"
           mkdir -p release-files
           cd src-tauri/target/release/bundle
-          find . -type f \( -name '*.msi' -o -name '*-setup.exe' -o -name '*.dmg' -o -name '*.deb' -o -name '*.AppImage' \) -exec cp {} ../../../../release-files/ \;
+          find . -type f \( -name '*.msi' -o -name '*-setup.exe' -o -name '*.dmg' -o -name '*.deb' -o -name '*.AppImage' -o -name '*.app.tar.gz' -o -name '*.sig' \) -exec cp {} ../../../../release-files/ \;
           ls -la ../../../../release-files
           test -n "$(ls ../../../../release-files)"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -81,6 +100,31 @@ jobs:
           pattern: installers-*
           path: release-files
           merge-multiple: true
+      - name: Update manifest
+        if: hashFiles('release-files/*.sig') != ''
+        working-directory: release-files
+        env:
+          TAG: ${{ inputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          base="https://github.com/$REPO/releases/download/$TAG"
+          entry() { # platform key, update package
+            [ -f "$2" ] && [ -f "$2.sig" ] || { echo "Missing $2 or its signature"; exit 1; }
+            jq -n --arg k "$1" --arg url "$base/$2" --rawfile sig "$2.sig" '{($k): {url: $url, signature: ($sig | rtrimstr("\n"))}}'
+          }
+          one() { # the single file matching a pattern
+            set -- $1
+            [ "$#" -eq 1 ] && [ -f "$1" ] || { echo "Expected one update package, found: $*"; exit 1; }
+            echo "$1"
+          }
+          {
+            entry windows-x86_64 "$(one '*-setup.exe')"
+            entry darwin-aarch64 "$(one '*.app.tar.gz')"
+            entry linux-x86_64 "$(one '*.AppImage')"
+          } | jq -s --arg v "${TAG#v}" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '{version: $v, notes: ("Spectra " + $v), pub_date: $date, platforms: add}' > latest.json
+          cat latest.json
       - name: Checksums
         working-directory: release-files
         run: |

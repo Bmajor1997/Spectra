@@ -423,6 +423,10 @@ impl Guardian {
     pub fn epoch(&self) -> u64 {
         self.epoch
     }
+    /// Whether any run Guardian admitted is still active, in any repository.
+    pub fn any_active(&self) -> bool {
+        !self.active.is_empty()
+    }
     pub fn active(&self, repo: &str) -> Vec<u64> {
         self.active
             .iter()

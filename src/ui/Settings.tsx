@@ -4,6 +4,7 @@ import { SetupGuideButton } from './Onboarding';
 import { WindowBehaviorSettings } from './WindowBehavior';
 import { DisplaySettings } from './DisplaySettings';
 import { LayoutSettings } from './LayoutSettings';
+import { UpdateSettings } from './UpdateSettings';
 
 const DENSITIES: { id: Density; label: string }[] = [
   { id: 'sparse', label: 'Sparse' },
@@ -89,6 +90,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
       <LayoutSettings />
       <WindowBehaviorSettings />
       <DisplaySettings />
+      <UpdateSettings />
     </div>
   );
 }

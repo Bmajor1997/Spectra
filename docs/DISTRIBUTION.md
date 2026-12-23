@@ -107,12 +107,84 @@ sha256sum -c SHA256SUMS --ignore-missing      # Windows: Get-FileHash <file>
 gh attestation verify <file> --repo <owner>/Spectra
 ```
 
+## Updates
+
+Spectra can update itself through Tauri's updater, from this repository's
+GitHub Releases, once you create the release signing key. Until then every
+build says, under Settings › Updates, that it has no release key and cannot
+update itself, and it never contacts an update server.
+
+**How it works**
+- **Only when asked.** Settings › Updates › **Check for updates** asks the
+  server for a newer version; nothing is downloaded.
+- **Source.** `https://github.com/<repo>/releases/latest/download/latest.json`,
+  which GitHub serves from the newest *published, non-pre-release* release.
+  Drafts and pre-releases are never offered.
+- **Install.**
+  - **Install and restart** asks for a native confirmation first.
+  - It is refused while agent runs are active, because installing closes
+    Spectra and ends them.
+  - It is checked again after the dialog, in case a run started meanwhile.
+- **Verified before it is installed.**
+  - The download must be signed by your release key; the public half is
+    compiled into the build.
+  - The version recorded inside the signature must match the version the
+    server announced (`requireSignedVersion`). A tampered `latest.json` cannot
+    pair a new version number with an older signed release.
+  - Updates are fetched over HTTPS only, with the operating system's own TLS
+    and certificate store (SChannel, Security.framework, OpenSSL).
+- **Release notes.** They come from the server and are shown as plain text,
+  shortened, with control characters removed.
+- **No webview access.** The webview has no updater permission; only
+  Spectra's three native commands use it.
+
+**What you do (once)**
+1. Create the key pair on your own computer: `npx tauri signer generate -w ~/.tauri/spectra-updater.key`.
+   Keep the private key and its password safe. Without them no update can be
+   signed, and builds already installed can only trust that key.
+2. In the GitHub repository settings:
+   - Add the **secret** `TAURI_SIGNING_PRIVATE_KEY` (the private key file's
+     contents) and, if you set one, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+   - Add the **variable** `SPECTRA_UPDATER_PUBKEY` (the `.pub` file's
+     contents).
+3. Run the release workflow, check the draft, then publish it as a normal
+   (not pre-) release when you choose.
+
+The release workflow:
+- with the key, signs the update packages (Windows NSIS installer, macOS
+  `.app.tar.gz`, Linux AppImage) and adds `latest.json` to the draft;
+- with neither the variable nor the secret, builds as before;
+- with only one of the two set, stops.
+The `.deb` and `.msi` packages are not updated in place; their users install
+newer packages.
+
+**Verified**
+- **Unit:** release notes are plain and short; the default source is this
+  repository's published releases. The `latest.json` step was run on sample
+  files.
+- **Linux desktop under Xvfb** (repeated after switching to the OS's TLS; the
+  results were the same):
+  - a dev build with a throwaway key, against a local HTTPS server (its
+    self-signed certificate allowed for that run only), found 0.1.1, with
+    escape characters stripped from the notes;
+  - **Cancel** in the confirmation kept the offer;
+  - a `latest.json` announcing 0.1.2 with 0.1.1's signature was refused: "The
+    update was signed for version 0.1.1 but the update endpoint announced
+    version 0.1.2";
+  - the genuine 0.1.1 package passed its signature check and was then refused
+    as "invalid updater binary format", because the test file was random bytes
+    and not an AppImage; nothing was replaced.
+  - after a refused download, the offer is withdrawn: check again.
+- **Not verified:** a real install and restart, on any platform. That needs a
+  published release signed with your key.
+- **Not tested:** the refusal while agent runs are active.
+
 ## Not done, and why
 
 | Item | Status |
 |---|---|
 | **Code signing** | Not done: it needs a code-signing certificate (Windows; Authenticode, ideally EV) and an Apple Developer ID (macOS), both paid. Unsigned builds warn in SmartScreen and Gatekeeper. Signing will plug into `bundle.windows.certificateThumbprint` / `signCommand` and the macOS signing identity once you approve the purchase |
-| **Automatic updates** | Not done: Tauri's updater verifies updates with a minisign key pair. The private key must be generated and kept by you (as a repository secret), and the update endpoint would be GitHub Releases. Until then, users upgrade by installing a newer package, which the checks above verify |
+| **Automatic updates** | Built, waiting for your release key: see [Updates](#updates). Until the key is set, builds say they cannot update themselves |
 | **Publishing releases** | Not done: needs your authorization for each release. GitHub Releases is the intended channel for development and beta builds |
 | **Website** | Static files in `website/`, not deployed. Hosting and a domain need your approval |
 | **macOS and Linux beyond the above** | Not done: the configuration keeps their bundle targets; they are not signed, notarised, or exercised beyond the Linux checks |

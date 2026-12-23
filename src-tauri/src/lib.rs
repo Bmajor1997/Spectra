@@ -44,6 +44,7 @@ mod relay_log;
 mod spatial_store;
 mod talks;
 mod timeline;
+mod updater;
 mod usage;
 mod watcher;
 mod window_geometry;
@@ -1103,6 +1104,10 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
+        // Configured with no key: only Spectra's own update commands, with the
+        // key compiled in, use it. The webview has no updater permission.
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updater::Pending::default())
         .manage(desktop_notify::NotifyGate::default())
         .manage(usage::Usage::default())
         .manage(genesis::Watchers::default())
@@ -1169,6 +1174,9 @@ pub fn run() {
                 watcher::watch_repository,
                 history::conversation_history,
                 history::notice_history,
+                updater::update_info,
+                updater::update_check,
+                updater::update_install,
                 relay_log::relay_log,
                 genesis_watch,
                 genesis_version,

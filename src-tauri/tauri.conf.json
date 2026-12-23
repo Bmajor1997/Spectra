@@ -55,5 +55,12 @@
     ],
     "category": "DeveloperTool",
     "shortDescription": "Spatial development environment for AI-assisted software engineering"
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "",
+      "endpoints": [],
+      "requireSignedVersion": true
+    }
   }
 }
