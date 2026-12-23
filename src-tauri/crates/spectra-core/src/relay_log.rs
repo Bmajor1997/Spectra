@@ -12,7 +12,7 @@
 //! readable by the owner only.
 
 use crate::file_lock::{FileLock, LockError};
-use crate::guardian::sensitive;
+use crate::guardian::secret_like;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::Write;
@@ -24,50 +24,6 @@ use std::sync::Mutex;
 /// this process by this lock, and across processes by a lock file.
 static WRITES: Mutex<()> = Mutex::new(());
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
-
-/// Guardian's check plus the stricter patterns the Relay renderer refuses:
-/// an `sk-` key anywhere and a URL carrying user information. Saved text is
-/// evidence, so anything doubtful is withheld.
-fn secret_like(text: &str) -> bool {
-    let lower = text.to_ascii_lowercase();
-    sensitive(text)
-        || assigns_credential(&lower)
-        || lower.match_indices("sk-").any(|(at, _)| {
-            // As the renderer's `\bsk-`: "task-" and "disk-" are words, not keys.
-            !lower[..at]
-                .chars()
-                .next_back()
-                .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
-        })
-        || lower.split("://").skip(1).any(|rest| {
-            rest.split(|c: char| c == '/' || c.is_whitespace() || c == '"' || c == '\'')
-                .next()
-                .is_some_and(|authority| authority.contains('@'))
-        })
-}
-
-/// A credential assignment anywhere in the text, not only before a line's first
-/// `:` or `=`: `dispatch failed: token=abc` or `{"access_token": "abc"}`.
-/// The key word may end a longer name (`access_token`) or start one joined by
-/// `_` or `-` (`token_value`, `api-key-id`), but not run into a plain word
-/// (`tokenizer:`, `secretary:`). What follows it (after quotes and spaces) must
-/// be `=` or `:`. Expects lowercase text.
-fn assigns_credential(lower: &str) -> bool {
-    const KEYS: [&str; 6] = [
-        "password", "token", "secret", "api_key", "apikey", "api-key",
-    ];
-    KEYS.iter().any(|key| {
-        lower.match_indices(key).any(|(at, k)| {
-            let mut rest = &lower[at + k.len()..];
-            // Further name parts, each joined by `_` or `-`.
-            while let Some(part) = rest.strip_prefix(['_', '-']) {
-                rest = part.trim_start_matches(|c: char| c.is_ascii_alphanumeric());
-            }
-            rest.trim_start_matches(|c: char| c == '"' || c == '\'' || c.is_whitespace())
-                .starts_with(['=', ':'])
-        })
-    })
-}
 
 /// Most decisions kept per repository; the oldest are dropped.
 pub const MAX_ENTRIES: usize = 300;

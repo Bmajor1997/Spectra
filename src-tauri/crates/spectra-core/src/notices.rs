@@ -12,7 +12,7 @@
 //! audit evidence.
 
 use crate::file_lock::{FileLock, LockError};
-use crate::guardian::sensitive;
+use crate::guardian::secret_like;
 use crate::history::{valid_repo, write_private};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -87,7 +87,7 @@ pub struct Notice {
 }
 
 fn bounded(text: &str, max: usize) -> String {
-    if sensitive(text) {
+    if secret_like(text) {
         return WITHHELD.to_owned();
     }
     match text.char_indices().nth(max) {
@@ -120,7 +120,7 @@ pub fn sanitize(notices: Vec<Notice>) -> Vec<Notice> {
         .map(|mut n| {
             n.title = bounded(&n.title, MAX_TITLE);
             n.detail = n.detail.map(|d| bounded(&d, MAX_DETAIL));
-            n.group = n.group.filter(|g| g.len() <= MAX_GROUP && !sensitive(g));
+            n.group = n.group.filter(|g| g.len() <= MAX_GROUP && !secret_like(g));
             n.count = n.count.map(|c| c.clamp(1, 1_000_000));
             n
         })
@@ -278,6 +278,15 @@ mod tests {
         let back = store.load().unwrap();
         assert_eq!(back.len(), 1);
         assert_eq!(back[0].title, WITHHELD);
+        // A key after the notice's own "Check failed:" label is caught too.
+        store
+            .save(vec![notice(
+                4,
+                13,
+                "Check failed: deploy --password=hunter2",
+            )])
+            .unwrap();
+        assert_eq!(store.load().unwrap()[0].title, WITHHELD);
         assert!(back[0].detail.as_ref().unwrap().chars().count() <= MAX_DETAIL + 1);
         // Fields the store does not know are dropped; unknown tones skip the notice.
         fs::write(
