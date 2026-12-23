@@ -68,6 +68,9 @@ abstract class NoAgents {
   async genesisCommitted(): Promise<string | null> {
     return null;
   }
+  genesisClear(): Promise<void> {
+    return Promise.reject(new Error('Editor Genesis needs the desktop app'));
+  }
   onGenesis() {
     return () => undefined;
   }
@@ -230,6 +233,9 @@ class TauriBridge implements SpectraBridge {
   }
   genesisCommitted(repoId: string, path: string) {
     return this.invoke<string | null>('genesis_committed', { repoId, path });
+  }
+  genesisClear(repoId: string) {
+    return this.invoke<void>('genesis_clear', { repoId });
   }
   onGenesis(onBatch: (b: GenesisBatch) => void) {
     return listenAll([['genesis-changes', onBatch]]);

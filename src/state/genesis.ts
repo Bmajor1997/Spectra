@@ -65,6 +65,8 @@ interface GenesisState {
   pause(repoId: string): void;
   live(repoId: string): void;
   select(seq: number | null): void;
+  /** The history was cleared: drop this repository's records. */
+  cleared(repoId: string): void;
   /** Record that Spectra saw `who` write `path` (agent reports, saves in Spectra). */
   touched(repoId: string, path: string, who: string): void;
 }
@@ -128,6 +130,23 @@ export const useGenesis = create<GenesisState>((set) => ({
     });
   },
   select: (seq) => set({ selected: seq }),
+  cleared(repoId) {
+    set((s) => {
+      const cur = s.repos[repoId] ?? empty();
+      return {
+        selected: null,
+        repos: {
+          ...s.repos,
+          [repoId]: {
+            ...cur,
+            records: [],
+            pausedAt: null,
+            overview: cur.overview && { ...cur.overview, restoredThrough: 0, savedError: null },
+          },
+        },
+      };
+    });
+  },
   touched(repoId, path, who) {
     const now = Date.now();
     set((s) => {

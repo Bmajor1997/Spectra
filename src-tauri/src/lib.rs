@@ -248,7 +248,7 @@ async fn interoperate(
         if let Ok(mut layouts) = state.layouts.lock() {
             layouts.remove(&key);
         }
-        // Editor Genesis stops walking it (its history for this launch goes with it).
+        // Editor Genesis stops walking it (its saved history stays until cleared or replaced).
         app.state::<genesis::Watchers>().forget(key.key());
     }
     Ok(result)
@@ -1031,6 +1031,36 @@ fn genesis_version(
     genesis::version(&watchers, repo_id.key(), id)
 }
 
+/// Delete a repository's Editor Genesis history, saved and in memory, after a
+/// native confirmation. Watching goes on.
+#[tauri::command]
+async fn genesis_clear(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    repo_id: RepoId,
+) -> Result<(), CommandError> {
+    let root = root_of(&state, &repo_id)?;
+    let key = repo_id.key().to_owned();
+    tauri::async_runtime::spawn_blocking(move || {
+        let ok = app
+            .dialog()
+            .message(format!(
+                "Clear Editor Genesis history for {}?\n\nThis deletes the changes and file versions Spectra saved on this device, including those from earlier launches. It does not change the repository's files.",
+                root.display()
+            ))
+            .title("Spectra · Editor Genesis")
+            .buttons(tauri_plugin_dialog::MessageDialogButtons::OkCancel)
+            .blocking_show();
+        if !ok {
+            return Err("Cancelled".to_owned());
+        }
+        app.state::<genesis::Watchers>().clear(&key)
+    })
+    .await
+    .map_err(|_| CommandError::Internal)?
+    .map_err(CommandError::Agent)
+}
+
 /// A file's text in the last commit, to compare a change against.
 #[tauri::command]
 async fn genesis_committed(
@@ -1182,6 +1212,7 @@ pub fn run() {
                 genesis_watch,
                 genesis_version,
                 genesis_committed,
+                genesis_clear,
                 read_source_file,
                 list_library,
                 open_library_repository,
@@ -1236,6 +1267,8 @@ pub fn run() {
         })
         .setup(|app| {
             if let Ok(dir) = app.path().app_local_data_dir() {
+                app.state::<genesis::Watchers>()
+                    .save_in(dir.join("genesis"));
                 spatial_store::init(dir);
             }
             if let Ok(dir) = app.path().app_config_dir() {
@@ -1276,6 +1309,7 @@ pub fn run() {
 /// installer ends the process on Windows, where no Exit event follows).
 pub(crate) fn shutdown(app: &AppHandle) {
     let _ = app.state::<agents::Runs>().shutdown();
+    app.state::<genesis::Watchers>().save_all();
     proc::shutdown(&app.state::<checks::Checks>().children);
     app.state::<lsp::Sessions>().shutdown();
     app.state::<dap::Sessions>().shutdown();
@@ -1305,7 +1339,12 @@ mod window_tests {
 
     #[test]
     fn only_the_main_window_reads_editor_genesis() {
-        for command in ["genesis_watch", "genesis_version", "genesis_committed"] {
+        for command in [
+            "genesis_watch",
+            "genesis_version",
+            "genesis_committed",
+            "genesis_clear",
+        ] {
             assert!(window_may_call("main", command));
             for other in ["panel-timeline", "panel-security", "guardian-7"] {
                 assert!(!window_may_call(other, command), "{other} {command}");

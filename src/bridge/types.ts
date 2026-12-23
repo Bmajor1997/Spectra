@@ -381,6 +381,8 @@ export interface SpectraBridge {
   genesisVersion(repoId: string, id: number): Promise<string | null>;
   /** A file's text in the last commit; null when untracked, binary or too large. */
   genesisCommitted(repoId: string, path: string): Promise<string | null>;
+  /** Delete the repository's saved and in-memory Editor Genesis history, after a native confirmation. */
+  genesisClear(repoId: string): Promise<void>;
   onGenesis(onBatch: (b: GenesisBatch) => void): () => void;
   /** The repository's persistent activity timeline; null without the desktop runtime. */
   timeline(repoId: string): Promise<TimelineRead | null>;
@@ -500,6 +502,12 @@ export interface GenesisOverview {
   maxEntries: number;
   intervalMs: number;
   error: string | null;
+  /** Records up to this seq were saved by an earlier launch (0: none). */
+  restoredThrough: number;
+  /** History is saved on this device. */
+  saving: boolean;
+  /** Why saved history could not be read or saved. */
+  savedError: string | null;
 }
 
 export interface GenesisBatch {

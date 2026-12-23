@@ -55,6 +55,18 @@ describe('live view', () => {
     expect(view.records.map((r) => r.seq)).toEqual([1, 2, 3, 4]);
     expect(useGenesis.getState().selected).toBeNull();
   });
+  it('drops a repository’s records when its history is cleared, and only that repository’s', () => {
+    const g = useGenesis.getState();
+    g.receive({ repoId: 'r', records: [rec(1, 'a')], watched: 1, truncated: false });
+    g.receive({ repoId: 'other', records: [rec(1, 'x')], watched: 1, truncated: false });
+    g.pause('r');
+    g.select(1);
+    g.cleared('r');
+    const s = useGenesis.getState();
+    expect(shown(s.repos.r)).toEqual({ records: [], waiting: 0 });
+    expect(s.repos.other.records).toHaveLength(1);
+    expect(s.selected).toBeNull();
+  });
   it('rescans the explorer only when the structure changed', () => {
     expect(structural([rec(1, 'a')])).toBe(false);
     expect(structural([rec(1, 'a'), rec(2, 'b', 1, { kind: 'created' })])).toBe(true);

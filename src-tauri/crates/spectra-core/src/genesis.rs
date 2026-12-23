@@ -6,7 +6,10 @@
 //! repository with the indexer's rules (`.gitignore`, default exclusions,
 //! the user's index rules), compares size, modification time and a content
 //! hash with the previous walk, and records what changed. The caller decides
-//! how often to tick. Versions are kept in memory only, within a byte budget.
+//! how often to tick. Versions are kept in memory within a byte budget.
+//!
+//! [`Genesis::saved`] and [`Genesis::restore`] carry the changes and part of
+//! the text across launches; [`crate::genesis_store`] keeps them on disk.
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::io::Read;
@@ -14,7 +17,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::index::{IndexError, IndexOptions, NodeKind, RepoIndex};
 
@@ -26,6 +29,16 @@ pub const TEXT_LIMIT: u64 = 512 << 10;
 pub const MAX_RECORDS: usize = 5000;
 /// The most bytes of version text kept across the repository.
 pub const VERSION_BUDGET: usize = 48 << 20;
+/// The most bytes of version text saved for the next launch, per repository.
+pub const SAVED_BUDGET: usize = 16 << 20;
+/// Why a change has no text. Saved notes outside this list are dropped.
+const NOTES: [&str; 5] = [
+    "too large to keep",
+    "not readable",
+    "a link",
+    "binary",
+    "not UTF-8 text",
+];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Entry {
@@ -121,7 +134,7 @@ fn read_limited(path: &Path, limit: u64) -> Option<Vec<u8>> {
     (buf.len() as u64 <= limit).then_some(buf)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ChangeKind {
     Created,
@@ -297,14 +310,85 @@ pub struct Record {
     pub size: u64,
     /// The text after the change, when kept.
     pub version: Option<u64>,
-    /// The text before the change, when Spectra saw it earlier in this launch.
+    /// The text before the change, when Spectra saw it earlier.
     pub previous: Option<u64>,
     /// Why no text was kept: binary, too large, a link, unreadable.
     pub note: Option<&'static str>,
 }
 
+/// A [`Record`] as read back; a note outside [`NOTES`] is dropped.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedRecord {
+    seq: u64,
+    at: u64,
+    kind: ChangeKind,
+    path: String,
+    from: Option<String>,
+    dir: bool,
+    size: u64,
+    version: Option<u64>,
+    previous: Option<u64>,
+    note: Option<String>,
+}
+
+impl<'de> Deserialize<'de> for Record {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let r = SavedRecord::deserialize(d)?;
+        Ok(Record {
+            seq: r.seq,
+            at: r.at,
+            kind: r.kind,
+            path: r.path,
+            from: r.from,
+            dir: r.dir,
+            size: r.size,
+            version: r.version,
+            previous: r.previous,
+            note: r.note.and_then(|n| NOTES.into_iter().find(|k| *k == n)),
+        })
+    }
+}
+
 struct Version {
     text: Arc<str>,
+    /// Looks like it holds a credential: kept in memory, never saved.
+    secret: bool,
+}
+
+impl Version {
+    fn new(text: String) -> Self {
+        let secret = crate::guardian::secret_like(&text);
+        Self {
+            text: text.into(),
+            secret,
+        }
+    }
+}
+
+/// A version's text as saved.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SavedVersion {
+    pub id: u64,
+    pub text: String,
+}
+
+/// What [`Genesis::saved`] keeps for the next launch.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Saved {
+    pub seq: u64,
+    pub next_version: u64,
+    pub records: Vec<Record>,
+    pub versions: Vec<SavedVersion>,
+    /// Each file's latest kept version.
+    pub latest: Vec<(String, u64)>,
+}
+
+/// A saved path is used only if it is already a plain relative path.
+fn plain(path: &str) -> bool {
+    path.len() <= 4096
+        && crate::security::normalize_rel(path).is_ok_and(|p| !p.is_empty() && p == path)
 }
 
 /// A repository's Genesis: its last walk, its changes and their versions.
@@ -319,6 +403,10 @@ pub struct Genesis {
     next_version: u64,
     max_nodes: usize,
     budget: usize,
+    /// Records up to this seq came from an earlier launch.
+    restored_through: u64,
+    /// Restored: the first walk drops latest versions the files no longer match.
+    check_latest: bool,
 }
 
 impl Genesis {
@@ -333,7 +421,130 @@ impl Genesis {
             next_version: 1,
             max_nodes,
             budget: VERSION_BUDGET,
+            restored_through: 0,
+            check_latest: false,
         }
+    }
+
+    /// The changes and the newest referenced versions, within
+    /// [`SAVED_BUDGET`], for the next launch. Text that looks like it holds a
+    /// credential is left out; its changes stay, without text.
+    pub fn saved(&self) -> Saved {
+        let referenced: HashSet<u64> = self
+            .records
+            .iter()
+            .flat_map(|r| [r.version, r.previous])
+            .flatten()
+            .chain(self.latest.values().copied())
+            .collect();
+        let mut versions = Vec::new();
+        let mut bytes = 0;
+        for (id, v) in self.versions.iter().rev() {
+            if !referenced.contains(id) || v.secret {
+                continue;
+            }
+            if bytes + v.text.len() > SAVED_BUDGET {
+                break;
+            }
+            bytes += v.text.len();
+            versions.push(SavedVersion {
+                id: *id,
+                text: v.text.to_string(),
+            });
+        }
+        versions.reverse();
+        let mut latest: Vec<(String, u64)> = self
+            .latest
+            .iter()
+            .filter(|(_, id)| versions.iter().any(|v| v.id == **id))
+            .map(|(p, id)| (p.clone(), *id))
+            .collect();
+        latest.sort();
+        Saved {
+            seq: self.seq,
+            next_version: self.next_version,
+            records: self.records.iter().cloned().collect(),
+            versions,
+            latest,
+        }
+    }
+
+    /// A Genesis that continues from `saved`, checked like any input: plain
+    /// relative paths only, known notes only, text within the limits. The
+    /// first walk starts watching again; changes made in between are not
+    /// recorded, and a file's saved text no longer links to its next change
+    /// if the file changed in between.
+    pub fn restore(saved: Saved, max_nodes: usize) -> Self {
+        let mut g = Self::new(max_nodes);
+        for v in saved.versions {
+            if v.text.len() as u64 > TEXT_LIMIT
+                || v.text.contains('\0')
+                || g.bytes + v.text.len() > SAVED_BUDGET
+                || g.versions.contains_key(&v.id)
+            {
+                continue;
+            }
+            g.bytes += v.text.len();
+            g.versions.insert(v.id, Version::new(v.text));
+        }
+        let mut records: Vec<Record> = saved
+            .records
+            .into_iter()
+            .filter(|r| plain(&r.path) && r.from.as_deref().is_none_or(plain))
+            .collect();
+        records.sort_by_key(|r| r.seq);
+        records.dedup_by_key(|r| r.seq);
+        let skip = records.len().saturating_sub(MAX_RECORDS);
+        g.records = records.into_iter().skip(skip).collect();
+        g.latest = saved
+            .latest
+            .into_iter()
+            .filter(|(p, id)| plain(p) && g.versions.contains_key(id))
+            .collect();
+        let last_seq = g.records.back().map_or(0, |r| r.seq);
+        let last_id = g
+            .records
+            .iter()
+            .flat_map(|r| [r.version, r.previous])
+            .flatten()
+            .chain(g.versions.keys().copied())
+            .max()
+            .unwrap_or(0);
+        g.seq = saved.seq.max(last_seq);
+        g.next_version = saved.next_version.max(last_id.saturating_add(1)).max(1);
+        g.restored_through = g.seq;
+        g.check_latest = true;
+        g
+    }
+
+    /// Records up to this seq came from an earlier launch (0: none).
+    pub fn restored_through(&self) -> u64 {
+        self.restored_through
+    }
+
+    /// Forget every change and version; watching goes on from the last walk.
+    pub fn clear(&mut self) {
+        self.records.clear();
+        self.versions.clear();
+        self.latest.clear();
+        self.bytes = 0;
+        self.restored_through = 0;
+        self.check_latest = false;
+    }
+
+    /// After a restore: a file's saved text links to its next change only if
+    /// the file still has that text.
+    fn drop_stale(&mut self) {
+        let Some(snapshot) = &self.snapshot else {
+            return;
+        };
+        let versions = &self.versions;
+        self.latest.retain(|path, id| {
+            let (Some(e), Some(v)) = (snapshot.entries.get(path), versions.get(id)) else {
+                return false;
+            };
+            !e.dir && e.hash == Some(crate::id::fnv1a64(v.text.as_bytes()))
+        });
     }
 
     /// Whether the last walk stopped at its entry limit.
@@ -365,6 +576,9 @@ impl Genesis {
     pub fn tick(&mut self, root: &Path, now_ms: u64) -> Result<Vec<Record>, IndexError> {
         let next = Snapshot::scan(root, self.snapshot.as_ref(), self.max_nodes)?;
         let Some(before) = self.snapshot.replace(next) else {
+            if std::mem::take(&mut self.check_latest) {
+                self.drop_stale();
+            }
             return Ok(Vec::new());
         };
         let changes = diff(&before, self.snapshot.as_ref().expect("just set"));
@@ -449,7 +663,7 @@ impl Genesis {
         let id = self.next_version;
         self.next_version += 1;
         self.bytes += text.len();
-        self.versions.insert(id, Version { text: text.into() });
+        self.versions.insert(id, Version::new(text));
         self.latest.insert(rel.to_owned(), id);
         Ok(id)
     }

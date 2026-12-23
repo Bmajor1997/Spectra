@@ -17,6 +17,12 @@ const VERB: Record<GenesisRecord['kind'], string> = {
 const time = (ms: number) =>
   new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
+/** The time, with the date when it was not today (history from earlier launches). */
+const when = (ms: number) =>
+  new Date(ms).toDateString() === new Date().toDateString()
+    ? time(ms)
+    : `${new Date(ms).toLocaleDateString([], { month: 'short', day: 'numeric' })} ${time(ms)}`;
+
 /** Changes seen in the same walk, newest walk first. */
 function groups(records: readonly GenesisRecord[]): GenesisRecord[][] {
   const out: GenesisRecord[][] = [];
@@ -32,6 +38,10 @@ function groups(records: readonly GenesisRecord[]): GenesisRecord[][] {
 const NO_EARLIER =
   'No earlier text to compare: Spectra keeps a file’s text only from changes it sees while running, never for binary files or files over 512 KiB, and this file is not in the last commit as text.';
 
+/** Why a version's text is gone, when no note says otherwise. */
+const DROPPED =
+  'dropped to stay within the size limit, or not saved from an earlier launch because it looked like it held a credential';
+
 type Text = { text: string | null; label: string };
 
 /** The text before and after a change, from kept versions or the last commit. */
@@ -45,14 +55,14 @@ function useTexts(repoId: string, r: GenesisRecord | undefined): { before: Text;
     const kept = async (id: number | null, none: string, label: string): Promise<Text> => {
       if (id === null) return { text: null, label: none };
       const text = await version(id);
-      return text === null ? { text: null, label: 'No longer kept (memory limit)' } : { text, label };
+      return text === null ? { text: null, label: 'No longer kept' } : { text, label };
     };
     void (async () => {
       const after: Text =
         r.kind === 'deleted' ? { text: '', label: 'Deleted' } : await kept(r.version, r.note ?? 'Not kept', 'After');
       let before: Text;
       if (r.kind === 'created') before = { text: '', label: 'New file' };
-      else if (r.previous !== null) before = await kept(r.previous, 'Not kept', 'Before (seen earlier in this launch)');
+      else if (r.previous !== null) before = await kept(r.previous, 'Not kept', 'Before (seen earlier)');
       else {
         const committed = await bridge.genesisCommitted(repoId, r.from ?? r.path);
         before =
@@ -89,7 +99,7 @@ function Detail({ repoId, r, who }: { repoId: string; r: GenesisRecord; who: str
           </span>
         </div>
         <div className="genesis__meta">
-          {time(r.at)} · {who ?? 'Not reported by an agent Spectra sees'}
+          {when(r.at)} · {who ?? 'Not reported by an agent Spectra sees'}
           {!r.dir && r.kind !== 'deleted' && ` · ${r.size.toLocaleString()} bytes`}
         </div>
         {!r.dir && (
@@ -129,9 +139,7 @@ function Detail({ repoId, r, who }: { repoId: string; r: GenesisRecord; who: str
           </p>
           {texts.before.text === null || texts.after.text === null ? (
             <p className="genesis__msg">
-              {texts.after.text === null
-                ? `No text kept for this version (${r.note ?? 'dropped to stay within memory'}).`
-                : NO_EARLIER}
+              {texts.after.text === null ? `No text kept for this version (${r.note ?? DROPPED}).` : NO_EARLIER}
             </p>
           ) : (
             <div className="genesis__editor">
@@ -159,7 +167,7 @@ function Detail({ repoId, r, who }: { repoId: string; r: GenesisRecord; who: str
               />
             )
           ) : texts.after.text === null ? (
-            <p className="genesis__msg">No text kept ({r.note ?? 'dropped to stay within memory'}).</p>
+            <p className="genesis__msg">No text kept ({r.note ?? DROPPED}).</p>
           ) : (
             <Editor
               value={texts.after.text}
@@ -182,6 +190,7 @@ export default function GenesisPage() {
   const error = useGenesis((s) => s.error);
   const watch = useWatch((s) => s.state);
   const [filter, setFilter] = useState('');
+  const [clearError, setClearError] = useState<string | null>(null);
   const { records, waiting } = shown(repo);
   const paused = repo?.pausedAt != null;
   const visible = useMemo(() => {
@@ -205,7 +214,9 @@ export default function GenesisPage() {
           {watch === 'on'
             ? 'The operating system reports changes here, and Spectra then reads the repository with the explorer’s rules (.gitignore and the default exclusions). It also reads it every 15 s in case a change was missed.'
             : `The operating system is not watching this repository for Spectra, so Spectra reads it every ${((o?.intervalMs ?? 1500) / 1000).toFixed(1)} s with the explorer’s rules (.gitignore and the default exclusions).`}{' '}
-          Versions are kept in memory only, for this launch.
+          {o?.saving === false
+            ? 'Versions are kept in memory only, for this launch.'
+            : 'Changes and file versions are saved on this device, readable by your user account only, and shown again when you reopen the repository: up to 5,000 changes and 16 MiB of text, without text that looks like it holds a credential. Changes made while Spectra is closed are not recorded.'}
         </p>
       </header>
       <div className="genesis__bar" role="toolbar" aria-label="Live view">
@@ -229,7 +240,26 @@ export default function GenesisPage() {
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
         />
+        {o?.saving && (
+          <button
+            className="btn"
+            onClick={() => {
+              setClearError(null);
+              bridge.genesisClear(repoId).then(
+                () => g.cleared(repoId),
+                (e: unknown) => {
+                  const m = e instanceof Error ? e.message : String(e);
+                  if (m !== 'Cancelled') setClearError(`Not cleared: ${m}`);
+                },
+              );
+            }}
+            title="Delete this repository’s saved changes and versions, after you confirm"
+          >
+            Clear history…
+          </button>
+        )}
         <span className="genesis__watched">
+          {clearError ? `${clearError} · ` : o?.savedError ? `${o.savedError} · ` : ''}
           {error
             ? error
             : o?.error
@@ -251,7 +281,8 @@ export default function GenesisPage() {
           {groups(visible).map((group) => (
             <li key={group[0].seq} className="genesis__group">
               <div className="genesis__when">
-                {time(group[0].at)}
+                {when(group[0].at)}
+                {o && group[0].seq <= o.restoredThrough && ' · earlier launch'}
                 {group.length > 1 && ` · ${group.length} changes`}
               </div>
               <ul>
