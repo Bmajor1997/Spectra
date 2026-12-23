@@ -78,11 +78,9 @@ export function cells(r: RunUsage, report: ResourceReport, now: number): string[
   const measured = m.measured && m.samples > 0;
   const memory = !measured
     ? 'not measured'
-    : report.platform === 'windows'
-      ? `${bytes(m.peakMemoryBytes)} peak committed`
-      : live
-        ? `${bytes(m.memoryBytes)} (peak ${bytes(m.peakMemoryBytes)})`
-        : `peak ${bytes(m.peakMemoryBytes)}`;
+    : live
+      ? `${bytes(m.memoryBytes)} (peak ${bytes(m.peakMemoryBytes)})`
+      : `peak ${bytes(m.peakMemoryBytes)}`;
   const tokens = m.reported
     ? `${m.reported.inputTokens + m.reported.cachedInputTokens} in · ${m.reported.outputTokens} out` +
       (m.reported.costUsd !== null ? ` · $${m.reported.costUsd.toFixed(4)} estimate` : '')
