@@ -72,12 +72,15 @@ for (const [id, symbol] of [
     protocol: 'native',
     start: (repo, slot, text, resume, revision, relayFrom) =>
       bridge.startAgentRun(repo, id, text, resume, slot, revision, relayFrom).catch((e: unknown) => {
-        // A launch refused at the concurrent run ceiling is resource exhaustion (§31).
-        useNotifications
-          .getState()
-          .push(
-            fromLaunchRefused(repo, `${symbol}-${String(slot).padStart(2, '0')}`, String((e as Error)?.message ?? e)),
-          );
+        // A launch refused at the concurrent run ceiling is resource exhaustion (§31). Guardian's own
+        // event gives that notice (guardian/alerts.ts), except for a handoff: there it records a hold,
+        // which does not say why.
+        if (relayFrom !== undefined)
+          useNotifications
+            .getState()
+            .push(
+              fromLaunchRefused(repo, `${symbol}-${String(slot).padStart(2, '0')}`, String((e as Error)?.message ?? e)),
+            );
         throw e;
       }),
     capabilities: ['prompt', 'stop', 'continue'],

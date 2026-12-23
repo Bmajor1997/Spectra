@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { bridge, type TimelineRead, type TimelineSource } from '../bridge';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { bridge, type TimelineEntry, type TimelineRead, type TimelineSource } from '../bridge';
 import { usePageTitle } from '../state/views';
 import { useShell } from '../state/shell';
 import { useSpectra } from '../state/store';
@@ -7,7 +7,7 @@ import { Detached, DetachButton } from './Detached';
 import { ALL, SOURCES, SOURCE_LABEL, day, filter, severe, values, type TimelineFilter } from '../state/timeline';
 
 const SOURCE_TAG: Record<TimelineSource, string> = { observed: 'observed', reported: 'reported', verified: 'verified' };
-const SHOWN = 400;
+export const SHOWN = 400;
 const time = (at: number) =>
   new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
@@ -25,6 +25,83 @@ export interface TimelineSourceProps {
   actions?: ReactNode;
 }
 
+/** Read the timeline now, every five seconds, and when asked to. */
+export function useTimelineRead(available: boolean, readTimeline: () => Promise<TimelineRead | null>) {
+  // What was read belongs to its reader (one per repository): a new one starts empty, and an answer
+  // that arrives after the change is dropped.
+  const [got, setGot] = useState<{ from: unknown; read: TimelineRead | null; error: string | null }>({
+    from: readTimeline,
+    read: null,
+    error: null,
+  });
+  const reader = useRef(readTimeline);
+  useEffect(() => {
+    reader.current = readTimeline;
+  }, [readTimeline]);
+  const { read, error } = got.from === readTimeline ? got : { read: null, error: null };
+  const setError = useCallback(
+    (error: string | null) =>
+      setGot((g) => ({ from: readTimeline, read: g.from === readTimeline ? g.read : null, error })),
+    [readTimeline],
+  );
+  const load = useCallback(() => {
+    if (!available) return;
+    const current = () => reader.current === readTimeline;
+    readTimeline()
+      .then((read) => current() && setGot({ from: readTimeline, read, error: null }))
+      .catch((e: unknown) => current() && setError(String(e)));
+  }, [available, readTimeline, setError]);
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 5000);
+    return () => clearInterval(t);
+  }, [load]);
+  return { read, error, setError, load };
+}
+
+/** Timeline entries, newest first, under their days. At most the latest 400. */
+export function TimelineList({
+  entries,
+  canOpen,
+  onOpen,
+  openTitle,
+}: { entries: readonly TimelineEntry[] } & Pick<TimelineSourceProps, 'canOpen' | 'onOpen' | 'openTitle'>) {
+  let lastDay = '';
+  return (
+    <ol className="tl-list">
+      {entries.slice(0, SHOWN).map((e, i) => {
+        const d = day(e.atMs);
+        const head = d !== lastDay;
+        lastDay = d;
+        return (
+          <li key={`${e.atMs}-${i}`} className={`tl-row${severe(e) ? ' tl-row--severe' : ''}`}>
+            {head && <h2 className="tl-day">{d}</h2>}
+            <div className="tl-line">
+              <span className="tl-time mono">{time(e.atMs)}</span>
+              <span className={`tl-source tl-source--${e.source}`} title={SOURCE_LABEL[e.source]}>
+                {SOURCE_TAG[e.source]}
+              </span>
+              <span className="tl-cat">{e.category}</span>
+              <span className="tl-actor">{e.actor}</span>
+              <span className={`tl-outcome${severe(e) ? ' tone-error' : ''}`}>{e.outcome}</span>
+              <span className="tl-summary">
+                {e.path && canOpen(e.path) ? (
+                  <button className="tl-link mono" onClick={() => onOpen(e.path!)} title={openTitle}>
+                    {e.summary}
+                  </button>
+                ) : (
+                  e.summary
+                )}
+                {e.run !== undefined && <span className="muted"> · run #{e.run}</span>}
+              </span>
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 /** The timeline list and filters, shared by the page and its detached window. */
 export function TimelineView({
   available,
@@ -35,21 +112,8 @@ export function TimelineView({
   clear: clearTimeline,
   actions,
 }: TimelineSourceProps) {
-  const [read, setRead] = useState<TimelineRead | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { read, error, setError, load } = useTimelineRead(available, readTimeline);
   const [f, setF] = useState<TimelineFilter>(ALL);
-
-  const load = useCallback(() => {
-    if (!available) return;
-    readTimeline()
-      .then((r) => (setRead(r), setError(null)))
-      .catch((e: unknown) => setError(String(e)));
-  }, [available, readTimeline]);
-  useEffect(() => {
-    load();
-    const t = setInterval(load, 5000);
-    return () => clearInterval(t);
-  }, [load]);
 
   const entries = useMemo(() => read?.entries ?? [], [read]);
   const shown = useMemo(() => filter(entries, f), [entries, f]);
@@ -68,7 +132,6 @@ export function TimelineView({
       .catch((e: unknown) => setError(String(e)));
   };
 
-  let lastDay = '';
   return (
     <>
       {!available ? (
@@ -150,37 +213,7 @@ export function TimelineView({
             </p>
           )}
           {entries.length > 0 && !shown.length && <p className="muted">No entries match these filters.</p>}
-          <ol className="tl-list">
-            {shown.slice(0, SHOWN).map((e, i) => {
-              const d = day(e.atMs);
-              const head = d !== lastDay;
-              lastDay = d;
-              return (
-                <li key={`${e.atMs}-${i}`} className={`tl-row${severe(e) ? ' tl-row--severe' : ''}`}>
-                  {head && <h2 className="tl-day">{d}</h2>}
-                  <div className="tl-line">
-                    <span className="tl-time mono">{time(e.atMs)}</span>
-                    <span className={`tl-source tl-source--${e.source}`} title={SOURCE_LABEL[e.source]}>
-                      {SOURCE_TAG[e.source]}
-                    </span>
-                    <span className="tl-cat">{e.category}</span>
-                    <span className="tl-actor">{e.actor}</span>
-                    <span className={`tl-outcome${severe(e) ? ' tone-error' : ''}`}>{e.outcome}</span>
-                    <span className="tl-summary">
-                      {e.path && canOpen(e.path) ? (
-                        <button className="tl-link mono" onClick={() => onOpen(e.path!)} title={openTitle}>
-                          {e.summary}
-                        </button>
-                      ) : (
-                        e.summary
-                      )}
-                      {e.run !== undefined && <span className="muted"> · run #{e.run}</span>}
-                    </span>
-                  </div>
-                </li>
-              );
-            })}
-          </ol>
+          <TimelineList entries={shown} canOpen={canOpen} onOpen={onOpen} openTitle={openTitle} />
           {shown.length > SHOWN && (
             <p className="muted">
               Showing the latest {SHOWN} of {shown.length} matching entries. Narrow the filters to see older ones.

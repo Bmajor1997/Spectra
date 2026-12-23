@@ -13,7 +13,7 @@ import { useCenter } from '../guardian/center';
 import { globalSearch, parseSessionKey, type HitTarget, type Sources } from '../state/globalSearch';
 import { useOnboarding } from '../state/onboarding';
 import { PLANNED, useShell } from '../state/shell';
-import { placeName, showProblems } from '../state/views';
+import { placeName, showProblems, useViews } from '../state/views';
 import { WORKSPACE_ITEMS } from './Sidebar';
 import { canDetach, mainToNextDisplay, PANEL_NAME, PANELS, usePanels } from '../state/panels';
 import { useLayouts } from '../state/layouts';
@@ -155,6 +155,20 @@ function useCommands(query: string, openFile: (index: number) => void): Command[
             run: () => s().setMode(m.id),
           }),
         ),
+        ...(surf.navigation
+          ? [
+              {
+                id: 'map-list',
+                group: 'View',
+                title: useViews.getState().list ? 'Show the repository as a map' : 'Show the repository as a list',
+                terms: 'tree files folders accessibility 3D',
+                run: () => {
+                  useViews.getState().setList(!useViews.getState().list);
+                  useShell.getState().go('explorer');
+                },
+              } satisfies Command,
+            ]
+          : []),
         {
           id: 'labels',
           group: 'View',

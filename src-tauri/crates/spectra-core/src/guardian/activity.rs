@@ -68,6 +68,7 @@ pub fn describe(event: &str) -> (&'static str, Severity, &'static str) {
         "talk-stopped" => ("Communication", Info, "Conversation stopped"),
         "talk-held" => ("Incident", High, "Conversation held"),
         "blocked" => ("Policy violation", High, "Blocked"),
+        "launch-over-ceiling" => ("Policy violation", High, "Blocked at the launch ceiling"),
         "sharing-blocked" => ("Policy violation", High, "Blocked"),
         "hold-high" => ("Incident", High, "Worktree held"),
         "quarantine" => ("Quarantine", Critical, "Quarantined"),
@@ -347,6 +348,10 @@ mod tests {
             ("Quarantine", Severity::Critical, "Quarantined")
         );
         assert_eq!(describe("operation-denied").2, "Denied");
+        // Told apart from other refusals, and no less serious.
+        assert_eq!(describe("launch-over-ceiling").0, describe("blocked").0);
+        assert_eq!(describe("launch-over-ceiling").1, describe("blocked").1);
+        assert_ne!(describe("launch-over-ceiling").2, describe("blocked").2);
         assert_eq!(refine("policy-changed", "r1/release/2").2, "Holds released");
         assert_eq!(actor("policy-changed", "r1/release/2"), "You");
         assert_eq!(

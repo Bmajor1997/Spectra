@@ -40,6 +40,14 @@ describe('Guardian notices', () => {
     expect(fromActivity(act('blocked', 'You'))).toBeNull();
   });
 
+  it('say that a launch was refused at the limit, apart from any other refusal', () => {
+    expect(fromActivity(act('launch-over-ceiling', 'CL-01'))).toMatchObject({
+      category: 'resource',
+      title: 'CL-01 could not start: launch ceiling reached',
+    });
+    expect(fromActivity(act('blocked', 'CL-01'))!.title).toBe('Guardian refused a request from CL-01');
+  });
+
   it('never put the affected resource in the notice', () => {
     const n = fromActivity(act('blocked', 'CX-01', { resource: 'secret-looking/path.env' }))!;
     expect(JSON.stringify(n)).not.toContain('path.env');

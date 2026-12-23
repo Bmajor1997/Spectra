@@ -27,6 +27,9 @@ const PAGES = [
   'Guardian',
   'Agent Connections',
   'Activity Timeline',
+  'Past Conversations',
+  'File History',
+  'Decisions',
   'Replay',
   'Notifications',
   'Settings',
@@ -151,6 +154,11 @@ for (const contrast of [true, false]) {
       await audit(prefix + (await page.textContent('.viewbar__title')) + ((await tabs.count()) ? ` · ${await tabs.nth(i).textContent()}` : ''));
     }
   }
+  await page.keyboard.press('Alt+1');
+  await page.locator('.viewbar__tab').first().click();
+  await page.getByRole('radio', { name: 'List', exact: true }).click();
+  await audit(prefix + 'The map as a list');
+  await page.getByRole('radio', { name: 'Map', exact: true }).click();
   await page.locator('.attention > button').click();
   await audit(prefix + 'Attention');
   await page.keyboard.press('Escape');

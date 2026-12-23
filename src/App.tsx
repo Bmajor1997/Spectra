@@ -30,6 +30,8 @@ import { GuardianBanner } from './ui/GuardianBanner';
 import { Emblem } from './ui/Emblem';
 import { Sidebar } from './ui/Sidebar';
 import { TimelinePage } from './ui/Timeline';
+import { MapList } from './ui/MapList';
+import { DecisionsPage, FileHistoryPage, PastConversationsPage } from './ui/HistoryPages';
 import { ReplayDock } from './ui/ReplayWorkspace';
 import { ConnectionsPage, GuardianPage, MissionPage, Overview, PlannedPage, SourceControlPage } from './ui/Workspaces';
 import { PLANNED, hidesConsole, isPage, useShell, type Workspace } from './state/shell';
@@ -124,6 +126,7 @@ export default function App() {
   const beside = useSpectra((s) => s.beside);
   const st = useSpectra.getState;
   const [fps, setFps] = useState(0);
+  const mapList = useViews((s) => s.list);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [library, setLibrary] = useState<LibraryItem[]>([]);
   const panels = useSpectra((s) => s.prefs.panels);
@@ -585,6 +588,8 @@ export default function App() {
     </ErrorBoundary>
   );
   const covered = views ? panelFull : (isPage(workspace) && !sourceControlShown) || sourceControlVisible;
+  // Replay plays on the map itself, so there the map is shown.
+  const listShown = mapList && surf.navigation && workspace !== 'replay';
   const panelStyle = views && !panelFull ? { left: 'auto', width: panel } : undefined;
   const pageClass = `ws-page${views ? ' ws-page--panel' : ''}`;
   const page =
@@ -596,6 +601,9 @@ export default function App() {
           {workspace === 'guardian' && <GuardianPage />}
           {workspace === 'agents' && <ConnectionsPage />}
           {workspace === 'timeline' && <TimelinePage />}
+          {workspace === 'past-conversations' && <PastConversationsPage />}
+          {workspace === 'file-history' && <FileHistoryPage />}
+          {workspace === 'decisions' && <DecisionsPage />}
           {workspace === 'notifications' && <NotificationCenter />}
           {workspace === 'genesis' && (
             <Suspense fallback={<p className="page__lead">Loading Editor Genesis…</p>}>
@@ -685,10 +693,15 @@ export default function App() {
               <div className="stage__row">
                 {sideDock('left')}
                 {sideSplitter('left')}
-                <div className="stage__view">
-                  <ErrorBoundary region="3D view" resetKey={repoId}>
-                    <Viewport key={repoId} model={model} onFps={setFps} paused={covered} />
+                <div className={`stage__view${listShown ? ' stage__view--list' : ''}`}>
+                  <ErrorBoundary
+                    region="3D view"
+                    resetKey={repoId}
+                    instead={surf.navigation ? { label: 'Show the list', run: () => useViews.getState().setList(true) } : undefined}
+                  >
+                    <Viewport key={repoId} model={model} onFps={setFps} paused={covered || listShown} />
                   </ErrorBoundary>
+                  {listShown && <MapList key={repoId} model={model} />}
                   {loading && <div className="stage__loading">Indexing…</div>}
                   {error && (
                     <p className="error stage__error" role="alert">
@@ -804,7 +817,7 @@ export default function App() {
                 </span>
               )}
               <span className="muted statusbar__minor" aria-live="off">
-                {fps ? `${fps.toFixed(0)} fps` : ''}
+                {fps && !listShown ? `${fps.toFixed(0)} fps` : ''}
               </span>
             </>
           )}

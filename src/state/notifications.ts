@@ -194,7 +194,7 @@ export function fromAgentEvent(e: RunEvent, at = Date.now()): Notice | null {
   };
 }
 
-/** A launch the desktop shell refused because the concurrent run ceiling was reached. */
+/** A handoff the desktop shell refused because the concurrent run ceiling was reached. */
 export function fromLaunchRefused(repoId: string, who: string, message: string, at = Date.now()): Notice | null {
   if (!/^Launch ceiling reached/.test(message)) return null;
   return {

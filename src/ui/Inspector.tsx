@@ -1,4 +1,5 @@
 import { useAgents } from '../state/agents';
+import { contents } from '../scene/model';
 import { useSpectra } from '../state/store';
 import { openFromEvent } from './ContextMenu';
 import { nodeMenu } from './menus';
@@ -38,12 +39,7 @@ export function Inspector({ onOpenSource }: { onOpenSource: (index: number) => v
   const target = selected ?? focus;
   const n = model.nodes[target];
   const f = model.nodes[focus];
-  const children = [...f.children].sort((a, b) => {
-    const A = model.nodes[a];
-    const B = model.nodes[b];
-    if (A.kind !== B.kind) return A.kind === 'dir' ? -1 : 1;
-    return A.name.localeCompare(B.name);
-  });
+  const children = contents(model.nodes, focus);
 
   return (
     <aside className="inspector" aria-label="Inspector">

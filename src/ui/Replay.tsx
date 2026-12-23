@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { HistoryRecord } from '../bridge';
+import { sender } from '../state/history';
 import { SPEEDS, delay, lastFile, touched } from '../state/replay';
 
-const SPEAKER: Record<HistoryRecord['speaker'], string> = { human: 'You', 'claude-code': 'Claude Code', codex: 'Codex' };
 
 /**
  * Step through what this conversation's console recorded. Steps that name a
@@ -116,7 +116,7 @@ export function Replay({
             key={`${step}-${k}`}
             className={`entry entry--${e.kind} entry--${e.speaker}${e.ok === false ? ' is-bad' : ''}${k === shownLines.length - 1 ? ' is-current' : ' entry--saved'}`}
           >
-            <span className="entry__who">{SPEAKER[e.speaker]}</span>
+            <span className="entry__who">{sender(e)}</span>
             <span className="entry__text">{e.text}</span>
           </li>
         ))}

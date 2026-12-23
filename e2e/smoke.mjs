@@ -230,6 +230,42 @@ await page.keyboard.press('Escape');
 await page.keyboard.press('Alt+1');
 check('new layout: Escape beside a panel leaves the open file alone', await page.locator('.source__path').isVisible());
 await page.setViewportSize({ width: 1440, height: 900 });
+// The map as a list: the same selection, reached with the keyboard alone.
+await page.getByRole('radio', { name: 'List', exact: true }).click();
+const mapTree = page.getByRole('tree', { name: /^Files and folders of/ });
+await mapTree.focus();
+await page.keyboard.press('Home');
+await page.keyboard.press('ArrowDown');
+const before = await mapTree.getByRole('treeitem').count();
+const closed = (await mapTree.locator('[aria-selected="true"]').getAttribute('aria-expanded')) === 'false';
+await page.keyboard.press(closed ? 'ArrowRight' : 'ArrowLeft');
+await page.waitForTimeout(100);
+const after = await mapTree.getByRole('treeitem').count();
+check('the list opens and closes folders from the keyboard', closed ? after > before : after < before, `${before} to ${after} rows`);
+const activeRow = await mapTree.evaluate((t) => document.getElementById(t.getAttribute('aria-activedescendant'))?.getAttribute('aria-selected'));
+check('the list tells a screen reader which row is active', activeRow === 'true');
+// Closing the folder that holds the selected file: the folder is the active line, not nothing.
+const srcRow = mapTree.locator('[aria-level="2"]').filter({ has: page.locator('.maplist__name', { hasText: /^src$/ }) });
+await srcRow.click();
+await page.waitForTimeout(100);
+if ((await srcRow.getAttribute('aria-expanded')) === 'false') await srcRow.locator('.maplist__twist').click();
+await page.keyboard.press('ArrowDown');
+const inside = (await srcRow.getAttribute('aria-selected')) === 'false';
+await srcRow.locator('.maplist__twist').click();
+await page.waitForTimeout(100);
+check('closing a folder keeps the place in the list', inside && (await srcRow.getAttribute('aria-selected')) === 'true');
+await page.reload();
+await page.waitForSelector('.maplist');
+check('the list is remembered', await page.getByRole('radio', { name: 'List', exact: true }).isChecked());
+await page.getByRole('radio', { name: 'Map', exact: true }).click();
+check('the map comes back', (await page.locator('.maplist').count()) === 0 && (await page.locator('canvas').isVisible()));
+await page.keyboard.press('Alt+4');
+for (const [tab, title] of [['Conversations', 'Conversations'], ['Files', 'Files'], ['Decisions', 'Decisions'], ['Timeline', 'Timeline']]) {
+  await page.locator('.viewbar__tabs').getByRole('button', { name: tab, exact: true }).click();
+  await page.waitForTimeout(100);
+  const h = await page.locator('.ws-page .page__title').textContent();
+  check(`History has a tab for ${tab}`, h === title, h ?? '');
+}
 await page.keyboard.press('Control+k');
 await page.keyboard.type('classic layout');
 await page.keyboard.press('Enter');

@@ -17,6 +17,9 @@ export const WORKSPACES = [
   'guardian',
   'agents',
   'timeline',
+  'past-conversations',
+  'file-history',
+  'decisions',
   'replay',
   'notifications',
 ] as const;

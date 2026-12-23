@@ -6,7 +6,8 @@
  * an agent's own report of success is never shown as verification.
  */
 import { RaiseLimit } from './RaiseLimit';
-import { useCallback, useEffect, useState } from 'react';
+import { useBoard } from './useBoard';
+import { useEffect, useState } from 'react';
 import {
   COLUMNS,
   LEVEL_LABEL,
@@ -22,7 +23,6 @@ import {
   verification,
   didWork,
   type Action,
-  type BoardView,
   type Card,
   type Draft,
   type Level,
@@ -38,32 +38,6 @@ async function invoke<T>(command: string, args?: Record<string, unknown>) {
 }
 const describe = (e: unknown) => (e instanceof Error ? e.message : typeof e === 'string' ? e : 'Native request failed');
 const time = (ms: number) => new Date(ms).toLocaleString();
-
-function useBoard(repo: string) {
-  const [board, setBoard] = useState<BoardView | null>(null);
-  const [error, setError] = useState('');
-  const read = useCallback(
-    () =>
-      invoke<BoardView>('assignments_list', { repoId: repo })
-        .then((b) => (setBoard(b), setError('')))
-        .catch((e) => setError(describe(e))),
-    [repo],
-  );
-  useEffect(() => {
-    let live = true;
-    let off: (() => void) | undefined;
-    void read();
-    void import('@tauri-apps/api/event')
-      .then(({ listen }) => listen<string>('assignments-changed', (e) => e.payload === repo && void read()))
-      .then((u) => (live ? (off = u) : u()))
-      .catch(() => undefined);
-    return () => {
-      live = false;
-      off?.();
-    };
-  }, [repo, read]);
-  return { board, error, read };
-}
 
 /** The levels and their rules, from the native side (they do not change while Spectra runs). */
 function useLevels() {

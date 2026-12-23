@@ -7,7 +7,7 @@ import { agentItems, copyItem, type MenuItem } from './ContextMenu';
 import { surfaces } from './operating';
 
 /** Open a file star's source, where the layout shows source panels. */
-function openFile(index: number) {
+export function openFile(index: number) {
   const s = useSpectra.getState();
   if (useShell.getState().workspace !== 'explorer' && surfaces(s.prefs.operating).navigation)
     useShell.getState().go('explorer');

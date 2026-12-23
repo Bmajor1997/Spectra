@@ -16,6 +16,15 @@ import type { Conversation, Entry } from "../agents/conversation";
 export const MAX_SAVED = 600;
 const PREF = "spectra.history.v1";
 
+const SPEAKER: Record<HistoryRecord["speaker"], string> = {
+  human: "You",
+  "claude-code": "Claude Code",
+  codex: "Codex",
+};
+/** Who a line is from. A prompt that Relay or an assignment sent is not from you. */
+export const sender = (e: Pick<HistoryRecord, "speaker" | "via">) =>
+  e.via ?? SPEAKER[e.speaker];
+
 export function toRecords(entries: readonly Entry[]): HistoryRecord[] {
   return entries.map((e) => ({
     at: e.at,
@@ -25,6 +34,7 @@ export function toRecords(entries: readonly Entry[]): HistoryRecord[] {
     ...(e.path ? { path: e.path } : {}),
     ...(e.ok !== undefined ? { ok: e.ok } : {}),
     ...(e.runId !== null ? { runId: e.runId } : {}),
+    ...(e.via ? { via: e.via } : {}),
   }));
 }
 

@@ -34,6 +34,8 @@ pub const MAX_ENTRIES: usize = 600;
 pub const MAX_CONVERSATIONS: usize = 48;
 /// Longest stored text per entry, in characters.
 pub const MAX_TEXT: usize = 4000;
+/// Longest stored name of what sent a prompt, in characters.
+const MAX_VIA: usize = 120;
 /// Refuse to read or write a repository file larger than this.
 pub const MAX_FILE_BYTES: u64 = 8 * 1024 * 1024;
 const WITHHELD: &str = "[Withheld from saved history: possible credential]";
@@ -56,6 +58,9 @@ pub struct Record {
     pub ok: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run_id: Option<u64>,
+    /// Who really sent a prompt that the user did not type, such as a Relay conversation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<String>,
     /// True when the text was replaced because it looked like a credential.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub withheld: bool,
@@ -108,6 +113,10 @@ pub fn sanitize(records: Vec<Record>) -> Vec<Record> {
                 .path
                 .filter(|p| p.len() <= 1024 && !sensitive(p))
                 .map(|p| truncate(&p, 1024));
+            r.via = r
+                .via
+                .filter(|v| !v.trim().is_empty() && !sensitive(v))
+                .map(|v| truncate(&v, MAX_VIA));
             r
         })
         .collect();
@@ -315,8 +324,31 @@ mod tests {
             path: None,
             ok: None,
             run_id: Some(1),
+            via: None,
             withheld: false,
         }
+    }
+
+    #[test]
+    fn a_relayed_prompt_keeps_who_sent_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().to_owned());
+        let key = format!("{REPO}/CL-01");
+        let mut relayed = rec(1, "human", "prompt", "from the other agent");
+        relayed.via = Some("Relay · conversation 3".into());
+        let mut long = rec(2, "human", "prompt", "x");
+        long.via = Some("v".repeat(500));
+        store
+            .save(
+                REPO,
+                &key,
+                vec![relayed, long, rec(3, "human", "prompt", "typed")],
+            )
+            .unwrap();
+        let back = store.load(REPO).unwrap().remove(&key).unwrap();
+        assert_eq!(back[0].via.as_deref(), Some("Relay · conversation 3"));
+        assert_eq!(back[1].via.as_ref().unwrap().chars().count(), MAX_VIA + 1);
+        assert_eq!(back[2].via, None);
     }
 
     #[test]

@@ -6,6 +6,8 @@ interface Props {
   children: ReactNode;
   /** Called when the user dismisses the failed region (e.g. close the panel). */
   onClose?: () => void;
+  /** Another way to the same thing, offered beside Try again. */
+  instead?: { label: string; run: () => void };
   /** Changing this value clears a previous failure (e.g. a different file). */
   resetKey?: unknown;
 }
@@ -46,6 +48,11 @@ export class ErrorBoundary extends Component<Props, State> {
           <button className="btn" onClick={() => this.setState({ error: null })}>
             Try again
           </button>
+          {this.props.instead && (
+            <button className="btn" onClick={this.props.instead.run}>
+              {this.props.instead.label}
+            </button>
+          )}
           {this.props.onClose && (
             <button className="btn" onClick={this.props.onClose}>
               Close

@@ -23,6 +23,45 @@ export function starRadius(n: SceneNode): number {
 /** Radius of a star's invisible click target (world units). */
 export const pickRadius = (star: number) => Math.max(star * 5, 0.45);
 
+/** A folder's contents in reading order: folders first, then by name. */
+export function contents(nodes: readonly SceneNode[], i: number): number[] {
+  return [...nodes[i].children].sort((a, b) => {
+    const A = nodes[a];
+    const B = nodes[b];
+    return +(B.kind === 'dir') - +(A.kind === 'dir') || A.name.localeCompare(B.name);
+  });
+}
+
+/** One line of the map's list. */
+export interface ListRow {
+  node: number;
+  level: number;
+  /** Its place among its folder's contents, from 1, and how many there are. */
+  at: number;
+  of: number;
+  open: boolean | null;
+}
+
+/** The lines of the map's list: the repository, and what is in each open folder (by path). */
+export function listRows(nodes: readonly SceneNode[], open: ReadonlySet<string>): ListRow[] {
+  const out: ListRow[] = [];
+  const add = (node: number, level: number, at: number, of: number) => {
+    const n = nodes[node];
+    const isOpen = n.kind === 'file' ? null : open.has(n.path);
+    out.push({ node, level, at, of, open: isOpen });
+    if (isOpen) contents(nodes, node).forEach((c, i, all) => add(c, level + 1, i + 1, all.length));
+  };
+  if (nodes.length) add(0, 1, 1, 1);
+  return out;
+}
+
+/** The listed line that stands for a file or folder: its own, or the closed folder it is in. */
+export function lineFor(nodes: readonly SceneNode[], listed: ReadonlySet<number>, node: number): number {
+  let at = node;
+  while (!listed.has(at) && nodes[at].parent !== null) at = nodes[at].parent!;
+  return at;
+}
+
 export class SceneModel {
   readonly scene: Scene;
   readonly nodes: SceneNode[];
