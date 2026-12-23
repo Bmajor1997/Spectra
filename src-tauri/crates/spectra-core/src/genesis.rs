@@ -318,6 +318,7 @@ pub struct Genesis {
     seq: u64,
     next_version: u64,
     max_nodes: usize,
+    budget: usize,
 }
 
 impl Genesis {
@@ -331,6 +332,7 @@ impl Genesis {
             seq: 0,
             next_version: 1,
             max_nodes,
+            budget: VERSION_BUDGET,
         }
     }
 
@@ -452,20 +454,23 @@ impl Genesis {
         Ok(id)
     }
 
-    /// Drop the oldest versions over the budget, keeping each path's latest.
+    /// Drop the oldest versions over the budget: first those that are not a
+    /// file's latest, then, if many files changed, the oldest latest ones too.
+    /// A dropped latest version stays referenced, so the next change to that
+    /// file says its earlier text is no longer kept rather than comparing with
+    /// the last commit.
     fn evict(&mut self) {
-        if self.bytes <= VERSION_BUDGET {
+        if self.bytes <= self.budget {
             return;
         }
         let current: HashSet<u64> = self.latest.values().copied().collect();
-        let old: Vec<u64> = self
+        let (old, latest): (Vec<u64>, Vec<u64>) = self
             .versions
             .keys()
             .copied()
-            .filter(|id| !current.contains(id))
-            .collect();
-        for id in old {
-            if self.bytes <= VERSION_BUDGET {
+            .partition(|id| !current.contains(id));
+        for id in old.into_iter().chain(latest) {
+            if self.bytes <= self.budget {
                 break;
             }
             if let Some(v) = self.versions.remove(&id) {
@@ -480,7 +485,9 @@ impl Genesis {
 pub fn committed(root: &Path, rel: &str) -> Option<String> {
     let rel = crate::security::normalize_rel(rel).ok()?;
     let out = crate::git::git(root)
-        .args(["show", &format!("HEAD:{rel}")])
+        // `HEAD:./path` is read from `root`, which can be a folder inside the
+        // repository; `HEAD:path` would be read from the repository's top.
+        .args(["show", &format!("HEAD:./{rel}")])
         .stderr(std::process::Stdio::null())
         .output()
         .ok()?;
@@ -679,7 +686,9 @@ mod tests {
         };
         run(&["init", "-q"]);
         fs::write(d.path().join("a.txt"), "committed\n").unwrap();
-        run(&["add", "a.txt"]);
+        fs::create_dir(d.path().join("app")).unwrap();
+        fs::write(d.path().join("app/a.txt"), "the app's\n").unwrap();
+        run(&["add", "a.txt", "app/a.txt"]);
         run(&[
             "-c",
             "user.email=t@t",
@@ -693,5 +702,40 @@ mod tests {
         assert_eq!(committed(d.path(), "a.txt").as_deref(), Some("committed\n"));
         assert_eq!(committed(d.path(), "missing.txt"), None);
         assert_eq!(committed(d.path(), "../a.txt"), None);
+        // A folder inside the repository opened as the root: its own file,
+        // not the repository's top-level file of the same name.
+        assert_eq!(
+            committed(&d.path().join("app"), "a.txt").as_deref(),
+            Some("the app's\n")
+        );
+    }
+
+    #[test]
+    fn the_budget_holds_when_many_files_change() {
+        let d = tempfile::tempdir().unwrap();
+        let mut g = Genesis::new(1000);
+        g.budget = 4096;
+        g.tick(d.path(), 0).unwrap();
+        for i in 0..20 {
+            fs::write(d.path().join(format!("f{i}.txt")), "x".repeat(1000)).unwrap();
+        }
+        let first = g.tick(d.path(), 1).unwrap();
+        assert!(g.bytes <= 4096, "{} bytes kept", g.bytes);
+        // The oldest latest versions went; the newest are kept.
+        let kept = first
+            .iter()
+            .filter(|r| r.version.and_then(|v| g.version(v)).is_some())
+            .count();
+        assert!((1..=4).contains(&kept), "{kept} kept");
+        // A file whose kept text was dropped refers to it, so its next change
+        // says the earlier text is gone instead of using the last commit.
+        let dropped = first
+            .iter()
+            .find(|r| r.version.and_then(|v| g.version(v)).is_none())
+            .unwrap();
+        fs::write(d.path().join(&dropped.path), "changed").unwrap();
+        let next = g.tick(d.path(), 2).unwrap();
+        assert_eq!(next[0].previous, dropped.version);
+        assert!(g.version(next[0].previous.unwrap()).is_none());
     }
 }
