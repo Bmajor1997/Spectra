@@ -143,8 +143,7 @@ export function ResourceUsage({ repo }: { repo: string }) {
         </div>
       )}
       <p className="muted usage__notes">
-        {report.method} Memory over the ceiling between two measurements is not caught, and on Windows the ceiling
-        compares the peak. CPU time and processes are measured but not limited; disk and network use are neither
+        {report.method} Memory over the ceiling between two measurements is not caught. CPU time and processes are measured but not limited; disk and network use are neither
         measured nor limited. Tokens and cost are what the CLI reported in its own output; Spectra does not check them,
         and the cost is the CLI&apos;s estimate, not a bill or a spending limit. Runs Spectra did not start are not
         shown.
