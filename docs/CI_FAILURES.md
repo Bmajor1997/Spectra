@@ -7,7 +7,7 @@ Master brief §28 asks Spectra to show CI/CD failures with the other diagnostics
 ## What it does
 
 1. **Load CI for HEAD.** Guardian asks first, naming the repository and commit. "Approve for this session" covers reading this kind of GitHub information for the rest of the session, as it does in Source Control.
-2. **Read the check runs.** Spectra reads GitHub's check runs for that commit. When a check was re-run, only the newest run of each name counts. The summary shows how many checks failed, passed, are still running, or ended another way (cancelled, skipped).
+2. **Read the check runs.** Spectra reads GitHub's check runs for that commit. When a check was re-run, only the newest run counts. A run is the same check as another only with the same name, CI app and check suite (workflow run), so two workflows' `build` jobs are counted separately and a passing one never hides a failure. The summary shows how many checks failed, passed, are still running, or ended another way (cancelled, skipped).
 3. **Read each failed job** (at most 10):
    - **Annotations:** the file and line GitHub recorded, from `::error file=…` workflow commands and Actions problem matchers.
    - **The job log**, for GitHub Actions jobs. It is read with Spectra's own problem matchers: tsc, eslint, rustc/cargo, gcc/clang, mypy/ruff, pytest, Python tracebacks and Rust test panics. Only errors are taken from a log, because a log also holds every warning the build printed.
@@ -17,7 +17,8 @@ Master brief §28 asks Spectra to show CI/CD failures with the other diagnostics
 ## Linking CI paths to this checkout
 
 CI reports paths in several forms:
-- absolute under the runner's workspace: `/home/runner/work/R/R/…`, `D:\a\R\R\…`, or `/__w/R/R/…` in container jobs;
+- relative to the repository root, checked first, so a folder named `work` is never mistaken for the runner's;
+- absolute under the runner's workspace, recognised only at the start of the path: `/home/runner/work/R/R/…`, `/Users/runner/work/R/R/…`, `D:\a\R\R\…`, `/__w/R/R/…` in container jobs, or a self-hosted runner's `…/_work/R/R/…`;
 - relative to the step's working directory, often a subfolder;
 - with Windows separators.
 
