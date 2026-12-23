@@ -34,6 +34,8 @@ The tray menu has three items:
 
 Quit first gives the page up to 3 seconds to finish saving conversation history and Relay decisions, as closing the window does. Closing to the tray does not wait, because nothing ends. Quit then takes the same exit path as closing the last window: agent runs are stopped, and if one cannot be cleaned up, the exit is paused with Guardian's explanation. On Windows and macOS, a left click on the icon also shows the window, and the tooltip repeats the status. Linux indicators support neither.
 
+Unsaved editor edits are kept only in the window, so quitting asks first. When files have unsaved changes, Quit (from the tray) and a close button that quits show "N files have unsaved changes in the editor", with **Discard and quit** (or **Discard and close**) and **Keep editing**. Keep editing leaves Spectra open with the edits intact. A close button set to hide in the tray does not ask, because nothing is lost. The window reports only how many files have unsaved edits, never their text.
+
 While Spectra is in the tray, its runs, checks and Guardian keep going. The tray does not offer Stop all agents: that stays in the window, with its confirmation.
 
 ## Fix in window placement
