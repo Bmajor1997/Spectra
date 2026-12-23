@@ -67,13 +67,13 @@ describe('resource usage', () => {
     expect(cells(run({}, 1000), report, 0)[5]).toBe('none reported');
   });
 
-  it('says what is not measured, and what Windows measures', () => {
+  it('says what is not measured, and shows Windows memory as on Linux', () => {
     expect(cells(run({ measured: false }), report, 0).slice(1, 4)).toEqual([
       'not measured',
       'not measured',
       'not measured',
     ]);
     expect(cells(run({ samples: 0 }), report, 0)[1]).toBe('not measured');
-    expect(cells(run(), { ...report, platform: 'windows' }, 0)[2]).toBe('512 MiB peak committed');
+    expect(cells(run(), { ...report, platform: 'windows' }, 0)[2]).toBe(cells(run(), report, 0)[2]);
   });
 });
