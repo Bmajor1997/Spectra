@@ -450,7 +450,7 @@ fn each_agent_keeps_to_its_own_budget() {
     let info = &g.talks("repo")[0];
     assert_eq!(
         info.reason.as_deref(),
-        Some("Every agent has used its turns")
+        Some("Only CL-01 has turns left (1), and an agent cannot speak twice in a row")
     );
     assert_eq!(info.left, vec![1, 0]);
     // Budgets outside the allowed range, or not one per agent, are refused.

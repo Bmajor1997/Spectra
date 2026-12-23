@@ -847,7 +847,23 @@ impl Guardian {
         }
         let (to, chosen) = if talk.group {
             let Some(next) = talk.pick(from, floor) else {
-                talk.end(talk::State::Ended, "Every agent has used its turns");
+                // Only `from` can have turns left here, and no agent speaks
+                // twice in a row: say so rather than claim every turn was used.
+                let own = talk
+                    .members
+                    .iter()
+                    .position(|m| m == from)
+                    .and_then(|i| talk.left.get(i).copied())
+                    .unwrap_or_default();
+                let reason = if own > 0 {
+                    format!(
+                        "Only {} has turns left ({own}), and an agent cannot speak twice in a row",
+                        talk::label(from)
+                    )
+                } else {
+                    "Every agent has used its turns".to_string()
+                };
+                talk.end(talk::State::Ended, &reason);
                 return None;
             };
             next
