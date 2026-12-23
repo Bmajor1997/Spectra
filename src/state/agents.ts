@@ -10,7 +10,7 @@ import { useDiagnostics } from './diagnostics';
 import { persistRelay } from './relayLog';
 import { useSpectra } from './store';
 import type { TurnStarted } from '../agents/talks';
-import { isPage, useShell } from './shell';
+import { hidesConsole, useShell } from './shell';
 import { surfaces } from '../ui/operating';
 
 /** A comet in flight toward a star. Consumed by render/Comets.tsx. */
@@ -38,7 +38,7 @@ interface AgentsState {
   selectSession(agent: AgentKind, slot: number): void;
   /** The console is on screen: open, shown by the layout and not covered by a workspace page. */
   shown(): boolean;
-  /** Select a session and show its transcript (leaving a workspace page for Communication). */
+  /** Select a session and show its transcript (leaving a page or Replay for Communication). */
   openSession(agent: AgentKind, slot: number): void;
   key(): string;
   /** Bumped when the draft is prefilled, so the composer can refocus. */
@@ -73,11 +73,11 @@ export const useAgents = create<AgentsState>((set, get) => ({
   key: () => address(useSpectra.getState().repoId ?? '', get().agent, get().slot),
   shown() {
     const surf = surfaces(useSpectra.getState().prefs.operating);
-    return get().consoleOpen && surf.overlays && !(surf.navigation && isPage(useShell.getState().workspace));
+    return get().consoleOpen && surf.overlays && !(surf.navigation && hidesConsole(useShell.getState().workspace));
   },
   openSession(agent, slot) {
     // From a workspace page (Mission Control), go where the transcript is visible.
-    if (isPage(useShell.getState().workspace)) useShell.getState().go('communication');
+    if (hidesConsole(useShell.getState().workspace)) useShell.getState().go('communication');
     get().selectSession(agent, slot);
     get().setConsole(true);
   },
@@ -103,6 +103,7 @@ export const useAgents = create<AgentsState>((set, get) => ({
     const ref = path ? `\`${path}\`` : 'this repository';
     get().setAgent(agent);
     get().setDraft((get().drafts.get(get().key()) ?? '') + `Regarding ${ref}: `);
+    if (hidesConsole(useShell.getState().workspace)) useShell.getState().go('communication');
     set((s) => ({ consoleOpen: true, draftSeq: s.draftSeq + 1 }));
   },
   askAbout(agent, text) {
@@ -113,7 +114,7 @@ export const useAgents = create<AgentsState>((set, get) => ({
     // Workspace, and workspace pages go to Communication.
     const spectra = useSpectra.getState();
     if (!surfaces(spectra.prefs.operating).overlays) spectra.setPrefs({ operating: 'workspace' });
-    if (isPage(useShell.getState().workspace)) useShell.getState().go('communication');
+    if (hidesConsole(useShell.getState().workspace)) useShell.getState().go('communication');
     set((s) => ({ consoleOpen: true, draftSeq: s.draftSeq + 1 }));
   },
   conversation(repoId) {

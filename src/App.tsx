@@ -32,7 +32,7 @@ import { Sidebar } from './ui/Sidebar';
 import { TimelinePage } from './ui/Timeline';
 import { ReplayDock } from './ui/ReplayWorkspace';
 import { ConnectionsPage, GuardianPage, MissionPage, Overview, PlannedPage, SourceControlPage } from './ui/Workspaces';
-import { PLANNED, isPage, useShell, type Workspace } from './state/shell';
+import { PLANNED, hidesConsole, isPage, useShell, type Workspace } from './state/shell';
 import { Notifications } from './ui/Notifications';
 import { Onboarding, SetupGuideButton } from './ui/Onboarding';
 import { CommandPalette } from './ui/CommandPalette';
@@ -102,6 +102,14 @@ function Welcome({
       )}
     </main>
   );
+}
+
+/** Open or close the console; from a workspace that does not show it, go where it does. */
+function toggleConsole() {
+  const agents = useAgents.getState();
+  const away = surfaces(useSpectra.getState().prefs.operating).navigation && hidesConsole(useShell.getState().workspace);
+  if (away) useShell.getState().go('explorer');
+  agents.setConsole(away || !agents.consoleOpen);
 }
 
 export default function App() {
@@ -333,7 +341,7 @@ export default function App() {
       if (command === 'shortcuts') useShortcutsDialog.getState().set(true);
       else if (command === 'settings') setSettingsOpen((o) => !o);
       else if (!s.model) handled = false;
-      else if (command === 'console') useAgents.getState().setConsole(!useAgents.getState().consoleOpen);
+      else if (command === 'console') toggleConsole();
       else if (command === 'problems') useDiagnostics.getState().setPanel(!useDiagnostics.getState().panelOpen);
       else if (command === 'sidebar' && surf.navigation)
         useShell.getState().setCollapsed(!useShell.getState().collapsed);
@@ -477,12 +485,15 @@ export default function App() {
   // keeps the console filling the view, and layouts without overlays show neither.
   const docking = surf.overlays && !communication;
   const consoleDock: Dock = docking && consoleOpen ? panels.consoleDock : 'float';
+  // Replay shows the past: a composer over it would send into the present. The console keeps its
+  // place and what was typed, takes no room and is not shown.
+  const consoleHidden = workspace === 'replay';
   const problemsDock: Dock = docking && problemsOpen ? panels.problemsDock : 'float';
-  const docks = dockSizes(columns.stage, workspaceHeight, panels, [consoleDock, problemsDock]);
+  const docks = dockSizes(columns.stage, workspaceHeight, panels, [consoleHidden ? 'float' : consoleDock, problemsDock]);
   const agentConsole = (dock: Dock) =>
     consoleDock === dock && (
       <ErrorBoundary region="agent console" onClose={() => setConsole(false)}>
-        <AgentConsole docked={dock !== 'float'} dockable={docking} />
+        <AgentConsole docked={dock !== 'float'} dockable={docking} hidden={consoleHidden} />
       </ErrorBoundary>
     );
   const problemsPanel = (dock: Dock) =>
@@ -492,8 +503,13 @@ export default function App() {
       </ErrorBoundary>
     );
   const sideDock = (dock: 'left' | 'right') =>
-    docks[dock] > 0 && (
-      <div className={`dock dock--${dock}`} style={{ width: docks[dock] }} aria-label={`${dock} dock`} role="region">
+    (docks[dock] > 0 || (consoleHidden && consoleDock === dock)) && (
+      <div
+        className={`dock dock--${dock}`}
+        style={docks[dock] > 0 ? { width: docks[dock] } : { display: 'none' }}
+        aria-label={`${dock} dock`}
+        role="region"
+      >
         {agentConsole(dock)}
         {problemsPanel(dock)}
       </div>
@@ -589,7 +605,7 @@ export default function App() {
               </>
             )}
             <div
-              className={`stage${surf.overlays ? '' : ' stage--bare'}${consoleDock === 'float' && problemsDock === 'float' && consoleOpen && problemsOpen ? ' stage--both' : ''}`}
+              className={`stage${surf.overlays ? '' : ' stage--bare'}${consoleDock === 'float' && problemsDock === 'float' && consoleOpen && !consoleHidden && problemsOpen ? ' stage--both' : ''}`}
             >
               <div className="stage__row">
                 {sideDock('left')}
@@ -616,19 +632,21 @@ export default function App() {
                 {sideSplitter('right')}
                 {sideDock('right')}
               </div>
-              {docks.bottom > 0 && (
+              {(docks.bottom > 0 || (consoleHidden && consoleDock === 'bottom')) && (
                 <>
-                  <Splitter
-                    label="Resize bottom dock"
-                    panel="below"
-                    value={docks.bottom}
-                    min={LIMITS.bottomDockMin}
-                    max={Math.max(LIMITS.bottomDockMin, workspaceHeight - LIMITS.stageMinHeight)}
-                    onChange={(h) => setPanels({ bottomDock: h })}
-                  />
+                  {docks.bottom > 0 && (
+                    <Splitter
+                      label="Resize bottom dock"
+                      panel="below"
+                      value={docks.bottom}
+                      min={LIMITS.bottomDockMin}
+                      max={Math.max(LIMITS.bottomDockMin, workspaceHeight - LIMITS.stageMinHeight)}
+                      onChange={(h) => setPanels({ bottomDock: h })}
+                    />
+                  )}
                   <div
                     className="dock dock--bottom"
-                    style={{ height: docks.bottom }}
+                    style={docks.bottom > 0 ? { height: docks.bottom } : { display: 'none' }}
                     aria-label="bottom dock"
                     role="region"
                   >
@@ -739,11 +757,8 @@ export default function App() {
           {(bridge.canRunAgents || bridge.canRunChecks) && <Notifications />}
           <button
             className={`btn btn--ghost agents-toggle${runningAgents ? ' is-live' : ''}`}
-            onClick={() => {
-              if (isPage(workspace)) useShell.getState().go('explorer');
-              setConsole(isPage(workspace) || !consoleOpen);
-            }}
-            aria-expanded={consoleOpen}
+            onClick={toggleConsole}
+            aria-expanded={consoleOpen && !(surf.navigation && hidesConsole(workspace))}
           >
             Agents{unread ? ` · ${unread} unread` : ''}
             {runningAgents ? ` · ${runningAgents} working` : ''}

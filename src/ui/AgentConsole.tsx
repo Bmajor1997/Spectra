@@ -41,7 +41,16 @@ function explain(why: string): string {
   return why;
 }
 
-export function AgentConsole({ docked = false, dockable = false }: { docked?: boolean; dockable?: boolean }) {
+export function AgentConsole({
+  docked = false,
+  dockable = false,
+  hidden = false,
+}: {
+  docked?: boolean;
+  dockable?: boolean;
+  /** Kept mounted, with what was typed, but not shown (Replay). */
+  hidden?: boolean;
+}) {
   const open = useAgents((s) => s.consoleOpen);
   const setOpen = useAgents((s) => s.setConsole);
   const agent = useAgents((s) => s.agent);
@@ -172,7 +181,13 @@ export function AgentConsole({ docked = false, dockable = false }: { docked?: bo
   return (
     <section
       className={`console${docked ? ' console--docked' : ''}`}
-      style={expanded && !docked ? { width: 'calc(100% - 24px)', maxHeight: 'calc(100% - 24px)' } : undefined}
+      style={
+        hidden
+          ? { display: 'none' }
+          : expanded && !docked
+            ? { width: 'calc(100% - 24px)', maxHeight: 'calc(100% - 24px)' }
+            : undefined
+      }
       aria-label="Agent console"
     >
       <header className="console__head">

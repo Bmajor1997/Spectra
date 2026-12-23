@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PLANNED, WORKSPACES, isPage, parseShell } from './shell';
+import { PLANNED, WORKSPACES, hidesConsole, isPage, parseShell } from './shell';
 import { guardianAlerts, guardianStatus, nextLimit, type GuardianReport } from './guardian';
 
 describe('shell navigation', () => {
@@ -94,6 +94,11 @@ describe('agent console visibility', () => {
     expect(useAgents.getState().shown()).toBe(false);
     useShell.setState({ workspace: 'communication' });
     expect(useAgents.getState().shown()).toBe(true);
+    // Replay shows the past: no composer there, so what arrives stays unread.
+    useShell.setState({ workspace: 'replay' });
+    expect(hidesConsole('replay') && !hidesConsole('explorer')).toBe(true);
+    expect(useAgents.getState().shown()).toBe(false);
+    useShell.setState({ workspace: 'communication' });
     layout('ambient');
     expect(useAgents.getState().shown()).toBe(false);
     useAgents.setState({ consoleOpen: false });

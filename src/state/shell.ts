@@ -26,6 +26,9 @@ export const PLANNED: ReadonlySet<Workspace> = new Set<Workspace>();
 /** Workspaces drawn over Live Explorer instead of using its stage. */
 export const isPage = (w: Workspace) => w !== 'explorer' && w !== 'communication' && w !== 'replay';
 
+/** Workspaces that do not show the agent console: pages cover it, and Replay shows the past, where nothing can be sent. */
+export const hidesConsole = (w: Workspace) => isPage(w) || w === 'replay';
+
 interface ShellPrefs {
   workspace: Workspace;
   collapsed: boolean;
