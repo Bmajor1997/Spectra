@@ -40,15 +40,18 @@ function useTexts(repoId: string, r: GenesisRecord | undefined): { before: Text;
     if (!r || r.dir) return;
     let live = true;
     const version = (id: number | null) => (id === null ? Promise.resolve(null) : bridge.genesisVersion(repoId, id));
+    // A version can be dropped to stay within the memory budget: say so.
+    const kept = async (id: number | null, none: string, label: string): Promise<Text> => {
+      if (id === null) return { text: null, label: none };
+      const text = await version(id);
+      return text === null ? { text: null, label: 'No longer kept (memory limit)' } : { text, label };
+    };
     void (async () => {
       const after: Text =
-        r.kind === 'deleted'
-          ? { text: '', label: 'Deleted' }
-          : { text: await version(r.version), label: r.version === null ? (r.note ?? 'Not kept') : 'After' };
+        r.kind === 'deleted' ? { text: '', label: 'Deleted' } : await kept(r.version, r.note ?? 'Not kept', 'After');
       let before: Text;
       if (r.kind === 'created') before = { text: '', label: 'New file' };
-      else if (r.previous !== null)
-        before = { text: await version(r.previous), label: 'Before (seen earlier in this launch)' };
+      else if (r.previous !== null) before = await kept(r.previous, 'Not kept', 'Before (seen earlier in this launch)');
       else {
         const committed = await bridge.genesisCommitted(repoId, r.from ?? r.path);
         before =
