@@ -80,7 +80,8 @@ export function AgentConsole({
   // The conversation being replayed, if any (replay closes when another one is selected).
   const [replaying, setReplaying] = useState<string | null>(null);
   // Writing to a group of agents instead of one session.
-  const [group, setGroup] = useState(false);
+  const group = useAgents((s) => s.group);
+  const setGroup = useAgents((s) => s.setGroup);
   const [error, setError] = useState<string | null>(null);
   /** A launch refused at the limit on agents running at once, and the session it was for. */
   const [refused, setRefused] = useState<{ key: string; why: string } | null>(null);
@@ -288,7 +289,7 @@ export function AgentConsole({
         {people
           .filter((p) => matchesParticipant(filter, `AI ${p.id} ${AGENT_NAME[p.agent]}`, p.status, p.assignment))
           .map((p) => (
-            <button key={p.k} className="btn" aria-pressed={key === p.k} onClick={() => selectSession(p.agent, p.slot)}>
+            <button key={p.k} className="btn" aria-pressed={!group && key === p.k} onClick={() => (setGroup(false), selectSession(p.agent, p.slot))}>
               {p.id} · AI · {AGENT_NAME[p.agent]} · {p.status} {unread.has(p.k) ? ' · unread' : ''} {p.assignment}
             </button>
           ))}

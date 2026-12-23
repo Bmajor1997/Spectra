@@ -33,6 +33,9 @@ interface AgentsState {
   consoleOpen: boolean;
   agent: AgentKind;
   slot: number;
+  /** The console writes to a group of agents instead of the selected session. */
+  group: boolean;
+  setGroup(group: boolean): void;
   drafts: Map<string, string>;
   unread: Set<string>;
   selectSession(agent: AgentKind, slot: number): void;
@@ -70,6 +73,8 @@ export const useAgents = create<AgentsState>((set, get) => ({
   consoleOpen: false,
   agent: 'claude-code',
   slot: 1,
+  group: false,
+  setGroup: (group) => set({ group }),
   drafts: new Map(),
   unread: new Set(),
   key: () => address(useSpectra.getState().repoId ?? '', get().agent, get().slot),
@@ -85,6 +90,7 @@ export const useAgents = create<AgentsState>((set, get) => ({
   openSession(agent, slot) {
     get().reveal();
     get().selectSession(agent, slot);
+    set({ group: false });
     get().setConsole(true);
   },
   selectSession(agent, slot) {
@@ -110,7 +116,7 @@ export const useAgents = create<AgentsState>((set, get) => ({
     get().setAgent(agent);
     get().setDraft((get().drafts.get(get().key()) ?? '') + `Regarding ${ref}: `);
     get().reveal();
-    set((s) => ({ consoleOpen: true, draftSeq: s.draftSeq + 1 }));
+    set((s) => ({ group: false, consoleOpen: true, draftSeq: s.draftSeq + 1 }));
   },
   askAbout(agent, text) {
     get().setAgent(agent);
@@ -118,7 +124,7 @@ export const useAgents = create<AgentsState>((set, get) => ({
     get().setDraft(before ? `${before}\n\n${text}` : text);
     // Show the console where the draft can be read.
     get().reveal();
-    set((s) => ({ consoleOpen: true, draftSeq: s.draftSeq + 1 }));
+    set((s) => ({ group: false, consoleOpen: true, draftSeq: s.draftSeq + 1 }));
   },
   conversation(repoId) {
     let c = get().conversations.get(repoId);

@@ -63,7 +63,7 @@ pub(crate) fn describe(op: &str, argument: &str) -> Ask {
             title: "Verification command authorization required".into(),
             summary: "Spectra is requesting permission to run the command you typed in Problems.".into(),
             initiator: "You, from Problems".into(),
-            action: format!("Run {argument} in the repository root"),
+            action: format!("Run {} in the repository root", visible(argument, WHOLE_PATH)),
             why: "Commands run programs on this computer, so each run is approved.".into(),
             resources: vec!["This repository and anything the program can reach".into()],
             risk: Risk::High,
@@ -137,7 +137,13 @@ pub(crate) fn describe(op: &str, argument: &str) -> Ask {
         },
     };
     ask.technical.push(("Operation".into(), op.into()));
-    ask.technical.push(("Details".into(), argument.into()));
+    // A command is shown as it will run: nothing in it can hide or reorder the rest.
+    let details = if op == "check" {
+        visible(argument, WHOLE_PATH)
+    } else {
+        argument.into()
+    };
+    ask.technical.push(("Details".into(), details));
     ask
 }
 /// Characters that show as nothing or change the order of the text around them.
@@ -389,7 +395,7 @@ fn session_offer(op: &str, argument: &str) -> Option<String> {
             "{what} in this repository, without asking again until Spectra closes or Guardian stops, pauses or quarantines anything."
         )),
         spectra_core::guardian::Scope::Exact => {
-            let short: String = argument.chars().take(160).collect();
+            let short = visible(argument, 160);
             Some(format!(
                 "Exactly this {} ({short}) in this repository, until Spectra closes or Guardian stops, pauses or quarantines anything. Anything different asks again.",
                 match op {
@@ -922,6 +928,22 @@ mod tests {
             assert!(ask.action.contains("\\u{"), "{hidden:?}");
         }
         assert_eq!(visible("docs/日本語 é.md", 200), "docs/日本語 é.md");
+    }
+
+    #[test]
+    fn a_check_command_cannot_hide_or_reorder_itself() {
+        let ask = describe("check", "npm test\u{202e}x\u{200b}y");
+        let safe = "npm test\\u{202e}x\\u{200b}y";
+        assert_eq!(ask.action, format!("Run {safe} in the repository root"));
+        assert!(ask
+            .technical
+            .iter()
+            .any(|(k, v)| k == "Details" && v == safe));
+        let offer = session_offer("check", "npm test\u{202e}x\u{200b}y").unwrap();
+        assert!(offer.contains(safe));
+        // The longest command allowed is shown whole.
+        let long = "a".repeat(crate::checks::MAX_COMMAND);
+        assert!(describe("check", &long).action.contains(&long));
     }
 
     #[test]

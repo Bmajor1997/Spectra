@@ -384,6 +384,9 @@ export const useDiagnostics = create<DiagnosticsState>((set, get) => {
       if (i === undefined) return;
       // Ambient and Compact hide the source column: switch to Workspace so the result shows.
       if (!surfaces(spectra.prefs.operating).source) spectra.setPrefs({ operating: 'workspace' });
+      // Pages and Communication hide the source: a jump the user asked for leaves them. The debugger
+      // (`mark: false`) also comes here when a program pauses, which must not take a page away.
+      if (mark && useShell.getState().workspace !== 'explorer') useShell.getState().go('explorer');
       spectra.select(i);
       void spectra.openSource(i, (repoId, file) => bridge.readSource(repoId, file));
       set({ reveal: { path, line, column, seq: ++revealSeq, mark } });

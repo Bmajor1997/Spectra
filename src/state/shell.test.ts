@@ -124,11 +124,13 @@ describe('agent console visibility', () => {
         ['workspace', 'replay'],
         ['workspace', 'guardian'],
       ] as const) {
-        useAgents.setState({ consoleOpen: false });
+        useAgents.setState({ consoleOpen: false, group: true });
         layout(operating);
         useShell.setState({ workspace });
         go();
         expect(useAgents.getState().shown()).toBe(true);
+        // The group composer would hide the session or the draft.
+        expect(useAgents.getState().group).toBe(false);
       }
     // Already visible: the user stays where they are.
     layout('workspace');

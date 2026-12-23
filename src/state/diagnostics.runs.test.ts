@@ -85,3 +85,22 @@ describe('isSuperseded', () => {
     expect(isSuperseded({ ...ended(older, 'a.ts'), command: 'eslint' })).toBe(false);
   });
 });
+
+describe('jumping to a line', () => {
+  it('leaves a page that covers the source, except when the debugger pauses', async () => {
+    const { useShell } = await import('./shell');
+    useSpectra.setState({
+      model: { scene: { repo: { root: '/r' } }, byPath: new Map([['a.ts', 0]]), nodes: [{ path: 'a.ts', kind: 'file' }] } as never,
+      openSource: async () => {},
+      select: () => {},
+    });
+    for (const workspace of ['guardian', 'communication'] as const) {
+      useShell.setState({ workspace });
+      useDiagnostics.getState().showAt('a.ts', 3, 1, false);
+      expect(useShell.getState().workspace).toBe(workspace);
+      useDiagnostics.getState().showAt('a.ts', 3, 1);
+      expect(useShell.getState().workspace).toBe('explorer');
+      expect(useDiagnostics.getState().reveal).toMatchObject({ path: 'a.ts', line: 3 });
+    }
+  });
+});
