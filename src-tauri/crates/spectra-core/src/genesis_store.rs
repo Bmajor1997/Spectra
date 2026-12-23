@@ -228,6 +228,10 @@ mod tests {
         assert!(store.load(REPO).unwrap().is_none());
     }
 
+    // Unix only: there, a lookup under a regular file fails with "not a
+    // directory", standing in for an unreadable folder. Windows reports such a
+    // path as not found, which `load` rightly treats as no saved history.
+    #[cfg(unix)]
     #[test]
     fn a_saved_file_that_cannot_be_looked_at_is_an_error_not_missing() {
         let store_dir = tempfile::tempdir().unwrap();
