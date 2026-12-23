@@ -77,6 +77,11 @@ if (await later.isVisible().catch(() => false)) {
   await later.click();
 }
 await page.waitForTimeout(1500);
+// The classic layout first; the new one, the default, follows below.
+await page.keyboard.press('Control+k');
+await page.keyboard.type('classic layout');
+await page.keyboard.press('Enter');
+await page.waitForSelector('.sidebar');
 
 for (const contrast of [false, true]) {
   const prefix = contrast ? 'High contrast · ' : '';
@@ -119,6 +124,42 @@ for (const contrast of [false, true]) {
     await audit('Keyboard shortcuts');
     await page.keyboard.press('Escape');
   }
+}
+
+// The new layout: every tab of every view, in the high-contrast theme left on above, then the standard one.
+await page.keyboard.press('Control+k');
+await page.keyboard.type('new layout');
+await page.keyboard.press('Enter');
+await page.waitForSelector('.titlebar');
+for (const contrast of [true, false]) {
+  const prefix = `New layout${contrast ? ', high contrast' : ''} · `;
+  if (!contrast) {
+    await page.keyboard.press('Control+k');
+    await page.keyboard.type('Standard contrast');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => !document.documentElement.classList.contains('hc'));
+  }
+  for (const key of ['1', '2', '3', '4', '5']) {
+    await page.keyboard.press(`Alt+${key}`);
+    const tabs = page.locator('.viewbar__tab');
+    for (let i = 0; i < Math.max(1, await tabs.count()); i++) {
+      if (await tabs.count()) await tabs.nth(i).click();
+      await page.waitForFunction(
+        () => ![...document.querySelectorAll('.page__lead')].some((p) => /^Loading /.test(p.textContent ?? '')),
+      );
+      await page.waitForTimeout(400);
+      await audit(prefix + (await page.textContent('.viewbar__title')) + ((await tabs.count()) ? ` · ${await tabs.nth(i).textContent()}` : ''));
+    }
+  }
+  await page.locator('.attention > button').click();
+  await audit(prefix + 'Attention');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+,');
+  await audit(prefix + 'Settings');
+  await page.keyboard.press('Control+,');
+  await page.locator('.viewmenu summary').click();
+  await audit(prefix + 'View menu');
+  await page.keyboard.press('Escape');
 }
 
 fs.writeFileSync(`${out}/axe.json`, JSON.stringify(report, null, 1));

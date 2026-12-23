@@ -5,6 +5,7 @@ import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 type OrbitControlsImpl = React.ComponentRef<typeof OrbitControls>;
 import type { SceneModel } from '../scene/model';
+import { fieldOfView } from './framing';
 import { useSpectra } from '../state/store';
 
 interface Flight {
@@ -30,7 +31,13 @@ function cameraKey(model: SceneModel) {
  */
 export function CameraRig({ model }: { model: SceneModel }) {
   const controls = useRef<OrbitControlsImpl>(null!);
-  const { camera } = useThree();
+  const { camera, size } = useThree();
+  // A panel beside the map narrows it: keep what was in view across.
+  useEffect(() => {
+    const cam = camera as THREE.PerspectiveCamera;
+    cam.fov = fieldOfView(size.width, size.height);
+    cam.updateProjectionMatrix();
+  }, [camera, size.width, size.height]);
   const request = useSpectra((s) => s.camera);
   const reducedMotion = useSpectra((s) => s.prefs.reducedMotion);
   const flight = useRef<Flight | null>(null);

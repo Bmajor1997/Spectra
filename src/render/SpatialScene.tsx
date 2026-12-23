@@ -2,7 +2,7 @@ import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { emphasis, visibleSet, zoomExpansion } from '../scene/detail';
-import { SceneModel, idUnit, starRadius } from '../scene/model';
+import { SceneModel, idUnit, pickRadius, starRadius } from '../scene/model';
 import { buildSilk } from '../scene/silk';
 import { useSpectra } from '../state/store';
 import { palette } from '../theme';
@@ -219,7 +219,7 @@ export function SpatialScene({ model }: { model: SceneModel }) {
       state.target[i] = vis[i];
       // Pick targets only for visible stars.
       const [x, y, z] = model.nodes[i].pos;
-      const r = vis[i] ? Math.max(attrs.radius[i] * 5, 0.45) : 0;
+      const r = vis[i] ? pickRadius(attrs.radius[i]) : 0;
       m.makeScale(r, r, r).setPosition(x, y, z);
       pickMesh.current.setMatrixAt(i, m);
     }

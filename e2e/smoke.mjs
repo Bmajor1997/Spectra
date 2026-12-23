@@ -43,6 +43,12 @@ for (const repo of repos) {
     check('first run opens the setup guide', await guide.isVisible().catch(() => false));
     await page.getByRole('button', { name: 'Continue later' }).click();
     check('Continue later closes the guide', await guide.isHidden());
+    check('a fresh profile starts in the new layout', await page.locator('.titlebar').isVisible());
+    // The classic layout first; the choice is remembered for the loads below.
+    await page.keyboard.press('Control+k');
+    await page.keyboard.type('classic layout');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.sidebar');
   }
   await page.waitForSelector('.statusbar');
   await page.waitForTimeout(2500); // let ignition animation settle
@@ -141,6 +147,93 @@ if (alternate) {
   await page.locator('canvas').waitFor();
   check('switches repositories through the library', (await page.locator('.switcher__current').textContent()) === alternate.name);
 }
+
+// The new layout, the default: the map stays beside every view.
+await page.setViewportSize({ width: 1440, height: 900 });
+await page.goto(`${base}/?repo=dev0`);
+await page.waitForSelector('canvas');
+await page.keyboard.press('Control+k');
+await page.keyboard.type('new layout');
+await page.keyboard.press('Enter');
+await page.waitForSelector('.titlebar');
+const mapShown = () => page.evaluate(() => {
+  const r = document.querySelector('canvas').getBoundingClientRect();
+  const panel = [...document.querySelectorAll('.ws-page')].find((e) => e.offsetParent);
+  return r.width > 300 && (!panel || panel.getBoundingClientRect().left >= r.right - 2);
+});
+const seen = [];
+for (const [key, title] of [['2', 'Agents'], ['3', 'Review'], ['4', 'History'], ['5', 'Guardian'], ['1', 'Explorer']]) {
+  await page.keyboard.press(`Alt+${key}`);
+  await page.waitForFunction((t) => document.querySelector('.viewbar__title')?.textContent === t, title);
+  await page.waitForTimeout(400);
+  if (await mapShown()) seen.push(title);
+}
+check('new layout: the map stays beside all five views', seen.length === 5, seen.join(', '));
+await page.keyboard.press('Alt+3');
+await page.getByRole('radio', { name: 'Full' }).click();
+await page.keyboard.press('/');
+await page.keyboard.type('silk.ts');
+await page.waitForSelector('#search-results li');
+await page.keyboard.press('Enter');
+await page.waitForSelector('.source__path');
+check('new layout: a file found from a full-width view opens in Explorer', (await page.textContent('.viewbar__title')) === 'Explorer');
+await page.keyboard.press('Alt+3');
+await page.getByRole('radio', { name: 'Half' }).click();
+await page.locator('.crumb').first().click();
+await page.waitForTimeout(600);
+check('new layout: moving the map to a folder keeps the open view', (await page.textContent('.viewbar__title')) === 'Review');
+await page.screenshot({ path: path.join(out, 'new-layout-review.png') });
+for (const width of [1100, 700]) {
+  await page.setViewportSize({ width, height: 700 });
+  await page.waitForTimeout(400);
+  const cut = await page.evaluate(() => [...document.querySelectorAll('.titlebar, .viewbar, .rail, .ws-page')].filter((e) => e.offsetParent && e.scrollWidth > e.clientWidth + 1).map((e) => e.className));
+  const controls = await page.evaluate(() => ['.attention > button', '.tb-guardian__open'].every((s) => { const r = document.querySelector(s).getBoundingClientRect(); return r.width > 0 && r.right <= innerWidth; }));
+  check(`new layout: nothing is cut off at ${width} px, with Guardian and Attention in reach`, !cut.length && controls, cut.join(' | '));
+}
+// Small window (700 px): the panel covers the map, so what lives by the map must bring it back.
+const onTop = (sel) => page.evaluate((q) => {
+  const e = document.querySelector(q);
+  if (!e) return false;
+  const r = e.getBoundingClientRect();
+  return e.contains(document.elementFromPoint(r.left + r.width * 0.7, r.top + r.height * 0.5));
+}, sel);
+await page.keyboard.press('Control+Shift+M');
+await page.waitForTimeout(300);
+check('new layout: Problems opened from a covering panel is on screen', await onTop('.problems'));
+await page.keyboard.press('Control+Shift+M');
+await page.keyboard.press('Alt+4');
+await page.getByRole('button', { name: 'Replay', exact: true }).click();
+await page.waitForTimeout(400);
+check('new layout: Replay keeps its map in a small window', (await onTop('.rp-dock')) && (await page.evaluate(() => !document.querySelector('.workspace__explorer').inert)));
+await page.setViewportSize({ width: 1280, height: 800 });
+await page.keyboard.press('Alt+3');
+await page.locator('.statusbar').getByRole('button', { name: /^Find/ }).click();
+check('new layout: Find in files opens over the panel', await onTop('.find'));
+await page.getByRole('button', { name: 'Close search' }).click();
+const branch = await page.locator('.tb-branch').textContent();
+check('new layout: the title bar says which branch is open', !!branch?.trim(), branch ?? '');
+await page.evaluate(() => document.activeElement?.blur());
+await page.keyboard.press('Enter');
+await page.waitForTimeout(200);
+check('new layout: Enter with nothing focused stays in the view', (await page.textContent('.viewbar__title')) === 'Review');
+await page.getByRole('radio', { name: 'Full' }).click();
+await page.keyboard.press('Control+k');
+await page.keyboard.type('Open problems and checks');
+await page.keyboard.press('Enter');
+await page.waitForTimeout(300);
+check('new layout: the palette opens Problems where it can be seen', await onTop('.problems'));
+await page.keyboard.press('Control+Shift+M');
+await page.keyboard.press('Alt+3');
+await page.getByRole('radio', { name: 'Half' }).click();
+await page.evaluate(() => document.activeElement?.blur());
+await page.keyboard.press('Escape');
+await page.keyboard.press('Alt+1');
+check('new layout: Escape beside a panel leaves the open file alone', await page.locator('.source__path').isVisible());
+await page.setViewportSize({ width: 1440, height: 900 });
+await page.keyboard.press('Control+k');
+await page.keyboard.type('classic layout');
+await page.keyboard.press('Enter');
+check('returns to the classic layout', await page.locator('.sidebar').isVisible());
 
 check('no console or page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
 await browser.close();

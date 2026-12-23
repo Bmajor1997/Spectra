@@ -20,6 +20,9 @@ export function starRadius(n: SceneNode): number {
   return 0.065;
 }
 
+/** Radius of a star's invisible click target (world units). */
+export const pickRadius = (star: number) => Math.max(star * 5, 0.45);
+
 export class SceneModel {
   readonly scene: Scene;
   readonly nodes: SceneNode[];

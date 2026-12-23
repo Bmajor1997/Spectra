@@ -1,3 +1,4 @@
+import { FOV } from './framing';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { useMemo, useRef } from 'react';
 import * as THREE from 'three';
@@ -79,7 +80,7 @@ export function Viewport({
         frameloop={paused ? 'never' : 'always'}
         dpr={[1, 2]}
         gl={{ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: false }}
-        camera={{ fov: 52, near: 0.05, far: 4000, position: [0, 0, 60] }}
+        camera={{ fov: FOV, near: 0.05, far: 4000, position: [0, 0, 60] }}
         onPointerMissed={() => hover(null)}
         role="img"
         aria-label={`Spatial view of ${model.scene.repo.name}. Use the Navigator, search or the command palette to move through it by keyboard.`}

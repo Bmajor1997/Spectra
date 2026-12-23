@@ -35,7 +35,7 @@ export const SHORTCUTS: Shortcut[] = [
     command: 'emergency',
   },
   { keys: 'F8 · Shift+F8', what: 'Next or previous problem', group: 'General' },
-  { keys: 'Alt+1 … Alt+9', what: 'Go to a workspace, in sidebar order', group: 'Workspaces' },
+  { keys: 'Alt+1 … Alt+9', what: 'Go to a workspace, in sidebar order (new layout: 1 to 4 its views, 5 Guardian)', group: 'Workspaces' },
   { keys: 'Ctrl+P · /', what: 'Find a file or folder', group: 'Live Explorer' },
   { keys: 'Ctrl+Shift+F', what: 'Find in files', group: 'Live Explorer' },
   { keys: 'Alt+← · Alt+→', what: 'Back and forward', group: 'Live Explorer' },

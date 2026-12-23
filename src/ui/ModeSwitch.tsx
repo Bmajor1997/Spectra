@@ -3,7 +3,7 @@ import { useSpectra } from '../state/store';
 
 const MODES: { id: VizMode; label: string; hint: string }[] = [
   { id: 'universe', label: 'Universe', hint: 'Structure only; folders stay closed as you zoom' },
-  { id: 'focus', label: 'Focus', hint: 'Folders open as you approach; the focused area stands out' },
+  { id: 'focus', label: 'Nearby', hint: 'Folders open as you approach; the focused area stands out' },
   { id: 'detail', label: 'Full detail', hint: 'Every file star is shown' },
 ];
 

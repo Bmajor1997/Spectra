@@ -9,7 +9,9 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { TalkInfo } from '../agents/talks';
 import {
   filterActivity,
+  GUARDIAN_GROUPS,
   SECTIONS,
+  type Section,
   stamp,
   useCenter,
   type Activity,
@@ -20,6 +22,7 @@ import {
   type Policies,
 } from '../guardian/center';
 import { guardianStatus, refreshGuardian, useGuardianReport, type GuardianReport } from '../state/guardian';
+import { useShell } from '../state/shell';
 import { EmergencyStop, Guardian, Talks } from './Relay';
 import { Block, Feed, LiveActivity, Sev } from './securityParts';
 import { Detached, DetachButton } from './Detached';
@@ -564,92 +567,104 @@ export function SecurityCenter({ repo }: { repo: string }) {
   const pause = usePoll<number | null>('agent_pause_state', undefined, 2000);
   const stopped = pause.error ? null : pause.data != null;
   const report = guardian.report;
+  const grouped = useShell((s) => s.views);
+  const tabs = grouped ? GUARDIAN_GROUPS : SECTIONS.map((s) => ({ label: s, sections: [s] }));
+  const current = tabs.findIndex((t) => (t.sections as readonly Section[]).includes(section));
+  // A link to a section in a group of two goes to that section, not only to the group.
+  const parts = tabs[current].sections;
+  useEffect(() => {
+    if (grouped && parts.indexOf(section) > 0) document.getElementById('sc-current')?.scrollIntoView({ block: 'start' });
+  }, [grouped, parts, section]);
   const onKey = (e: React.KeyboardEvent) => {
-    const i = SECTIONS.indexOf(section);
     const next =
       e.key === 'ArrowDown' || e.key === 'ArrowRight'
-        ? i + 1
+        ? current + 1
         : e.key === 'ArrowUp' || e.key === 'ArrowLeft'
-          ? i - 1
+          ? current - 1
           : null;
     if (next === null) return;
     e.preventDefault();
-    const s = SECTIONS[(next + SECTIONS.length) % SECTIONS.length];
-    go(s);
-    document.getElementById(`sc-tab-${SECTIONS.indexOf(s)}`)?.focus();
+    const i = (next + tabs.length) % tabs.length;
+    go(tabs[i].sections[0]);
+    document.getElementById(`sc-tab-${i}`)?.focus();
   };
   return (
-    <div className="sc">
+    <div className={`sc${grouped ? ' sc--grouped' : ''}`}>
       <nav
         className="sc-nav"
         role="tablist"
         aria-label="Guardian sections"
-        aria-orientation="vertical"
+        aria-orientation={grouped ? 'horizontal' : 'vertical'}
         onKeyDown={onKey}
       >
-        {SECTIONS.map((s, i) => (
+        {tabs.map(({ label, sections }, i) => (
           <button
-            key={s}
+            key={label}
             id={`sc-tab-${i}`}
             role="tab"
-            aria-selected={s === section}
+            aria-selected={i === current}
             aria-controls="sc-panel"
-            tabIndex={s === section ? 0 : -1}
-            className={`sc-tab${s === section ? ' is-active' : ''}`}
-            onClick={() => go(s)}
+            tabIndex={i === current ? 0 : -1}
+            className={`sc-tab${i === current ? ' is-active' : ''}`}
+            onClick={() => go(sections[0])}
           >
-            {s}
-            {s === 'Threats and Incidents' &&
+            {label}
+            {sections[0] === 'Threats and Incidents' &&
               (report?.incidents.length ?? 0) + talks.filter((t) => t.state === 'held').length > 0 && (
                 <span className="sc-badge" aria-label="needs review">
                   ▲
                 </span>
               )}
-            {s === 'Authorizations' && pending.length > 0 && <span className="sc-badge">{pending.length}</span>}
+            {sections[0] === 'Authorizations' && pending.length > 0 && <span className="sc-badge">{pending.length}</span>}
           </button>
         ))}
       </nav>
-      <div id="sc-panel" role="tabpanel" aria-labelledby={`sc-tab-${SECTIONS.indexOf(section)}`} className="sc-panel">
-        {section === 'Overview' && (
-          <Overview
-            report={report}
-            status={status}
-            pending={pending}
-            talks={talks}
-            feed={feed}
-            rules={policies?.screening.length ?? null}
-            org={policies?.organization ?? null}
-            stopped={stopped}
-          />
-        )}
-        {section === 'Live Activity' && (
-          <Detached panel="security" repoId={repo}>
-            <LiveActivity feed={feed} error={feedError} actions={<DetachButton panel="security" repoId={repo} />} />
-          </Detached>
-        )}
-        {section === 'Threats and Incidents' && <Threats report={report} talks={talks} feed={feed} />}
-        {section === 'Authorizations' && <Authorizations report={report} pending={pending} feed={feed} repo={repo} />}
-        {section === 'Agent Monitoring' && (
-          <div className="cards cards--wide">
-            <Block title="Managed agents and controls">
-              <Guardian key={repo} repo={repo} open />
-            </Block>
-            <Block title="Agent conversations">
-              <Talks repo={repo} />
-              {!talks.length && (
-                <p className="muted">
-                  No conversations yet. Start a pair from Relay under an agent's reply, or a group from Communication
-                  (Group).
-                </p>
-              )}
-            </Block>
-          </div>
-        )}
-        {section === 'Audit History' && <AuditHistory />}
-        {section === 'Quarantine and Recovery' && (
-          <Recovery report={report} feed={feed} repo={repo} stopped={stopped} />
-        )}
-        {section === 'Security Policies' && <SecurityPolicies />}
+      <div id="sc-panel" role="tabpanel" aria-labelledby={`sc-tab-${current}`} className="sc-panel">
+        {parts.map((part) => (
+          <section key={part} className="sc-part" id={part === section ? 'sc-current' : undefined} aria-label={part}>
+            {parts.length > 1 && <h2 className="sc-part__h">{part}</h2>}
+            {part === 'Overview' && (
+              <Overview
+                report={report}
+                status={status}
+                pending={pending}
+                talks={talks}
+                feed={feed}
+                rules={policies?.screening.length ?? null}
+                org={policies?.organization ?? null}
+                stopped={stopped}
+              />
+            )}
+            {part === 'Live Activity' && (
+              <Detached panel="security" repoId={repo}>
+                <LiveActivity feed={feed} error={feedError} actions={<DetachButton panel="security" repoId={repo} />} />
+              </Detached>
+            )}
+            {part === 'Threats and Incidents' && <Threats report={report} talks={talks} feed={feed} />}
+            {part === 'Authorizations' && <Authorizations report={report} pending={pending} feed={feed} repo={repo} />}
+            {part === 'Agent Monitoring' && (
+              <div className="cards cards--wide">
+                <Block title="Managed agents and controls">
+                  <Guardian key={repo} repo={repo} open />
+                </Block>
+                <Block title="Agent conversations">
+                  <Talks repo={repo} />
+                  {!talks.length && (
+                    <p className="muted">
+                      No conversations yet. Start a pair from Relay under an agent's reply, or a group from Communication
+                      (Group).
+                    </p>
+                  )}
+                </Block>
+              </div>
+            )}
+            {part === 'Audit History' && <AuditHistory />}
+            {part === 'Quarantine and Recovery' && (
+              <Recovery report={report} feed={feed} repo={repo} stopped={stopped} />
+            )}
+            {part === 'Security Policies' && <SecurityPolicies />}
+          </section>
+        ))}
       </div>
     </div>
   );

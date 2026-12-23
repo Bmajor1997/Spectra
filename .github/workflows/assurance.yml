@@ -48,6 +48,7 @@ jobs:
           npm ci --ignore-scripts
           npm audit --audit-level=high
           npm run lint
+          npm run tokens
           npm run typecheck
           SPECTRA_REQUIRE_INDEXER=1 npm run test:ci
           npm run deadcode

@@ -36,8 +36,8 @@ const SOURCE: Record<Category, string> = {
   resource: 'A launch was refused because the concurrent run ceiling was reached.',
 };
 
-/** Waiting authorizations, read from Guardian while this page is open. */
-function usePending() {
+/** Waiting authorizations, read from Guardian while the caller is on screen. */
+export function usePending() {
   const [pending, setPending] = useState<PendingInfo[] | null>(null);
   useEffect(() => {
     if (bridge.kind !== 'tauri') return;

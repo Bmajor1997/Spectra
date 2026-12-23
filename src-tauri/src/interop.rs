@@ -439,6 +439,20 @@ fn removal_blocker(sibling: &str, status: &str) -> Option<String> {
     None
 }
 
+/// `git status`, which only reads: it also runs unasked, whenever the review page is on screen.
+/// Like the scan's own status, it starts no program the repository configures (fsmonitor) and
+/// never takes the index lock, which would fail a commit an agent is making at that moment.
+fn status(root: &Path, options: &[&str]) -> Result<String, String> {
+    let mut args = vec![
+        "--no-optional-locks",
+        "-c",
+        "core.fsmonitor=false",
+        "status",
+    ];
+    args.extend(options);
+    execute(root, "git", &args)
+}
+
 pub fn run(root: &Path, op: &str, value: &str, proof: &str) -> Result<String, String> {
     let git = |args: &[&str]| execute(root, "git", args);
     if root.canonicalize().map_err(|e| e.to_string())? != root
@@ -452,7 +466,7 @@ pub fn run(root: &Path, op: &str, value: &str, proof: &str) -> Result<String, St
         return Err("Invalid argument".into());
     }
     let clean = || {
-        if git(&["status", "--porcelain"])?.is_empty() {
+        if status(root, &["--porcelain"])?.is_empty() {
             Ok(())
         } else {
             Err("Worktree has pending changes".to_string())
@@ -471,17 +485,19 @@ pub fn run(root: &Path, op: &str, value: &str, proof: &str) -> Result<String, St
         ])
     };
     match op {
-        "status" => git(&[
-            "status",
-            "--porcelain=v1",
-            "-z",
-            "--no-renames",
-            "--untracked-files=all",
-        ]),
+        "status" => status(
+            root,
+            &[
+                "--porcelain=v1",
+                "-z",
+                "--no-renames",
+                "--untracked-files=all",
+            ],
+        ),
         "branches" => git(&["branch", "-avv", "--no-color"]),
         "trees" => git(&["worktree", "list", "--porcelain"]),
         "history" => git(&["log", "-30", "--format=%h %an %s"]),
-        "summary" => git(&["status", "-sb"]),
+        "summary" => status(root, &["-sb"]),
         "review" => Ok(format!(
             "{}{}{}",
             current()?,
@@ -964,6 +980,36 @@ mod tests {
         let r = reason("fatal: could not read from https://user:hunter2@github.com/x/y\n");
         assert!(r.contains("withheld") && !r.contains("hunter2"));
         assert!(reason(&"x".repeat(2000)).ends_with('…'));
+    }
+
+    #[test]
+    fn a_status_runs_no_configured_program_and_leaves_the_index_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let git = |args: &[&str]| execute(&root, "git", args).unwrap();
+        git(&["init", "-q"]);
+        fs::write(root.join("a.txt"), "a\n").unwrap();
+        git(&["add", "a.txt"]);
+        // The same text written again, at another time: a status that may lock would refresh the index.
+        fs::write(root.join("a.txt"), "a\n").unwrap();
+        fs::File::options()
+            .write(true)
+            .open(root.join("a.txt"))
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000))
+            .unwrap();
+        // Git runs this through a shell, on Windows too.
+        git(&["config", "core.fsmonitor", "echo ran > ran.txt; false"]);
+        let index = fs::read(root.join(".git/index")).unwrap();
+        for op in ["status", "summary"] {
+            assert!(run(&root, op, "", "").unwrap().contains("A  a.txt"));
+        }
+        assert!(!root.join("ran.txt").exists());
+        assert_eq!(fs::read(root.join(".git/index")).unwrap(), index);
+        // The setting does run it, and a plain status does write the index: the test proves something.
+        git(&["status", "--porcelain"]);
+        assert!(root.join("ran.txt").exists());
+        assert_ne!(fs::read(root.join(".git/index")).unwrap(), index);
     }
 
     #[test]

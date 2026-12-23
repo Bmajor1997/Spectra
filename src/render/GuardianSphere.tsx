@@ -2,7 +2,7 @@ import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { bridge } from '../bridge';
-import type { SceneModel } from '../scene/model';
+import { pickRadius, starRadius, type SceneModel } from '../scene/model';
 import { useCenter } from '../guardian/center';
 import { describeLevel, level, useGuardian, type GuardianSnapshot } from '../state/guardian';
 import { useShell } from '../state/shell';
@@ -12,6 +12,10 @@ import { useSpectra } from '../state/store';
 const SILVER = new THREE.Color('#B0B7BC');
 const GRAPHITE = new THREE.Color('#2A2F35');
 const RADIUS = 0.08;
+/** Never smaller than this on screen, so Guardian can be found and clicked from any distance. */
+const MIN_PX = 5;
+/** The invisible click target, in sphere radii. */
+const TARGET = 3;
 const POLL_MS = 5000;
 
 async function invoke<T>(command: string, args?: Record<string, unknown>) {
@@ -91,21 +95,21 @@ export function GuardianSphere({ model }: { model: SceneModel }) {
   useGuardianReport();
   const snapshot = useGuardian((s) => s.snapshot);
   const reduced = useSpectra((s) => s.prefs.reducedMotion || s.prefs.pauseAnimation);
-  const { gl } = useThree();
+  const { gl, size } = useThree();
   const group = useRef<THREE.Group>(null!);
   const state = snapshot ? level(snapshot) : null;
   const since = useRef(0);
   const last = useRef<string | null>(null);
 
-  const position = useMemo(() => {
+  const root = useMemo(() => {
     const i = Math.max(
       0,
       model.nodes.findIndex((n) => n.kind === 'root'),
     );
-    const [x, y, z] = model.nodes[i]?.pos ?? [0, 0, 0];
-    // Close to the root star, below and to its right, never at the centre.
-    return new THREE.Vector3(x + 1.05, y - 0.4, z);
+    const node = model.nodes[i];
+    return { at: new THREE.Vector3(...(node?.pos ?? [0, 0, 0])), reach: node ? pickRadius(starRadius(node)) : 0 };
   }, [model]);
+  const axis = useMemo(() => new THREE.Vector3(), []);
 
   const { core, halo } = useMemo(() => {
     const uniforms = { uSilver: { value: SILVER }, uGraphite: { value: GRAPHITE }, uGlow: { value: 0 } };
@@ -129,7 +133,7 @@ export function GuardianSphere({ model }: { model: SceneModel }) {
     [core, halo],
   );
 
-  useFrame(({ clock }) => {
+  useFrame(({ clock, camera }) => {
     if (!state || !group.current) return;
     const t = clock.elapsedTime;
     if (last.current !== state) {
@@ -144,7 +148,19 @@ export function GuardianSphere({ model }: { model: SceneModel }) {
     const glow = base + 0.18 * pulse + (reduced ? 0 : 0.6 * fresh);
     core.uniforms.uGlow.value = glow;
     halo.uniforms.uGlow.value = glow;
-    group.current.scale.setScalar(1 + (reduced ? 0 : 0.35 * fresh));
+    const cam = camera as THREE.PerspectiveCamera;
+    const px =
+      (2 * cam.position.distanceTo(root.at) * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)) /
+      size.height;
+    const scale = Math.max(1, (MIN_PX * px) / RADIUS) * (1 + (reduced ? 0 : 0.35 * fresh));
+    group.current.scale.setScalar(scale);
+    // Beside the root star, below and to its right as seen, never at the centre. As the sphere grows
+    // it moves out, so neither click target covers the other, and it stays under the star's label.
+    const away = root.reach + RADIUS * TARGET * scale;
+    group.current.position
+      .copy(root.at)
+      .addScaledVector(axis.setFromMatrixColumn(cam.matrixWorld, 0), away * 0.55)
+      .addScaledVector(axis.setFromMatrixColumn(cam.matrixWorld, 1), away * -0.835);
   });
 
   if (!snapshot || !state) return null;
@@ -156,7 +172,7 @@ export function GuardianSphere({ model }: { model: SceneModel }) {
     useShell.getState().go('guardian');
   };
   return (
-    <group ref={group} position={position}>
+    <group ref={group}>
       <mesh material={core} renderOrder={4}>
         <sphereGeometry args={[RADIUS, 32, 16]} />
       </mesh>
@@ -176,7 +192,7 @@ export function GuardianSphere({ model }: { model: SceneModel }) {
           gl.domElement.title = '';
         }}
       >
-        <sphereGeometry args={[RADIUS * 3, 12, 8]} />
+        <sphereGeometry args={[RADIUS * TARGET, 12, 8]} />
         <meshBasicMaterial colorWrite={false} depthWrite={false} transparent opacity={0} />
       </mesh>
     </group>

@@ -10,7 +10,7 @@ export type Operating = 'ambient' | 'workspace' | 'focus' | 'compact';
 
 export const OPERATING: { id: Operating; label: string; hint: string }[] = [
   { id: 'ambient', label: 'Ambient', hint: 'The repository universe with minimal interface' },
-  { id: 'workspace', label: 'Workspace', hint: 'Navigation, agents, visualization, source panels and diagnostics' },
+  { id: 'workspace', label: 'Standard', hint: 'Navigation, agents, visualization, source panels and diagnostics' },
   { id: 'focus', label: 'Focus', hint: 'Source, agents and diagnostics first; the inspector steps aside' },
   { id: 'compact', label: 'Compact', hint: 'A small activity monitor to keep beside other applications' },
 ];
