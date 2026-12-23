@@ -565,11 +565,11 @@ mod tests {
         let store = tempfile::tempdir().unwrap();
         let key = "r00000000000000dd";
         let dir = store.path().join("genesis");
-        // A file where the folder should be: saving fails.
-        std::fs::write(&dir, "in the way").unwrap();
         let w = Watchers::default();
         w.save_in(dir.clone());
         let (_, rx) = start(&w, key, d.path());
+        // Then a file where the folder should be: saving fails.
+        std::fs::write(&dir, "in the way").unwrap();
         std::fs::write(d.path().join("a.txt"), "second\n").unwrap();
         rx.recv_timeout(WAIT).expect("the change is reported");
         w.save_all();
