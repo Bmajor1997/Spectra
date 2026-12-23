@@ -123,8 +123,8 @@ function CiSection() {
 /** Prefill the agent composer. Nothing is sent until the user presses Send. */
 function askAgent(agent: AgentKind, p: Problem, review: boolean) {
   const ask = review ? 'Please review this independently and suggest a fix' : 'Please fix this';
-  const draft = `${ask}. ${SEVERITY_LABEL[p.severity]} at \`${location(p)}\`${p.code ? ` (${p.code})` : ''}: ${p.message}\n${evidence(p)}.`;
-  useAgents.setState((s) => ({ consoleOpen: true, agent, draft, draftSeq: s.draftSeq + 1 }));
+  const text = `${ask}. ${SEVERITY_LABEL[p.severity]} at \`${location(p)}\`${p.code ? ` (${p.code})` : ''}: ${p.message}\n${evidence(p)}.`;
+  useAgents.getState().askAbout(agent, text);
 }
 
 function ProblemRow({ p, open }: { p: Problem; open: boolean }) {

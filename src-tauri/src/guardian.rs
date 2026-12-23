@@ -140,39 +140,68 @@ pub(crate) fn describe(op: &str, argument: &str) -> Ask {
     ask.technical.push(("Details".into(), argument.into()));
     ask
 }
-/// Text from a file name, branch or message, safe to read in an approval: characters
-/// that could hide or reorder it are written out, and a long one says it was cut.
-fn visible(text: &str, max: usize) -> String {
-    let mut out = String::new();
-    for (i, c) in text.chars().enumerate() {
-        if i == max {
-            out.push_str("… (shortened)");
-            break;
-        }
-        if c.is_control()
-            || matches!(c, '\u{ad}' | '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
-        {
-            out.extend(c.escape_unicode());
-        } else {
-            out.push(c);
-        }
-    }
-    out
+/// Characters that show as nothing or change the order of the text around them.
+fn hides(c: char) -> bool {
+    c.is_control()
+        || matches!(c,
+            '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}'
+            | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}' | '\u{2800}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}'
+            | '\u{feff}' | '\u{ffa0}' | '\u{fff9}'..='\u{fffb}' | '\u{1d173}'..='\u{1d17a}'
+            | '\u{e0000}'..='\u{e0fff}')
 }
 
-/// [`visible`] for a message of several lines.
+/// A file name, branch or address, safe to read in an approval: characters that could
+/// hide or reorder it, or pass for a plain space, are written out. A long one is cut in
+/// the middle and says so, because a path's end is what tells it from its neighbours.
+fn visible(text: &str, max: usize) -> String {
+    let write = |part: &[char]| {
+        let mut out = String::new();
+        for &c in part {
+            if hides(c) || (c.is_whitespace() && c != ' ') {
+                out.extend(c.escape_unicode());
+            } else {
+                out.push(c);
+            }
+        }
+        out
+    };
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() <= max {
+        return write(&chars);
+    }
+    let head = max / 3;
+    format!(
+        "{} … (shortened) … {}",
+        write(&chars[..head]),
+        write(&chars[chars.len() - (max - head)..])
+    )
+}
+
+/// [`visible`] for quoted text of several lines, which keeps its tabs and is cut at the end.
 fn visible_lines(text: &str, max: usize) -> String {
     let short: String = text.chars().take(max).collect();
-    let mut out = short
-        .lines()
-        .map(|l| visible(l, max))
-        .collect::<Vec<_>>()
-        .join("\n");
+    let mut out = String::new();
+    for (i, line) in short.lines().enumerate() {
+        if i > 0 {
+            out.push('\n');
+        }
+        for c in line.chars() {
+            if hides(c) && c != '\t' {
+                out.extend(c.escape_unicode());
+            } else {
+                out.push(c);
+            }
+        }
+    }
     if short.len() < text.len() {
         out.push_str("\n… (shortened)");
     }
     out
 }
+
+/// Longest path shown whole where an approval lists what it affects.
+const WHOLE_PATH: usize = 8192;
 
 /// How many files an approval names before it counts the rest.
 const NAMED_FILES: usize = 12;
@@ -201,7 +230,7 @@ pub(crate) fn describe_git(
     let mut affects: Vec<String> = vec![];
     let action = match op {
         "stage" | "unstage" | "hunk-stage" | "hunk-unstage" | "code" | "create" => {
-            affects.push(v.clone());
+            affects.push(visible(value, WHOLE_PATH));
             match op {
                 "stage" => format!("stage {v}"),
                 "unstage" => format!("unstage {v}"),
@@ -212,7 +241,12 @@ pub(crate) fn describe_git(
             }
         }
         "commit" => {
-            affects.extend(files.iter().take(NAMED_FILES).map(|f| visible(f, 200)));
+            affects.extend(
+                files
+                    .iter()
+                    .take(NAMED_FILES)
+                    .map(|f| visible(f, WHOLE_PATH)),
+            );
             if files.len() > NAMED_FILES {
                 affects.push(format!(
                     "and {} more, listed under Technical details",
@@ -310,7 +344,7 @@ fn describe_save(path: &str, argument: &str) -> Ask {
     let file = visible(path, 300);
     ask.summary = format!("Spectra is requesting permission to write your edits to {file}.");
     ask.action = format!("Overwrite {file} with the editor's text");
-    ask.resources = vec![file];
+    ask.resources = vec![visible(path, WHOLE_PATH)];
     ask
 }
 
@@ -875,6 +909,53 @@ mod tests {
     fn names_cannot_hide_or_reorder_themselves() {
         let ask = git("stage", "a\u{202e}st.exe\nb", "", &[]);
         assert_eq!(ask.resources[0], "a\\u{202e}st.exe\\u{a}b");
-        assert!(visible(&"x".repeat(300), 200).ends_with("(shortened)"));
+        for hidden in [
+            '\u{3164}',
+            '\u{115f}',
+            '\u{180e}',
+            '\u{fe0f}',
+            '\u{e0041}',
+            '\u{a0}',
+        ] {
+            let ask = git("stage", &format!("src/a.ts{hidden}"), "", &[]);
+            assert!(ask.resources[0].contains("\\u{"), "{hidden:?}");
+            assert!(ask.action.contains("\\u{"), "{hidden:?}");
+        }
+        assert_eq!(visible("docs/日本語 é.md", 200), "docs/日本語 é.md");
+    }
+
+    #[test]
+    fn a_long_path_keeps_its_file_name() {
+        let deep = format!("{}/", "folder".repeat(60));
+        for name in ["one.ts", "two.ts"] {
+            let path = format!("{deep}{name}");
+            let ask = git("stage", &path, "", &[]);
+            assert!(ask.action.contains("(shortened)") && ask.action.ends_with(name));
+            assert_eq!(ask.resources[0], path);
+            assert_eq!(
+                describe_save(&path, "raw").resources,
+                std::slice::from_ref(&path)
+            );
+            assert!(describe_save(&path, "raw").action.contains(name));
+        }
+    }
+
+    #[test]
+    fn quoted_changes_keep_their_tabs() {
+        let quote = |text: &str| {
+            describe_git(
+                Path::new("/work/atlas"),
+                "hunk-stage",
+                "a.go",
+                "0:1",
+                "raw",
+                &[],
+                Some(text.into()),
+            )
+            .quote
+            .unwrap()
+        };
+        assert_eq!(quote("+\t\treturn err\n-\tx"), "+\t\treturn err\n-\tx");
+        assert_eq!(quote("+a\u{202e}b"), "+a\\u{202e}b");
     }
 }

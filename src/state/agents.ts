@@ -38,7 +38,9 @@ interface AgentsState {
   selectSession(agent: AgentKind, slot: number): void;
   /** The console is on screen: open, shown by the layout and not covered by a workspace page. */
   shown(): boolean;
-  /** Select a session and show its transcript (leaving a page or Replay for Communication). */
+  /** Leave a layout, page or Replay that hides the console for a place that shows it. */
+  reveal(): void;
+  /** Select a session and show its transcript, wherever the user is. */
   openSession(agent: AgentKind, slot: number): void;
   key(): string;
   /** Bumped when the draft is prefilled, so the composer can refocus. */
@@ -75,9 +77,13 @@ export const useAgents = create<AgentsState>((set, get) => ({
     const surf = surfaces(useSpectra.getState().prefs.operating);
     return get().consoleOpen && surf.overlays && !(surf.navigation && hidesConsole(useShell.getState().workspace));
   },
-  openSession(agent, slot) {
-    // From a workspace page (Mission Control), go where the transcript is visible.
+  reveal() {
+    const spectra = useSpectra.getState();
+    if (!surfaces(spectra.prefs.operating).overlays) spectra.setPrefs({ operating: 'workspace' });
     if (hidesConsole(useShell.getState().workspace)) useShell.getState().go('communication');
+  },
+  openSession(agent, slot) {
+    get().reveal();
     get().selectSession(agent, slot);
     get().setConsole(true);
   },
@@ -103,18 +109,15 @@ export const useAgents = create<AgentsState>((set, get) => ({
     const ref = path ? `\`${path}\`` : 'this repository';
     get().setAgent(agent);
     get().setDraft((get().drafts.get(get().key()) ?? '') + `Regarding ${ref}: `);
-    if (hidesConsole(useShell.getState().workspace)) useShell.getState().go('communication');
+    get().reveal();
     set((s) => ({ consoleOpen: true, draftSeq: s.draftSeq + 1 }));
   },
   askAbout(agent, text) {
     get().setAgent(agent);
     const before = (get().drafts.get(get().key()) ?? '').trimEnd();
     get().setDraft(before ? `${before}\n\n${text}` : text);
-    // Show the console where the draft can be read: layouts without overlays switch to
-    // Workspace, and workspace pages go to Communication.
-    const spectra = useSpectra.getState();
-    if (!surfaces(spectra.prefs.operating).overlays) spectra.setPrefs({ operating: 'workspace' });
-    if (hidesConsole(useShell.getState().workspace)) useShell.getState().go('communication');
+    // Show the console where the draft can be read.
+    get().reveal();
     set((s) => ({ consoleOpen: true, draftSeq: s.draftSeq + 1 }));
   },
   conversation(repoId) {

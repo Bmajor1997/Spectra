@@ -322,6 +322,8 @@ pub fn staged_files(root: &Path) -> Result<Vec<String>, String> {
             "diff",
             "--cached",
             "--no-ext-diff",
+            // The repository's own .gitmodules could otherwise hide a staged submodule.
+            "--ignore-submodules=none",
             "--no-renames",
             "--name-only",
             "-z",
@@ -464,6 +466,7 @@ pub fn run(root: &Path, op: &str, value: &str, proof: &str) -> Result<String, St
             "--cached",
             "--no-ext-diff",
             "--no-textconv",
+            "--ignore-submodules=none",
             "--binary",
         ])
     };
@@ -961,6 +964,37 @@ mod tests {
         let r = reason("fatal: could not read from https://user:hunter2@github.com/x/y\n");
         assert!(r.contains("withheld") && !r.contains("hunter2"));
         assert!(reason(&"x".repeat(2000)).ends_with('…'));
+    }
+
+    #[test]
+    fn a_staged_submodule_is_named_even_if_the_repository_ignores_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let git = |args: &[&str]| execute(&root, "git", args).unwrap();
+        git(&["init", "-q"]);
+        fs::write(
+            root.join(".gitmodules"),
+            "[submodule \"sub\"]\n\tpath = sub\n\turl = ./sub\n\tignore = all\n",
+        )
+        .unwrap();
+        git(&["add", ".gitmodules"]);
+        let link = |c: char| format!("160000,{},sub", c.to_string().repeat(40));
+        git(&["update-index", "--add", "--cacheinfo", &link('1')]);
+        git(&[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.invalid",
+            "commit",
+            "-qm",
+            "a",
+        ]);
+        assert!(staged_files(&root).unwrap().is_empty());
+        let before = run(&root, "review", "", "").unwrap();
+        git(&["update-index", "--cacheinfo", &link('2')]);
+        assert_eq!(staged_files(&root).unwrap(), ["sub"]);
+        let after = run(&root, "review", "", "").unwrap();
+        assert!(after != before && after.contains("Subproject commit 2222"));
     }
 
     #[test]

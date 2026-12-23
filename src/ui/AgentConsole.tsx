@@ -85,6 +85,8 @@ export function AgentConsole({
   /** A launch refused at the limit on agents running at once, and the session it was for. */
   const [refused, setRefused] = useState<{ key: string; why: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  /** The newest `submit`, for a send that waited for an approval. */
+  const latest = useRef<() => void>(() => {});
   const list = useRef<HTMLOListElement>(null);
   /** Whether the log follows new entries: true until the reader scrolls up, and again once back at the end. */
   const following = useRef(true);
@@ -164,6 +166,15 @@ export function AgentConsole({
     } finally {
       setBusy(false);
     }
+  };
+
+  latest.current = () => void submit();
+  /** After the limit was raised: send only what the button was pressed for. */
+  const sendRaised = () => {
+    const now = useAgents.getState();
+    if (now.key() === key && now.drafts.get(key) === draft) return latest.current();
+    setRefused(null);
+    setError('The limit is raised. Not sent: the session or the text changed while Guardian was asking.');
   };
 
   // Replay playback moves the camera without filling Back/Forward with every step.
@@ -512,7 +523,7 @@ export function AgentConsole({
                   repo={repoId}
                   message={refused.why}
                   then="and send"
-                  onRaised={() => void submit()}
+                  onRaised={sendRaised}
                   onError={(why) => setError(explain(why))}
                 />
               )}

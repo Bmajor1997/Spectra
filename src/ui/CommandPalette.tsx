@@ -254,7 +254,10 @@ function useCommands(query: string, openFile: (index: number) => void): Command[
           id: 'console',
           group: 'Agents',
           title: 'Open agent console',
-          run: () => useAgents.getState().setConsole(true),
+          run: () => {
+            useAgents.getState().reveal();
+            useAgents.getState().setConsole(true);
+          },
         },
         ...(['claude-code', 'codex'] as const).map(
           (a): Command => ({

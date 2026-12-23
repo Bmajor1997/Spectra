@@ -105,4 +105,35 @@ describe('agent console visibility', () => {
     layout('workspace');
     expect(useAgents.getState().shown()).toBe(false);
   });
+
+  it('goes where the console is shown when a session is opened or an agent is asked', async () => {
+    const { useAgents } = await import('./agents');
+    const { useShell } = await import('./shell');
+    const { useSpectra } = await import('./store');
+    const layout = (operating: 'workspace' | 'ambient' | 'compact') =>
+      useSpectra.setState({ prefs: { ...useSpectra.getState().prefs, operating } });
+    const open = [
+      () => useAgents.getState().openSession('codex', 2),
+      () => useAgents.getState().ask('codex', 'a.ts'),
+      () => useAgents.getState().askAbout('codex', 'Please fix this.'),
+    ];
+    for (const go of open)
+      for (const [operating, workspace] of [
+        ['ambient', 'explorer'],
+        ['compact', 'explorer'],
+        ['workspace', 'replay'],
+        ['workspace', 'guardian'],
+      ] as const) {
+        useAgents.setState({ consoleOpen: false });
+        layout(operating);
+        useShell.setState({ workspace });
+        go();
+        expect(useAgents.getState().shown()).toBe(true);
+      }
+    // Already visible: the user stays where they are.
+    layout('workspace');
+    useShell.setState({ workspace: 'explorer' });
+    useAgents.getState().openSession('codex', 1);
+    expect(useShell.getState().workspace).toBe('explorer');
+  });
 });
