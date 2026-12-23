@@ -212,7 +212,7 @@ const PROTECTED_SAMPLES: &[&str] = &[
 
 /// Guardian's policy tables, computed from the code that enforces them.
 #[tauri::command]
-pub fn guardian_policies(runs: State<'_, Runs>) -> Result<Policies, CommandError> {
+pub async fn guardian_policies(runs: State<'_, Runs>) -> Result<Policies, CommandError> {
     let org = runs
         .gate
         .lock()
