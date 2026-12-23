@@ -167,6 +167,14 @@ pub(crate) fn root_of(
         .ok_or(CommandError::UnknownRepository)
 }
 
+/// Why a worktree cannot be removed now, besides Guardian: a process Spectra
+/// started is working in it and would lose its directory.
+fn worktree_in_use(app: &AppHandle, key: &str) -> Option<String> {
+    app.state::<checks::Checks>()
+        .running_in(key)
+        .then(|| "A check is running in this worktree. Stop it first.".to_owned())
+}
+
 #[tauri::command]
 async fn interoperate(
     app: AppHandle,
@@ -189,6 +197,10 @@ async fn interoperate(
             return Err(CommandError::Source(
                 "Guardian holds this worktree or agents are running in it. Release it in Guardian first.".into(),
             ));
+        }
+        drop(gate);
+        if let Some(why) = worktree_in_use(&app, key.key()) {
+            return Err(CommandError::Source(why));
         }
         Some((key, target))
     } else {
@@ -227,6 +239,9 @@ async fn interoperate(
             return Err(
                 "Guardian holds this worktree or agents are running in it. Release it in Guardian first.".into(),
             );
+        }
+        if let Some(why) = worktree_in_use(&app, key.key()) {
+            return Err(why);
         }
         let result = interop::run(&root, &op, &value, &proof);
         drop(gate);
