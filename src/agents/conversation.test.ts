@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentEventKind, RunEvent } from '../bridge/types';
-import { Conversation } from './conversation';
+import { Conversation, MAX_ENTRIES } from './conversation';
 
 const ev = (kind: AgentEventKind, relPath: string | null = null, agent: 'claude-code' | 'codex' = 'claude-code'): RunEvent => ({
   runId: 1,
@@ -10,6 +10,34 @@ const ev = (kind: AgentEventKind, relPath: string | null = null, agent: 'claude-
 });
 
 describe('unified conversation', () => {
+  it('past its limit lets the oldest agent output go, keeps the prompt and counts what it let go', () => {
+    const c = new Conversation();
+    c.prompt(1, 'r', 'claude-code', 'walk through the parser', 1);
+    for (let i = 0; i < MAX_ENTRIES + 50; i++) c.note('claude-code', 'message', `step ${i}`);
+    expect(c.entries).toHaveLength(MAX_ENTRIES);
+    expect(c.entries[0].text).toBe('walk through the parser');
+    expect(c.entries[1].text).toBe('step 51');
+    expect(c.entries.at(-1)?.text).toBe(`step ${MAX_ENTRIES + 49}`);
+    expect(c.dropped).toBe(51);
+  });
+  it('lists a fast reply after its prompt, even when the reply arrived before the start call returned', () => {
+    const c = new Conversation();
+    const fx = c.apply(ev({ type: 'fileTouched', path: '/r/src/a.ts', op: 'edit' }, 'src/a.ts'));
+    c.apply(ev({ type: 'agentMessage', text: 'Done already.' }));
+    c.end({ runId: 1, agent: 'claude-code', ok: true } as never);
+    // The star still lights at once; only the transcript waits for the prompt.
+    expect(fx).toHaveLength(1);
+    expect(c.entries).toHaveLength(0);
+    c.prompt(1, 'r', 'claude-code', 'Quick one', 2);
+    expect(c.entries.map((e) => e.kind)).toEqual(['prompt', 'file', 'message', 'system']);
+    expect(c.running()).toHaveLength(0);
+  });
+  it('labels a prompt Spectra carried in a Relay conversation by who sent it', () => {
+    const c = new Conversation();
+    c.prompt(1, 'r', 'codex', 'turn text', 1, undefined, 'Relay · conversation 1');
+    c.prompt(2, 'r', 'codex', 'mine', 2);
+    expect(c.entries.map((e) => e.via)).toEqual(['Relay · conversation 1', undefined]);
+  });
   it('interleaves the prompt with what the agent reported, and lights the touched star', () => {
     const c = new Conversation();
     c.prompt(1, 'r', 'claude-code', 'Fix the bug');
@@ -43,8 +71,9 @@ describe('unified conversation', () => {
 
   it('files outside the repository produce no visual effect', () => {
     const c = new Conversation();
+    c.prompt(1, 'r', 'codex', 'Look around');
     expect(c.apply(ev({ type: 'fileTouched', path: '/etc/hosts', op: 'read' }, null, 'codex'))).toEqual([]);
-    expect(c.entries[0].path).toBeUndefined();
+    expect(c.entries[1].path).toBeUndefined();
   });
 
   it('records how a run ended', () => {

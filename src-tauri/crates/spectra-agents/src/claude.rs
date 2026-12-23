@@ -1,9 +1,15 @@
-//! Claude Code adapter: parses hook payloads.
+//! Lifecycle hook payloads: Claude Code's, and Codex's, which use the same
+//! wire names (`session_id`, `hook_event_name`, `cwd`, `tool_name`,
+//! `tool_input`, `tool_use_id`).
 //!
-//! Verified against `@anthropic-ai/claude-agent-sdk` 0.3.351 type
-//! declarations (`BaseHookInput` and the per-event `*HookInput` types). Hook
-//! commands receive one JSON object on stdin; Spectra's hook relay forwards
-//! that object unchanged to [`parse_hook`].
+//! Claude Code: verified against `@anthropic-ai/claude-agent-sdk` 0.3.351 type
+//! declarations (`BaseHookInput` and the per-event `*HookInput` types), and
+//! live against Claude Code 2.1.355 for SessionStart, UserPromptSubmit, Stop
+//! and SessionEnd. Codex: against the generated input schemas in
+//! `codex-rs/hooks/schema/generated` (openai/codex main, December 2026); its
+//! file edits arrive as `apply_patch` with the patch text in
+//! `tool_input.command`. Hook commands receive one JSON object on stdin;
+//! Spectra's hook relay forwards that object unchanged.
 
 use crate::event::{now_ms, AgentEvent, AgentKind, EventKind, FileOp, Provenance};
 use serde_json::Value;
@@ -20,6 +26,27 @@ pub enum ClaudeParseError {
 
 fn s(v: &Value, k: &str) -> Option<String> {
     v.get(k).and_then(Value::as_str).map(str::to_string)
+}
+
+/// The files a Codex `apply_patch` patch touches, from its file headers.
+pub fn patch_targets(patch: &str) -> Vec<(String, FileOp)> {
+    patch
+        .lines()
+        .take(20_000)
+        .filter_map(|l| {
+            let l = l.trim_end();
+            [
+                ("*** Add File: ", FileOp::Create),
+                ("*** Update File: ", FileOp::Edit),
+                ("*** Delete File: ", FileOp::Delete),
+                ("*** Move to: ", FileOp::Create),
+            ]
+            .into_iter()
+            .find_map(|(p, op)| l.strip_prefix(p).map(|path| (path.trim().to_owned(), op)))
+        })
+        .filter(|(p, _)| !p.is_empty())
+        .take(200)
+        .collect()
 }
 
 /// Maps a Claude Code built-in tool and its input to the file it touches.
@@ -48,8 +75,16 @@ fn summarize_tool_input(tool: &str, input: &Value) -> String {
     tool.to_string()
 }
 
-/// Parse one hook payload into zero or more normalised events.
+/// Parse one Claude Code hook payload into zero or more normalised events.
 pub fn parse_hook(payload: &Value) -> Result<Vec<AgentEvent>, ClaudeParseError> {
+    parse_hook_for(AgentKind::ClaudeCode, payload)
+}
+
+/// Parse one lifecycle hook payload from `agent` into normalised events.
+pub fn parse_hook_for(
+    agent: AgentKind,
+    payload: &Value,
+) -> Result<Vec<AgentEvent>, ClaudeParseError> {
     if !payload.is_object() {
         return Err(ClaudeParseError::NotObject);
     }
@@ -77,6 +112,11 @@ pub fn parse_hook(payload: &Value) -> Result<Vec<AgentEvent>, ClaudeParseError> 
             });
             if let Some((path, op)) = file_target(&tool, &input) {
                 kinds.push(EventKind::FileTouched { path, op });
+            }
+            if tool == "apply_patch" {
+                for (path, op) in patch_targets(&s(&input, "command").unwrap_or_default()) {
+                    kinds.push(EventKind::FileTouched { path, op });
+                }
             }
             if tool == "Bash" {
                 if let Some(c) = s(&input, "command") {
@@ -136,7 +176,7 @@ pub fn parse_hook(payload: &Value) -> Result<Vec<AgentEvent>, ClaudeParseError> 
     Ok(kinds
         .into_iter()
         .map(|kind| AgentEvent {
-            agent: AgentKind::ClaudeCode,
+            agent,
             session_id: session_id.clone(),
             provenance: Provenance::Verified,
             received_at: at,
@@ -200,6 +240,50 @@ mod tests {
                 tool: "Bash".into(),
                 summary: "Bash: cargo test".into()
             }
+        );
+    }
+
+    /// Shaped like Codex's generated `pre-tool-use.command.input.schema.json`.
+    #[test]
+    fn codex_patches_touch_their_files() {
+        let p = json!({"session_id":"019a","turn_id":"t1","cwd":"/repo","hook_event_name":"PreToolUse",
+            "model":"gpt-5","permission_mode":"default","transcript_path":null,"tool_name":"apply_patch",
+            "tool_use_id":"call_1","tool_input":{"command":"*** Begin Patch\n*** Update File: src/a.rs\n@@\n-a\n+b\n*** Add File: src/new.rs\n+x\n*** Delete File: old.rs\n*** End Patch\n"}});
+        let ev = parse_hook_for(AgentKind::Codex, &p).unwrap();
+        let files: Vec<_> = ev
+            .iter()
+            .filter_map(|e| match &e.kind {
+                EventKind::FileTouched { path, op } => Some((path.as_str(), *op)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            files,
+            [
+                ("src/a.rs", FileOp::Edit),
+                ("src/new.rs", FileOp::Create),
+                ("old.rs", FileOp::Delete)
+            ]
+        );
+        assert!(ev
+            .iter()
+            .all(|e| e.agent == AgentKind::Codex && e.session_id == "019a"));
+    }
+
+    /// Captured from Claude Code 2.1.355 (paths shortened).
+    #[test]
+    fn live_claude_code_session_events() {
+        let start = json!({"session_id":"34386c17","transcript_path":"/h/.claude/projects/x/34386c17.jsonl","cwd":"/repo","hook_event_name":"SessionStart","source":"startup"});
+        let stop = json!({"session_id":"34386c17","transcript_path":"/t","cwd":"/repo","prompt_id":"9f93","permission_mode":"default","effort":{"level":"medium"},"model":"claude-sonnet-5-6","context_window":{"context_window_size":1000000},"hook_event_name":"Stop","stop_hook_active":false,"last_assistant_message":"Hi! What would you like to work on?","background_tasks":[],"session_crons":[]});
+        let end = json!({"session_id":"34386c17","transcript_path":"/t","cwd":"/repo","prompt_id":"9f93","hook_event_name":"SessionEnd","reason":"other"});
+        assert!(
+            matches!(&parse_hook(&start).unwrap()[0].kind, EventKind::SessionStarted { cwd: Some(c), source: Some(s), .. } if c == "/repo" && s == "startup")
+        );
+        assert!(
+            matches!(&parse_hook(&stop).unwrap()[0].kind, EventKind::TurnCompleted { last_message: Some(m) } if m.starts_with("Hi!"))
+        );
+        assert!(
+            matches!(&parse_hook(&end).unwrap()[0].kind, EventKind::SessionEnded { reason: Some(r) } if r == "other")
         );
     }
 

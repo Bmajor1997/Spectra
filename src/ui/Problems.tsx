@@ -3,7 +3,11 @@ import { bridge, type AgentKind } from '../bridge';
 import { AGENT_NAME } from '../agents/conversation';
 import { useAgents } from '../state/agents';
 import { useDiagnostics, type CheckRun, type Problem } from '../state/diagnostics';
+import type { CiReport } from '../bridge';
 import { useSpectra } from '../state/store';
+import { DockPicker } from './DockPicker';
+import { openFromEvent } from './ContextMenu';
+import { problemMenu } from './menus';
 
 const NO_RUNS: CheckRun[] = [];
 const SEVERITY_LABEL = { error: 'Error', warning: 'Warning', note: 'Note' } as const;
@@ -16,19 +20,111 @@ function location(p: Problem) {
 function evidence(p: Problem) {
   switch (p.source.kind) {
     case 'check':
-      return `Reported by the check \`${p.source.command}\``;
+      return p.security
+        ? `Reported by the security scanner run as \`${p.source.command}\`; a scanner's finding is a lead to check, not proof`
+        : `Reported by the check \`${p.source.command}\``;
     case 'agent':
       return `${AGENT_NAME[p.source.agent]} reported that its ${p.source.tool} tool failed on this file, in its own session output`;
     case 'git':
       return 'Git reports this file as unmerged (conflict markers may remain)';
+    case 'ci':
+      return `Reported by GitHub CI for commit ${p.source.sha.slice(0, 12)} of ${p.source.repo}`;
   }
+}
+
+const NO_CI: CiReport | null = null;
+
+/** GitHub CI for the commit at HEAD: what failed, where, and the end of its log. */
+function CiSection() {
+  const repoId = useSpectra((s) => s.repoId);
+  const report = useDiagnostics((s) => (repoId ? s.ci.get(repoId) : null) ?? NO_CI);
+  const loadCi = useDiagnostics((s) => s.loadCi);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState<number | null>(null);
+  const load = () => {
+    setBusy(true);
+    setError(null);
+    loadCi()
+      .catch((e: unknown) => setError(String((e as { message?: string })?.message ?? e)))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div className="ci" aria-label="GitHub CI">
+      <div className="ci__head">
+        <strong>GitHub CI</strong>
+        {report ? (
+          <span className="muted">
+            {report.sha.slice(0, 12)} · {report.total} check{report.total === 1 ? '' : 's'}: {report.jobs.length + report.skipped}{' '}
+            failed, {report.passed} passed{report.pending ? `, ${report.pending} running` : ''}
+            {report.other ? `, ${report.other} other` : ''}
+          </span>
+        ) : (
+          <span className="muted">Results for the commit at HEAD, read with the GitHub CLI.</span>
+        )}
+        <span className="spacer" />
+        <button className="btn btn--ghost" onClick={load} disabled={busy || !bridge.canRunChecks}>
+          {busy ? 'Loading…' : report ? 'Refresh' : 'Load CI for HEAD'}
+        </button>
+      </div>
+      {error && <div className="console__error">{error}</div>}
+      {report && report.total === 0 && <p className="muted ci__note">GitHub has no checks for this commit.</p>}
+      {report?.changedSince && (
+        <p className="ci__note">Files differ from this commit, so reported lines may have moved.</p>
+      )}
+      {report?.pending ? (
+        <p className="ci__note">Checks are still running: nothing is marked resolved until they finish.</p>
+      ) : null}
+      {report && report.jobs.length > 0 && (
+        <ul className="ci__jobs">
+          {report.jobs.map((j) => (
+            <li key={j.id} className="ci__job">
+              <div className="ci__row">
+                <span className="run__bad">{j.conclusion.replace('_', ' ')}</span>
+                <span className="ci__name">{j.name}</span>
+                <span className="muted">
+                  {j.located} in source{j.unplaced ? ` · ${j.unplaced} elsewhere` : ''}
+                </span>
+                <span className="spacer" />
+                <button
+                  className="btn btn--ghost"
+                  aria-expanded={open === j.id}
+                  onClick={() => setOpen(open === j.id ? null : j.id)}
+                >
+                  Log
+                </button>
+              </div>
+              {j.step && (
+                <div className="muted ci__step">
+                  Failing step: <code>{j.step}</code>
+                </div>
+              )}
+              {open === j.id && (
+                <div className="ci__detail">
+                  {j.url && <div className="mono ci__url">{j.url}</div>}
+                  {j.logUnavailable ? (
+                    <p className="muted">Log not read: {j.logUnavailable}</p>
+                  ) : (
+                    <pre className="problem__output" aria-label={`End of the log of ${j.name}`}>
+                      {j.tail.join('\n')}
+                    </pre>
+                  )}
+                </div>
+              )}
+            </li>
+          ))}
+          {report.skipped > 0 && <li className="muted">{report.skipped} more failed jobs not read.</li>}
+        </ul>
+      )}
+    </div>
+  );
 }
 
 /** Prefill the agent composer. Nothing is sent until the user presses Send. */
 function askAgent(agent: AgentKind, p: Problem, review: boolean) {
   const ask = review ? 'Please review this independently and suggest a fix' : 'Please fix this';
-  const draft = `${ask}. ${SEVERITY_LABEL[p.severity]} at \`${location(p)}\`${p.code ? ` (${p.code})` : ''}: ${p.message}\n${evidence(p)}.`;
-  useAgents.setState((s) => ({ consoleOpen: true, agent, draft, draftSeq: s.draftSeq + 1 }));
+  const text = `${ask}. ${SEVERITY_LABEL[p.severity]} at \`${location(p)}\`${p.code ? ` (${p.code})` : ''}: ${p.message}\n${evidence(p)}.`;
+  useAgents.getState().askAbout(agent, text);
 }
 
 function ProblemRow({ p, open }: { p: Problem; open: boolean }) {
@@ -45,9 +141,18 @@ function ProblemRow({ p, open }: { p: Problem; open: boolean }) {
   const agents: AgentKind[] = ['claude-code', 'codex'];
   return (
     <li className={`problem problem--${p.severity}${open ? ' is-open' : ''}`}>
-      <button className="problem__head" onClick={() => goTo(p)} aria-expanded={open}>
+      <button
+        className="problem__head"
+        onClick={() => goTo(p)}
+        aria-expanded={open}
+        onContextMenu={(e) => openFromEvent(e, 'Problem', problemMenu(p))}
+        data-ctx
+      >
         <span className="problem__sev" aria-label={SEVERITY_LABEL[p.severity]} />
-        <span className="problem__msg">{p.message || SEVERITY_LABEL[p.severity]}</span>
+        <span className="problem__msg">
+          {p.security && <span className="problem__tag">Security</span>}
+          {p.message || SEVERITY_LABEL[p.severity]}
+        </span>
         <span className="problem__loc mono">{location(p)}</span>
       </button>
       {open && (
@@ -66,7 +171,11 @@ function ProblemRow({ p, open }: { p: Problem; open: boolean }) {
             </details>
           )}
           <div className="problem__actions">
-            <button className="btn btn--ghost" onClick={() => goTo(p)} title="Open the file at this location; press Edit to change it">
+            <button
+              className="btn btn--ghost"
+              onClick={() => goTo(p)}
+              title="Open the file at this location; press Edit to change it"
+            >
               Fix manually
             </button>
             {agents.map((a) =>
@@ -93,12 +202,19 @@ function ProblemRow({ p, open }: { p: Problem; open: boolean }) {
             {p.source.kind === 'check' && (
               <button
                 className="btn btn--ghost"
-                onClick={() => p.source.kind === 'check' && runCheck(p.source.command).catch((e) => setError(String(e?.message ?? e)))}
+                onClick={() =>
+                  p.source.kind === 'check' &&
+                  runCheck(p.source.command).catch((e) => setError(String(e?.message ?? e)))
+                }
               >
                 Re-run check
               </button>
             )}
-            <button className="btn btn--ghost" onClick={() => dismiss(p.id)} title="Hide this problem; it is not marked as resolved">
+            <button
+              className="btn btn--ghost"
+              onClick={() => dismiss(p.id)}
+              title="Hide this problem; it is not marked as resolved"
+            >
               Dismiss
             </button>
           </div>
@@ -110,7 +226,8 @@ function ProblemRow({ p, open }: { p: Problem; open: boolean }) {
 }
 
 /** Problems list and verification checks, over the lower-right of the stage. */
-export function Problems() {
+/** `docked`: shown in a dock at the view's edge rather than floating over it. */
+export function Problems({ docked = false }: { docked?: boolean }) {
   const open = useDiagnostics((s) => s.panelOpen);
   const setPanel = useDiagnostics((s) => s.setPanel);
   const repoId = useSpectra((s) => s.repoId);
@@ -125,6 +242,7 @@ export function Problems() {
   const [error, setError] = useState<string | null>(null);
   /** Run whose captured output is shown (also when nothing was located). */
   const [shown, setShown] = useState<number | null>(null);
+  const [securityOnly, setSecurityOnly] = useState(false);
   if (!open) return null;
 
   const start = (cmd: string) => {
@@ -136,16 +254,29 @@ export function Problems() {
   };
   const errors = problems.filter((p) => p.severity === 'error').length;
   const warnings = problems.filter((p) => p.severity === 'warning').length;
+  const security = problems.filter((p) => p.security).length;
+  const listed = securityOnly && security > 0 ? problems.filter((p) => p.security) : problems;
 
   return (
-    <section className="problems" aria-label="Problems">
+    <section className={`problems${docked ? ' problems--docked' : ''}`} aria-label="Problems">
       <header className="console__head">
         <strong>Problems</strong>
         <span className="muted">
           {errors} errors · {warnings} warnings
         </span>
+        {security > 0 && (
+          <button
+            className={`btn btn--ghost problems__filter${securityOnly ? ' is-on' : ''}`}
+            aria-pressed={securityOnly}
+            onClick={() => setSecurityOnly(!securityOnly)}
+            title="Show only security scanner findings"
+          >
+            Security {security}
+          </button>
+        )}
         <span className="spacer" />
         <span className="muted problems__keys">F8 next · Shift+F8 previous</span>
+        <DockPicker panel="problemsDock" label="Problems" />
         <button className="icon-btn" onClick={() => setPanel(false)} aria-label="Close problems">
           ×
         </button>
@@ -161,7 +292,9 @@ export function Problems() {
           className="search__input mono"
           value={command}
           onChange={(e) => setCommand(e.target.value)}
-          placeholder={bridge.canRunChecks ? 'Check command, e.g. npx tsc --noEmit' : 'Checks need the Spectra desktop app'}
+          placeholder={
+            bridge.canRunChecks ? 'Check command, e.g. npx tsc --noEmit' : 'Checks need the Spectra desktop app'
+          }
           disabled={!bridge.canRunChecks}
           aria-label="Check command"
           list="spectra-check-commands"
@@ -177,10 +310,13 @@ export function Problems() {
         </button>
       </form>
       <p className="problems__hint">
-        Runs one program in the repository root, without a shell, only when you press Run. Its output is parsed for file locations (tsc,
-        eslint, rustc/cargo, gcc/clang, mypy/ruff, pytest, Python tracebacks).
+        Runs one program in the repository root, without a shell, only when you press Run. Its output is parsed for file
+        locations (tsc, eslint, rustc/cargo, gcc/clang, mypy/ruff, pytest, Python tracebacks). Security scanner reports
+        printed as SARIF (e.g. <code>semgrep scan --sarif</code>, <code>trivy fs --format sarif .</code>) or by{' '}
+        <code>npm audit --json</code> become security findings; Spectra installs no scanner.
       </p>
       {error && <div className="console__error">{error}</div>}
+      <CiSection />
       {(runs.length > 0 || commands.length > 0) && (
         <ul className="problems__runs">
           {runs.map((r) => (
@@ -200,7 +336,11 @@ export function Problems() {
                       ? 'timed out'
                       : r.result.exitCode === null
                         ? 'stopped'
-                        : `exit ${r.result.exitCode} · ${r.result.diagnostics.length} located${r.result.diagnosticsIncomplete ? " (partial)" : ""} · ${(r.result.durationMs / 1000).toFixed(1)} s`}
+                        : `exit ${r.result.exitCode} · ${
+                            r.result.scanner
+                              ? `${r.result.scanner.tool} report, ${r.result.scanner.findings} finding${r.result.scanner.findings === 1 ? '' : 's'}${r.result.scanner.unplaced ? ` (+${r.result.scanner.unplaced} outside the repository)` : ''}`
+                              : `${r.result.diagnostics.length} located${r.result.diagnosticsIncomplete ? ' (partial)' : ''}`
+                          } · ${(r.result.durationMs / 1000).toFixed(1)} s`}
                   </span>
                   <button
                     className="btn btn--ghost"
@@ -243,10 +383,10 @@ export function Problems() {
       <ul className="problems__list">
         {problems.length === 0 && (
           <li className="console__empty">
-            No problems observed. Problems come from checks you run, agent tool failures and merge conflicts.
+            No problems observed. Problems come from checks you run, GitHub CI, agent tool failures and merge conflicts.
           </li>
         )}
-        {problems.map((p) => (
+        {listed.map((p) => (
           <ProblemRow key={p.id} p={p} open={p.id === selected} />
         ))}
       </ul>

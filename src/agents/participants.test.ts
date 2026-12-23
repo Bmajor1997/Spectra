@@ -30,6 +30,8 @@ it('separates worktrees, providers, same-provider composers and transcripts', ()
   expect(useAgents.getState().drafts.get(address('one', 'codex', 1))).toBe('first');
   expect(useAgents.getState().drafts.get(address('one', 'codex', 2))).toBe('second');
   expect(address('one', 'codex', 2)).not.toBe(address('two', 'codex', 2));
+  // Every run's transcript starts at its prompt.
+  s.conversation(address('one', 'codex', 1)).prompt(4, 'one', 'codex', 'go', 0);
   s.ingest({
     slot: 1,
     repoId: 'one',

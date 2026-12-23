@@ -47,6 +47,11 @@ pub struct SavedWindow {
     /// Last non-maximized outer rectangle, physical pixels.
     pub rect: Rect,
     pub maximized: bool,
+    /// The display scale when it was saved. A window saved at 100 % and
+    /// reopened at 200 % keeps its size on screen instead of halving.
+    /// Absent in files written before it was recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<f64>,
 }
 
 /// Preferred first-run size in logical pixels (scaled by the monitor's DPI).
@@ -93,6 +98,15 @@ pub fn initial_rect(display: &Display) -> Rect {
 /// moved fully inside that work area. Returns `None` when the window would be
 /// off-screen or unreachable (e.g. its monitor was disconnected).
 pub fn restore_rect(saved: &SavedWindow, displays: &[Display]) -> Option<Rect> {
+    restore_within(saved, displays, minimum_size)
+}
+
+/// `restore_rect` for a window with its own minimum size.
+pub fn restore_within(
+    saved: &SavedWindow,
+    displays: &[Display],
+    minimum: impl Fn(&Display) -> (u32, u32),
+) -> Option<Rect> {
     let r = saved.rect;
     if r.w == 0 || r.h == 0 {
         return None;
@@ -114,9 +128,13 @@ pub fn restore_rect(saved: &SavedWindow, displays: &[Display]) -> Option<Rect> {
         return None;
     }
     let work = best.work;
-    let (min_w, min_h) = minimum_size(best);
-    let w = r.w.clamp(min_w, work.w);
-    let h = r.h.clamp(min_h, work.h);
+    let (min_w, min_h) = minimum(best);
+    let factor = match saved.scale {
+        Some(then) if then > 0.0 && (then - best.scale).abs() > 0.01 => best.scale / then,
+        _ => 1.0,
+    };
+    let w = ((r.w as f64 * factor).round() as u32).clamp(min_w, work.w);
+    let h = ((r.h as f64 * factor).round() as u32).clamp(min_h, work.h);
     let x = (r.x as i64).clamp(work.x as i64, work.right() - w as i64) as i32;
     let y = (r.y as i64).clamp(work.y as i64, work.bottom() - h as i64) as i32;
     Some(Rect { x, y, w, h })
@@ -211,6 +229,7 @@ mod glue {
                 *normal = mem.0.lock().ok().and_then(|m| *m).or(Some(SavedWindow {
                     rect: initial_rect(&d),
                     maximized: false,
+                    scale: Some(d.scale),
                 }));
                 drop(normal);
                 let _ = w.unmaximize();
@@ -252,7 +271,7 @@ mod glue {
             .map(|d| d.join("window.json"))
     }
 
-    fn display(m: &tauri::Monitor) -> Display {
+    pub fn display(m: &tauri::Monitor) -> Display {
         let a = m.work_area();
         Display {
             work: Rect {
@@ -263,6 +282,14 @@ mod glue {
             },
             scale: m.scale_factor(),
         }
+    }
+
+    /// Size and position a window at `rect` (outer, physical pixels), never
+    /// smaller than `min` (physical).
+    pub fn place<R: Runtime>(w: &WebviewWindow<R>, rect: Rect, min: (u32, u32)) {
+        let _ = w.set_min_size(Some(client_size(w, min.0.min(rect.w), min.1.min(rect.h))));
+        let _ = w.set_size(client_size(w, rect.w, rect.h));
+        let _ = w.set_position(PhysicalPosition::new(rect.x, rect.y));
     }
 
     /// Size and place the (hidden) main window, then show it.
@@ -292,7 +319,13 @@ mod glue {
             w.state::<WindowMemory>()
                 .0
                 .lock()
-                .map(|mut m| *m = Some(SavedWindow { rect, maximized }))
+                .map(|mut m| {
+                    *m = Some(SavedWindow {
+                        rect,
+                        maximized,
+                        scale: Some(current.scale),
+                    })
+                })
                 .ok();
             if maximized {
                 let _ = w.maximize();
@@ -302,8 +335,12 @@ mod glue {
         let _ = w.set_focus();
     }
 
-    /// Track geometry changes and persist them when the window closes.
+    /// Track the main window's geometry and persist it when it closes. Other
+    /// windows (Guardian's, detached panels) keep their own placement.
     pub fn on_event<R: Runtime>(w: &tauri::Window<R>, event: &WindowEvent) {
+        if w.label() != "main" {
+            return;
+        }
         let Some(win) = w.get_webview_window(w.label()) else {
             return;
         };
@@ -311,7 +348,9 @@ mod glue {
             WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
                 let maximized = win.is_maximized().unwrap_or(false);
                 let minimized = win.is_minimized().unwrap_or(false);
-                if minimized {
+                // Hidden in the tray, the window reports a placeholder size
+                // (640×640 under GTK); that is not the placement to restore.
+                if minimized || !win.is_visible().unwrap_or(true) {
                     return;
                 }
                 let mem = win.state::<WindowMemory>();
@@ -333,26 +372,38 @@ mod glue {
                             h: s.height,
                         },
                         maximized: false,
+                        scale: win.scale_factor().ok(),
                     });
                 }
             }
-            WindowEvent::CloseRequested { .. } => {
-                let saved = win.state::<WindowMemory>().0.lock().ok().and_then(|m| *m);
-                if let (Some(saved), Some(path)) = (saved, store_path(&win)) {
-                    if let Some(dir) = path.parent() {
-                        let _ = std::fs::create_dir_all(dir);
-                    }
-                    if let Ok(json) = serde_json::to_vec(&saved) {
-                        let _ = std::fs::write(path, json);
-                    }
-                }
-            }
+            WindowEvent::CloseRequested { .. } => persist(&win),
             _ => {}
+        }
+    }
+
+    /// Write the main window's last placement to disk.
+    fn persist<R: Runtime>(win: &WebviewWindow<R>) {
+        let saved = win.state::<WindowMemory>().0.lock().ok().and_then(|m| *m);
+        if let (Some(saved), Some(path)) = (saved, store_path(win)) {
+            if let Some(dir) = path.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            if let Ok(json) = serde_json::to_vec(&saved) {
+                let _ = std::fs::write(path, json);
+            }
+        }
+    }
+
+    /// Persist the main window's placement now: quitting from the tray ends
+    /// Spectra without a close request on the window.
+    pub fn save_now<R: Runtime>(app: &tauri::AppHandle<R>) {
+        if let Some(win) = app.get_webview_window("main") {
+            persist(&win);
         }
     }
 }
 
-pub use glue::{apply, on_event, set_compact, WindowMemory};
+pub use glue::{apply, display, on_event, place, save_now, set_compact, WindowMemory};
 
 #[cfg(test)]
 mod tests {
@@ -377,6 +428,29 @@ mod tests {
             && r.y >= d.work.y
             && r.right() <= d.work.right()
             && r.bottom() <= d.work.bottom()
+    }
+
+    #[test]
+    fn a_window_saved_at_one_scale_keeps_its_size_on_screen_at_another() {
+        let hidpi = monitor(3840, 2160, 2.0);
+        let saved = SavedWindow {
+            rect: Rect {
+                x: 200,
+                y: 100,
+                w: 1440,
+                h: 900,
+            },
+            maximized: false,
+            scale: Some(1.0),
+        };
+        let r = restore_rect(&saved, &[hidpi]).unwrap();
+        assert_eq!((r.w, r.h), (2880, 1800));
+        // Files from before the scale was recorded restore as they are.
+        let old = SavedWindow {
+            scale: None,
+            ..saved
+        };
+        assert_eq!(restore_rect(&old, &[hidpi]).unwrap().w, 1440);
     }
 
     #[test]
@@ -472,6 +546,7 @@ mod tests {
                 h: 800,
             },
             maximized: true,
+            scale: None,
         };
         assert_eq!(placement(Some(&saved), &[d], &d), (saved.rect, true));
     }
@@ -488,6 +563,7 @@ mod tests {
                 h: 1000,
             },
             maximized: false,
+            scale: None,
         };
         let (r, maximized) = placement(Some(&saved), &[laptop], &laptop);
         assert_eq!(r, initial_rect(&laptop));
@@ -506,6 +582,7 @@ mod tests {
                 h: 1000,
             },
             maximized: false,
+            scale: None,
         };
         let r = restore_rect(&saved, &[small]).expect("mostly visible");
         assert!(inside(&r, &small));
@@ -522,6 +599,7 @@ mod tests {
                 h: 900,
             },
             maximized: false,
+            scale: None,
         };
         assert!(restore_rect(&saved, &[d]).is_none());
     }
@@ -539,6 +617,7 @@ mod tests {
                 h: 1200,
             },
             maximized: false,
+            scale: None,
         };
         let r = restore_rect(&saved, &[left, right]).unwrap();
         assert!(inside(&r, &right));
@@ -553,6 +632,7 @@ mod tests {
                 h: 800,
             },
             maximized: false,
+            scale: None,
         };
         assert_eq!(restore_rect(&saved, &[neg, left]), Some(saved.rect));
     }
@@ -568,6 +648,7 @@ mod tests {
                 h: 0,
             },
             maximized: false,
+            scale: None,
         };
         assert!(restore_rect(&saved, &[d]).is_none());
         assert!(restore_rect(&saved, &[]).is_none());

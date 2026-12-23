@@ -1,11 +1,13 @@
-import { DEFAULT_PANELS, type PanelPrefs } from '../ui/layout';
+import { DEFAULT_PANELS, parsePanels, type PanelPrefs } from '../ui/layout';
 import { isOperating, type Operating } from '../ui/operating';
 import { create } from 'zustand';
 import type { OpenedRepository, SourceFile } from '../bridge/types';
 import { NavHistory } from '../scene/history';
+import { draftKey, getDraft } from './drafts';
 import { ActivityField } from '../scene/activity';
 import type { Density, VizMode } from '../scene/detail';
 import { SceneModel } from '../scene/model';
+import { PREF_KEY } from './displayPrefs';
 
 export interface Preferences {
   reducedMotion: boolean;
@@ -24,7 +26,6 @@ export interface Preferences {
   alwaysOnTop: boolean;
 }
 
-const PREF_KEY = 'spectra.preferences.v1';
 
 function systemReducedMotion(): boolean {
   return typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -50,7 +51,7 @@ function loadPrefs(): Preferences {
     return {
       ...defaults,
       ...saved,
-      panels: { ...DEFAULT_PANELS, ...saved.panels },
+      panels: parsePanels(saved.panels),
       operating: isOperating(saved.operating) ? saved.operating : defaults.operating,
     };
   } catch {
@@ -58,7 +59,8 @@ function loadPrefs(): Preferences {
   }
 }
 
-type CameraRequest = { kind: 'focus'; index: number; seq: number } | { kind: 'overview'; seq: number };
+/** `quiet`: move the camera only, without switching to Live Explorer or opening the file (Replay's follow). */
+type CameraRequest = { kind: 'focus'; index: number; seq: number; quiet?: boolean } | { kind: 'overview'; seq: number };
 
 interface SpectraState {
   repoId: string | null;
@@ -74,6 +76,8 @@ interface SpectraState {
   source: SourceView | null;
   /** Files kept open beside the active source view (equal-width panels). */
   beside: SourceView[];
+  /** Recently opened files of the active source view, newest first (editor tabs). */
+  tabs: string[];
   prefs: Preferences;
   /** Visualization mode; remembered per repository. */
   mode: VizMode;
@@ -92,7 +96,7 @@ interface SpectraState {
    */
   openRepository(open: Promise<OpenedRepository | null>, refresh?: boolean): Promise<void>;
   /** Focus a folder (semantic zoom) or the folder containing a file. */
-  focusNode(index: number, opts?: { record?: boolean }): void;
+  focusNode(index: number, opts?: { record?: boolean; quiet?: boolean }): void;
   select(index: number | null): void;
   hover(index: number | null): void;
   back(): void;
@@ -102,6 +106,8 @@ interface SpectraState {
   /** Keep the active file open beside the next one. */
   keepBeside(): void;
   closeBeside(path: string): void;
+  /** Remove a file from the tab strip (its editor and unsaved edits are untouched). */
+  closeTab(path: string): void;
   /**
    * Load a file into the source panel. A result is applied only if the same
    * request is still current (panel not closed, no newer file, same repo).
@@ -112,6 +118,18 @@ interface SpectraState {
   toggleExpanded(index: number): void;
   /** Record a real event against a star (by path). Unknown paths are ignored. */
   recordActivity(path: string, kind: Parameters<ActivityField['record']>[1], actor?: Parameters<ActivityField['record']>[3]): void;
+}
+
+const MAX_TABS = 12;
+
+/**
+ * Put `path` first in the tab strip. Past MAX_TABS the oldest tab without
+ * unsaved edits leaves; tabs with edits never do, even if the strip grows.
+ */
+export function withTab(tabs: string[], path: string, unsaved: (path: string) => boolean): string[] {
+  const next = [path, ...tabs.filter((t) => t !== path)];
+  for (let i = next.length - 1; next.length > MAX_TABS && i > 0; i--) if (!unsaved(next[i])) next.splice(i, 1);
+  return next;
 }
 
 /** A source panel's content plus the identity of the request that produced it. */
@@ -174,6 +192,7 @@ export const useSpectra = create<SpectraState>((set, get) => ({
   historyVersion: 0,
   camera: null,
   source: null,
+  tabs: [],
   beside: [],
   prefs: loadPrefs(),
   mode: 'focus',
@@ -196,7 +215,10 @@ export const useSpectra = create<SpectraState>((set, get) => ({
       const i = model.byPath.get(p);
       if (i !== undefined && model.nodes[i].kind !== 'file') expanded.add(i);
     }
-    get().activity.clear();
+    // A rescan of the open repository (watcher, Git operation) keeps activity and navigation history.
+    const previous = sameRoot ? current.model : null;
+    if (previous) get().activity.remap((i) => model.byPath.get(previous.nodes[i].path));
+    else get().activity.clear();
     set({
       mode: view?.mode && MODES.includes(view.mode) ? view.mode : 'focus',
       expanded,
@@ -205,9 +227,10 @@ export const useSpectra = create<SpectraState>((set, get) => ({
       focus,
       selected: selectedIndex ?? null,
       hovered: null,
-      history: new NavHistory(model.nodes[focus].path),
-      historyVersion: 0,
+      history: previous && current.history ? current.history : new NavHistory(model.nodes[focus].path),
+      historyVersion: previous ? current.historyVersion + 1 : 0,
       source: sameRoot ? current.source : null,
+      tabs: sameRoot ? current.tabs : [],
       beside: sameRoot ? current.beside : [],
       error: null,
       camera: null,
@@ -238,7 +261,7 @@ export const useSpectra = create<SpectraState>((set, get) => ({
     set((s) => ({
       focus: folder,
       selected: index,
-      camera: { kind: 'focus', index, seq: ++seq },
+      camera: { kind: 'focus', index, seq: ++seq, quiet: opts?.quiet },
       historyVersion: s.historyVersion + 1,
     }));
   },
@@ -271,6 +294,7 @@ export const useSpectra = create<SpectraState>((set, get) => ({
     set({ beside: [...rest, source], source: null });
   },
   closeBeside: (path) => set((s) => ({ beside: s.beside.filter((b) => b.path !== path) })),
+  closeTab: (path) => set((s) => ({ tabs: s.tabs.filter((t) => t !== path) })),
   async openSource(index, read) {
     const { model, repoId } = get();
     if (!model || !repoId || !model.nodes[index]) return;
@@ -280,6 +304,8 @@ export const useSpectra = create<SpectraState>((set, get) => ({
     if (open && open.repoId === repoId && open.path === path && (open.file || open.loading)) return;
     // Kept open beside: one editor per file, so its unsaved edits have one home.
     if (get().beside.some((b) => b.repoId === repoId && b.path === path)) return;
+    // Files kept beside have no tab: their panel is already on screen.
+    if (model.nodes[index].kind === 'file') set((s) => ({ tabs: withTab(s.tabs, path, (t) => !!getDraft(draftKey(repoId, t))) }));
     const base = { repoId, requestId: ++sourceRequests, path };
     set({ source: { ...base, file: null, error: null, loading: true } });
     const current = () => {

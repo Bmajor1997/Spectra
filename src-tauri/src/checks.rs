@@ -38,6 +38,8 @@ pub struct Checks {
     next: AtomicU64,
     pub(crate) children: crate::proc::Children,
     cancelled: Mutex<std::collections::HashSet<u64>>,
+    /// The repository (worktree) key each running check works in.
+    places: Mutex<std::collections::HashMap<u64, String>>,
 }
 
 #[derive(Serialize, Clone)]
@@ -55,6 +57,17 @@ struct CheckEnded {
     /// The end of the combined output (stdout, then stderr).
     output: String,
     output_truncated: bool,
+    /// When the output was a security scanner's report: which scanner.
+    scanner: Option<ScannerReport>,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct ScannerReport {
+    tool: String,
+    findings: usize,
+    /// Findings the report placed outside the repository or nowhere.
+    unplaced: usize,
 }
 
 /// Split a command line into words. Quotes group words; shell operators are
@@ -171,6 +184,16 @@ fn tail(s: &str, max: usize) -> (String, bool) {
 }
 
 impl Checks {
+    /// Whether a check is running in the repository or worktree with this key
+    /// (a worktree is not removed from under it). Unknown when the state is
+    /// unavailable: answered as running.
+    pub fn running_in(&self, key: &str) -> bool {
+        self.places
+            .lock()
+            .map(|p| p.values().any(|k| k == key))
+            .unwrap_or(true)
+    }
+
     pub fn start(
         &self,
         app: AppHandle,
@@ -188,11 +211,15 @@ impl Checks {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
+            .inspect(crate::proc::guard)
             .map_err(|e| format!("could not start {}: {e}", words[0]))?;
         let out = read_capped(child.stdout.take().ok_or("no stdout")?);
         let err = read_capped(child.stderr.take().ok_or("no stderr")?);
 
         let run_id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
+        if let Ok(mut places) = self.places.lock() {
+            places.insert(run_id, RepoId::for_root(&root).key().to_owned());
+        }
         let child = Arc::new(Mutex::new(child));
         self.children
             .lock()
@@ -203,9 +230,15 @@ impl Checks {
         std::thread::spawn(move || {
             let mut timed_out = false;
             let status = loop {
-                let polled = child.lock().ok().and_then(|mut c| c.try_wait().transpose());
+                let polled = child
+                    .lock()
+                    .ok()
+                    .and_then(|mut c| c.try_wait().transpose().map(|r| (r, c.id())));
                 match polled {
-                    Some(r) => break r.ok(),
+                    Some((r, pid)) => {
+                        crate::proc::reaped(pid);
+                        break r.ok();
+                    }
                     None if started.elapsed() > TIMEOUT && !timed_out => {
                         timed_out = true;
                         if let Ok(mut c) = child.lock() {
@@ -232,7 +265,15 @@ impl Checks {
             let out = String::from_utf8_lossy(&stdout.prefix);
             let err = String::from_utf8_lossy(&stderr.prefix);
             let map = |p: &str| crate::agents::rel_path(&root, p.trim());
-            let mut diagnostics = parse_output(&out, &map);
+            // A complete scanner report on stdout (SARIF, npm audit) is read as
+            // one; its findings are the diagnostics.
+            let report = (!stdout.incomplete)
+                .then(|| spectra_core::scanners::parse(&out, &map))
+                .flatten();
+            let mut diagnostics = match &report {
+                Some(r) => r.findings.clone(),
+                None => parse_output(&out, &map),
+            };
             let errors = parse_output(&err, &map);
             // Conservatively treat an exactly full parser as incomplete too.
             let diagnostics_incomplete = stdout.incomplete
@@ -256,10 +297,40 @@ impl Checks {
                     "\n"
                 }
             );
-            let (output, cut) = tail(
+            let (mut output, mut cut) = tail(
                 &spectra_core::diagnostics::strip_ansi(&combined),
                 MAX_EVIDENCE,
             );
+            // The raw report can quote what a secret scanner found: show a
+            // summary instead, and the scanner's own messages (stderr) only
+            // if they hold nothing that looks sensitive.
+            let scanner = report.map(|r| {
+                let err = spectra_core::diagnostics::strip_ansi(&err);
+                let err = err.trim();
+                output = format!(
+                    "{} report: {} finding(s) in the repository{}. The full report is not shown here; run the scanner in a terminal or write its report to a file to read it.{}",
+                    r.tool,
+                    r.findings.len(),
+                    if r.unplaced > 0 {
+                        format!(", {} elsewhere or without a location", r.unplaced)
+                    } else {
+                        String::new()
+                    },
+                    if err.is_empty() {
+                        String::new()
+                    } else if spectra_core::guardian::sensitive(err) {
+                        "\n(Scanner messages withheld: they may contain a credential.)".to_owned()
+                    } else {
+                        format!("\n{}", tail(err, 4000).0)
+                    }
+                );
+                cut = false;
+                ScannerReport {
+                    tool: r.tool,
+                    findings: r.findings.len(),
+                    unplaced: r.unplaced,
+                }
+            });
             // Stop records its intent under the registry lock before killing.
             // Windows may report a numeric exit status even for terminated checks.
             use tauri::Manager;
@@ -271,10 +342,27 @@ impl Checks {
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
                         .remove(&run_id);
+                    checks
+                        .places
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .remove(&run_id);
                     let mut stopped = checks.cancelled.lock().unwrap_or_else(|e| e.into_inner());
                     stopped.remove(&run_id)
                 }
             };
+            crate::timeline::check_ended(
+                &app,
+                repo_id.key(),
+                &command,
+                if cancelled || timed_out {
+                    None
+                } else {
+                    status.and_then(|s| s.code())
+                },
+                timed_out,
+                started.elapsed().as_millis() as u64,
+            );
             let _ = app.emit(
                 "check-ended",
                 CheckEnded {
@@ -290,8 +378,9 @@ impl Checks {
                     duration_ms: started.elapsed().as_millis() as u64,
                     diagnostics,
                     diagnostics_incomplete,
+                    output_truncated: cut || (scanner.is_none() && (out_cut || err_cut)),
                     output,
-                    output_truncated: cut || out_cut || err_cut,
+                    scanner,
                 },
             );
         });
@@ -318,6 +407,17 @@ impl Checks {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_running_check_is_known_by_its_worktree() {
+        let checks = Checks::default();
+        assert!(!checks.running_in("r1"));
+        checks.places.lock().unwrap().insert(7, "r1".into());
+        assert!(checks.running_in("r1"));
+        assert!(!checks.running_in("r2"));
+        checks.places.lock().unwrap().remove(&7);
+        assert!(!checks.running_in("r1"));
+    }
 
     #[test]
     fn splits_words_and_quotes() {

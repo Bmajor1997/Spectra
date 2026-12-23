@@ -1,17 +1,24 @@
 import { relay, endpoints, context, type Assignment } from '../agents/relay';
 import { draftKey, getDraft } from './drafts';
-import { address, overlap, providers } from '../agents/participants';
+import { address, overlap, participant, providers } from '../agents/participants';
+import { useGenesis } from './genesis';
 import { create } from 'zustand';
 import { bridge, type AgentAvailability, type AgentKind, type RunEnded, type RunEvent } from '../bridge';
 import { AGENT_NAME, Conversation } from '../agents/conversation';
 import type { Actor } from '../scene/activity';
 import { useDiagnostics } from './diagnostics';
+import { persistRelay } from './relayLog';
 import { useSpectra } from './store';
+import type { TurnStarted } from '../agents/talks';
+import { hidesConsole, useShell } from './shell';
+import { surfaces } from '../ui/operating';
 
 /** A comet in flight toward a star. Consumed by render/Comets.tsx. */
 export interface Comet {
   actor: Actor;
+  /** Star index, refreshed from `path` each frame: a rescan can renumber stars. */
   target: number;
+  path: string;
   /** performance.now() / 1000 at launch. */
   at: number;
 }
@@ -26,9 +33,18 @@ interface AgentsState {
   consoleOpen: boolean;
   agent: AgentKind;
   slot: number;
+  /** The console writes to a group of agents instead of the selected session. */
+  group: boolean;
+  setGroup(group: boolean): void;
   drafts: Map<string, string>;
   unread: Set<string>;
   selectSession(agent: AgentKind, slot: number): void;
+  /** The console is on screen: open, shown by the layout and not covered by a workspace page. */
+  shown(): boolean;
+  /** Leave a layout, page or Replay that hides the console for a place that shows it. */
+  reveal(): void;
+  /** Select a session and show its transcript, wherever the user is. */
+  openSession(agent: AgentKind, slot: number): void;
   key(): string;
   /** Bumped when the draft is prefilled, so the composer can refocus. */
   draftSeq: number;
@@ -37,6 +53,8 @@ interface AgentsState {
   setDraft(text: string): void;
   /** Open the console addressed to an agent about a file or folder. Nothing is sent until the user presses Send. */
   ask(agent: AgentKind, path: string): void;
+  /** A contextual action's draft (agents/contextual.ts), after any draft already written; never sent. */
+  askAbout(agent: AgentKind, text: string): void;
   conversation(repoId: string): Conversation;
   refreshAvailability(): Promise<void>;
   send(agent: AgentKind, prompt: string, continueConversation: boolean): Promise<void>;
@@ -55,9 +73,26 @@ export const useAgents = create<AgentsState>((set, get) => ({
   consoleOpen: false,
   agent: 'claude-code',
   slot: 1,
+  group: false,
+  setGroup: (group) => set({ group }),
   drafts: new Map(),
   unread: new Set(),
   key: () => address(useSpectra.getState().repoId ?? '', get().agent, get().slot),
+  shown() {
+    const surf = surfaces(useSpectra.getState().prefs.operating);
+    return get().consoleOpen && surf.overlays && !(surf.navigation && hidesConsole(useShell.getState().workspace));
+  },
+  reveal() {
+    const spectra = useSpectra.getState();
+    if (!surfaces(spectra.prefs.operating).overlays) spectra.setPrefs({ operating: 'workspace' });
+    if (hidesConsole(useShell.getState().workspace)) useShell.getState().go('communication');
+  },
+  openSession(agent, slot) {
+    get().reveal();
+    get().selectSession(agent, slot);
+    set({ group: false });
+    get().setConsole(true);
+  },
   selectSession(agent, slot) {
     const unread = new Set(get().unread);
     unread.delete(address(useSpectra.getState().repoId ?? '', agent, slot));
@@ -80,7 +115,16 @@ export const useAgents = create<AgentsState>((set, get) => ({
     const ref = path ? `\`${path}\`` : 'this repository';
     get().setAgent(agent);
     get().setDraft((get().drafts.get(get().key()) ?? '') + `Regarding ${ref}: `);
-    set((s) => ({ consoleOpen: true, draftSeq: s.draftSeq + 1 }));
+    get().reveal();
+    set((s) => ({ group: false, consoleOpen: true, draftSeq: s.draftSeq + 1 }));
+  },
+  askAbout(agent, text) {
+    get().setAgent(agent);
+    const before = (get().drafts.get(get().key()) ?? '').trimEnd();
+    get().setDraft(before ? `${before}\n\n${text}` : text);
+    // Show the console where the draft can be read.
+    get().reveal();
+    set((s) => ({ group: false, consoleOpen: true, draftSeq: s.draftSeq + 1 }));
   },
   conversation(repoId) {
     let c = get().conversations.get(repoId);
@@ -129,13 +173,15 @@ export const useAgents = create<AgentsState>((set, get) => ({
     const slot = get().slot;
     const key = address(repoId, agent, slot);
     await bridge.newAgentConversation(repoId, agent, slot);
+    // The new conversation has not been anywhere yet.
+    get().conversation(key).place = null;
     get().conversation(key).note(agent, 'system', `New ${AGENT_NAME[agent]} conversation.`);
     set((s) => ({ version: s.version + 1 }));
   },
   ingest(e) {
     if (!e.slot) return;
     const key = address(e.repoId, e.event.agent, e.slot);
-    if (!get().consoleOpen || get().key() !== key) set({ unread: new Set(get().unread).add(key) });
+    if (!get().shown() || get().key() !== key) set({ unread: new Set(get().unread).add(key) });
     const conversation = get().conversation(key);
     const effects = conversation.apply(e);
     if (
@@ -143,6 +189,9 @@ export const useAgents = create<AgentsState>((set, get) => ({
       e.event.kind.type === 'fileTouched' &&
       ['write', 'create', 'edit', 'delete'].includes(e.event.kind.op)
     ) {
+      useGenesis
+        .getState()
+        .touched(e.repoId, e.relPath, `${AGENT_NAME[e.event.agent]} · ${participant(e.event.agent, e.slot)}`);
       const others = overlap(get().conversations, e.repoId, key, e.relPath, e.event.receivedAt);
       if (getDraft(draftKey(e.repoId, e.relPath))) others.push('unsaved human draft');
       if (others.length)
@@ -169,7 +218,7 @@ export const useAgents = create<AgentsState>((set, get) => ({
         spectra.recordActivity(fx.path, fx.activity, fx.actor);
         const target = spectra.model.byPath.get(fx.path);
         if (fx.comet && target !== undefined && !spectra.prefs.reducedMotion) {
-          comets.push({ actor: fx.actor, target, at: performance.now() / 1000 });
+          comets.push({ actor: fx.actor, target, path: fx.path, at: performance.now() / 1000 });
           if (comets.length > 48) comets.shift();
         }
       }
@@ -179,7 +228,7 @@ export const useAgents = create<AgentsState>((set, get) => ({
   ended(e) {
     if (!e.slot) return;
     const key = address(e.repoId, e.agent, e.slot);
-    if (!get().consoleOpen || get().key() !== key) set({ unread: new Set(get().unread).add(key) });
+    if (!get().shown() || get().key() !== key) set({ unread: new Set(get().unread).add(key) });
     get().conversation(key).end(e, e.stopped === true);
     set((s) => ({ version: s.version + 1 }));
   },
@@ -187,9 +236,10 @@ export const useAgents = create<AgentsState>((set, get) => ({
     const spectra = useSpectra.getState();
     if (!spectra.repoId || !spectra.model) return;
     spectra.recordActivity(path, 'touch', 'human');
+    useGenesis.getState().touched(spectra.repoId, path, 'You, saved in Spectra');
     const target = spectra.model.byPath.get(path);
     if (target !== undefined && !spectra.prefs.reducedMotion)
-      comets.push({ actor: 'human', target, at: performance.now() / 1000 });
+      comets.push({ actor: 'human', target, path, at: performance.now() / 1000 });
     const human = spectra.repoId + '/human';
     const others = overlap(get().conversations, spectra.repoId, human, path, Date.now());
     get().conversation(human).note('human', 'file', `saved ${path}`, path);
@@ -205,10 +255,41 @@ export const useAgents = create<AgentsState>((set, get) => ({
   },
 }));
 
+/** A conversation turn Spectra started natively (see agents/talks.ts). */
+function turnStarted(t: TurnStarted) {
+  runStarted(t.repoId, t.agent, t.slot, t.runId, t.prompt, `Relay · conversation ${t.talk}`);
+}
+
+/** A run Spectra started natively (Relay conversation, assignment) joins its session's transcript. */
+export function runStarted(repoId: string, agent: AgentKind, slot: number, runId: number, prompt: string, via: string) {
+  const store = useAgents.getState();
+  let workspace: string | undefined;
+  try {
+    const current = scope();
+    if (current.repo === repoId) workspace = context(current);
+  } catch {
+    workspace = undefined;
+  }
+  store.conversation(address(repoId, agent, slot)).prompt(runId, repoId, agent, prompt, Date.now(), workspace, via);
+  useAgents.setState((s) => ({ version: s.version + 1 }));
+}
+
 /** Connect the bridge's run events to the store (call once). */
 export function connectAgentEvents(): () => void {
   const { ingest, ended } = useAgents.getState();
-  return bridge.onAgentEvents(ingest, ended);
+  const off = bridge.onAgentEvents(ingest, ended);
+  let live = true;
+  let offTurns: (() => void) | undefined;
+  if (bridge.canRunAgents)
+    void import('@tauri-apps/api/event')
+      .then(({ listen }) => listen<TurnStarted>('relay-turn', (e) => turnStarted(e.payload)))
+      .then((unlisten) => (live ? (offTurns = unlisten) : unlisten()))
+      .catch(() => undefined);
+  return () => {
+    live = false;
+    off();
+    offTurns?.();
+  };
 }
 
 export function scope() {
@@ -219,6 +300,7 @@ export function scope() {
 }
 export function refreshRelay() {
   useAgents.setState((s) => ({ version: s.version + 1 }));
+  persistRelay();
 }
 
 export async function decide(a: Assignment, approve: boolean) {

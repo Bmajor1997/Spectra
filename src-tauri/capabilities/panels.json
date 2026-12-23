@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "panel-windows",
+  "description": "Detached read-only panels (Activity Timeline, security activity). They load Spectra's own panel.html and may call only the few Spectra commands panels::may_call grants their kind (enforced by window_may_call in lib.rs); the timeline panel reads only the repository the main window bound it to. They listen for the main window's rebind notice; no other Tauri plugin or window permissions.",
+  "windows": ["panel-*"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

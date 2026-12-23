@@ -1,4 +1,10 @@
 //! SHA-256 linked local receipts. No prompt, file name, output or command text.
+//!
+//! The chain's latest hash is also written next to the log
+//! (`guardian-v2.head`). Both files can be rewritten together by anyone with
+//! the same file access, so [`Checkpoint`] lets the desktop app keep a copy of
+//! the record count and hash in the operating system's key store and check
+//! later that the chain still passes through it.
 use super::digest;
 use std::{
     fs::{self, OpenOptions},
@@ -9,15 +15,65 @@ use std::{
 
 const SEGMENT: u64 = 1024 * 1024;
 const MAX_ARCHIVES: usize = 8;
+/// Receipts kept in memory for Audit History.
+const RECENT: usize = 200;
+
+/// A point in the chain: the hash after `records` receipts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Checkpoint {
+    pub records: u64,
+    pub head: String,
+}
+
+const CHECKPOINT_TAG: &str = "spectra-audit-1";
+
+impl Checkpoint {
+    pub fn encode(&self) -> String {
+        format!("{CHECKPOINT_TAG} {} {}", self.records, self.head)
+    }
+
+    pub fn decode(text: &str) -> Option<Self> {
+        let mut f = text.split(' ');
+        let (tag, records, head) = (f.next()?, f.next()?, f.next()?);
+        let records: u64 = records.parse().ok()?;
+        let valid = tag == CHECKPOINT_TAG
+            && f.next().is_none()
+            && records > 0
+            && head.len() == 64
+            && head.bytes().all(|b| b.is_ascii_hexdigit());
+        valid.then(|| Self {
+            records,
+            head: head.to_owned(),
+        })
+    }
+}
+
+/// How the chain compares with a checkpoint taken earlier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Passes {
+    /// The chain still has that hash at that record.
+    Yes,
+    /// The chain has fewer records than when the checkpoint was taken.
+    Shorter,
+    /// The chain has a different hash at that record: it was rewritten.
+    Differs,
+}
 
 #[derive(Default)]
 pub struct Journal {
     path: Option<PathBuf>,
     head: String,
     length: u64,
+    /// Receipts in the chain, archives included.
+    count: u64,
     archives: usize,
     recent: Vec<String>,
     holds: std::collections::HashSet<String>,
+    /// This session's readable feed (memory only; see [`super::activity`]).
+    pub feed: super::activity::Feed,
+    /// The persistent activity timeline (readable text, per repository); set
+    /// when the journal opens. Events that name no repository are not added.
+    pub timeline: Option<crate::timeline::Timeline>,
 }
 impl Journal {
     pub fn held(&self, repo: &str) -> bool {
@@ -49,7 +105,20 @@ impl Journal {
         &self.recent
     }
     pub fn open(&mut self, dir: &Path) -> Result<(), String> {
+        self.open_at(dir, None).map(|_| ())
+    }
+
+    /// [`open`](Self::open), and whether the chain passes through `at`, from
+    /// the same read of the files (`None` when no checkpoint is given).
+    pub fn open_at(
+        &mut self,
+        dir: &Path,
+        at: Option<&Checkpoint>,
+    ) -> Result<Option<Passes>, String> {
         fs::create_dir_all(dir).map_err(|_| "Audit directory unavailable")?;
+        if self.timeline.is_none() {
+            self.timeline = Some(crate::timeline::Timeline::new(dir.join("timeline")));
+        }
         let path = dir.join("guardian-v1.log");
         let anchor = dir.join("guardian-v2.head");
         let anchored = anchor
@@ -82,37 +151,26 @@ impl Journal {
         if length > 8 * 1024 * 1024 {
             return Err("Audit storage full. Archive before restarting.".into());
         }
-        let mut text = String::new();
-        let mut archives = 0;
-        for index in 0..MAX_ARCHIVES {
-            let archive = dir.join(format!("guardian-v2-{index}.log"));
-            if !archive.try_exists().map_err(|_| "Cannot inspect archive")? {
-                continue;
-            }
-            if index != archives
-                || archive.is_symlink()
-                || !archive.is_file()
-                || fs::metadata(&archive).map_err(|_| "Missing archive")?.len() > 8 * SEGMENT
-            {
-                return Err("Invalid audit segment".into());
-            }
-            let block = fs::read_to_string(archive).map_err(|_| "Cannot verify archive")?;
-            if !block.ends_with('\n') {
-                return Err("Incomplete archive".into());
-            }
-            text.push_str(&block);
-            archives += 1;
-        }
-        text.push_str(&fs::read_to_string(&path).map_err(|_| "Cannot verify audit log")?);
+        let (text, archives) = Self::read_chain(dir, &path)?;
         let mut head = String::new();
         if !text.is_empty() && !text.ends_with('\n') {
             return Err("Incomplete audit log".into());
         }
+        let mut count = 0;
+        let mut passes = at.map(|_| Passes::Shorter);
         for line in text.lines() {
             let (hash, receipt) = line.split_once(' ').ok_or("Broken audit record")?;
             head = digest(format!("{head}:{receipt}"));
             if hash != head {
                 return Err("Audit integrity failure".into());
+            }
+            count += 1;
+            if let Some(cp) = at.filter(|cp| cp.records == count) {
+                passes = Some(if hash == cp.head {
+                    Passes::Yes
+                } else {
+                    Passes::Differs
+                });
             }
         }
         if self.path.is_some() && (length != self.length || self.head != head) {
@@ -134,18 +192,73 @@ impl Journal {
         self.recent = text
             .lines()
             .rev()
-            .take(24)
+            .take(RECENT)
             .filter_map(|l| l.split_once(' ').map(|(_, s)| s.to_owned()))
             .collect();
         self.path = Some(path);
         self.head = head;
         self.length = length;
         self.archives = archives;
+        self.count = count;
         if !anchored {
             self.append("v2-start", "local")?;
         }
-        Ok(())
+        Ok(passes)
     }
+
+    /// Whether `e`, from [`open`](Self::open), means the files were changed
+    /// outside Spectra (as opposed to being unreadable for now).
+    pub fn is_tampering(e: &str) -> bool {
+        [
+            "Unsafe audit location",
+            "Audit log moved or deleted",
+            "Incomplete audit log",
+            "Broken audit record",
+            "Audit integrity failure",
+            "Audit log changed externally",
+            "Audit head mismatch. Preserve files for recovery.",
+            "Audit anchor removed",
+            "Invalid audit segment",
+            "Incomplete archive",
+        ]
+        .contains(&e)
+    }
+
+    /// The archives, oldest first, then the active log; and how many archives.
+    fn read_chain(dir: &Path, path: &Path) -> Result<(String, usize), String> {
+        let mut text = String::new();
+        let mut archives = 0;
+        for index in 0..MAX_ARCHIVES {
+            let archive = dir.join(format!("guardian-v2-{index}.log"));
+            if !archive.try_exists().map_err(|_| "Cannot inspect archive")? {
+                continue;
+            }
+            if index != archives
+                || archive.is_symlink()
+                || !archive.is_file()
+                || fs::metadata(&archive).map_err(|_| "Missing archive")?.len() > 8 * SEGMENT
+            {
+                return Err("Invalid audit segment".into());
+            }
+            let block = fs::read_to_string(archive).map_err(|_| "Cannot verify archive")?;
+            if !block.ends_with('\n') {
+                return Err("Incomplete archive".into());
+            }
+            text.push_str(&block);
+            archives += 1;
+        }
+        text.push_str(&fs::read_to_string(path).map_err(|_| "Cannot verify audit log")?);
+        Ok((text, archives))
+    }
+
+    /// The chain's current point, once the journal is open.
+    pub fn current(&self) -> Option<Checkpoint> {
+        (self.path.is_some() && self.count > 0).then(|| Checkpoint {
+            records: self.count,
+            head: self.head.clone(),
+        })
+    }
+
     fn rotate(&mut self) -> Result<(), String> {
         let path = self.path.as_ref().ok_or("Missing log")?;
         let dir = path.parent().ok_or("Missing audit parent")?;
@@ -214,8 +327,16 @@ impl Journal {
         self.apply(&receipt);
         self.head = head;
         self.length += line.len() as u64;
+        self.count += 1;
         self.recent.insert(0, receipt);
-        self.recent.truncate(24);
+        self.recent.truncate(RECENT);
+        self.feed.push(now, event, subject);
+        if let (Some(timeline), Some(a)) = (&self.timeline, self.feed.last()) {
+            if let Some(repo) = &a.repo {
+                // Best effort: the sealed receipt above is the authoritative record.
+                let _ = timeline.append(repo, &super::activity::to_entry(a));
+            }
+        }
         Ok(())
     }
 }

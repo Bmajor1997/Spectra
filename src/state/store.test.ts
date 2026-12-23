@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { OpenedRepository, Scene, SourceFile } from '../bridge/types';
-import { useSpectra } from './store';
+import { useSpectra, withTab } from './store';
 
 function repo(repoId: string, files: string[]): OpenedRepository {
   const nodes = [
@@ -254,5 +254,22 @@ describe('side-by-side source panels', () => {
     expect(useSpectra.getState().beside.map((b) => b.path)).toEqual(['a.ts','c.ts']);
     useSpectra.getState().setRepository(repo('panels2', ['x.ts']));
     expect(useSpectra.getState().beside).toEqual([]);
+  });
+});
+
+describe('withTab', () => {
+  const many = Array.from({ length: 12 }, (_, i) => `f${i}.ts`);
+  it('puts the file first and drops the oldest tab past twelve', () => {
+    const next = withTab(many, 'new.ts', () => false);
+    expect(next).toHaveLength(12);
+    expect(next[0]).toBe('new.ts');
+    expect(next).not.toContain('f11.ts');
+  });
+  it('never drops a tab with unsaved edits', () => {
+    const next = withTab(many, 'new.ts', (t) => t === 'f11.ts');
+    expect(next).toContain('f11.ts');
+    expect(next).not.toContain('f10.ts');
+    const all = withTab(many, 'new.ts', () => true);
+    expect(all).toHaveLength(13);
   });
 });

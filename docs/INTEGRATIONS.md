@@ -36,6 +36,38 @@ On Windows, npm-installed `.cmd` shims are found on PATH and run without a
 console window. Authentication stays with each CLI (`claude` / `codex`
 sign-in); Spectra never reads or stores agent credentials.
 
+## Agent connections
+
+The **Agent Connections** workspace (Operations in the sidebar; the Overview
+Agents card links to it) is the setup and troubleshooting page for both CLIs.
+It is filled by the native `agent_connections` command (`src-tauri/src/connections.rs`);
+the rows and guidance are built in `src/agents/connections.ts`.
+
+| Row | Source | What it never does |
+|---|---|---|
+| Installation | The same PATH lookup runs use (`agents::locate`), home folder shown as `~` | Run the program |
+| Version | `package.json` of the npm package the executable resolves into (`@anthropic-ai/claude-code`, `@openai/codex`), the Windows `node_modules` beside a `.cmd` shim, or Claude Code's native `versions/<x.y.z>` file. Otherwise "not determined" | Execute `--version` |
+| Sign-in | Always "not checked" with the CLI's own sign-in command | Read, copy or test credentials |
+| Runtime, active runs | Whether it was found; running sessions in this repository | |
+| Execution profile, isolation | The offline profile needs Linux with `/usr/bin/bwrap` and the CLI resolving under `/usr/bin` (the check Guardian's offline launch makes); otherwise "monitored only" with the reason | Claim containment for monitored runs |
+| What Spectra uses | The arguments Spectra passes (streaming events, resume, read-only) | Claim the installed version accepts them: that shows at the first run |
+
+For a missing CLI the page lists the install command, the PATH requirement and
+the sign-in step for the person to run; Spectra installs nothing. Either CLI
+alone is enough. **Rescan** checks again without restarting.
+
+Verified: `cargo test connections` (npm package, native install folder, semver
+checks, offline readiness; the Windows shim lookup is untested) and `vitest src/agents/connections.test.ts`; on the
+Linux desktop under Xvfb with stand-in CLIs on PATH, the page showed both
+found as monitored only with the reason, and after hiding the Codex stand-in,
+**Rescan** showed it not found with the install steps. Not run on Windows or
+macOS, or with a real npm install (the container's Claude Code has no readable
+version layout).
+
+![Agent Connections with both CLIs found](media/agent-connections.png)
+
+![Agent Connections after the Codex CLI was removed from PATH](media/agent-connections-missing.png)
+
 ## Claude Code
 
 * **Interface:** Claude Code hooks (command hooks receive one JSON object on
@@ -55,11 +87,15 @@ sign-in); Spectra never reads or stores agent credentials.
   `TurnCompleted` (turn, not task); `PermissionRequest` → `PermissionRequested`;
   `Notification` with `notification_type` `idle_prompt`/`permission_prompt`
   → waiting/permission states.
-* **Observing sessions Spectra did not start (planned, not implemented):** a tiny `spectra-hook` relay executable
-  forwards stdin to Spectra over a per-user local socket / named pipe with a
-  per-install token. **Hooks are never installed silently**: Spectra will show
-  the exact `settings.json` diff and require explicit approval, and offer
-  project-local (`.claude/settings.local.json`) scope.
+* **Observing sessions Spectra did not start:** the Spectra executable itself is
+  the hook command (`--observe-relay claude-code`); it forwards the hook's JSON
+  to the running Spectra over 127.0.0.1 with a per-launch token, prints nothing
+  and always exits 0. **Hooks are never installed silently**: Agent Connections
+  shows the exact diff, Guardian asks every time, and user
+  (`~/.claude/settings.json`) or repository (`.claude/settings.local.json`)
+  scope is offered. Observation only; see
+  [EXTERNAL_SESSIONS.md](EXTERNAL_SESSIONS.md). Verified live with Claude Code
+  2.1.355.
 * **Permission requests:** managed runs use the user's Claude Code
   settings; a tool those settings do not permit is reported in the console
   ("not permitted by your Claude Code settings"). Answering permission
@@ -81,11 +117,14 @@ sign-in); Spectra never reads or stores agent credentials.
 * **Reasoning items are dropped.** Spectra does not visualise model reasoning.
 * `file_change` only produces `FileTouched` when `status == completed`; a
   failed patch yields an error event and no comet landing.
-* **Existing interactive sessions:** observing a Codex session Spectra did not
-  start requires a supported surface (the app-server protocol or `notify`
-  configuration). To be evaluated in Phase 4; until verified, Spectra will
-  attribute such activity only as filesystem-observed within that agent's
-  associated worktree.
+* **Existing interactive sessions:** Codex's lifecycle hooks
+  (`~/.codex/hooks.json`) use Claude Code's payload names, so Spectra observes
+  Codex sessions it did not start through the same relay
+  (`--observe-relay codex`), installed the same way. Codex runs a new hook only
+  after you review it in its `/hooks` menu. `notify` is legacy in Codex and
+  reports only turn completion, so it is not used. Verified with payloads
+  shaped like Codex's published hook schemas; **not verified against a live
+  Codex session.** See [EXTERNAL_SESSIONS.md](EXTERNAL_SESSIONS.md).
 
 ## ChatGPT notifications
 

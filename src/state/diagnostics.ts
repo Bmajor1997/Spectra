@@ -1,16 +1,19 @@
 import { create } from 'zustand';
-import { bridge, type AgentKind, type CheckEnded, type Diagnostic } from '../bridge';
+import { bridge, type AgentKind, type CheckEnded, type CiReport, type Diagnostic } from '../bridge';
 import type { SceneModel } from '../scene/model';
+import { surfaces } from '../ui/operating';
 import { useSpectra } from './store';
+import { useShell } from './shell';
 
 /**
  * Where a problem comes from. Every problem rests on evidence Spectra
  * observed: a check the user ran, a tool failure an agent reported in its
- * own session stream, or git's own conflict status. Nothing is inferred
+ * own session stream, GitHub CI for the commit at HEAD, or git's own conflict status. Nothing is inferred
  * from who edited a file last.
  */
 type ProblemSource =
   | { kind: 'check'; command: string; runId: number }
+  | { kind: 'ci'; repo: string; sha: string }
   | { kind: 'agent'; agent: AgentKind; runId: number; tool: string }
   | { kind: 'git' };
 
@@ -43,12 +46,19 @@ function loadCommands(root: string): string[] {
 
 const problemId = (p: Omit<Problem, 'id' | 'at'>) =>
   [
-    p.source.kind === 'check' ? `check:${p.source.command}` : p.source.kind === 'agent' ? `agent:${p.source.agent}` : 'git',
+    p.source.kind === 'check'
+      ? `check:${p.source.command}`
+      : p.source.kind === 'agent'
+        ? `agent:${p.source.agent}`
+        : p.source.kind === 'ci'
+          ? `ci:${p.source.sha}`
+          : 'git',
     p.path,
     p.line ?? '',
     p.column ?? '',
     p.severity,
     p.message,
+    p.code ?? '',
   ].join('|');
 
 /**
@@ -71,6 +81,27 @@ export function mergeCheck(prev: Problem[], result: CheckEnded, at = Date.now())
   }
   const after = new Set(fresh.map((p) => p.path));
   return { next: [...prev.filter((p) => !mine(p)), ...fresh], cleared: [...before].filter((p) => !after.has(p)) };
+}
+
+/**
+ * Replace CI problems with a new CI report for HEAD. Only a report whose
+ * checks have all completed replaces earlier CI problems: what it no longer
+ * reports, GitHub CI verified on that commit. While any check is still
+ * queued or running, new findings are added and nothing is cleared.
+ */
+export function mergeCi(prev: Problem[], report: CiReport, at = Date.now()): { next: Problem[]; cleared: string[] } {
+  const ci = (p: Problem) => p.source.kind === 'ci';
+  const fresh: Problem[] = report.diagnostics.map((d) => {
+    const base = { ...d, source: { kind: 'ci' as const, repo: report.repo, sha: report.sha } };
+    return { ...base, id: problemId(base), at };
+  });
+  if (report.pending > 0 || report.total === 0) {
+    const have = new Set(prev.map((p) => p.id));
+    return { next: [...prev, ...fresh.filter((p) => !have.has(p.id))], cleared: [] };
+  }
+  const after = new Set(fresh.map((p) => p.path));
+  const cleared = [...new Set(prev.filter(ci).map((p) => p.path))].filter((p) => !after.has(p));
+  return { next: [...prev.filter((p) => !ci(p)), ...fresh], cleared };
 }
 
 /** Errors first, then warnings, then notes; by path and line within each. */
@@ -104,13 +135,18 @@ interface DiagnosticsState {
   /** Problems per repository (by repoId). */
   problems: Map<string, Problem[]>;
   version: number;
+  /** The last GitHub CI report per repository. */
+  ci: Map<string, CiReport>;
+  /** Load GitHub CI results for HEAD (Guardian asks first). */
+  loadCi(): Promise<void>;
   /** Check runs per repository: the running ones and the last result per command. */
   runs: Map<string, CheckRun[]>;
   commands: string[];
   panelOpen: boolean;
   selected: string | null;
   /** Ask the source panel to show a location (consumed by SourcePanel). */
-  reveal: { path: string; line: number; column: number; seq: number } | null;
+  /** `mark: false` moves to the line without the highlight (the debugger marks its own line). */
+  reveal: { path: string; line: number; column: number; seq: number; mark?: boolean } | null;
 
   setPanel(open: boolean): void;
   forRepo(repoId: string | null): Problem[];
@@ -125,6 +161,8 @@ interface DiagnosticsState {
   dismiss(id: string): void;
   /** Fly to the problem's star, open the file and highlight the location. */
   goTo(p: Problem): void;
+  /** Open a file and reveal a line (search results and other jumps). */
+  showAt(path: string, line: number, column: number, mark?: boolean): void;
   /** Move through problems in order (F8 / Shift+F8). */
   step(dir: 1 | -1): void;
 }
@@ -173,6 +211,23 @@ export const useDiagnostics = create<DiagnosticsState>((set, get) => {
   }
 
   return {
+    ci: new Map(),
+    async loadCi() {
+      const repoId = useSpectra.getState().repoId;
+      if (!repoId) return;
+      const api = await import('@tauri-apps/api/core');
+      const report = await api.invoke<CiReport>('ci_failures', { repoId });
+      const ci = new Map(get().ci);
+      ci.set(repoId, report);
+      set({ ci });
+      const { next, cleared } = mergeCi(get().forRepo(repoId), report);
+      update(repoId, next);
+      applyToStars(
+        repoId,
+        report.diagnostics.map((d) => d.path),
+        cleared,
+      );
+    },
     problems: new Map(),
     version: 0,
     runs: new Map(),
@@ -312,6 +367,8 @@ export const useDiagnostics = create<DiagnosticsState>((set, get) => {
       applyToStars(repoId, [p.path]);
     },
     goTo(p) {
+      // Problems are shown in space: leave any workspace page for Live Explorer.
+      if (useShell.getState().workspace !== 'explorer') useShell.getState().go('explorer');
       const spectra = useSpectra.getState();
       const i = spectra.model?.byPath.get(p.path);
       set({ selected: p.id });
@@ -320,6 +377,19 @@ export const useDiagnostics = create<DiagnosticsState>((set, get) => {
       spectra.select(i);
       void spectra.openSource(i, (repoId, path) => bridge.readSource(repoId, path));
       if (p.line) set({ reveal: { path: p.path, line: p.line, column: p.column ?? 1, seq: ++revealSeq } });
+    },
+    showAt(path, line, column, mark = true) {
+      const spectra = useSpectra.getState();
+      const i = spectra.model?.byPath.get(path);
+      if (i === undefined) return;
+      // Ambient and Compact hide the source column: switch to Workspace so the result shows.
+      if (!surfaces(spectra.prefs.operating).source) spectra.setPrefs({ operating: 'workspace' });
+      // Pages and Communication hide the source: a jump the user asked for leaves them. The debugger
+      // (`mark: false`) also comes here when a program pauses, which must not take a page away.
+      if (mark && useShell.getState().workspace !== 'explorer') useShell.getState().go('explorer');
+      spectra.select(i);
+      void spectra.openSource(i, (repoId, file) => bridge.readSource(repoId, file));
+      set({ reveal: { path, line, column, seq: ++revealSeq, mark } });
     },
     step(dir) {
       const list = get().forRepo(useSpectra.getState().repoId);

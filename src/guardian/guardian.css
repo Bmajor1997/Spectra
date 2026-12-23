@@ -1,0 +1,71 @@
+/* Guardian's authorization window: obsidian and graphite with Guardian's silver (#B0B7BC). */
+:root {
+  --obsidian: #080a0e;
+  --graphite: #111318;
+  --graphite-2: #171a20;
+  --line: #ffffff12;
+  --line-2: #ffffff1f;
+  --text: #e8e6e1;
+  --text-2: #a5a39d;
+  --text-3: #8f8e89; /* at least 5.3:1 on every surface here */
+  --silver: #b0b7bc;
+  --platinum: #dfe3e6;
+  --warning: #eab308;
+  --error: #ef4444;
+  --font: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', sans-serif;
+  --mono: 'JetBrains Mono', 'Cascadia Code', Consolas, 'SFMono-Regular', monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body { background: var(--obsidian); color: var(--text); font: 13px/1.5 var(--font); -webkit-font-smoothing: antialiased; }
+.mono { font-family: var(--mono); font-size: 12px; }
+
+.g-auth { min-height: 100%; display: flex; flex-direction: column; gap: 14px; padding: 22px 24px 0; }
+.g-auth--empty { align-items: center; justify-content: center; color: var(--text-2); }
+.g-shield { flex: none; fill: #b0b7bc1a; stroke: var(--silver); stroke-width: 1.2; }
+.g-shield__inner { fill: none; stroke: #b0b7bc80; }
+.g-head { display: flex; align-items: center; gap: 12px; }
+.g-head > div { flex: 1; min-width: 0; }
+.g-eyebrow { color: var(--silver); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; }
+h1 { margin: 0; font-size: 17px; font-weight: 600; color: var(--platinum); }
+.g-risk { flex: none; padding: 3px 10px; border-radius: 99px; border: 1px solid var(--line-2); font-size: 12px; color: var(--text-2); white-space: nowrap; }
+.g-risk--high { color: var(--warning); border-color: #eab30855; }
+.g-risk--critical { color: var(--error); border-color: #ef444466; }
+.g-summary { margin: 0; font-size: 14px; color: var(--text); overflow-wrap: anywhere; }
+
+.g-facts { margin: 0; display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 6px 14px; padding: 12px 14px; background: var(--graphite); border: 1px solid var(--line); border-radius: 10px; }
+.g-facts dt { color: var(--text-3); }
+.g-facts dd { margin: 0; color: var(--text); min-width: 0; overflow-wrap: anywhere; }
+.g-facts ul { margin: 0; padding-left: 16px; }
+
+.g-quote { border: 1px solid var(--line); border-radius: 10px; background: var(--graphite); }
+.g-label { padding: 6px 12px; color: var(--text-3); font-size: 11px; letter-spacing: .04em; border-bottom: 1px solid var(--line); }
+.g-quote pre { margin: 0; padding: 10px 12px; max-height: 140px; overflow: auto; white-space: pre-wrap; word-break: break-word; font: 12px/1.5 var(--mono); color: var(--text-2); }
+
+.g-outcomes p { margin: 0 0 4px; color: var(--text-2); }
+.g-outcomes strong { color: var(--text); font-weight: 600; }
+
+.g-more { border-top: 1px solid var(--line); padding-top: 8px; color: var(--text-2); }
+.g-more summary { cursor: pointer; color: var(--silver); }
+.g-more summary:focus-visible, .g-btn:focus-visible { outline: 2px solid var(--silver); outline-offset: 2px; }
+.g-more dl { margin: 8px 0 0; }
+.g-more dl > div { display: grid; grid-template-columns: 130px 1fr; gap: 10px; padding: 3px 0; }
+.g-more dt { color: var(--text-3); }
+.g-more dd { margin: 0; word-break: break-all; white-space: pre-wrap; }
+.g-more p { margin: 8px 0 0; }
+
+.g-error { margin: 0; color: var(--error); }
+/* Pinned: the decision stays in reach however many files a request names. */
+.g-foot { position: sticky; bottom: 0; margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 14px 0 18px; background: var(--obsidian); border-top: 1px solid var(--line); }
+.g-expiry { flex: 1; color: var(--text-3); font-size: 12px; }
+.g-btn { height: 32px; padding: 0 16px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--graphite-2); color: var(--text); font: inherit; cursor: pointer; }
+.g-btn:hover:not(:disabled) { border-color: #b0b7bc66; }
+.g-btn:disabled { opacity: .5; cursor: default; }
+.g-btn--approve { background: var(--silver); border-color: var(--silver); color: #0b0d10; font-weight: 600; }
+.g-btn--approve:hover:not(:disabled) { background: var(--platinum); }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+/* Spectra's own settings (View → High contrast, Reduce motion), as in the main window. */
+:root.reduce-motion * { transition: none !important; animation: none !important; }
+:root.hc { --text: #ffffff; --text-2: #d6d9db; --text-3: #c0c4c7; --line: #ffffff3d; --line-2: #ffffff66; }
+:root.hc :focus-visible { outline: 2px solid var(--platinum); outline-offset: 2px; }

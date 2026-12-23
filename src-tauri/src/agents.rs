@@ -98,7 +98,7 @@ struct RunEnded {
     detail: Option<String>,
 }
 
-fn program(agent: AgentKind) -> &'static str {
+pub fn program(agent: AgentKind) -> &'static str {
     match agent {
         AgentKind::ClaudeCode => "claude",
         AgentKind::Codex => "codex",
@@ -144,7 +144,11 @@ pub fn safe_id(id: &str) -> bool {
 }
 
 /// Arguments for a run. Never contains the prompt.
-pub fn args(agent: AgentKind, root: &Path, resume: Option<&str>) -> Vec<String> {
+/// Command-line arguments for one run. `read_only` adds the CLI's own documented
+/// read-only setting (Claude Code `--permission-mode plan`, Codex
+/// `--sandbox read-only`); it only ever narrows what the CLI may do. Spectra
+/// also stops a read-only run that reports changing a file.
+pub fn args(agent: AgentKind, root: &Path, resume: Option<&str>, read_only: bool) -> Vec<String> {
     let resume = resume.filter(|r| safe_id(r));
     let mut a: Vec<String> = match agent {
         AgentKind::ClaudeCode => ["-p", "--output-format", "stream-json", "--verbose"]
@@ -157,6 +161,12 @@ pub fn args(agent: AgentKind, root: &Path, resume: Option<&str>) -> Vec<String> 
             root.to_string_lossy().into_owned(),
         ],
     };
+    if read_only {
+        match agent {
+            AgentKind::ClaudeCode => a.extend(["--permission-mode".into(), "plan".into()]),
+            AgentKind::Codex => a.extend(["--sandbox".into(), "read-only".into()]),
+        }
+    }
     if let Some(r) = resume {
         match agent {
             AgentKind::ClaudeCode => a.extend(["--resume".into(), r.into()]),
@@ -198,6 +208,12 @@ pub fn rel_path(root: &Path, reported: &str) -> Option<String> {
     };
     (!rel.is_empty()).then_some(rel)
 }
+
+/// Longest an agent run may take, in minutes.
+pub const RUN_MINUTES: u64 = 15;
+/// Most output an agent run may write, in bytes.
+pub const STDOUT_LIMIT: u64 = 8 * 1024 * 1024;
+pub const STDERR_LIMIT: u64 = 2 * 1024 * 1024;
 
 enum Parser {
     Claude(ClaudeStreamParser),
@@ -245,6 +261,8 @@ impl Runs {
         }
     }
 
+    /// Start an approved run. A run that cannot start after its approval is
+    /// added to the activity timeline with the reason.
     #[expect(
         clippy::too_many_arguments,
         reason = "native run includes an independent session address"
@@ -260,6 +278,59 @@ impl Runs {
         continue_conversation: bool,
         ticket: u64,
         permit: spectra_core::guardian::Permit,
+        read_only: bool,
+    ) -> Result<u64, String> {
+        let (repo, who) = (
+            repo_id.key().to_owned(),
+            crate::timeline::label(&permit.assignment().session.provider, slot),
+        );
+        let result = self.start_approved(
+            app.clone(),
+            repo_id,
+            slot,
+            root,
+            agent,
+            prompt,
+            continue_conversation,
+            ticket,
+            permit,
+            read_only,
+        );
+        if let Err(why) = &result {
+            crate::timeline::record(
+                &app,
+                &repo,
+                spectra_core::timeline::Entry::new(
+                    crate::timeline::now(),
+                    "Agent",
+                    "launch-failed",
+                    "Not started",
+                    "low",
+                    &who,
+                    spectra_core::timeline::Source::Observed,
+                    why,
+                ),
+            );
+        }
+        result
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "native run includes an independent session address"
+    )]
+    fn start_approved(
+        &self,
+        app: AppHandle,
+        repo_id: RepoId,
+        slot: u16,
+        root: PathBuf,
+        agent: AgentKind,
+        prompt: String,
+        continue_conversation: bool,
+        ticket: u64,
+        permit: spectra_core::guardian::Permit,
+        read_only: bool,
     ) -> Result<u64, String> {
         if !(1..=999).contains(&slot) {
             return Err("invalid session".into());
@@ -327,21 +398,31 @@ impl Runs {
                 agent,
                 if isolated { Path::new("/work") } else { &root },
                 resume.as_deref(),
+                read_only,
             ))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
+            .inspect(crate::proc::guard)
             .map_err(|e| {
                 guard.guardian.finish(run_id, false, vec![]);
                 format!("could not start {}: {e}", program(agent))
             })?;
+        crate::usage::started(
+            &app,
+            run_id,
+            repo_id.key(),
+            crate::timeline::label(&assignment.session.provider, slot),
+            agent,
+            &child,
+        );
         let mut stdin = child.stdin.take().ok_or("no stdin")?;
         let stdout = child.stdout.take().ok_or("no stdout")?;
         let stderr = child.stderr.take().ok_or("no stderr")?;
         let error_app = app.clone();
         let err_tail = std::thread::spawn(move || {
-            let mut stream = stderr.take(2 * 1024 * 1024);
+            let mut stream = stderr.take(STDERR_LIMIT);
             let text = stderr_tail(&mut stream);
             if stream.limit() == 0 {
                 contain(&error_app, run_id, "stderr limit");
@@ -362,10 +443,21 @@ impl Runs {
         let monitor = app.clone();
         let tracked = Arc::downgrade(&child);
         std::thread::spawn(move || {
-            for _ in 0..900 {
+            for second in 0..RUN_MINUTES * 60 {
                 std::thread::sleep(std::time::Duration::from_secs(1));
                 if tracked.strong_count() == 0 {
                     return;
+                }
+                // Measured every two seconds; the ceiling is read each time,
+                // so a change applies to runs already going.
+                if second % 2 == 1 {
+                    let ceiling = app_runs(&monitor)
+                        .and_then(|r| r.gate.lock().ok().map(|g| g.guardian.memory_ceiling_mib()))
+                        .unwrap_or(0);
+                    if crate::usage::sample(&monitor, run_id, ceiling) {
+                        contain(&monitor, run_id, "Memory ceiling exceeded");
+                        return;
+                    }
                 }
             }
             contain(&monitor, run_id, "15 minute timeout");
@@ -385,10 +477,23 @@ impl Runs {
             if let Ok(mut gate) = self.gate.lock() {
                 gate.guardian.finish(run_id, false, vec![]);
             }
+            crate::usage::ended(&app, run_id, "failed");
             return Err(format!("could not send the prompt: {error}"));
         }
         drop(stdin);
         let resume_map = self.resume.clone();
+        let (turn_repo, turn_root) = (repo_id.clone(), root.clone());
+        // Isolated runs see the repository copy at /work and report paths there.
+        let reported_root = if isolated {
+            PathBuf::from("/work")
+        } else {
+            root.clone()
+        };
+        let mut reports = crate::timeline::RunReports::new(
+            repo_id.key(),
+            run_id,
+            crate::timeline::label(&assignment.session.provider, slot),
+        );
         std::thread::spawn(move || {
             let provisional = format!("spectra-run-{run_id}");
             let mut parser = match agent {
@@ -396,7 +501,10 @@ impl Runs {
                 AgentKind::Codex => Parser::Codex(CodexStreamParser::new(provisional)),
             };
             let mut failed = false;
+            let mut stopped_for_write = false;
             let mut receipts = Vec::new();
+            // The last reply, carried to the other agent if this run is a conversation turn.
+            let mut last: Option<String> = None;
             let mut output = BufReader::new(stdout);
             let mut total = 0;
             let mut count = 0;
@@ -408,7 +516,15 @@ impl Runs {
                 }
                 total += line.len();
                 count += 1;
-                if read.is_err() || line.len() > 262144 || total > 8388608 || count > 20000 {
+                crate::usage::output(&app, run_id, total as u64);
+                if let Some(r) = spectra_core::usage::reported(line.trim_end()) {
+                    crate::usage::reported(&app, run_id, r);
+                }
+                if read.is_err()
+                    || line.len() > 262144
+                    || total as u64 > STDOUT_LIMIT
+                    || count > 20000
+                {
                     failed = true;
                     contain(&app, run_id, "Malformed or excessive stdout");
                     break;
@@ -418,6 +534,13 @@ impl Runs {
                         if receipts.len() < 64 && !spectra_core::guardian::sensitive(text) {
                             receipts.push(spectra_core::guardian::digest(text));
                         }
+                        if !text.trim().is_empty() {
+                            last = Some(text.clone());
+                        }
+                    }
+                    if let EventKind::AgentMessage { text } = &event.kind {
+                        // Withheld by the timeline itself if it looks sensitive.
+                        reports.message(&app, text);
                     }
                     if matches!(&event.kind,EventKind::AgentMessage{text} if spectra_core::guardian::sensitive(text))
                         || spectra_core::guardian::sensitive(
@@ -430,9 +553,44 @@ impl Runs {
                     }
                     failed |= matches!(event.kind, EventKind::TurnFailed { .. });
                     let rel_path = match &event.kind {
-                        EventKind::FileTouched { path, .. } => rel_path(&root, path),
+                        EventKind::FileTouched { path, .. } => rel_path(&reported_root, path),
                         _ => None,
                     };
+                    if let EventKind::FileTouched { op, .. } = &event.kind {
+                        if op.is_mutation() {
+                            reports.file(&app, *op, rel_path.as_deref());
+                        }
+                    }
+                    if matches!(&event.kind, EventKind::FileTouched { op, .. } if op.is_mutation())
+                    {
+                        // Assignment scope: recorded and journaled, not prevented.
+                        crate::assignments::touched(
+                            &app,
+                            repo_id.key(),
+                            run_id,
+                            rel_path.as_deref(),
+                        );
+                        if read_only && !stopped_for_write {
+                            // The CLI was launched read-only; stop it on the first reported write.
+                            stopped_for_write = true;
+                            // A read-only run that wrote never counts as a success.
+                            failed = true;
+                            if let Some(runs) = app_runs(&app) {
+                                if let Ok(mut gate) = runs.gate.lock() {
+                                    let _ = gate.guardian.journal.append(
+                                        "read-only-write",
+                                        &format!(
+                                            "{subject} wrote {}",
+                                            rel_path
+                                                .as_deref()
+                                                .unwrap_or("(outside the repository)")
+                                        ),
+                                    );
+                                }
+                                runs.stop(run_id);
+                            }
+                        }
+                    }
                     let _ = app.emit(
                         "agent-event",
                         RunEvent {
@@ -451,12 +609,27 @@ impl Runs {
                 }
             }
             drop(output);
+            reports.finish(&app);
+            // A last measurement while the processes may still be there.
+            crate::usage::sample(&app, run_id, 0);
             let (status, stopped, tail) = crate::proc::finish_run(&child, err_tail);
             let ok = !stopped && !failed && status.is_some_and(|s| s.success());
+            crate::usage::ended(
+                &app,
+                run_id,
+                if stopped {
+                    "stopped"
+                } else if ok {
+                    "completed"
+                } else {
+                    "failed"
+                },
+            );
             let detail = (!ok && !tail.is_empty()).then_some(tail);
+            let mut next = None;
             if let Some(runs) = app_runs(&app) {
                 if let Ok(mut gate) = runs.gate.lock() {
-                    gate.guardian.finish(run_id, ok, receipts);
+                    next = gate.guardian.finish_with(run_id, ok, receipts, last);
                     let _ = gate.guardian.journal.append(
                         if stopped {
                             "interrupt-exit"
@@ -469,6 +642,18 @@ impl Runs {
                     );
                 }
             }
+            crate::assignments::run_ended(
+                &app,
+                repo_id.key(),
+                run_id,
+                if stopped {
+                    spectra_core::assignments::Outcome::Stopped
+                } else if ok {
+                    spectra_core::assignments::Outcome::Succeeded
+                } else {
+                    spectra_core::assignments::Outcome::Failed
+                },
+            );
             let _ = app.emit(
                 "agent-run-ended",
                 RunEnded {
@@ -485,6 +670,10 @@ impl Runs {
                 if let Ok(mut m) = runs.children.lock() {
                     m.remove(&run_id);
                 }
+            }
+            // A conversation turn ended: carry the reply to the other agent.
+            if let Some(next) = next {
+                crate::talks::start_turn(&app, turn_repo, turn_root, next);
             }
         });
         Ok(run_id)
@@ -577,9 +766,9 @@ mod tests {
     #[test]
     fn arguments_never_carry_the_prompt_or_overrides() {
         let root = Path::new("/repo");
-        let c = args(AgentKind::ClaudeCode, root, None);
+        let c = args(AgentKind::ClaudeCode, root, None, false);
         assert_eq!(c, ["-p", "--output-format", "stream-json", "--verbose"]);
-        let x = args(AgentKind::Codex, root, Some("th_1"));
+        let x = args(AgentKind::Codex, root, Some("th_1"), false);
         assert_eq!(
             x,
             [
@@ -608,6 +797,36 @@ mod tests {
     }
 
     #[test]
+    fn read_only_runs_add_only_the_clis_own_read_only_setting() {
+        let root = Path::new("/repo");
+        assert_eq!(
+            args(AgentKind::ClaudeCode, root, None, true),
+            [
+                "-p",
+                "--output-format",
+                "stream-json",
+                "--verbose",
+                "--permission-mode",
+                "plan"
+            ]
+        );
+        assert_eq!(
+            args(AgentKind::Codex, root, Some("th_1"), true),
+            [
+                "exec",
+                "--experimental-json",
+                "--cd",
+                "/repo",
+                "--sandbox",
+                "read-only",
+                "resume",
+                "th_1",
+                "-"
+            ]
+        );
+    }
+
+    #[test]
     fn a_reset_conversation_is_not_restored_by_a_run_still_going() {
         let mut r = Resume::default();
         let before = r.generation;
@@ -626,10 +845,13 @@ mod tests {
     fn unsafe_resume_ids_are_dropped() {
         let root = Path::new("/repo");
         assert_eq!(
-            args(AgentKind::ClaudeCode, root, Some("x; rm -rf /")).len(),
+            args(AgentKind::ClaudeCode, root, Some("x; rm -rf /"), false).len(),
             4
         );
-        assert_eq!(args(AgentKind::Codex, root, Some("--sandbox")).len(), 4);
+        assert_eq!(
+            args(AgentKind::Codex, root, Some("--sandbox"), false).len(),
+            4
+        );
         assert!(safe_id("0f3c-ab_9"));
         assert!(!safe_id(""));
         assert!(!safe_id(&"a".repeat(129)));

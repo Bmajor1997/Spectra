@@ -4,6 +4,10 @@ import { decide, refreshRelay, scope, useAgents } from '../state/agents';
 import { relay, endpoints, purposes, summary, type Assignment } from '../agents/relay';
 import { participant } from '../agents/participants';
 import type { Entry } from '../agents/conversation';
+import { BUDGETS, talkSummary, type TalkInfo } from '../agents/talks';
+import { refreshGuardian, type GuardianReport } from '../state/guardian';
+import { useRelayLog } from '../state/relayLog';
+import { bridge, type RelayLogEntry } from '../bridge';
 
 const describe = (error: unknown) =>
   error instanceof Error ? error.message : typeof error === 'string' ? error : 'Native request failed or was cancelled';
@@ -20,13 +24,21 @@ export function EmergencyStop() {
   const [notice, setNotice] = useState('');
   useEffect(() => {
     let live = true;
-    void invoke<number | null>('agent_pause_state')
-      .then((value) => {
-        if (live) setEpoch(value);
-      })
-      .catch(() => setNotice('Pause status unavailable'));
+    // Polled, so every Stop control (sidebar, security center) shows the same state.
+    const read = () =>
+      void invoke<number | null>('agent_pause_state')
+        .then((value) => {
+          if (!live) return;
+          setEpoch(value);
+          if (value === null)
+            setNotice((n) => (n === 'Dispatch paused' || n === 'Some interrupts unconfirmed' ? '' : n));
+        })
+        .catch(() => live && setNotice('Pause status unavailable'));
+    read();
+    const timer = setInterval(read, 2000);
     return () => {
       live = false;
+      clearInterval(timer);
     };
   }, [busy]);
   async function control(resume: boolean) {
@@ -36,12 +48,14 @@ export function EmergencyStop() {
         await invoke('resume_agents', { epoch });
         setEpoch(null);
         setNotice('Dispatch enabled');
+        refreshGuardian();
       } else {
         relay.revoke();
         refreshRelay();
         const [ticket, results] = await invoke<[number, [number, boolean][]]>('pause_agents');
         setEpoch(ticket);
         setNotice(results.some(([, ok]) => !ok) ? 'Some interrupts unconfirmed' : 'Dispatch paused');
+        refreshGuardian();
         interventions.unshift(
           new Date().toISOString() +
             ' · Stop ' +
@@ -61,7 +75,7 @@ export function EmergencyStop() {
   return (
     <>
       <button
-        className="btn"
+        className="btn emergency__stop"
         disabled={busy}
         onClick={() => void control(false)}
         title="Pause dispatch and interrupt managed agents across all worktrees. Changes are not undone."
@@ -69,7 +83,7 @@ export function EmergencyStop() {
         Stop all agents
       </button>
       {epoch !== null && (
-        <button className="btn" disabled={busy} onClick={() => void control(true)}>
+        <button className="btn emergency__resume" disabled={busy} onClick={() => void control(true)}>
           Resume dispatch
         </button>
       )}
@@ -81,6 +95,8 @@ export function EmergencyStop() {
 export function Forward({ entry, onError }: { entry: Entry; onError: (s: string | null) => void }) {
   const [purpose, setPurpose] = useState<(typeof purposes)[number]>(purposes[0]);
   const [reason, setReason] = useState('');
+  const [turns, setTurns] = useState<number>(4);
+  const [talking, setTalking] = useState(false);
   const [to, setTo] = useState(() => {
     const state = useAgents.getState();
     const prefix = scope().repo + '/' + (entry.speaker === 'codex' ? 'CL' : 'CX') + '-';
@@ -133,6 +149,110 @@ export function Forward({ entry, onError }: { entry: Entry; onError: (s: string 
       >
         Preview request
       </button>
+      <p className="relay__talk">
+        Or let them talk: Spectra carries replies both ways without asking for each one, starting from this run&apos;s
+        final reply. Guardian screens every message.{' '}
+        <label>
+          Turns{' '}
+          <select value={turns} onChange={(e) => setTurns(Number(e.target.value))}>
+            {BUDGETS.map((n) => (
+              <option key={n}>{n}</option>
+            ))}
+          </select>
+        </label>{' '}
+        <button
+          className="btn"
+          disabled={talking || entry.runId === null}
+          onClick={() => {
+            setTalking(true);
+            onError(null);
+            invoke<number>('relay_talk_open', {
+              repoId: scope().repo,
+              request: { sourceRun: entry.runId, toSlot: to, purpose, objective: reason.trim(), turns },
+            })
+              .then(() => refreshRelay())
+              .catch((error) => onError(describe(error)))
+              .finally(() => setTalking(false));
+          }}
+        >
+          Let them talk…
+        </button>
+      </p>
+    </details>
+  );
+}
+
+export function Talks({ repo }: { repo: string }) {
+  const [talks, setTalks] = useState<TalkInfo[]>([]);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let live = true;
+    const read = () =>
+      invoke<TalkInfo[]>('relay_talks', { repoId: repo })
+        .then((t) => live && setTalks(t))
+        .catch((e) => live && setError(describe(e)));
+    void read();
+    const timer = setInterval(() => void read(), 3000);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [repo]);
+  if (!talks.length) return null;
+  return (
+    <details open={talks.some((t) => t.state !== 'ended')}>
+      <summary>
+        Agent conversations ({talks.length}
+        {talks.some((t) => t.state === 'held') ? ' · held for review' : ''})
+      </summary>
+      {error && <p role="alert">{error}</p>}
+      {talks.map((t) => (
+        <article key={t.id} className={`talk talk--${t.state}`} aria-label={`Conversation ${t.id}`}>
+          <dl className="talk__summary">
+            {talkSummary(t).map(([q, a]) => (
+              <div key={q}>
+                <dt>{q}</dt>
+                <dd>{a}</dd>
+              </div>
+            ))}
+          </dl>
+          {t.held.length > 0 && (
+            <p role="alert">
+              Held, not delivered: {t.held.map((f) => `${f.rule} (${f.severity}, matched “${f.evidence}”)`).join('; ')}.
+              Read the reply in the sender&apos;s transcript before acting on it.
+            </p>
+          )}
+          <details>
+            <summary>Turns ({t.log.length})</summary>
+            <ol>
+              {t.log.map((l) => (
+                <li key={l.run}>
+                  Run #{l.run} · {l.from} to {l.to}
+                  {l.findings.map((f) => (
+                    <span key={f.rule} className={`talk__finding talk__finding--${f.severity}`}>
+                      {' '}
+                      · {f.severity}: {f.rule} (“{f.evidence}”)
+                    </span>
+                  ))}
+                </li>
+              ))}
+            </ol>
+            <p>Full messages are in each agent&apos;s transcript.</p>
+          </details>
+          {t.state === 'active' && (
+            <button
+              className="btn"
+              onClick={() =>
+                void invoke('relay_talk_stop', { repoId: repo, talk: t.id })
+                  .then(() => invoke<TalkInfo[]>('relay_talks', { repoId: repo }).then(setTalks))
+                  .catch((e) => setError(describe(e)))
+              }
+            >
+              Stop conversation
+            </button>
+          )}
+        </article>
+      ))}
     </details>
   );
 }
@@ -218,7 +338,7 @@ function RecordCard({ record: a, show }: { record: Assignment; show: (s: string)
         </>
       )}
       {a.run !== undefined && (
-        <button className="btn" onClick={() => store.selectSession(a.target, a.destination)}>
+        <button className="btn" onClick={() => store.openSession(a.target, a.destination)}>
           Open recipient
         </button>
       )}
@@ -226,14 +346,64 @@ function RecordCard({ record: a, show }: { record: Assignment; show: (s: string)
     </article>
   );
 }
-export function MissionControl({ repo, show }: { repo: string; show: (s: string) => void }) {
+function SavedRelay({ repo, current }: { repo: string; current: ReadonlySet<string> }) {
+  const saved = useRelayLog((s) => s.saved);
+  const error = useRelayLog((s) => s.error);
+  const load = useRelayLog((s) => s.load);
+  const clear = useRelayLog((s) => s.clear);
+  const unreadable = useRelayLog((s) => s.unreadable);
+  const written = useRelayLog((s) => s.written);
+  useEffect(() => {
+    void load(repo);
+  }, [repo, load]);
+  if (!bridge.canSaveRelayLog) return null;
+  // Requests from this launch are listed above with their full record.
+  const earlier = saved.filter((e) => !current.has(e.id));
+  const line = (e: RelayLogEntry) =>
+    `${new Date(e.at).toLocaleString()} · ${participant(e.from, e.slot)} to ${participant(e.target, e.destination)} · ${e.purpose} · ${e.status}`;
+  return (
+    <section className="relay-saved" aria-label="Earlier Relay decisions">
+      <h4>Earlier launches · saved on this device · read only ({earlier.length})</h4>
+      <p className="muted">
+        Decisions only: the quoted response and the prompt are never saved, so these cannot be sent again.
+      </p>
+      {error && <p role="alert">{error}</p>}
+      <ul>
+        {earlier.map((e) => (
+          <li key={e.id}>
+            <span>{line(e)}</span>
+            <span className="muted"> · {e.reason}</span>
+            {e.failure && <span className="muted"> · {e.failure}</span>}
+          </li>
+        ))}
+      </ul>
+      {/* Also offered when the file cannot be read: otherwise nothing could be saved again. */}
+      {(saved.length > 0 || unreadable || written) && (
+        <button className="btn btn--ghost" onClick={() => void clear()}>
+          Delete saved Relay history…
+        </button>
+      )}
+    </section>
+  );
+}
+
+export function MissionControl({
+  repo,
+  show,
+  withGuardian = true,
+}: {
+  repo: string;
+  show: (s: string) => void;
+  withGuardian?: boolean;
+}) {
   const records = relay.records.filter((a) => a.repo === repo);
   const [limit, setLimit] = useState(relay.limit);
   const pending = records.filter((a) => a.status === 'pending');
   const latest = records[0];
   return (
     <div className="mission">
-      <Guardian key={repo} repo={repo} />
+      {withGuardian && <Guardian key={repo} repo={repo} />}
+      <Talks repo={repo} />
       {pending.map((a) => (
         <RecordCard key={a.id} record={a} show={show} />
       ))}
@@ -241,10 +411,7 @@ export function MissionControl({ repo, show }: { repo: string; show: (s: string)
         <div role="status">
           Latest Relay · {latest.status} {latest.failure}{' '}
           {latest.run !== undefined && (
-            <button
-              className="btn"
-              onClick={() => useAgents.getState().selectSession(latest.target, latest.destination)}
-            >
+            <button className="btn" onClick={() => useAgents.getState().openSession(latest.target, latest.destination)}>
               Open {participant(latest.target, latest.destination)}
             </button>
           )}
@@ -286,30 +453,21 @@ export function MissionControl({ repo, show }: { repo: string; show: (s: string)
               <RecordCard record={a} show={show} />
             </details>
           ))}
+        <SavedRelay repo={repo} current={new Set(records.map((a) => a.id))} />
       </details>
     </div>
   );
 }
 
-interface GuardianSession {
-  provider: string;
-  slot: number;
-}
-interface GuardianReport {
-  epoch: number;
-  paused: boolean;
-  monitored: boolean;
-  capacity: number;
-  relayUsed: number;
-  active: [number, { session: GuardianSession; parent: number | null }][];
-  incidents: [GuardianSession, string][];
-  audit: string[];
-}
-function Guardian({ repo }: { repo: string }) {
+export function Guardian({ repo, open = false }: { repo: string; open?: boolean }) {
   const [report, setReport] = useState<GuardianReport>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [capacity, setCapacity] = useState(1);
+  // The limit chosen but not yet applied; until then the selector shows the ceiling in force.
+  const [choice, setChoice] = useState<number | null>(null);
+  const capacity = choice ?? report?.capacity ?? 1;
+  // Re-read as soon as a run starts or ends (a stop, Stop all agents), not only on the timer.
+  const running = useAgents((s) => [...s.conversations.values()].reduce((n, c) => n + c.running().length, 0));
   useEffect(() => {
     let live = true;
     async function refresh() {
@@ -331,7 +489,7 @@ function Guardian({ repo }: { repo: string }) {
       live = false;
       clearInterval(timer);
     };
-  }, [repo]);
+  }, [repo, running]);
   async function act(action: string) {
     setError('');
     setBusy(true);
@@ -340,9 +498,16 @@ function Guardian({ repo }: { repo: string }) {
         relay.revoke();
         refreshRelay();
       }
-      setReport(
-        await invoke<GuardianReport>('guardian_control', { repoId: repo, action, capacity, epoch: report?.epoch ?? 0 }),
-      );
+      const next = await invoke<GuardianReport>('guardian_control', {
+        repoId: repo,
+        action,
+        capacity,
+        epoch: report?.epoch ?? 0,
+      });
+      setReport(next);
+      if (action === 'capacity' && next.capacity === capacity) setChoice(null);
+      // The page headline and sidebar chip poll separately; bring them up to date now.
+      refreshGuardian();
     } catch (e) {
       setError(describe(e));
     } finally {
@@ -351,7 +516,7 @@ function Guardian({ repo }: { repo: string }) {
   }
   return (
     <>
-      <details>
+      <details open={open}>
         <summary>
           Agent Guardian ·{' '}
           {report
@@ -390,9 +555,18 @@ function Guardian({ repo }: { repo: string }) {
               {report.active.length} running here · global ceiling {report.capacity} · {report.relayUsed}/8 native Relay
               uses · 15 min per run · 8 MiB stdout · 2 MiB stderr
             </p>
+            {report.grants && report.grants.length > 0 && (
+              <p>
+                Approved for this session:{' '}
+                {report.grants.map((g) => `${g.operation}${g.exact ? ' (exact)' : ''}`).join(', ')}{' '}
+                <button className="btn" disabled={busy} onClick={() => void act('revoke-grants')}>
+                  Ask every time again
+                </button>
+              </p>
+            )}
             <label>
               Global limit{' '}
-              <select value={capacity} onChange={(e) => setCapacity(Number(e.target.value))}>
+              <select value={capacity} onChange={(e) => setChoice(Number(e.target.value))}>
                 {[1, 2, 3, 6].map((n) => (
                   <option key={n}>{n}</option>
                 ))}
@@ -401,7 +575,11 @@ function Guardian({ repo }: { repo: string }) {
             <button className="btn" disabled={busy} onClick={() => void act('capacity')}>
               Review capacity
             </button>
-            <p>Controlled tasks · opt-in Docker isolation. Choose an agent and open a saved Python file with unittest. Use Controlled task in the editor. Each assignment gets one worktree, 768 MiB, one CPU and six paid calls at most. Review the resulting draft before saving.</p>
+            <p>
+              Controlled tasks · opt-in Docker isolation. Choose an agent and open a saved Python file with unittest.
+              Use Controlled task in the editor. Each assignment gets one worktree, 768 MiB, one CPU and six paid calls
+              at most. Review the resulting draft before saving.
+            </p>
             <Controlled repo={repo} disabled={busy || report.paused || report.monitored} />
             {report.active.map(([id, a]) => (
               <p key={id}>

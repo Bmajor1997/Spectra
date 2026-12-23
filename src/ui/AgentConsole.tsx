@@ -1,12 +1,20 @@
-import {Forward,MissionControl} from './Relay';
+import { Forward, MissionControl } from './Relay';
 import { address, participant, matchesParticipant } from '../agents/participants';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { bridge, type AgentKind } from '../bridge';
-import { AGENT_NAME, type Entry } from '../agents/conversation';
+import { AGENT_NAME, MAX_ENTRIES, type Entry } from '../agents/conversation';
 import { useAgents } from '../state/agents';
 import { useSpectra } from '../state/store';
+import { DockPicker } from './DockPicker';
+import { RaiseLimit } from './RaiseLimit';
+import { nextLimit } from '../state/guardian';
+import { GroupConversation } from './GroupConversation';
+import { toRecords, useHistory } from '../state/history';
+import { Replay } from './Replay';
+import type { HistoryRecord } from '../bridge';
 
 const AGENTS: AgentKind[] = ['claude-code', 'codex'];
+const NONE: HistoryRecord[] = [];
 const SPEAKER: Record<Entry['speaker'], string> = { human: 'You', 'claude-code': 'Claude Code', codex: 'Codex' };
 
 /**
@@ -14,7 +22,35 @@ const SPEAKER: Record<Entry['speaker'], string> = { human: 'You', 'claude-code':
  * addresses Claude Code or Codex, and the integration status of each. Runs
  * use the agents' own CLIs and permission settings; Spectra adds none.
  */
-export function AgentConsole() {
+/**
+ * `docked`: shown in a dock at the view's edge rather than floating over it.
+ * `dockable`: offer the position picker (not in Communication, where the console fills the view).
+ */
+/** Say what a refusal means for the prompt, and where the way forward is. */
+function explain(why: string): string {
+  if (why === 'Cancelled') return 'Not sent: the request was denied or closed in Guardian.';
+  if (nextLimit(why)) {
+    const n = Number(/\d+/.exec(why)?.[0]);
+    return `Not sent: ${n} agent${n === 1 ? ' is' : 's are'} already running, which is the limit.`;
+  }
+  if (why.startsWith('Offline mode requires'))
+    return `Not sent: ${why}. This CLI is installed elsewhere; Agent Guardian above has monitored mode.`;
+  // Guardian's journal no longer verifies: it refuses every run rather than work without its record.
+  if (/^(Audit|Broken audit|Incomplete audit|Invalid audit|Incomplete archive)/.test(why))
+    return `Not sent: ${why}. Guardian's audit journal failed its check, so no agent can start. Spectra does not repair it; keep its files (guardian-v1.log and those beside it) for inspection.`;
+  return why;
+}
+
+export function AgentConsole({
+  docked = false,
+  dockable = false,
+  hidden = false,
+}: {
+  docked?: boolean;
+  dockable?: boolean;
+  /** Kept mounted, with what was typed, but not shown (Replay). */
+  hidden?: boolean;
+}) {
   const open = useAgents((s) => s.consoleOpen);
   const setOpen = useAgents((s) => s.setConsole);
   const agent = useAgents((s) => s.agent);
@@ -37,10 +73,24 @@ export function AgentConsole() {
   const model = useSpectra((s) => s.model);
   const focusNode = useSpectra((s) => s.focusNode);
   const select = useSpectra((s) => s.select);
+  const saved = useHistory((s) => s.saved.get(repoId ?? ''));
+  const keepHistory = useHistory((s) => s.enabled);
+  const historyError = useHistory((s) => s.error);
   const [cont, setCont] = useState(true);
+  // The conversation being replayed, if any (replay closes when another one is selected).
+  const [replaying, setReplaying] = useState<string | null>(null);
+  // Writing to a group of agents instead of one session.
+  const group = useAgents((s) => s.group);
+  const setGroup = useAgents((s) => s.setGroup);
   const [error, setError] = useState<string | null>(null);
+  /** A launch refused at the limit on agents running at once, and the session it was for. */
+  const [refused, setRefused] = useState<{ key: string; why: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  /** The newest `submit`, for a send that waited for an approval. */
+  const latest = useRef<() => void>(() => {});
   const list = useRef<HTMLOListElement>(null);
+  /** Whether the log follows new entries: true until the reader scrolls up, and again once back at the end. */
+  const following = useRef(true);
   const input = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -61,7 +111,9 @@ export function AgentConsole() {
   const store = useAgents.getState();
   const conversation = repoId ? store.conversation(key) : null;
   const people = AGENTS.flatMap((a) => {
-    const ids = [...store.conversations.keys()].filter((k) => k.startsWith(address(repoId ?? '', a, 1).slice(0, -2)));
+    const ids = [...store.conversations.keys(), ...(saved?.keys() ?? [])].filter((k) =>
+      k.startsWith(address(repoId ?? '', a, 1).slice(0, -2)),
+    );
     const last = Math.max(1, ...ids.map((k) => Number(k.split('-').pop())));
     return Array.from({ length: last }, (_, i) => {
       const id = participant(a, i + 1);
@@ -80,13 +132,24 @@ export function AgentConsole() {
   });
   const beside = pinned && pinned !== key && pinned.startsWith(repoId + '/') ? store.conversations.get(pinned) : null;
   const entries = conversation?.entries ?? [];
+  const earlier = saved?.get(key) ?? NONE;
   const running = conversation?.running() ?? [];
   const status = useMemo(() => new Map(availability?.map((a) => [a.agent, a]) ?? []), [availability]);
   const current = status.get(agent);
 
+  // Keyed on the newest entry, not the count: past the log's limit the count stays the same.
+  const newest = entries.length ? entries[entries.length - 1].id : 0;
+  // Read before this render reaches the page: was the reader at the end? (Layout changes above the
+  // log, such as a Guardian banner, move the end without any scroll event.)
+  const el = list.current;
+  const wasAtEnd = !el || el.scrollHeight - el.scrollTop - el.clientHeight < 48;
   useEffect(() => {
-    list.current?.scrollTo({ top: list.current.scrollHeight });
-  }, [entries.length, open]);
+    if (following.current || wasAtEnd) list.current?.scrollTo({ top: list.current.scrollHeight });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- wasAtEnd is read at render on purpose
+  }, [newest, earlier.length, open, replaying]);
+  useEffect(() => {
+    following.current = true;
+  }, [key]);
 
   if (!open) return null;
 
@@ -94,15 +157,32 @@ export function AgentConsole() {
     if (!draft.trim() || busy || running.length) return;
     setBusy(true);
     setError(null);
+    setRefused(null);
     try {
       await send(agent, draft, cont);
     } catch (e) {
-      setError(String((e as Error).message ?? e));
+      const why = String((e as Error).message ?? e);
+      setError(explain(why));
+      if (nextLimit(why)) setRefused({ key, why });
     } finally {
       setBusy(false);
     }
   };
 
+  latest.current = () => void submit();
+  /** After the limit was raised: send only what the button was pressed for. */
+  const sendRaised = () => {
+    const now = useAgents.getState();
+    if (now.key() === key && now.drafts.get(key) === draft) return latest.current();
+    setRefused(null);
+    setError('The limit is raised. Not sent: the session or the text changed while Guardian was asking.');
+  };
+
+  // Replay playback moves the camera without filling Back/Forward with every step.
+  const follow = (path: string) => {
+    const i = model?.byPath.get(path);
+    if (i !== undefined) focusNode(i, { record: false });
+  };
   const show = (path: string) => {
     const i = model?.byPath.get(path);
     if (i === undefined) return;
@@ -112,8 +192,14 @@ export function AgentConsole() {
 
   return (
     <section
-      className="console"
-      style={expanded ? { width: 'calc(100% - 24px)', maxHeight: 'calc(100% - 24px)' } : undefined}
+      className={`console${docked ? ' console--docked' : ''}`}
+      style={
+        hidden
+          ? { display: 'none' }
+          : expanded && !docked
+            ? { width: 'calc(100% - 24px)', maxHeight: 'calc(100% - 24px)' }
+            : undefined
+      }
       aria-label="Agent console"
     >
       <header className="console__head">
@@ -123,19 +209,31 @@ export function AgentConsole() {
             <button
               key={a}
               role="radio"
-              aria-checked={agent === a}
-              className={`segmented__btn agent-pick agent-pick--${a}${agent === a ? ' is-on' : ''}`}
-              onClick={() => setAgent(a)}
+              aria-checked={!group && agent === a}
+              className={`segmented__btn agent-pick agent-pick--${a}${!group && agent === a ? ' is-on' : ''}`}
+              onClick={() => {
+                setGroup(false);
+                setAgent(a);
+              }}
             >
               <span className="agent-dot" aria-hidden="true" /> {AGENT_NAME[a]}
             </button>
           ))}
+          <button
+            role="radio"
+            aria-checked={group}
+            className={`segmented__btn${group ? ' is-on' : ''}`}
+            onClick={() => setGroup(true)}
+            title="Write to several agents at once"
+          >
+            Group
+          </button>
         </div>
         <span className="spacer" />
         <button
           className="btn btn--ghost"
           onClick={() => void newConversation(agent)}
-          disabled={!bridge.canRunAgents || !repoId || !!running.length || busy}
+          disabled={group || !bridge.canRunAgents || !repoId || !!running.length || busy}
         >
           New conversation
         </button>
@@ -144,22 +242,37 @@ export function AgentConsole() {
         </button>
       </header>
 
-      <div className="console__head">
-        <strong>To {participant(agent, slot)}</strong>
-        <button
-          className="btn"
-          disabled={!repoId || people.filter((p) => p.agent === agent).length >= 999}
-          onClick={() => selectSession(agent, people.filter((p) => p.agent === agent).length + 1)}
-        >
-          + Session
-        </button>
-        <button className="btn" aria-pressed={key === pinned} onClick={() => pin(pinned === key ? null : key)}>
-          {key === pinned ? 'Unpin' : 'Pin transcript'}
-        </button>
-        <button className="btn" onClick={() => expand(!expanded)}>
-          {expanded ? 'Compact' : 'Expand'}
-        </button>
-      </div>
+      {!group && (
+        <div className="console__head">
+          <strong>To {participant(agent, slot)}</strong>
+          {earlier.length + entries.length > 1 && (
+            <button
+              className="btn btn--ghost"
+              aria-pressed={replaying === key}
+              onClick={() => setReplaying(replaying === key ? null : key)}
+              title="Step through what this conversation recorded"
+            >
+              Replay
+            </button>
+          )}
+          <button
+            className="btn"
+            disabled={!repoId || people.filter((p) => p.agent === agent).length >= 999}
+            onClick={() => selectSession(agent, people.filter((p) => p.agent === agent).length + 1)}
+          >
+            + Session
+          </button>
+          <button className="btn" aria-pressed={key === pinned} onClick={() => pin(pinned === key ? null : key)}>
+            {key === pinned ? 'Unpin' : 'Pin transcript'}
+          </button>
+          {!docked && (
+            <button className="btn" onClick={() => expand(!expanded)}>
+              {expanded ? 'Compact' : 'Expand'}
+            </button>
+          )}
+          {dockable && <DockPicker panel="consoleDock" label="Agent console" />}
+        </div>
+      )}
       <details className="console__integrations" style={{ overflow: 'auto', maxHeight: 180 }}>
         <summary>
           Local participants · {model?.scene.repo.name} · {model?.scene.repo.branch} · {unread.size} unread across
@@ -176,7 +289,7 @@ export function AgentConsole() {
         {people
           .filter((p) => matchesParticipant(filter, `AI ${p.id} ${AGENT_NAME[p.agent]}`, p.status, p.assignment))
           .map((p) => (
-            <button key={p.k} className="btn" aria-pressed={key === p.k} onClick={() => selectSession(p.agent, p.slot)}>
+            <button key={p.k} className="btn" aria-pressed={!group && key === p.k} onClick={() => (setGroup(false), selectSession(p.agent, p.slot))}>
               {p.id} · AI · {AGENT_NAME[p.agent]} · {p.status} {unread.has(p.k) ? ' · unread' : ''} {p.assignment}
             </button>
           ))}
@@ -220,103 +333,220 @@ export function AgentConsole() {
         )}
       </details>
 
-      {repoId && bridge.canRunAgents && <MissionControl key={repoId} repo={repoId} show={show}/>}
-      <div style={{ display: 'flex', gap: 8, minHeight: 80, overflow: 'hidden', flex: '1 1 auto' }}>
-        {beside && pinned && (
-          <aside style={{ width: '45%', overflow: 'auto' }}>
-            <button className="btn" onClick={() => pin(null)}>
-              Unpin {pinned.split('/').pop()}
-            </button>
-            {beside.entries.map((e) => (
-              <p key={e.id} className="entry__text">
-                {SPEAKER[e.speaker]} · {e.text}
-              </p>
-            ))}
-          </aside>
-        )}
-        <ol className="console__log" ref={list} aria-live="polite">
-          {entries.length === 0 && (
-            <li className="console__empty">
-              {bridge.canRunAgents
-                ? 'Ask Claude Code or Codex about this repository. Their activity appears here and in space.'
-                : 'Agent runs need the Spectra desktop app.'}
+      {bridge.canSaveHistory && repoId && (
+        <details className="console__integrations">
+          <summary>
+            History · {keepHistory ? 'saved on this device' : 'not saved'}
+            {historyError ? <span className="console__error"> · {historyError}</span> : null}
+          </summary>
+          <ul className="console__facts">
+            <li>
+              Spectra keeps what this console shows (prompts, agent messages, tools, files, commands and results) in its
+              local app data, readable by your account only. Text that looks like a credential is withheld.
             </li>
-          )}
-          {entries.map((e) => (
-            <li key={key+e.id} className={`entry entry--${e.kind} entry--${e.speaker}${e.ok === false ? ' is-bad' : ''}`}>
-              <span className="entry__who">{SPEAKER[e.speaker]}</span>
-              {e.path ? (
-                <button className="entry__text entry__link" onClick={() => show(e.path!)} title="Show in space">
-                  {e.text}
-                </button>
-              ) : (
-                <span className="entry__text">{e.text}</span>
-              )}
-              {e.kind==='message'&&e.runId!==null&&conversation?.runs.get(e.runId)?.status==='done'&&<Forward entry={e} onError={setError}/>}
+            <li>
+              Earlier lines are read only. They are not sent to agents, cannot be forwarded and do not resume a session.
             </li>
-          ))}
-        </ol>
-      </div>
-
-      {running.map((r) => (
-        <div key={r.runId} className="console__running">
-          <span className={`agent-dot agent-dot--${r.agent} is-live`} aria-hidden="true" />
-          {AGENT_NAME[r.agent]} is working…
-          <button className="btn btn--ghost" onClick={() => void stop(r.runId)}>
-            Stop
-          </button>
-        </div>
-      ))}
-
-      <form
-        className="console__compose"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void submit();
-        }}
-      >
-        <textarea
-          ref={input}
-          value={draft}
-          rows={3}
-          maxLength={32000}
-          placeholder={`Message ${participant(agent, slot)} · ${AGENT_NAME[agent]}…  (Ctrl+Enter to send)`}
-          aria-label={`Message ${participant(agent, slot)} · ${AGENT_NAME[agent]}`}
-          disabled={!bridge.canRunAgents || !repoId}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-              e.preventDefault();
-              void submit();
-            }
-          }}
-        />
-        <div className="console__actions">
+          </ul>
           <label className="field">
-            <input type="checkbox" checked={cont} onChange={(e) => setCont(e.target.checked)} /> Continue conversation
-          </label>
-          {error && (
-            <span className="console__error" role="alert">
-              {error}
-            </span>
-          )}
-          <span className="spacer" />
+            <input
+              type="checkbox"
+              checked={keepHistory}
+              onChange={(e) => useHistory.getState().setEnabled(e.target.checked)}
+            />{' '}
+            Save conversations on this device
+          </label>{' '}
           <button
-            className="btn btn--primary"
-            type="submit"
-            disabled={
-              !bridge.canRunAgents ||
-              !repoId ||
-              !draft.trim() ||
-              busy ||
-              !!running.length ||
-              (availability !== null && !current?.found)
+            className="btn btn--ghost"
+            onClick={() =>
+              void useHistory
+                .getState()
+                .clear(repoId, store.conversations)
+                .then(() => setError(null))
+                .catch((e) => setError(String((e as Error).message ?? e)))
             }
           >
-            Send to {AGENT_NAME[agent]}
+            Delete saved history for this repository
           </button>
-        </div>
-      </form>
+        </details>
+      )}
+      {repoId && bridge.canRunAgents && <MissionControl key={repoId} repo={repoId} show={show} />}
+      {group && repoId ? (
+        <GroupConversation
+          repo={repoId}
+          onOpen={(a, n) => {
+            setGroup(false);
+            selectSession(a, n);
+          }}
+        />
+      ) : (
+        <>
+          <div style={{ display: 'flex', gap: 8, minHeight: 80, overflow: 'hidden', flex: '1 1 auto' }}>
+            {beside && pinned && (
+              <aside style={{ width: '45%', overflow: 'auto' }}>
+                <button className="btn" onClick={() => pin(null)}>
+                  Unpin {pinned.split('/').pop()}
+                </button>
+                {beside.entries.map((e) => (
+                  <p key={e.id} className="entry__text">
+                    {e.via ?? SPEAKER[e.speaker]} · {e.text}
+                  </p>
+                ))}
+              </aside>
+            )}
+            {replaying === key ? (
+              <Replay
+                key={key}
+                records={[...earlier, ...toRecords(entries)]}
+                title={participant(agent, slot)}
+                known={(p) => !!model?.byPath.has(p)}
+                show={show}
+                follow={follow}
+                onClose={() => setReplaying(null)}
+              />
+            ) : (
+              <ol
+                className="console__log"
+                ref={list}
+                aria-live="polite"
+                onScroll={(e) => {
+                  const el = e.currentTarget;
+                  following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+                }}
+              >
+                {!!conversation?.dropped && (
+                  <li className="console__empty">
+                    {conversation.dropped} earlier {conversation.dropped === 1 ? 'entry is' : 'entries are'} no longer
+                    shown. This view keeps every prompt and the latest {MAX_ENTRIES} entries; the Activity Timeline
+                    keeps the first 40 messages of each run.
+                  </li>
+                )}
+                {earlier.length > 0 && (
+                  <>
+                    <li className="console__earlier">Earlier · saved on this device · read only</li>
+                    {earlier.map((e, i) => (
+                      <li
+                        key={`saved-${i}`}
+                        className={`entry entry--saved entry--${e.kind} entry--${e.speaker}${e.ok === false ? ' is-bad' : ''}`}
+                      >
+                        <span className="entry__who">{SPEAKER[e.speaker]}</span>
+                        {e.path && model?.byPath.has(e.path) ? (
+                          <button
+                            className="entry__text entry__link"
+                            onClick={() => show(e.path!)}
+                            title="Show in space"
+                          >
+                            {e.text}
+                          </button>
+                        ) : (
+                          <span className="entry__text">{e.text}</span>
+                        )}
+                        <time className="entry__when">{new Date(e.at).toLocaleString()}</time>
+                      </li>
+                    ))}
+                    {entries.length > 0 && <li className="console__earlier">This launch</li>}
+                  </>
+                )}
+                {entries.length === 0 && earlier.length === 0 && (
+                  <li className="console__empty">
+                    {bridge.canRunAgents
+                      ? 'Ask Claude Code or Codex about this repository. Their activity appears here and in space.'
+                      : 'Agent runs need the Spectra desktop app.'}
+                  </li>
+                )}
+                {entries.map((e) => (
+                  <li
+                    key={key + e.id}
+                    className={`entry entry--${e.kind} entry--${e.speaker}${e.ok === false ? ' is-bad' : ''}`}
+                  >
+                    <span className="entry__who">{e.via ?? SPEAKER[e.speaker]}</span>
+                    {e.path ? (
+                      <button className="entry__text entry__link" onClick={() => show(e.path!)} title="Show in space">
+                        {e.text}
+                      </button>
+                    ) : (
+                      <span className="entry__text">{e.text}</span>
+                    )}
+                    {e.kind === 'message' && e.runId !== null && conversation?.runs.get(e.runId)?.status === 'done' && (
+                      <Forward entry={e} onError={setError} />
+                    )}
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+
+          {running.map((r) => (
+            <div key={r.runId} className="console__running">
+              <span className={`agent-dot agent-dot--${r.agent} is-live`} aria-hidden="true" />
+              {AGENT_NAME[r.agent]} is working…
+              <button className="btn btn--ghost" onClick={() => void stop(r.runId)}>
+                Stop
+              </button>
+            </div>
+          ))}
+
+          <form
+            className="console__compose"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submit();
+            }}
+          >
+            <textarea
+              ref={input}
+              value={draft}
+              rows={3}
+              maxLength={32000}
+              placeholder={`Message ${participant(agent, slot)} · ${AGENT_NAME[agent]}…  (Ctrl+Enter to send)`}
+              aria-label={`Message ${participant(agent, slot)} · ${AGENT_NAME[agent]}`}
+              disabled={!bridge.canRunAgents || !repoId}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                  e.preventDefault();
+                  void submit();
+                }
+              }}
+            />
+            <div className="console__actions">
+              <label className="field">
+                <input type="checkbox" checked={cont} onChange={(e) => setCont(e.target.checked)} /> Continue
+                conversation
+              </label>
+              {error && (
+                <span className="console__error" role="alert">
+                  {error}
+                </span>
+              )}
+              {refused?.key === key && repoId && (
+                <RaiseLimit
+                  repo={repoId}
+                  message={refused.why}
+                  then="and send"
+                  onRaised={sendRaised}
+                  onError={(why) => setError(explain(why))}
+                />
+              )}
+              <span className="spacer" />
+              <button
+                className="btn btn--primary"
+                type="submit"
+                disabled={
+                  !bridge.canRunAgents ||
+                  !repoId ||
+                  !draft.trim() ||
+                  busy ||
+                  !!running.length ||
+                  (availability !== null && !current?.found)
+                }
+              >
+                Send to {AGENT_NAME[agent]}
+              </button>
+            </div>
+          </form>
+        </>
+      )}
     </section>
   );
 }

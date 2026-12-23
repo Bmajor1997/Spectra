@@ -1,0 +1,86 @@
+import { create } from 'zustand';
+
+/**
+ * Which workspace the desktop shell shows. Switching workspaces never
+ * unmounts Live Explorer, the source panels or the agent console, so agent
+ * sessions, unsaved edits and repository state survive navigation.
+ */
+export const WORKSPACES = [
+  'overview',
+  'explorer',
+  'communication',
+  'genesis',
+  'source-control',
+  'mission',
+  'guardian',
+  'agents',
+  'timeline',
+  'replay',
+  'notifications',
+] as const;
+export type Workspace = (typeof WORKSPACES)[number];
+
+/** Workspaces that are not implemented yet. They open an honest status page. */
+export const PLANNED: ReadonlySet<Workspace> = new Set<Workspace>();
+
+/** Workspaces drawn over Live Explorer instead of using its stage. */
+export const isPage = (w: Workspace) => w !== 'explorer' && w !== 'communication' && w !== 'replay';
+
+/** Workspaces that do not show the agent console: pages cover it, and Replay shows the past, where nothing can be sent. */
+export const hidesConsole = (w: Workspace) => isPage(w) || w === 'replay';
+
+interface ShellPrefs {
+  workspace: Workspace;
+  collapsed: boolean;
+}
+
+const KEY = 'spectra.shell.v1';
+const DEFAULTS: ShellPrefs = { workspace: 'explorer', collapsed: false };
+
+/** Validate stored preferences; anything unknown falls back to the defaults. */
+export function parseShell(raw: string | null): ShellPrefs {
+  try {
+    const v = JSON.parse(raw ?? '{}') as Partial<Record<keyof ShellPrefs, unknown>>;
+    return {
+      workspace: WORKSPACES.includes(v.workspace as Workspace) ? (v.workspace as Workspace) : DEFAULTS.workspace,
+      collapsed: typeof v.collapsed === 'boolean' ? v.collapsed : DEFAULTS.collapsed,
+    };
+  } catch {
+    return DEFAULTS;
+  }
+}
+
+function load(): ShellPrefs {
+  try {
+    return parseShell(globalThis.localStorage?.getItem(KEY) ?? null);
+  } catch {
+    return DEFAULTS;
+  }
+}
+
+interface ShellState extends ShellPrefs {
+  go(workspace: Workspace): void;
+  setCollapsed(collapsed: boolean): void;
+}
+
+export const useShell = create<ShellState>((set, get) => {
+  const save = () => {
+    const { workspace, collapsed } = get();
+    try {
+      globalThis.localStorage?.setItem(KEY, JSON.stringify({ workspace, collapsed }));
+    } catch {
+      // Storage can be unavailable (private mode, quota); navigation still works.
+    }
+  };
+  return {
+    ...load(),
+    go(workspace) {
+      set({ workspace });
+      save();
+    },
+    setCollapsed(collapsed) {
+      set({ collapsed });
+      save();
+    },
+  };
+});

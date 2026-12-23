@@ -1,0 +1,192 @@
+import { create } from 'zustand';
+import type { TimelineEntry, TimelineSource } from '../bridge';
+
+/**
+ * Replay over the activity timeline (brief §30). Everything here is derived
+ * from retained timeline entries: nothing is re-run, re-sent or written, and
+ * what the record does not hold is reported as missing rather than filled in.
+ */
+
+export const SPEEDS = [1, 2, 4, 8, 16] as const;
+const MIN_MS = 120;
+const MAX_MS = 1500;
+/** A pause longer than this between two entries is shown as a gap in the record. */
+export const GAP_MS = 30 * 60 * 1000;
+
+/** Delay before showing entry `i + 1`: the recorded gap, clamped so long pauses stay watchable, then sped up. */
+export function delay(entries: readonly TimelineEntry[], i: number, speed: number): number {
+  const gap = (entries[i + 1]?.atMs ?? 0) - (entries[i]?.atMs ?? 0);
+  return Math.round(Math.min(MAX_MS, Math.max(MIN_MS, gap)) / Math.max(1, speed));
+}
+
+const SEVERE = new Set(['high', 'critical']);
+const KEY_CATEGORIES = new Set(['Incident', 'Quarantine', 'Recovery', 'Emergency stop', 'Policy violation']);
+const KEY_EVENTS = new Set([
+  'process-success',
+  'process-failed',
+  'interrupt-exit',
+  'launch-failed',
+  'assignment-verified',
+  'git-branch-changed',
+  'git-head-moved',
+]);
+
+/** Entries worth jumping to: incidents, run outcomes, failed checks, verifications, git moves. */
+export function significant(e: TimelineEntry): boolean {
+  if (SEVERE.has(e.severity) || KEY_CATEGORIES.has(e.category) || KEY_EVENTS.has(e.event)) return true;
+  return e.event === 'check-ended' && e.outcome !== 'Passed';
+}
+
+/** The next (dir 1) or previous (dir -1) significant entry from `i`, or -1. */
+export function nextSignificant(entries: readonly TimelineEntry[], i: number, dir: 1 | -1): number {
+  for (let k = i + dir; k >= 0 && k < entries.length; k += dir) if (significant(entries[k])) return k;
+  return -1;
+}
+
+/** The agent run an entry belongs to: its own field, or "run #N" in a journal summary. */
+export function runOf(e: TimelineEntry): number | undefined {
+  if (e.run !== undefined) return e.run;
+  const m = /\brun #(\d+)/.exec(e.summary);
+  return m ? Number(m[1]) : undefined;
+}
+
+/** Entries by the chosen actors only (all when none is chosen), oldest first. */
+export function byActors(entries: readonly TimelineEntry[], actors: ReadonlySet<string>): TimelineEntry[] {
+  return actors.size ? entries.filter((e) => actors.has(e.actor)) : [...entries];
+}
+
+interface FileState {
+  path: string;
+  outcome: string;
+  source: TimelineSource;
+  actor: string;
+  atMs: number;
+}
+
+interface RunState {
+  run: number;
+  actor: string;
+  status: 'requested' | 'running' | 'completed' | 'failed' | 'stopped' | 'not started';
+  messages: number;
+}
+
+interface AssignmentState {
+  id: number;
+  /** Rebuilt from recorded actions; null until an action names one. */
+  status: string | null;
+  history: { atMs: number; outcome: string; detail: string }[];
+}
+
+interface Reconstruction {
+  files: FileState[];
+  runs: RunState[];
+  checks: TimelineEntry[];
+  incidents: TimelineEntry[];
+  assignments: AssignmentState[];
+}
+
+const STATUS_AFTER: Record<string, string> = {
+  Start: 'Active',
+  Resume: 'Active',
+  Reopen: 'Active',
+  Pause: 'Paused',
+  Cancel: 'Cancelled',
+  Complete: 'Completed',
+  Verify: 'Verified',
+};
+
+const RUN_STATUS: Record<string, RunState['status']> = {
+  'launch-request': 'requested',
+  'relay-request': 'requested',
+  'launch-approved': 'running',
+  'relay-approved': 'running',
+  'process-success': 'completed',
+  'process-failed': 'failed',
+  'interrupt-exit': 'stopped',
+  'launch-failed': 'not started',
+};
+
+/** What the record says up to and including entry `i`. Most recent first in each list. */
+export function reconstruct(entries: readonly TimelineEntry[], i: number): Reconstruction {
+  const files = new Map<string, FileState>();
+  const runs = new Map<number, RunState>();
+  const assignments = new Map<number, AssignmentState>();
+  const checks: TimelineEntry[] = [];
+  const incidents: TimelineEntry[] = [];
+  for (let k = 0; k <= Math.min(i, entries.length - 1); k++) {
+    const e = entries[k];
+    if (e.path) files.set(e.path, { path: e.path, outcome: e.outcome, source: e.source, actor: e.actor, atMs: e.atMs });
+    const run = runOf(e);
+    if (run !== undefined && e.category !== 'Assignment' && e.category !== 'Policy violation') {
+      const r = runs.get(run) ?? { run, actor: e.actor, status: 'requested', messages: 0 };
+      if (RUN_STATUS[e.event]) r.status = RUN_STATUS[e.event];
+      if (e.event === 'agent-message') r.messages++;
+      if (e.event === 'file-reported' || e.event === 'agent-message')
+        r.status = r.status === 'requested' ? 'running' : r.status;
+      runs.set(run, r);
+    }
+    if (e.event === 'check-ended') checks.push(e);
+    if (SEVERE.has(e.severity) || KEY_CATEGORIES.has(e.category)) incidents.push(e);
+    const a = /\bassignment (\d+)\b(?:[^:]*: (.*))?/.exec(e.summary);
+    if (a && e.event.startsWith('assignment-')) {
+      const id = Number(a[1]);
+      const s = assignments.get(id) ?? { id, status: null, history: [] };
+      const detail = a[2] ?? '';
+      if (e.event === 'assignment-created') s.status = 'Planned';
+      const action = detail.split(/\s/)[0];
+      if (e.event === 'assignment-verified') s.status = 'Verified';
+      else if (e.event === 'assignment-state' && STATUS_AFTER[action]) s.status = STATUS_AFTER[action];
+      s.history.push({ atMs: e.atMs, outcome: e.outcome, detail });
+      assignments.set(id, s);
+    }
+  }
+  const newest = <T extends { atMs: number }>(xs: T[]) => xs.sort((a, b) => b.atMs - a.atMs);
+  return {
+    files: newest([...files.values()]),
+    runs: [...runs.values()].sort((a, b) => b.run - a.run),
+    checks: checks.reverse(),
+    incidents: incidents.reverse(),
+    assignments: [...assignments.values()].sort((a, b) => b.id - a.id),
+  };
+}
+
+/** Messages a run's agent wrote up to entry `i`, oldest first. */
+export function conversation(entries: readonly TimelineEntry[], i: number, run: number): TimelineEntry[] {
+  return entries.slice(0, i + 1).filter((e) => e.event === 'agent-message' && runOf(e) === run);
+}
+
+/** Pauses in the record longer than `GAP_MS`, as [index after the gap, length in ms]. */
+export function gaps(entries: readonly TimelineEntry[]): Map<number, number> {
+  const out = new Map<number, number>();
+  for (let k = 1; k < entries.length; k++) {
+    const d = entries[k].atMs - entries[k - 1].atMs;
+    if (d > GAP_MS) out.set(k, d);
+  }
+  return out;
+}
+
+export const span = (ms: number) =>
+  ms >= 86_400_000
+    ? `${Math.round(ms / 86_400_000)} d`
+    : ms >= 3_600_000
+      ? `${Math.round(ms / 3_600_000)} h`
+      : `${Math.round(ms / 60_000)} min`;
+
+/**
+ * What Replay marks in the 3D view: the files the record names up to the
+ * cursor, and the one at the cursor. Live Explorer reads it only while the
+ * Replay workspace is shown.
+ */
+interface PlaybackMarks {
+  files: ReadonlyMap<string, TimelineSource>;
+  current: string | null;
+  set(files: ReadonlyMap<string, TimelineSource>, current: string | null): void;
+  clear(): void;
+}
+
+export const usePlaybackMarks = create<PlaybackMarks>((set) => ({
+  files: new Map(),
+  current: null,
+  set: (files, current) => set({ files, current }),
+  clear: () => set({ files: new Map(), current: null }),
+}));

@@ -1,4 +1,5 @@
 import { bridge, type AgentKind } from '../bridge';
+import { fromLaunchRefused, useNotifications } from '../state/notifications';
 
 interface Provider {
   id: string;
@@ -70,7 +71,15 @@ for (const [id, symbol] of [
     symbol,
     protocol: 'native',
     start: (repo, slot, text, resume, revision, relayFrom) =>
-      bridge.startAgentRun(repo, id, text, resume, slot, revision, relayFrom),
+      bridge.startAgentRun(repo, id, text, resume, slot, revision, relayFrom).catch((e: unknown) => {
+        // A launch refused at the concurrent run ceiling is resource exhaustion (§31).
+        useNotifications
+          .getState()
+          .push(
+            fromLaunchRefused(repo, `${symbol}-${String(slot).padStart(2, '0')}`, String((e as Error)?.message ?? e)),
+          );
+        throw e;
+      }),
     capabilities: ['prompt', 'stop', 'continue'],
   });
 

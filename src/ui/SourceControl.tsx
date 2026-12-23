@@ -1,18 +1,26 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { bridge } from '../bridge';
 
 import { useSpectra } from '../state/store';
-import { hasDrafts } from '../state/drafts';
+import { hasDrafts, hasOtherDrafts } from '../state/drafts';
 import { useAgents } from '../state/agents';
+import { parseStatus, type Change, type GitStatus } from './gitStatus';
+
+/** Operations that act on the typed value: nothing to ask Guardian about without one. */
+const NEEDS_VALUE = new Set(['create', 'branch', 'switch', 'worktree', 'worktree-remove', 'pr', 'patch', 'comments', 'checks', 'create-pr', 'reviewer']);
+const CLEAN: GitStatus = { conflicts: [], staged: [], unstaged: [] };
 
 const writes = new Set([
   'create',
   'stage',
   'unstage',
+  'hunk-stage',
+  'hunk-unstage',
   'commit',
   'branch',
   'switch',
   'worktree',
+  'worktree-remove',
   'fetch',
   'pull',
   'push',
@@ -20,16 +28,30 @@ const writes = new Set([
   'reviewer',
   'code',
 ]);
-export function SourceControl({ repoId }: { repoId: string }) {
-  const [open, toggle] = useState(false);
-  const [files, list] = useState<string[]>([]);
+/** One change block of a file, as listed by the desktop shell. */
+interface Hunk {
+  index: number;
+  hash: string;
+  text: string;
+}
+interface Parts {
+  path: string;
+  worktree: Hunk[];
+  staged: Hunk[];
+  error?: string;
+}
+
+export function SourceControl({ repoId, page = false }: { repoId: string; page?: boolean }) {
+  const [shown, toggle] = useState(false);
+  const open = page || shown;
+  const [files, list] = useState<GitStatus | null>(null);
   const [value, edit] = useState('');
   const [message, compose] = useState('');
   const [review, reviewed] = useState('');
   const [remote, associate] = useState('');
   const [output, show] = useState('');
   const [busy, wait] = useState(false);
-  const [confirmation, confirm] = useState<{ op: string; arg: string; proof: string } | null>(null);
+  const [parts, setParts] = useState<Parts | null>(null);
   const repo = useSpectra((s) => s.model?.scene.repo);
   const source = useSpectra((s) => s.source?.path);
   const selected = useSpectra((s) => (s.selected === null ? null : s.model?.nodes[s.selected]?.path));
@@ -37,22 +59,45 @@ export function SourceControl({ repoId }: { repoId: string }) {
     import('@tauri-apps/api/core').then(({ invoke }) =>
       invoke<string>('interoperate', { repoId, op, value: arg, proof }),
     );
-  async function act(op: string, arg = '', authorized = false, proof = '') {
+  // Parts belong to one repository and one listed file.
+  useEffect(() => setParts(null), [repoId]);
+  const { conflicts, staged, unstaged } = files ?? CLEAN;
+  useEffect(() => {
+    if (parts && files && ![...files.staged, ...files.unstaged, ...files.conflicts].some((f) => f.path === parts.path))
+      setParts(null);
+  }, [files, parts]);
+  async function loadParts(path: string) {
+    // Each side stands alone: one that cannot be split still shows the other.
+    const [worktree, staged] = await Promise.allSettled(
+      ['worktree', 'staged'].map((side) => call('hunks', path, side).then((json) => JSON.parse(json) as Hunk[])),
+    );
+    const errors = [
+      worktree.status === 'rejected' && `Not staged: ${String(worktree.reason)}`,
+      staged.status === 'rejected' && `Staged: ${String(staged.reason)}`,
+    ].filter(Boolean);
+    setParts({
+      path,
+      worktree: worktree.status === 'fulfilled' ? worktree.value : [],
+      staged: staged.status === 'fulfilled' ? staged.value : [],
+      ...(errors.length ? { error: errors.join(' · ') } : {}),
+    });
+  }
+  // Guardian's own window asks before every write and names what it changes, so nothing is
+  // confirmed twice here. `proof` ties the request to what was listed: the native side
+  // compares it with the repository again after the approval.
+  async function act(op: string, arg = '', given = '') {
     if (busy) return;
     wait(true);
     try {
-      if (writes.has(op) && !authorized) {
-        const token = ['push', 'pull', 'fetch'].includes(op)
-          ? await call(`${op}-target`)
-          : op === 'commit'
-            ? review
-            : ['reviewer', 'create-pr'].includes(op)
-              ? remote
-              : '';
-        confirm({ op, arg, proof: token });
-        return;
-      }
-      confirm(null);
+      let proof = given;
+      if (['push', 'pull', 'fetch'].includes(op)) proof = await call(`${op}-target`);
+      else if (op === 'commit') proof = review;
+      else if (['reviewer', 'create-pr'].includes(op)) proof = remote;
+      if (op === 'worktree-remove' && [...useAgents.getState().conversations].some(([, c]) => c.running().length))
+        throw Error('Finish running agents before removing a worktree.');
+      // Edits kept for another worktree may belong to the one being removed.
+      if (op === 'worktree-remove' && hasOtherDrafts(repoId))
+        throw Error('Save or discard unsaved edits in other worktrees or repositories before removing a worktree.');
       if (
         ['pull', 'switch'].includes(op) &&
         (hasDrafts(repoId) ||
@@ -67,12 +112,38 @@ export function SourceControl({ repoId }: { repoId: string }) {
       // Rebuild branch, worktree and scene data through the same request
       // ordering as the picker. Never reopen a repo the user has left.
       const state = useSpectra.getState();
-      if (state.repoId === repoId && !state.loading &&
-          ['status', 'switch', 'worktree', 'branch', 'pull', 'commit', 'create', 'stage', 'unstage'].includes(op)) {
-        await state.openRepository(bridge.rescan(repoId).then((scene) => ({ repoId, scene })), true);
+      if (
+        state.repoId === repoId &&
+        !state.loading &&
+        [
+          'status',
+          'switch',
+          'worktree',
+          'worktree-remove',
+          'branch',
+          'pull',
+          'commit',
+          'create',
+          'stage',
+          'unstage',
+          'hunk-stage',
+          'hunk-unstage',
+        ].includes(op)
+      ) {
+        await state.openRepository(
+          bridge.rescan(repoId).then((scene) => ({ repoId, scene })),
+          true,
+        );
       }
+      // Index changes, and Refresh changes (the files may have changed on disk), reload open parts
+      // so the shown blocks and their staging proofs match the current diff.
+      if (
+        parts &&
+        ['status', 'stage', 'unstage', 'hunk-stage', 'hunk-unstage', 'commit', 'switch', 'pull'].includes(op)
+      )
+        await loadParts(parts.path);
       if (op === 'status' || writes.has(op)) {
-        list((await call('status')).split('\0').filter(Boolean));
+        list(parseStatus(await call('status')));
       }
       show(op === 'status' ? await call('summary') : result || 'Command completed without output.');
     } catch (e) {
@@ -82,58 +153,128 @@ export function SourceControl({ repoId }: { repoId: string }) {
     }
   }
   const button = (op: string, arg = '', label = op) => (
-    <button key={op} className="btn" disabled={busy || !!confirmation} onClick={() => void act(op, arg)}>
+    <button
+      key={op}
+      className="btn"
+      disabled={busy || (NEEDS_VALUE.has(op) && !arg.trim())}
+      onClick={() => void act(op, arg)}
+    >
       {label}
     </button>
   );
+  const partsOf = (path: string) =>
+    parts?.path === path && (
+        <div className="git-parts">
+          {parts.error && <p role="alert">{parts.error}</p>}
+          {!parts.error && !parts.worktree.length && !parts.staged.length && <p>No text changes to split.</p>}
+          {(
+            [
+              ['Not staged', parts.worktree, 'hunk-stage', 'Stage change'],
+              ['Staged', parts.staged, 'hunk-unstage', 'Unstage change'],
+            ] as const
+          ).map(
+            ([title, hunks, op, label]) =>
+              hunks.length > 0 && (
+                <div key={op}>
+                  <strong>
+                    {title} · {hunks.length}
+                  </strong>
+                  {hunks.map((h) => (
+                    <div key={`${op}${h.index}${h.hash}`} className="git-hunk">
+                      <pre>{h.text}</pre>
+                      <button
+                        className="btn"
+                        disabled={busy}
+                        onClick={() => void act(op, path, `${h.index}:${h.hash}`)}
+                      >
+                        {label}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ),
+          )}
+        </div>
+    );
+  const locate = (path: string) => {
+    const s = useSpectra.getState();
+    const index = s.model?.byPath.get(path);
+    if (index !== undefined) {
+      s.select(index);
+      s.focusNode(index);
+    } else show('Path unavailable in this scene. Refresh the repository.');
+  };
+  /** One side of the changes. The heading, not a letter's column, says which. */
+  const group = (title: string, hint: string, changes: Change[], side: 'staged' | 'unstaged' | 'conflict') => {
+    const row = (op: string, label: string, path: string) => (
+      <button className="btn" disabled={busy} aria-label={`${label} ${path}`} onClick={() => void act(op, path)}>
+        {label}
+      </button>
+    );
+    return (
+      <section className={`git-group git-group--${side}`} aria-label={title}>
+        <h3>
+          {title} <span className="git-group__count">{changes.length}</span>
+        </h3>
+        <p className="muted">{changes.length ? hint : 'None.'}</p>
+        <ul>
+          {changes.map(({ path, what }) => (
+            <li key={path}>
+              <code>{path}</code> <span className="git-group__what">{what}</span>
+              <span className="git-group__actions">
+                {side === 'staged' ? row('cached', 'View', path) : row('diff', 'View', path)}
+                {side === 'staged' ? row('unstage', 'Unstage', path) : row('stage', 'Stage', path)}
+                <button
+                  className="btn"
+                  disabled={busy}
+                  aria-label={`Parts of ${path}`}
+                  aria-expanded={parts?.path === path}
+                  onClick={() => (parts?.path === path ? setParts(null) : void loadParts(path))}
+                >
+                  Parts
+                </button>
+                <button className="btn" aria-label={`Locate ${path}`} onClick={() => locate(path)}>
+                  Locate
+                </button>
+              </span>
+              {/* A file on both sides opens its parts once, under the first. */}
+              {(side !== 'unstaged' || !staged.some((f) => f.path === path)) && partsOf(path)}
+            </li>
+          ))}
+        </ul>
+      </section>
+    );
+  };
   return (
     <>
-      <button
-        className="btn btn--ghost"
-        aria-expanded={open}
-        onClick={() => {
-          toggle(!open);
-          confirm(null);
-        }}
-      >
-        Git
-      </button>
+      {!page && (
+        <button
+          className="btn btn--ghost"
+          aria-expanded={open}
+          onClick={() => {
+            toggle(!open);
+          }}
+        >
+          Git
+        </button>
+      )}
       {open && (
-        <section className="git-panel" aria-label="Source control">
+        <section className={`git-panel${page ? ' git-panel--page' : ''}`} aria-label="Source control">
           <header>
             <strong>Source control · {repo?.name}</strong>
-            <button
-              className="btn"
-              onClick={() => {
-                toggle(false);
-                confirm(null);
-              }}
-            >
-              Close
-            </button>
+            {!page && (
+              <button
+                className="btn"
+                onClick={() => toggle(false)}
+              >
+                Close
+              </button>
+            )}
           </header>
           <small>
             {repo?.root} · Only run Git in trusted repositories. Local hooks and configuration apply. Refresh after
             external edits.
           </small>
-          {confirmation && (
-            <div className="git-confirm">
-              <strong>
-                Confirm {confirmation.op} {confirmation.arg}
-              </strong>
-              <pre>{confirmation.proof}</pre>
-              <button
-                className="btn"
-                disabled={busy}
-                onClick={() => void act(confirmation.op, confirmation.arg, true, confirmation.proof)}
-              >
-                Confirm {confirmation.op}
-              </button>
-              <button className="btn" onClick={() => confirm(null)}>
-                Cancel
-              </button>
-            </div>
-          )}
           <div>
             {button('status', '', 'Refresh changes')}
             {button('history')}
@@ -142,34 +283,12 @@ export function SourceControl({ repoId }: { repoId: string }) {
           </div>
           {(source || selected) && (
             <div>
-              {source || selected}{' '}
-              {['code', 'diff', 'stage'].map((op) => button(op, source || selected || ''))}
+              {source || selected} {['code', 'diff', 'stage'].map((op) => button(op, source || selected || ''))}
             </div>
           )}
-          {files.map((row) => {
-            const path = row.slice(3);
-            const conflict = /^(DD|AU|UD|UA|DU|AA|UU)$/.test(row.slice(0, 2));
-            return (
-              <div key={path}>
-                <code>{row}</code>
-                {conflict && <strong> Git conflict · resolve in editor before staging</strong>}
-                {['diff', 'cached', 'stage', 'unstage'].map((op) => button(op, path))}
-                <button
-                  className="btn"
-                  onClick={() => {
-                    const s = useSpectra.getState();
-                    const index = s.model?.byPath.get(path);
-                    if (index !== undefined) {
-                      s.select(index);
-                      s.focusNode(index);
-                    } else show('Path unavailable in this scene. Refresh the repository.');
-                  }}
-                >
-                  Locate
-                </button>
-              </div>
-            );
-          })}
+          {conflicts.length > 0 && group('Conflicts', 'Resolve these in the editor before staging.', conflicts, 'conflict')}
+          {files && group('Staged', 'What the next commit will contain.', staged, 'staged')}
+          {files && group('Not staged', 'Left out of the next commit.', unstaged, 'unstaged')}
           <textarea
             aria-label="Commit message"
             placeholder="Commit message"
@@ -187,14 +306,17 @@ export function SourceControl({ repoId }: { repoId: string }) {
               placeholder="Root filename, branch, PR number, PR title or reviewer"
             />
             <p>
-              New worktrees use a new branch and sibling directory spectra-<em>branch</em>.
+              New worktrees use a new branch and sibling directory spectra-<em>branch</em>. Remove worktree deletes that
+              sibling directory only when it has no uncommitted or untracked files; the branch is kept.
             </p>
             {['create', 'branch', 'switch', 'worktree'].map((op) => button(op, value))}
+            {button('worktree-remove', value, 'remove worktree')}
             <p>Origin · pull fast-forward only · push current feature branch</p>
             {['fetch', 'pull', 'push'].map((op) => button(op))}
             <p>
               GitHub CLI · authenticate with gh auth login outside Spectra. List PRs to verify association before
-              writes. PRs target main.
+              writes. PRs target the repository&apos;s default branch; push first. Each remote write is checked with the
+              remote or GitHub afterwards.
             </p>
             {['prs', 'runs', 'rules', 'protection'].map((op) => button(op))}
             {['pr', 'patch', 'comments', 'checks', 'create-pr', 'reviewer'].map((op) => button(op, value))}

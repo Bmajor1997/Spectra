@@ -1,0 +1,8 @@
+{
+  "name": "spectra-update-signer",
+  "private": true,
+  "description": "The Tauri CLI alone, pinned by the lockfile, for the release workflow's sign job.",
+  "dependencies": {
+    "@tauri-apps/cli": "2.13.1"
+  }
+}

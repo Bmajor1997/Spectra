@@ -13,7 +13,7 @@ Baseline 5a367fe45fc708e3ffc1c8128c447686132eac92 includes #5, #6 and #7. At ins
 | Summaries | Raw messages and activity | Conversation tests | No concise provenance | Derive from assignments and run IDs | None |
 | Live panels | Monaco, drafts, polling | Store and save tests | Fourth file displaces first | Responsive grid and expansion | None |
 | Provider breadth | Two CLIs and ACP transport | Parser fixtures and SDK peer | No authenticated additional peer | Verify before enabling | None |
-| Git and editor | Whole files, worktrees, remote guards, launcher | Temporary Git fixtures | No hunk transaction or authenticated external buffer channel | Isolate future native changes | #8 tests interop |
+| Git and editor | Whole files, worktrees, remote guards, launcher | Temporary Git fixtures | Single changes (hunks) stage and unstage through Guardian (#22); no authenticated external buffer channel | Isolate future native changes | #8 tests interop |
 | Visualization | Spatial activity and diagnostics | Scene tests | Startup evidence pending | Reuse existing effects | #8 owns regression gates |
 
 ## Local operation
@@ -35,7 +35,7 @@ Baseline 5a367fe45fc708e3ffc1c8128c447686132eac92 includes #5, #6 and #7. At ins
 | 20, 24 | See INTEGRATIONS and INTEROP for providers. Desktop builds do not verify real authentication, Windows agent behavior, external editor launches or billing. |
 | 25 | Individual local supervision only. No changes to the README roadmap. |
 
-Relay allows 0/1/2/4/8/16 attempts per renderer, default 8. Changing the limit revokes pending previews. An approved attempt can consume budget even if cancelled or blocked later. A blocked request cannot be replayed. Review the reason, refresh stale workspaces and start a new request. Reloading clears renderer controls and history. The native stop lock lasts until explicitly resumed or the desktop process exits. Prompting an agent for a report does not constrain tool execution. No provider is advertised as enforcing Observer, Controlled or Delegated autonomy. Tool approval, protected files, per-directory controls, deployment, spend and external-process boundaries still require provider or OS enforcement.
+Relay allows 0/1/2/4/8/16 attempts per renderer, default 8. Changing the limit revokes pending previews. An approved attempt can consume budget even if cancelled or blocked later. A blocked request cannot be replayed. Review the reason, refresh stale workspaces and start a new request. Reloading clears renderer controls and the full in-memory records; the desktop app keeps a read-only record of each decision (no quoted response or prompt) under Mission Control, see FEATURE_STATUS.md. The native stop lock lasts until explicitly resumed or the desktop process exits. Prompting an agent for a report does not constrain tool execution. No provider is advertised as enforcing Observer, Controlled or Delegated autonomy. Tool approval, protected files, per-directory controls, deployment, spend and external-process boundaries still require provider or OS enforcement.
 
 ## Remaining work
 

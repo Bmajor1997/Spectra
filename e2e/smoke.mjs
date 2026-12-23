@@ -32,9 +32,18 @@ const repos = await (await fetch(`${base}/__spectra/repos`)).json();
 assert.ok(repos.some((repo) => repo.id === 'dev0'), 'Expected the Spectra checkout as the first repository');
 const signatures = new Map();
 
+let firstRun = true;
 for (const repo of repos) {
   await page.goto(`${base}/?repo=${repo.id}`);
   await page.waitForSelector('canvas', { timeout: 20000 });
+  if (firstRun) {
+    // A fresh profile opens the guided setup (brief §33); Continue later pauses it for later starts.
+    firstRun = false;
+    const guide = page.getByRole('dialog', { name: 'Welcome to Spectra' });
+    check('first run opens the setup guide', await guide.isVisible().catch(() => false));
+    await page.getByRole('button', { name: 'Continue later' }).click();
+    check('Continue later closes the guide', await guide.isHidden());
+  }
   await page.waitForSelector('.statusbar');
   await page.waitForTimeout(2500); // let ignition animation settle
   const status = await page.textContent('.statusbar');

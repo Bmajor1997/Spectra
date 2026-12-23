@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "guardian-window",
+  "description": "Guardian's authorization windows. They load Spectra's own guardian.html and may call only the guardian_request and guardian_decide commands (enforced by window_may_call in lib.rs, which refuses every other Spectra command from any window but main); those answer only the request whose id matches the window's label. No Tauri plugin or window permissions.",
+  "windows": ["guardian-*"],
+  "permissions": []
+}

@@ -82,7 +82,10 @@ fn substitution_overbooking_and_stale_grants_are_denied() {
     let ticket = g.request(a.clone(), "inspect", false).unwrap();
     launch(&mut g, 3, a.clone());
     assert!(g.admit(4, ticket, "inspect", false).is_err());
-    assert!(g.configure(6).is_err());
+    assert!(
+        g.configure(1).is_err(),
+        "only a higher limit, while a run is active"
+    );
     g.finish(3, true, vec![]);
     let mut b = a;
     b.revision = "new".into();
@@ -256,4 +259,74 @@ fn incident_survives_restart_and_slot_change_and_rejects_valid_prefix_rollback()
     assert!(Journal::default().open(dir.path()).is_err());
     std::fs::remove_file(log).unwrap();
     assert!(Journal::default().open(dir.path()).is_err());
+}
+
+#[test]
+fn every_listed_operation_is_known_to_the_policy() {
+    for op in spectra_core::guardian::OPERATIONS {
+        assert_ne!(classify(op), Decision::Deny, "{op}");
+    }
+}
+
+#[test]
+fn the_ceiling_can_rise_but_not_fall_beside_a_running_agent() {
+    let mut g = Guardian::default();
+    launch(&mut g, 1, client("work", "codex"));
+    let second = client("work", "claude-code");
+    let refused = g.request(second.clone(), "inspect", false).unwrap_err();
+    assert!(refused.starts_with("Launch ceiling reached"), "{refused}");
+
+    let stale = g.epoch();
+    g.check_change("work", "capacity", stale, 2).unwrap();
+    g.configure(2).unwrap();
+    assert_eq!(g.active("work"), [1], "the running agent is untouched");
+    assert!(g.check_change("work", "capacity", stale, 3).is_err());
+
+    // The second agent still needs its own approval, and the third is refused.
+    launch(&mut g, 2, second);
+    let mut third = client("work", "codex");
+    third.session.slot = 2;
+    assert!(g.request(third, "inspect", false).is_err());
+
+    for lower in [1, 2] {
+        assert!(g.configure(lower).is_err());
+        assert!(g
+            .check_change("work", "capacity", g.epoch(), lower)
+            .is_err());
+    }
+    assert!(g.configure(4).is_err(), "only listed limits");
+    g.finish(1, true, vec![]);
+    g.finish(2, true, vec![]);
+    g.configure(1).unwrap();
+}
+
+#[test]
+fn raising_the_ceiling_ends_approvals_given_under_the_old_one() {
+    let mut g = Guardian::default();
+    let epochs = (g.epoch(), 0);
+    assert!(g.grants.grant("/r", "save", "a", epochs));
+    let pending = g
+        .request(client("work", "codex"), "inspect", false)
+        .unwrap();
+    g.configure(3).unwrap();
+    assert!(g.admit(1, pending, "inspect", false).is_err());
+    assert!(!g.grants.covers("/r", "save", "a", (g.epoch(), 0)));
+}
+
+#[test]
+fn a_change_that_would_be_refused_is_refused_before_asking() {
+    let mut g = Guardian::default();
+    launch(&mut g, 1, client("work", "codex"));
+    let e = g.epoch();
+    for action in ["release", "offline", "monitored"] {
+        assert!(g.check_change("work", action, e, 1).is_err(), "{action}");
+        assert!(g.check_change("idle", action, e, 1).is_ok(), "{action}");
+    }
+    assert!(g.check_change("work", "memory", e, 12345).is_err());
+    g.org =
+        spectra_core::guardian::org::OrgPolicy::parse(r#"{"version":1,"maxConcurrentAgents":2}"#)
+            .unwrap();
+    assert!(g.check_change("work", "capacity", e, 2).is_ok());
+    let why = g.check_change("work", "capacity", e, 3).unwrap_err();
+    assert!(why.contains("at most 2"), "{why}");
 }

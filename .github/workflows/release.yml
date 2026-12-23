@@ -1,0 +1,228 @@
+name: Release (draft)
+# Builds release installers on Windows, macOS and Linux and attaches them to a
+# DRAFT pre-release with SHA-256 checksums and GitHub build provenance
+# attestations. It runs only when someone with write access starts it; it never
+# publishes a release or pushes code. Publishing the draft is a separate, manual
+# decision on GitHub.
+#
+# Updates (docs/DISTRIBUTION.md): when the repository variable
+# SPECTRA_UPDATER_PUBKEY and the secret TAURI_SIGNING_PRIVATE_KEY are both set,
+# the builds carry the public key, the update packages are signed with the
+# private key in a separate job that runs no project code, and the draft gets
+# latest.json. With neither set, the builds
+# cannot update themselves. With only one set, the release stops.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag for the draft, matching src-tauri/tauri.conf.json (for example v0.1.0)
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: release
+  cancel-in-progress: false
+jobs:
+  build:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - os: windows-latest
+            targets: msi,nsis
+          - os: macos-15
+            targets: app,dmg
+          - os: ubuntu-24.04
+            targets: deb,appimage
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check the tag matches the app version
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "Tag must look like v1.2.3"; exit 1; }
+          version="$(node -p "require('./src-tauri/tauri.conf.json').version")"
+          [ "v$version" = "$TAG" ] || { echo "Tag $TAG does not match app version $version"; exit 1; }
+      - name: Linux native dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - run: npm ci --ignore-scripts
+      - name: Build release installers
+        shell: bash
+        env:
+          TARGETS: ${{ matrix.targets }}
+          SPECTRA_UPDATER_PUBKEY: ${{ vars.SPECTRA_UPDATER_PUBKEY }}
+          # Only whether the secret is set; the key itself never reaches this
+          # runner, which runs Vite plugins and Cargo build scripts.
+          HAS_SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+        run: |
+          set -euo pipefail
+          if [ -n "$SPECTRA_UPDATER_PUBKEY" ] && [ "$HAS_SIGNING_KEY" = true ]; then
+            echo "Updates: on. Update packages are signed in the sign job."
+          elif [ -n "$SPECTRA_UPDATER_PUBKEY" ] || [ "$HAS_SIGNING_KEY" = true ]; then
+            echo "Set both the SPECTRA_UPDATER_PUBKEY variable and the TAURI_SIGNING_PRIVATE_KEY secret, or neither."
+            exit 1
+          else
+            echo "Updates: off. These builds cannot update themselves."
+          fi
+          npm run tauri -- build --bundles "$TARGETS"
+          mkdir -p release-files
+          cd src-tauri/target/release/bundle
+          find . -type f \( -name '*.msi' -o -name '*-setup.exe' -o -name '*.dmg' -o -name '*.deb' -o -name '*.AppImage' \) -exec cp {} ../../../../release-files/ \;
+          # The macOS update package: the app bundle as a gzipped tar.
+          if [ -n "$SPECTRA_UPDATER_PUBKEY" ] && [ -d macos ]; then
+            for app in macos/*.app; do
+              name="$(basename "$app")"
+              out="../../../../release-files/$name.tar.gz"
+              # No extended attributes or AppleDouble ._ entries: the updater
+              # unpacks every entry below the bundle's own folder.
+              COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -czf "$out" -C macos "$name"
+              if tar -tzf "$out" | grep -v "^$name/" | grep -q .; then
+                echo "$out has entries outside $name/"; exit 1
+              fi
+            done
+          fi
+          ls -la ../../../../release-files
+          test -n "$(ls ../../../../release-files)"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installers-${{ runner.os }}
+          path: release-files/*
+          if-no-files-found: error
+          retention-days: 7
+  # Signs the update packages on a fresh runner that never checks out or builds
+  # the project: the private key is never on a machine where Vite plugins or
+  # Cargo build scripts ran. Only the Tauri CLI is installed, from the lockfile in
+# .github/signer, which pins every package by hash.
+  sign:
+    needs: build
+    if: vars.SPECTRA_UPDATER_PUBKEY != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: installers-*
+          path: release-files
+          merge-multiple: true
+      # Only the signer's package.json and lockfile; no project code is checked out.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/signer
+          sparse-checkout-cone-mode: false
+          path: src
+      - name: Install the Tauri CLI only
+        run: |
+          set -euo pipefail
+          mv src/.github/signer "$RUNNER_TEMP/signer" && rm -rf src
+          cd "$RUNNER_TEMP/signer"
+          # The lockfile's sha512 hashes are checked for every package.
+          npm ci --ignore-scripts --no-audit --no-fund
+      - name: Sign update packages
+        working-directory: release-files
+        env:
+          TAG: ${{ inputs.tag }}
+          SIGNER: ${{ runner.temp }}/signer/node_modules/.bin/tauri
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          mkdir -p ../signatures
+          for f in *.msi *-setup.exe *.app.tar.gz *.AppImage *.deb; do
+            "$SIGNER" signer sign --app-version "${TAG#v}" "$f"
+            mv "$f.sig" ../signatures/
+          done
+          ls -la ../signatures
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installers-signatures
+          path: signatures/*
+          if-no-files-found: error
+          retention-days: 7
+  draft:
+    needs: [build, sign]
+    # Runs when signing succeeded or was not wanted (no updater key).
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.sign.result == 'success' || needs.sign.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: installers-*
+          path: release-files
+          merge-multiple: true
+      - name: Update manifest
+        if: hashFiles('release-files/*.sig') != ''
+        working-directory: release-files
+        env:
+          TAG: ${{ inputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          base="https://github.com/$REPO/releases/download/$TAG"
+          entry() { # platform key, update package
+            [ -f "$2" ] && [ -f "$2.sig" ] || { echo "Missing $2 or its signature"; exit 1; }
+            jq -n --arg k "$1" --arg url "$base/$2" --rawfile sig "$2.sig" '{($k): {url: $url, signature: ($sig | rtrimstr("\n"))}}'
+          }
+          one() { # the single file matching a pattern
+            # shellcheck disable=SC2086 # the pattern is meant to expand to file names
+            set -- $1
+            [ "$#" -eq 1 ] && [ -f "$1" ] || { echo "Expected one update package, found: $*"; exit 1; }
+            echo "$1"
+          }
+          {
+            # Keyed by installer, so each install gets its own kind of package
+            # (an MSI install never runs the NSIS setup); no unkeyed fallback.
+            entry windows-x86_64-nsis "$(one '*-setup.exe')"
+            entry windows-x86_64-msi "$(one '*.msi')"
+            entry darwin-aarch64 "$(one '*.app.tar.gz')"
+            entry linux-x86_64-appimage "$(one '*.AppImage')"
+            entry linux-x86_64-deb "$(one '*.deb')"
+          } | jq -s --arg v "${TAG#v}" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '{version: $v, notes: ("Spectra " + $v), pub_date: $date, platforms: add}' > latest.json
+          cat latest.json
+      - name: Checksums
+        working-directory: release-files
+        run: |
+          set -euo pipefail
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: release-files/SHA256SUMS
+      - name: Create the draft pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          cat > notes.md <<EOF
+          Development build. **Not code-signed**: Windows SmartScreen and macOS Gatekeeper will warn before opening it.
+
+          Verify a download before installing it:
+
+          - \`sha256sum -c SHA256SUMS --ignore-missing\` (Windows: \`Get-FileHash <file>\` and compare with SHA256SUMS)
+          - \`gh attestation verify <file> --repo $REPO\` proves it was built by this repository's release workflow from commit $SHA.
+
+          See docs/DISTRIBUTION.md for runtime requirements and installation.
+          EOF
+          gh release create "$TAG" --repo "$REPO" --target "$SHA" --draft --prerelease --title "Spectra $TAG (development build)" --notes-file notes.md release-files/*

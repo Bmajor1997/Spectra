@@ -1,6 +1,6 @@
 # Regression coverage and acceptance tests
 
-Run `npm run test:ci` for renderer and state tests, `cargo test --locked --workspace` from `src-tauri` for native tests, and `npm run e2e` against Vite with two repositories and a built Rust indexer. Assurance runs the required Rust-to-TypeScript contract and WebGL browser smoke on Linux, packaging on Linux, macOS and Windows, and a Windows desktop window launch. The browser smoke checks startup, rendered pixels, independent repository geometry, search, navigation, source rendering, invalid repository and missing source handling, and a smaller viewport. It exercises the browser development bridge. Installers, native dialogs and native IPC require desktop coverage.
+Run `npm run test:ci` for renderer and state tests, `cargo test --locked --workspace` from `src-tauri` for native tests, and `npm run e2e` against Vite with two repositories and a built Rust indexer. Assurance runs the required Rust-to-TypeScript contract and WebGL browser smoke on Linux, packaging on Linux, macOS and Windows, a Windows and macOS desktop window launch, and an axe accessibility gate (`npm run a11y`) on every page of the browser build in both themes. [ASSURANCE_COVERAGE.md](ASSURANCE_COVERAGE.md) maps each area of master brief §40 to its tests, their kind and the job that runs them. The browser smoke checks startup, rendered pixels, independent repository geometry, search, navigation, source rendering, invalid repository and missing source handling, and a smaller viewport. It exercises the browser development bridge. Installers, native dialogs and native IPC require desktop coverage.
 
 ## Acceptance tests for remaining behavior
 
@@ -19,3 +19,5 @@ Add deterministic CI fixtures alongside each capability. Use disposable reposito
 | Subscriptions and Teams | When implemented, test entitlements and agent limits server-side and in the UI for each tier, downgrade, expiry and restore. For the deferred Teams roadmap, additionally exercise workspace isolation, membership changes, synchronization, billing roles and enterprise identity. |
 
 For current protections, require Assurance and the existing Review readiness status on the final PR head. The policy tests execute the review evaluator with current and stale reviews, unresolved threads, bot identity and authenticated fallback cases.
+
+Results of the §39 local integration and security pass, with where each check ran and what was not verified, are in [LOCAL_VERIFICATION.md](LOCAL_VERIFICATION.md).

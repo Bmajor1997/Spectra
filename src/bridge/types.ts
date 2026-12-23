@@ -137,6 +137,35 @@ export interface Diagnostic {
   severity: 'error' | 'warning' | 'note';
   message: string;
   code: string | null;
+  /** A security scanner's finding (SARIF or npm audit report). */
+  security?: boolean;
+}
+
+/** Mirrors `ci::CiReport` (the `ci_failures` command): GitHub CI for HEAD. */
+interface CiJob {
+  id: number;
+  name: string;
+  conclusion: string;
+  /** A github.com link, or empty. */
+  url: string;
+  actions: boolean;
+  step: string | null;
+  tail: string[];
+  logUnavailable: string | null;
+  located: number;
+  unplaced: number;
+}
+export interface CiReport {
+  repo: string;
+  sha: string;
+  changedSince: boolean;
+  total: number;
+  passed: number;
+  pending: number;
+  other: number;
+  jobs: CiJob[];
+  skipped: number;
+  diagnostics: Diagnostic[];
 }
 
 /** Mirrors `checks::CheckEnded` (the `check-ended` event). */
@@ -152,12 +181,160 @@ export interface CheckEnded {
   output: string;
   outputTruncated: boolean;
   diagnosticsIncomplete?: boolean;
+  /** Set when the output was a security scanner's report. */
+  scanner?: { tool: string; findings: number; unplaced: number } | null;
+}
+
+/** One saved transcript line (what the console displayed; never model reasoning). */
+export interface HistoryRecord {
+  at: number;
+  speaker: 'human' | AgentKind;
+  kind: 'prompt' | 'message' | 'tool' | 'file' | 'command' | 'result' | 'error' | 'system';
+  text: string;
+  path?: string;
+  ok?: boolean;
+  runId?: number;
+  /** The text was replaced because it looked like a credential. */
+  withheld?: boolean;
+}
+
+/** One saved Relay decision. The quoted agent response and the prompt are never saved. */
+export interface RelayLogEntry {
+  id: string;
+  at: number;
+  decided?: number;
+  from: AgentKind;
+  slot: number;
+  target: AgentKind;
+  destination: number;
+  purpose: string;
+  reason: string;
+  status: 'denied' | 'expired' | 'submitted' | 'blocked' | 'started';
+  failure?: string;
+  /** Some text was replaced because it looked like a credential. */
+  withheld?: boolean;
+}
+
+/** Files changed on disk in the watched repository (desktop only). */
+export interface RepositoryChanged {
+  repoId: string;
+  /** Repository-relative paths, sorted, at most 64. */
+  paths: string[];
+  /** Changed paths beyond the listed ones. */
+  more: number;
+  /** Branch, index or refs changed. */
+  git: boolean;
+  /** The watch ended unexpectedly; no further changes are reported. */
+  stopped?: boolean;
 }
 
 export interface AgentAvailability {
   agent: AgentKind;
   found: boolean;
   version: string | null;
+}
+
+/** What Spectra can tell about an agent CLI without running it or reading its credentials. */
+export interface AgentConnection {
+  agent: AgentKind;
+  found: boolean;
+  /** Where it was found on PATH, with the home folder shortened to `~`. */
+  location: string | null;
+  /** Read from the install layout only; null when it could not be determined. */
+  version: string | null;
+  versionSource: 'npm package' | 'install folder' | null;
+  /** Whether Guardian's offline profile would accept this executable. */
+  offlineReady: boolean;
+  offlineReason: string;
+}
+
+/** How Spectra knows a timeline entry: it did or saw it, an agent said so, or it was confirmed independently. */
+export type TimelineSource = 'observed' | 'reported' | 'verified';
+
+export interface TimelineEntry {
+  atMs: number;
+  category: string;
+  event: string;
+  outcome: string;
+  severity: string;
+  actor: string;
+  source: TimelineSource;
+  summary: string;
+  path?: string;
+  run?: number;
+}
+
+export interface TimelineRead {
+  /** Oldest first. */
+  entries: TimelineEntry[];
+  skipped: number;
+  truncated: boolean;
+  error: string | null;
+}
+
+export interface AgentConnections {
+  agents: AgentConnection[];
+  /** Guardian's offline profile exists on this computer (Linux with bubblewrap). */
+  offlineAvailable: boolean;
+  os: string;
+}
+
+/** Where Spectra's observation hooks go (observe.rs). */
+export type ObserveTarget = 'claude-user' | 'claude-project' | 'codex-user';
+
+export interface ObserveTargetState {
+  target: ObserveTarget;
+  agent: AgentKind;
+  /** The settings file, with the home folder shortened to `~`. */
+  path: string;
+  state: 'absent' | 'installed' | 'outdated' | 'unreadable';
+  detail: string | null;
+}
+
+/** The exact change installing or removing the hooks would make. */
+export interface ObservePlan {
+  target: ObserveTarget;
+  path: string;
+  install: boolean;
+  before: string;
+  after: string;
+  fingerprint: string;
+  changes: boolean;
+  /** Spectra hook entries before and after the change. */
+  oursBefore: number;
+  oursAfter: number;
+  /** The rest of the file is rewritten with standard indentation. */
+  reformatted: boolean;
+}
+
+/** A session started outside Spectra, as its hooks reported it. */
+interface ObservedSession {
+  agent: AgentKind;
+  sessionId: string;
+  repoId: string | null;
+  firstAt: number;
+  lastAt: number;
+  state: 'idle' | 'working' | 'waiting' | 'ended';
+  last: string;
+  tools: number;
+  files: number;
+}
+
+export interface ObserveStatus {
+  listening: boolean;
+  sessions: ObservedSession[];
+  refused: number;
+}
+
+/** One event from an observed session (no prompts, inputs or output). */
+export interface ObservedEvent {
+  agent: AgentKind;
+  sessionId: string;
+  repoId: string | null;
+  kind: string;
+  relPath: string | null;
+  op: FileOp | null;
+  at: number;
 }
 
 /** Transport-independent access to the native core. */
@@ -184,8 +361,43 @@ export interface SpectraBridge {
   /** Whether agent runs are possible in this build (desktop only). */
   readonly canRunAgents: boolean;
   agentAvailability(): Promise<AgentAvailability[]>;
+  /** Installation, version and isolation readiness per CLI; null without the desktop runtime. */
+  agentConnections(): Promise<AgentConnections | null>;
+  /** Sessions started outside Spectra; null without the desktop runtime. */
+  observeStatus(): Promise<ObserveStatus | null>;
+  observeTargets(repoId: string): Promise<ObserveTargetState[]>;
+  observePlan(repoId: string, target: ObserveTarget, install: boolean): Promise<ObservePlan>;
+  /** Write a reviewed change; Guardian asks first. */
+  observeApply(
+    repoId: string,
+    target: ObserveTarget,
+    install: boolean,
+    fingerprint: string,
+  ): Promise<ObserveTargetState>;
+  onObserved(onEvent: (e: ObservedEvent) => void): () => void;
+  /** Start watching for Editor Genesis; null without the desktop runtime. */
+  genesisWatch(repoId: string): Promise<GenesisOverview | null>;
+  /** A kept version's text; null once dropped. */
+  genesisVersion(repoId: string, id: number): Promise<string | null>;
+  /** A file's text in the last commit; null when untracked, binary or too large. */
+  genesisCommitted(repoId: string, path: string): Promise<string | null>;
+  /** Delete the repository's saved and in-memory Editor Genesis history, after a native confirmation. */
+  genesisClear(repoId: string): Promise<void>;
+  onGenesis(onBatch: (b: GenesisBatch) => void): () => void;
+  /** The repository's persistent activity timeline; null without the desktop runtime. */
+  timeline(repoId: string): Promise<TimelineRead | null>;
+  /** Delete the repository's timeline after a native confirmation; resolves to whether it was deleted. */
+  clearTimeline(repoId: string): Promise<boolean>;
   /** Start an agent run with the user's prompt; resolves to the run id. */
-  startAgentRun(repoId: string, agent: AgentKind, prompt: string, continueConversation: boolean, slot: number, revision?: [string|null,string|null], relayFrom?: number): Promise<number>;
+  startAgentRun(
+    repoId: string,
+    agent: AgentKind,
+    prompt: string,
+    continueConversation: boolean,
+    slot: number,
+    revision?: [string | null, string | null],
+    relayFrom?: number,
+  ): Promise<number>;
   stopAgentRun(runId: number): Promise<boolean>;
   newAgentConversation(repoId: string, agent: AgentKind, slot: number): Promise<void>;
   /** Subscribe to run events; returns an unsubscribe function. */
@@ -196,8 +408,117 @@ export interface SpectraBridge {
   runCheck(repoId: string, command: string): Promise<number>;
   stopCheck(runId: number): Promise<boolean>;
   onCheckEnded(onEnded: (e: CheckEnded) => void): () => void;
+  /** Whether conversation history can be kept on this device (desktop only). */
+  readonly canSaveHistory: boolean;
+  /** Saved conversations of a repository, keyed by conversation address. */
+  loadHistory(repoId: string): Promise<Record<string, HistoryRecord[]>>;
+  /** Replace one conversation's saved lines. */
+  saveHistory(repoId: string, key: string, records: HistoryRecord[]): Promise<void>;
+  /** Delete a repository's saved history after a native confirmation; rejects when cancelled. */
+  clearHistory(repoId: string): Promise<void>;
+  /** Whether notifications can be kept on this device (desktop only). */
+  readonly canSaveNotices: boolean;
+  /** Notifications saved by earlier launches, newest first. */
+  loadNotices(): Promise<SavedNotice[]>;
+  /** Replace the saved notifications. */
+  saveNotices(notices: SavedNotice[]): Promise<void>;
+  /** Delete the saved notifications after a native confirmation; rejects when cancelled. */
+  clearNotices(): Promise<void>;
+  /** Whether Relay decisions can be kept on this device (desktop only). */
+  readonly canSaveRelayLog: boolean;
+  /** Saved Relay decisions of a repository, newest first. */
+  loadRelayLog(repoId: string): Promise<RelayLogEntry[]>;
+  /** Add or update decided Relay requests by id. */
+  recordRelayLog(repoId: string, entries: RelayLogEntry[]): Promise<void>;
+  /** Delete a repository's saved Relay decisions after a native confirmation; rejects when cancelled. */
+  clearRelayLog(repoId: string): Promise<void>;
+  /**
+   * Run `save` when the main window is asked to close; the close waits for it
+   * (a few seconds at most). Use `beforeClose` in state/closing.ts, which runs
+   * every registered save before answering.
+   */
+  onClosing(save: () => Promise<unknown>): () => void;
+  /** Whether file changes on disk are watched (desktop only). */
+  readonly canWatch: boolean;
+  /** Watch this repository instead of the previous one (null stops); false if the OS watcher failed. */
+  watchRepository(repoId: string | null): Promise<boolean>;
+  onRepositoryChanged(onChanged: (e: RepositoryChanged) => void): () => void;
+  /** Tell the desktop app how many files have unsaved editor edits, so quitting, closing or updating asks first (a no-op elsewhere). */
+  reportUnsaved(files: number): Promise<void>;
   /** Show an operating-system notification while Spectra is in the background; resolves to whether one was shown. */
   notifyDesktop(title: string, body?: string): Promise<boolean>;
   /** Resize the window to or from the compact monitor (desktop only; a no-op elsewhere). */
   setCompactWindow(compact: boolean, alwaysOnTop: boolean): Promise<void>;
+  /** What the main window's close and minimize buttons do; null outside the desktop app. */
+  windowBehavior(): Promise<WindowBehavior | null>;
+  setWindowBehavior(choice: Pick<WindowBehavior, 'onClose' | 'onMinimize'>): Promise<WindowBehavior>;
+  /** Whether this build can update itself (desktop only; `null` elsewhere). */
+  updateInfo(): Promise<UpdateInfo | null>;
+  /** Ask the update server for a newer version; nothing is downloaded. */
+  checkUpdate(): Promise<AvailableUpdate | null>;
+  /** Download, verify and install the update found, after a native confirmation; then restart. */
+  installUpdate(): Promise<void>;
 }
+
+export interface WindowBehavior {
+  onClose: 'quit' | 'tray';
+  onMinimize: 'taskbar' | 'tray';
+  /** Whether Spectra's tray icon exists; tray choices are offered only then. */
+  trayAvailable: boolean;
+  trayError: string | null;
+}
+
+export interface UpdateInfo {
+  configured: boolean;
+  current: string;
+  /** Where updates come from (host only), when configured. */
+  source: string | null;
+}
+
+export interface AvailableUpdate {
+  version: string;
+  /** Plain text from the update server; shown as text, never as markup. */
+  notes: string;
+  date: string | null;
+}
+
+/** A change Editor Genesis saw (spectra_core::genesis::Record). */
+export interface GenesisRecord {
+  seq: number;
+  /** Unix milliseconds. */
+  at: number;
+  kind: 'created' | 'modified' | 'deleted' | 'renamed';
+  path: string;
+  from: string | null;
+  dir: boolean;
+  size: number;
+  version: number | null;
+  previous: number | null;
+  note: string | null;
+}
+
+export interface GenesisOverview {
+  records: GenesisRecord[];
+  watched: number;
+  truncated: boolean;
+  maxEntries: number;
+  intervalMs: number;
+  error: string | null;
+  /** Records up to this seq were saved by an earlier launch (0: none). */
+  restoredThrough: number;
+  /** History is saved on this device. */
+  saving: boolean;
+  /** Why saved history could not be read or saved. */
+  savedError: string | null;
+}
+
+export interface GenesisBatch {
+  repoId: string;
+  records: GenesisRecord[];
+  /** Entries in the walk that found these records. */
+  watched: number;
+  truncated: boolean;
+}
+
+/** A notification as saved on this device (the notification center's own shape). */
+export type SavedNotice = import('../state/notifications').Notice;

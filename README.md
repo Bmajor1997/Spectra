@@ -22,12 +22,23 @@ official CLIs with comets and a unified agent console, diagnostics with spatial 
 Ambient / Workspace / Focus / Compact operating modes.
 See [`docs/FEATURE_STATUS.md`](docs/FEATURE_STATUS.md) for exactly what works and how it was verified.
 
+The master brief's work since then (Guardian, Relay and group conversations, Mission Control, Editor
+Genesis, Replay, notifications, distribution and automated assurance) is in open pull requests, not
+yet in `main`. [`docs/FINAL_REPORT.md`](docs/FINAL_REPORT.md) summarises what is complete, what is
+partial, the evidence for each, and the decisions that are yours.
+
 ## Documentation
 
+* [Final evidence report](docs/FINAL_REPORT.md)
+* [Gap matrix](docs/GAP_MATRIX.md)
+* [Local verification](docs/LOCAL_VERIFICATION.md)
+* [Automated assurance coverage](docs/ASSURANCE_COVERAGE.md)
 * [Architecture](docs/ARCHITECTURE.md)
 * [Integrations](docs/INTEGRATIONS.md)
 * [Security](docs/SECURITY.md)
 * [Development](docs/DEVELOPMENT.md)
+* [Desktop distribution](docs/DISTRIBUTION.md)
+* [Organization policy](docs/ORGANIZATION_POLICY.md)
 * [Benchmarks](docs/BENCHMARKS.md)
 * [CI/CD coordination](docs/COORDINATION.md)
 
@@ -89,7 +100,7 @@ The initial palette is not a team-size limit.
 | Developer 4 | Hot pink `#FF4081` |
 | Developer 5 | Lemon yellow `#F4FF50` |
 | Claude Code | Vibrant orange `#FF8C00` |
-| Codex | Electric blue `#2979FF` |
+| Codex | Electric blue `#4C8DFF` (from `#2979FF`, which is under 4.5:1 as text on panels) |
 | Automated testing agents | Bright cyan `#00E5FF` |
 | Security agents | Silver `#A8B3C2` |
 
