@@ -168,7 +168,7 @@ async fn agent_availability() -> Result<Vec<agents::Availability>, CommandError>
 }
 
 #[tauri::command]
-fn agent_pause_state(runs: State<'_, agents::Runs>) -> Result<Option<u64>, CommandError> {
+async fn agent_pause_state(runs: State<'_, agents::Runs>) -> Result<Option<u64>, CommandError> {
     Ok(runs
         .gate
         .lock()
@@ -596,7 +596,11 @@ fn stop_check(checks: State<'_, checks::Checks>, run_id: u64) -> bool {
 }
 
 #[tauri::command]
-fn stop_agent_run(app: AppHandle, runs: State<'_, agents::Runs>, run_id: u64) -> bool {
+async fn stop_agent_run(
+    app: AppHandle,
+    runs: State<'_, agents::Runs>,
+    run_id: u64,
+) -> Result<bool, CommandError> {
     let sent = runs.stop(run_id);
     let _ = guardian::record(
         &app,
@@ -607,7 +611,7 @@ fn stop_agent_run(app: AppHandle, runs: State<'_, agents::Runs>, run_id: u64) ->
         },
         &run_id.to_string(),
     );
-    sent
+    Ok(sent)
 }
 
 /// The next run with this agent starts a new conversation.
