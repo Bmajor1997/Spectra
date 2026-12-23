@@ -4,8 +4,20 @@ pub struct Interlock {
     pub guardian: spectra_core::guardian::Guardian,
     epoch: u64,
     paused: bool,
+    /// Worktrees whose folder is being removed: no agent is admitted there.
+    removing: std::collections::HashSet<String>,
 }
 impl Interlock {
+    /// Mark a worktree as being removed; false if it already is.
+    pub fn begin_removal(&mut self, key: &str) -> bool {
+        self.removing.insert(key.to_owned())
+    }
+    pub fn end_removal(&mut self, key: &str) {
+        self.removing.remove(key);
+    }
+    pub fn being_removed(&self, key: &str) -> bool {
+        self.removing.contains(key)
+    }
     pub fn is_paused(&self) -> bool {
         self.paused
     }
@@ -49,6 +61,21 @@ impl Interlock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_worktree_being_removed_is_marked_once_until_the_removal_ends() {
+        let mut g = Interlock::default();
+        assert!(!g.being_removed("r1"));
+        assert!(g.begin_removal("r1"));
+        assert!(
+            !g.begin_removal("r1"),
+            "a second removal waits for the first"
+        );
+        assert!(g.being_removed("r1"));
+        assert!(!g.being_removed("r2"));
+        g.end_removal("r1");
+        assert!(!g.being_removed("r1"));
+    }
     #[test]
     fn stop_invalidates_pending_approvals_and_old_resumes() {
         let mut gate = Interlock::default();
