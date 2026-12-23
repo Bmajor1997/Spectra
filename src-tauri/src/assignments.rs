@@ -601,6 +601,20 @@ pub fn linked_start(
     Ok(run)
 }
 
+/// Remember a non-participant that receives a handoff from one of the
+/// assignment's runs as a worker, before its run starts, so it can never count
+/// as the assignment's independent verifier. Refuses the start if that cannot
+/// be saved.
+pub fn handed_off_to(app: &AppHandle, repo: &str, id: u64, who: Participant) -> Result<(), String> {
+    let data = dir(app)?;
+    with(app, false, |s| {
+        s.board(repo).handed_off_to(id, who, now())?;
+        s.save(&data)
+    })?;
+    changed(app, repo);
+    Ok(())
+}
+
 /// From the run reader thread when a run ends. Not called while Guardian's lock is held.
 pub fn run_ended(app: &AppHandle, repo: &str, run: u64, outcome: Outcome) {
     let launch = app.state::<Assignments>().launch;
@@ -664,9 +678,10 @@ impl Relayed {
     pub fn note(&self, to: &Participant) -> Option<String> {
         (!self.participant).then(|| {
             format!(
-                "{} is not a participant: this run is outside assignment {}",
+                "{} is not a participant: this run is outside assignment {}, and {} is recorded as having worked on it, so it cannot verify it",
                 to.label(),
-                self.id
+                self.id,
+                to.label()
             )
         })
     }

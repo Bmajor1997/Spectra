@@ -428,7 +428,14 @@ pub(crate) fn launch(
                 None,
                 start,
             ),
-            (None, _) => start(),
+            // A handoff outside the participants is not linked to the assignment,
+            // but the recipient may change its work: it is recorded as a worker
+            // first, so it can never verify that work independently.
+            (None, Some(r)) => {
+                assignments::handed_off_to(&app, &key, r.id, this)?;
+                start()
+            }
+            (None, None) => start(),
         }
     }
 }
