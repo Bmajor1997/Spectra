@@ -589,7 +589,7 @@ export function SourceControlPage() {
   return (
     <Page
       title="Source Control"
-      lead="Stage, commit, branch, worktrees and GitHub status. Every write asks for confirmation; nothing is pushed or merged automatically."
+      lead="Stage, commit, branch, worktrees and GitHub status. Guardian asks before every write; nothing is pushed or merged automatically."
     >
       {bridge.kind === "tauri" ? (
         <SourceControl key={repoId} repoId={repoId} page />

@@ -497,7 +497,17 @@ button { font: inherit; color: inherit; }
 .git-panel .btn {margin:3px}
 .git-panel input,.git-panel textarea {display:block; width:100%; padding:8px; color:inherit; background:var(--obsidian); border:1px solid var(--line-2); margin:8px 0}
 .git-panel pre {white-space:pre-wrap; max-height:32vh; overflow:auto; font:12px/1.5 var(--mono)}
-.git-confirm {border:1px solid var(--brand); padding:8px}
+.git-group {margin:var(--sp-3) 0; padding-left:var(--sp-3); border-left:3px solid var(--line-2)}
+.git-group--staged {border-left-color:var(--verified)}
+.git-group--unstaged {border-left-style:dashed; border-left-color:var(--silver)}
+.git-group--conflict {border-left-color:var(--error)}
+.git-group h3 {margin:0; font-size:var(--fs-md); font-weight:600}
+.git-group__count {color:var(--text-2); font-weight:400}
+.git-group p {margin:0 0 var(--sp-1)}
+.git-group ul {list-style:none; margin:0; padding:0}
+.git-group li {padding:2px 0}
+.git-group__what {color:var(--text-2)}
+.git-group__actions {white-space:nowrap}
 .git-panel summary {cursor:pointer; margin:8px 0}
 
 .source-grid { overflow: auto; grid-auto-rows: minmax(280px, 1fr); }
