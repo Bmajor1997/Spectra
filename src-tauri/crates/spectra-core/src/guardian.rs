@@ -255,6 +255,52 @@ pub fn sensitive(text: &str) -> bool {
         })
 }
 
+/// For text Spectra saves or shows outside the run (notifications, scanner
+/// findings, CI excerpts, the activity timeline, Relay history): [`sensitive`]
+/// plus a credential assignment anywhere in the text, not only before a line's
+/// first `:` or `=` (`Check failed: deploy --password=x`). Guardian's run checks
+/// keep using [`sensitive`] as it is.
+pub fn secret_like(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    sensitive(text)
+        || assigns_credential(&lower)
+        || lower.match_indices("sk-").any(|(at, _)| {
+            // As the renderer's `\bsk-`: "task-" and "disk-" are words, not keys.
+            !lower[..at]
+                .chars()
+                .next_back()
+                .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+        })
+        || lower.split("://").skip(1).any(|rest| {
+            rest.split(|c: char| c == '/' || c.is_whitespace() || c == '"' || c == '\'')
+                .next()
+                .is_some_and(|authority| authority.contains('@'))
+        })
+}
+
+/// A credential assignment anywhere in the text: `token=abc`, `--password=x`,
+/// `{"access_token": "abc"}`. The key word may end a longer name
+/// (`access_token`) or start one joined by `_` or `-` (`token_value`,
+/// `api-key-id`), but not run into a plain word (`tokenizer:`, `secretary:`).
+/// What follows it (after quotes and spaces) must be `=` or `:`. Expects
+/// lowercase text.
+fn assigns_credential(lower: &str) -> bool {
+    const KEYS: [&str; 6] = [
+        "password", "token", "secret", "api_key", "apikey", "api-key",
+    ];
+    KEYS.iter().any(|key| {
+        lower.match_indices(key).any(|(at, k)| {
+            let mut rest = &lower[at + k.len()..];
+            // Further name parts, each joined by `_` or `-`.
+            while let Some(part) = rest.strip_prefix(['_', '-']) {
+                rest = part.trim_start_matches(|c: char| c.is_ascii_alphanumeric());
+            }
+            rest.trim_start_matches(|c: char| c == '"' || c == '\'' || c.is_whitespace())
+                .starts_with(['=', ':'])
+        })
+    })
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize)]
 pub struct Session {
     pub repo: String,
@@ -1219,5 +1265,40 @@ mod grant_tests {
         assert_eq!(g.revoke("/r"), 1);
         assert!(!g.covers("/r", "save", "a", (0, 0)));
         assert!(g.covers("/s", "save", "a", (0, 0)));
+    }
+}
+
+#[cfg(test)]
+mod secret_like_tests {
+    use super::{secret_like, sensitive};
+
+    #[test]
+    fn credentials_anywhere_in_a_line_are_caught() {
+        for text in [
+            "Check failed: deploy --password=hunter2",
+            "Check failed: TOKEN=abc ./release",
+            "step failed: {\"access_token\": \"abc\"}",
+            "error: api-key-id = 42",
+            "push to https://me:pw@example.com/repo failed",
+            "using key sk-live-0123456789",
+        ] {
+            assert!(secret_like(text), "{text}");
+        }
+        // The broad run check alone misses the first one: its key is after the first colon.
+        assert!(!sensitive("Check failed: deploy --password=hunter2"));
+    }
+
+    #[test]
+    fn ordinary_text_is_kept() {
+        for text in [
+            "Check failed: npm test",
+            "token limit reached",
+            "Review the task-runner retry change",
+            "disk-full while writing; risk-based gate",
+            "build failed: tokenizer: wrong vocabulary",
+            "away: ask the secretary: later",
+        ] {
+            assert!(!secret_like(text), "{text}");
+        }
     }
 }

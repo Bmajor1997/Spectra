@@ -248,7 +248,13 @@ pub fn start(app: &AppHandle) -> Observer {
     let app = app.clone();
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
-            let observer = app.state::<Observer>();
+            // The endpoint is published before `start` returns and the
+            // observer is managed: a hook that connects in that moment is
+            // dropped (its relay gives up quietly), never a panic that would
+            // end observation for the launch.
+            let Some(observer) = app.try_state::<Observer>() else {
+                continue;
+            };
             if observer.active.load(Ordering::Relaxed) >= MAX_CONNECTIONS {
                 observer.refused.fetch_add(1, Ordering::Relaxed);
                 continue;
@@ -256,7 +262,9 @@ pub fn start(app: &AppHandle) -> Observer {
             observer.active.fetch_add(1, Ordering::Relaxed);
             let app = app.clone();
             std::thread::spawn(move || {
-                let observer = app.state::<Observer>();
+                let Some(observer) = app.try_state::<Observer>() else {
+                    return;
+                };
                 if receive(&app, &observer, stream).is_none() {
                     observer.refused.fetch_add(1, Ordering::Relaxed);
                 }
@@ -928,6 +936,15 @@ pub fn apply(
 /// Write a settings file through a temporary file in the same folder, keeping
 /// the existing file's permissions.
 fn write_settings(path: &Path, text: &str) -> Result<(), String> {
+    // A settings file that is a symbolic link (into a dotfiles repository, say)
+    // is written at its target, so the link stays a link: renaming the new
+    // file over the link would replace it with a standalone copy.
+    let target = match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() => std::fs::canonicalize(path)
+            .map_err(|e| format!("{} is a link Spectra could not follow: {e}", path.display()))?,
+        _ => path.to_path_buf(),
+    };
+    let path = target.as_path();
     let dir = path.parent().ok_or("No folder")?;
     std::fs::create_dir_all(dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
     let mut tmp = tempfile::NamedTempFile::new_in(dir).map_err(|e| e.to_string())?;
@@ -1093,6 +1110,31 @@ mod tests {
         assert_eq!(
             std::fs::metadata(&f).unwrap().permissions().mode() & 0o777,
             0o600
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_settings_file_is_written_at_its_target() {
+        let d = tempfile::tempdir().unwrap();
+        let dotfiles = d.path().join("dotfiles");
+        std::fs::create_dir(&dotfiles).unwrap();
+        let real = dotfiles.join("settings.json");
+        std::fs::write(&real, "{}").unwrap();
+        let home = d.path().join(".claude");
+        std::fs::create_dir(&home).unwrap();
+        let link = home.join("settings.json");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        write_settings(&link, "{\"hooks\":{}}").unwrap();
+        assert!(std::fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        assert_eq!(std::fs::read_to_string(&real).unwrap(), "{\"hooks\":{}}");
+        assert_eq!(
+            std::fs::read_dir(&home).unwrap().count(),
+            1,
+            "no copy beside the link"
         );
     }
 
