@@ -259,16 +259,14 @@ impl RunJob {
         }
     }
 
-    /// CPU time, active processes and peak committed memory of the job.
+    /// CPU time, active processes and current memory of the job.
     pub fn sample(&self) -> Option<spectra_core::usage::Sample> {
         use windows_sys::Win32::System::JobObjects::{
-            JobObjectBasicAccountingInformation, JobObjectExtendedLimitInformation,
-            QueryInformationJobObject, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
-            JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+            JobObjectBasicAccountingInformation, QueryInformationJobObject,
+            JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
         };
         let mut account = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
-        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-        // SAFETY: the buffers are the documented structures with their sizes.
+        // SAFETY: the buffer is the documented structure with its size.
         let read = unsafe {
             QueryInformationJobObject(
                 self.0,
@@ -277,21 +275,77 @@ impl RunJob {
                 std::mem::size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>() as u32,
                 std::ptr::null_mut(),
             ) != 0
-                && QueryInformationJobObject(
-                    self.0,
-                    JobObjectExtendedLimitInformation,
-                    std::ptr::from_mut(&mut limits).cast(),
-                    std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
-                    std::ptr::null_mut(),
-                ) != 0
         };
+        let memory_bytes = self.memory_now()?;
         read.then(|| spectra_core::usage::Sample {
             // 100-nanosecond units.
             cpu_ms: (account.TotalUserTime.max(0) as u64 + account.TotalKernelTime.max(0) as u64)
                 / 10_000,
-            memory_bytes: limits.PeakJobMemoryUsed as u64,
+            memory_bytes,
             processes: account.ActiveProcesses,
         })
+    }
+
+    /// Resident memory (working set) summed over the job's processes now, as
+    /// on Unix. Not the job's peak: a run whose memory went down again must not
+    /// be stopped for what it used earlier.
+    fn memory_now(&self) -> Option<u64> {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::JobObjects::{
+            JobObjectBasicProcessIdList, QueryInformationJobObject,
+        };
+        use windows_sys::Win32::System::ProcessStatus::{
+            K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
+        };
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+        const MAX: usize = 4096;
+        // JOBOBJECT_BASIC_PROCESS_ID_LIST with room for MAX ids.
+        #[repr(C)]
+        struct IdList {
+            assigned: u32,
+            listed: u32,
+            ids: [usize; MAX],
+        }
+        let mut list = Box::new(IdList {
+            assigned: 0,
+            listed: 0,
+            ids: [0; MAX],
+        });
+        // SAFETY: the buffer has the documented layout and its true size.
+        let ok = unsafe {
+            QueryInformationJobObject(
+                self.0,
+                JobObjectBasicProcessIdList,
+                std::ptr::from_mut(&mut *list).cast(),
+                std::mem::size_of::<IdList>() as u32,
+                std::ptr::null_mut(),
+            ) != 0
+        };
+        if !ok {
+            return None;
+        }
+        let mut total = 0u64;
+        for &pid in &list.ids[..(list.listed as usize).min(MAX)] {
+            // SAFETY: plain Win32 calls; each handle is checked and closed once.
+            unsafe {
+                let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid as u32);
+                if process.is_null() {
+                    // Ended since the list was read.
+                    continue;
+                }
+                let mut counters = PROCESS_MEMORY_COUNTERS {
+                    cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
+                    ..Default::default()
+                };
+                if K32GetProcessMemoryInfo(process, &mut counters, counters.cb) != 0 {
+                    total += counters.WorkingSetSize as u64;
+                }
+                CloseHandle(process);
+            }
+        }
+        Some(total)
     }
 }
 
@@ -372,6 +426,24 @@ pub fn kill_tree(child: &mut Child) -> bool {
 mod windows_tests {
     use super::*;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_run_job_reports_its_current_memory_and_processes() {
+        let mut child = command(std::path::Path::new(r"C:\Windows\System32\PING.EXE"))
+            .args(["-n", "30", "127.0.0.1"])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let job = RunJob::assign(&child).expect("run job");
+        let sample = job.sample().expect("sample");
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(sample.processes >= 1, "{}", sample.processes);
+        // A working set, not zero and not an implausible peak sum.
+        assert!(sample.memory_bytes > 0);
+        assert!(sample.memory_bytes < 1 << 30, "{}", sample.memory_bytes);
+    }
 
     #[test]
     fn closing_the_job_ends_its_processes() {
