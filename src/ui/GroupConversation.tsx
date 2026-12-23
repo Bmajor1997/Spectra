@@ -91,15 +91,18 @@ export function GroupConversation({
   const missing = (agent: AgentKind) =>
     availability !== null && !availability.some((a) => a.agent === agent && a.found);
 
-  const act = async (work: () => Promise<unknown>) => {
+  /** Resolves true only if `work` succeeded, so typed text is kept otherwise. */
+  const act = async (work: () => Promise<unknown>): Promise<boolean> => {
     setBusy(true);
     setError('');
     try {
       await work();
       read.current();
+      return true;
     } catch (e) {
       const why = describe(e);
       if (why !== 'Cancelled') setError(why);
+      return false;
     } finally {
       setBusy(false);
     }
@@ -184,7 +187,7 @@ function NewGroup({
     rounds: number;
     budgets: number[];
     message: string;
-  }) => Promise<void>;
+  }) => Promise<boolean>;
 }) {
   const [members, setMembers] = useState<Member[]>(() =>
     freeSlots(['claude-code', 'codex'], takenLabels(repo)).map((m) => ({ ...m, turns: 1 })),
@@ -378,8 +381,8 @@ function Thread({
   busy: boolean;
   onOpen: (agent: AgentKind, slot: number) => void;
   onStop: () => void;
-  onReply: (message: string, rounds: number) => Promise<void>;
-  onNote: (message: string) => Promise<void>;
+  onReply: (message: string, rounds: number) => Promise<boolean>;
+  onNote: (message: string) => Promise<boolean>;
 }) {
   const [message, setMessage] = useState('');
   const [note, setNote] = useState('');
@@ -488,7 +491,7 @@ function Thread({
             onSubmit={(e) => {
               e.preventDefault();
               if (!note.trim() || busy) return;
-              void onNote(note.trim()).then(() => setNote(''));
+              void onNote(note.trim()).then((ok) => ok && setNote(''));
             }}
           >
             <textarea
@@ -517,7 +520,7 @@ function Thread({
             onSubmit={(e) => {
               e.preventDefault();
               if (!message.trim() || busy) return;
-              void onReply(message.trim(), rounds).then(() => setMessage(''));
+              void onReply(message.trim(), rounds).then((ok) => ok && setMessage(''));
             }}
           >
             <p className="muted">
