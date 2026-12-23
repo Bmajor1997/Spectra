@@ -3275,6 +3275,7 @@ dependencies = [
  "gio",
  "libc",
  "notify",
+ "security-framework",
  "serde",
  "serde_json",
  "spectra-agents",

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { atLeast, filterActivity, mergeActivity, SECTIONS, type Activity } from './center';
+import { atLeast, describeAnchor, filterActivity, mergeActivity, SECTIONS, type Activity } from './center';
 
 const a = (seq: number, severity: Activity['severity'], category = 'Agent'): Activity => ({
   seq,
@@ -41,5 +41,25 @@ describe('security center', () => {
     expect(filterActivity(feed, 'Agent', 'informational').map((x) => x.seq)).toEqual([4, 1]);
     expect(atLeast('moderate', 'low')).toBe(true);
     expect(atLeast('low', 'moderate')).toBe(false);
+  });
+});
+
+describe('key-store checkpoint', () => {
+  it('says plainly whether a rewrite would be detected', () => {
+    expect(describeAnchor(null).text).toMatch(/not checked yet/);
+    const ok = describeAnchor({ state: 'matches', records: 12, store: 'Windows Credential Manager' });
+    expect(ok.severity).toBe('informational');
+    expect(ok.text).toMatch(/receipt 12 is checkpointed in Windows Credential Manager/);
+    const none = describeAnchor({ state: 'unavailable', reason: 'No session bus', store: null });
+    expect(none.severity).toBe('moderate');
+    expect(none.text).toMatch(/relies on the journal files alone/);
+    const bad = describeAnchor({
+      state: 'mismatch',
+      reason: 'Receipt 12 differs.',
+      records: 12,
+      store: 'the macOS Keychain',
+    });
+    expect(bad.severity).toBe('critical');
+    expect(bad.text).toMatch(/does not match its checkpoint in the macOS Keychain\. Receipt 12 differs\./);
   });
 });

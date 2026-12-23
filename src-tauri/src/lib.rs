@@ -18,6 +18,7 @@
 
 mod agents;
 mod assignments;
+mod audit_anchor;
 mod authorization;
 mod background;
 mod center;
@@ -34,6 +35,7 @@ mod guardian;
 mod history;
 mod interlock;
 mod interop;
+mod keystore;
 mod library;
 mod lsp;
 mod observe;
@@ -1141,6 +1143,7 @@ pub fn run() {
         .manage(desktop_notify::NotifyGate::default())
         .manage(usage::Usage::default())
         .manage(genesis::Watchers::default())
+        .manage(audit_anchor::AuditAnchor::default())
         .manage(AppState {
             registry: Mutex::new(Registry::default()),
             initial: Mutex::new(initial),
@@ -1213,6 +1216,8 @@ pub fn run() {
                 genesis_version,
                 genesis_committed,
                 genesis_clear,
+                audit_anchor::guardian_anchor_check,
+                audit_anchor::guardian_anchor_accept,
                 read_source_file,
                 list_library,
                 open_library_repository,
@@ -1269,6 +1274,7 @@ pub fn run() {
             if let Ok(dir) = app.path().app_local_data_dir() {
                 app.state::<genesis::Watchers>()
                     .save_in(dir.join("genesis"));
+                audit_anchor::start(app.handle());
                 spatial_store::init(dir);
             }
             if let Ok(dir) = app.path().app_config_dir() {
@@ -1310,6 +1316,7 @@ pub fn run() {
 pub(crate) fn shutdown(app: &AppHandle) {
     let _ = app.state::<agents::Runs>().shutdown();
     app.state::<genesis::Watchers>().save_all();
+    audit_anchor::refresh(app);
     proc::shutdown(&app.state::<checks::Checks>().children);
     app.state::<lsp::Sessions>().shutdown();
     app.state::<dap::Sessions>().shutdown();
@@ -1335,6 +1342,16 @@ mod window_tests {
         assert!(!window_may_call("guardian-7", "guardian_control"));
         assert!(!window_may_call("other", "guardian_request"));
         assert!(!window_may_call("mainx", "start_agent_run"));
+    }
+
+    #[test]
+    fn only_the_main_window_checks_or_accepts_the_audit_checkpoint() {
+        for command in ["guardian_anchor_check", "guardian_anchor_accept"] {
+            assert!(window_may_call("main", command));
+            for other in ["panel-security", "guardian-7"] {
+                assert!(!window_may_call(other, command), "{other} {command}");
+            }
+        }
     }
 
     #[test]

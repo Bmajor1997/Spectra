@@ -58,6 +58,8 @@ pub struct Receipt {
 #[serde(rename_all = "camelCase")]
 pub struct Audit {
     receipts: Vec<Receipt>,
+    /// The last check against the key-store checkpoint (None: not checked yet).
+    anchor: Option<crate::audit_anchor::AnchorView>,
     location: String,
 }
 
@@ -98,6 +100,7 @@ pub fn guardian_audit(app: AppHandle, runs: State<'_, Runs>) -> Result<Audit, Co
         .collect();
     Ok(Audit {
         receipts,
+        anchor: crate::audit_anchor::view(&app),
         location: dir.join("guardian-v1.log").display().to_string(),
     })
 }

@@ -88,6 +88,16 @@ pub fn describe(event: &str) -> (&'static str, Severity, &'static str) {
         "cell-invalidated" => ("Agent", Moderate, "Task invalidated"),
         "cell-checkpoint-intent" => ("Recovery", Info, "Checkpoint"),
         "v2-start" => ("Audit", Info, "Audit log started"),
+        "audit-anchor-mismatch" => (
+            "Audit",
+            Critical,
+            "Journal does not match its key-store checkpoint",
+        ),
+        "audit-anchor-accept" => (
+            "Audit",
+            High,
+            "Journal accepted as it is after a checkpoint mismatch",
+        ),
         "assignment-created" => ("Assignment", Low, "Created"),
         "assignment-changed" => ("Assignment", Low, "Changed"),
         "assignment-widened" => ("Assignment", Moderate, "Widened with approval"),

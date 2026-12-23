@@ -43,9 +43,42 @@ interface Receipt {
   outcome: string;
   subject: string;
 }
+/** The journal compared with its checkpoint in the OS key store (spectra_core::guardian::anchor). */
+type AnchorState =
+  | { state: 'unchecked' }
+  | { state: 'unavailable'; reason: string }
+  | { state: 'matches'; records: number }
+  | { state: 'mismatch'; reason: string; records: number };
+export type AnchorView = AnchorState & { store: string | null };
 export interface Audit {
   receipts: Receipt[];
   location: string;
+  /** null until the first check, a few seconds after launch. */
+  anchor: AnchorView | null;
+}
+
+/** What Audit History says about the key-store checkpoint, and how serious it is. */
+export function describeAnchor(a: AnchorView | null): { severity: Severity; text: string } {
+  const store = a?.store ?? 'the OS key store';
+  if (!a || a.state === 'unchecked')
+    return { severity: 'informational', text: 'Key-store checkpoint: not checked yet in this launch.' };
+  switch (a.state) {
+    case 'matches':
+      return {
+        severity: 'informational',
+        text: `Key-store checkpoint matches: receipt ${a.records} is checkpointed in ${store}. A rewrite of the journal before that point would be detected.`,
+      };
+    case 'unavailable':
+      return {
+        severity: 'moderate',
+        text: `No key-store checkpoint: ${a.reason}. Tamper evidence relies on the journal files alone, which can be rewritten together.`,
+      };
+    case 'mismatch':
+      return {
+        severity: 'critical',
+        text: `The journal does not match its checkpoint in ${store}. ${a.reason} Preserve the audit folder before changing anything.`,
+      };
+  }
 }
 export interface Policies {
   operations: { operation: string; decision: string; session: string }[];
@@ -110,4 +143,10 @@ export const useCenter = create<CenterState>((set) => ({
 export const clock = (ms: number) =>
   new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 export const stamp = (ms: number) =>
-  new Date(ms).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  new Date(ms).toLocaleString([], {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });

@@ -14,6 +14,8 @@ import {
   useCenter,
   type Activity,
   type Audit,
+  type AnchorView,
+  describeAnchor,
   type PendingInfo,
   type Policies,
 } from '../guardian/center';
@@ -264,17 +266,30 @@ function Authorizations({
 function AuditHistory() {
   const [audit, setAudit] = useState<Audit | null>(null);
   const [error, setError] = useState('');
-  const load = () =>
+  const [anchor, setAnchor] = useState<AnchorView | null>(null);
+  const load = () => {
     invoke<Audit>('guardian_audit')
-      .then((a) => (setAudit(a), setError('')))
+      .then((a) => (setAudit(a), setAnchor(a.anchor), setError('')))
       .catch((e) => (setAudit(null), setError(describe(e))));
+    // The key store is checked off the main thread; it can take a moment.
+    invoke<AnchorView | null>('guardian_anchor_check')
+      .then((a) => a && setAnchor(a))
+      .catch(() => undefined);
+  };
+  const accept = () =>
+    invoke<AnchorView>('guardian_anchor_accept')
+      .then((a) => (setAnchor(a), load()))
+      .catch((e) => describe(e) !== 'Cancelled' && setError(describe(e)));
   useEffect(() => void load(), []);
+  const checkpoint = describeAnchor(anchor);
   return (
     <Block title="Audit history">
       <p className="muted">
         The latest 200 receipts from Guardian's local journal, across sessions. Each receipt is SHA-256 linked to the
         one before it; the chain is checked again each time this list loads. Receipts store a digest of the subject,
-        never prompts, file names or output.
+        never prompts, file names or output. A checkpoint of the chain is also kept in the operating system's key store
+        and checked every minute, so a rewrite of the journal files is detectable. It is not prevented: a program
+        running as your user can usually change the key store too.
       </p>
       <button className="btn" onClick={() => void load()}>
         Check and reload
@@ -283,6 +298,14 @@ function AuditHistory() {
         <p role="alert">
           <Sev s="critical" /> {error}
         </p>
+      )}
+      <p role={anchor?.state === 'mismatch' ? 'alert' : undefined}>
+        <Sev s={checkpoint.severity} /> {checkpoint.text}
+      </p>
+      {anchor?.state === 'mismatch' && (
+        <button className="btn" onClick={() => void accept()}>
+          Accept the journal as it is now…
+        </button>
       )}
       {audit && (
         <>
@@ -367,8 +390,8 @@ function Recovery({
         </p>
         {holds && history.length === 0 && (
           <p className="muted">
-            This hold was placed before Spectra last started. Its receipts are under Audit History; the journal keeps
-            a digest of each event, not its reason.
+            This hold was placed before Spectra last started. Its receipts are under Audit History; the journal keeps a
+            digest of each event, not its reason.
           </p>
         )}
         {error && <p role="alert">{error}</p>}

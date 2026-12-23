@@ -7,6 +7,7 @@ use std::{
 };
 
 pub mod activity;
+pub mod anchor;
 pub mod cell;
 pub mod controlled;
 pub mod isolation;

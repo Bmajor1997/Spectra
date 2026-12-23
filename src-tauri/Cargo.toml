@@ -65,5 +65,10 @@ gio = "0.22"
 # already in the dependency tree.
 libc = "0.2"
 
+# The audit checkpoint in the macOS Keychain (keystore.rs); already in the
+# dependency tree through native-tls.
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3"
+
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Credentials", "Win32_System_JobObjects", "Win32_System_Threading"] }
