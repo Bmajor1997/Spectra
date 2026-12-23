@@ -523,18 +523,20 @@ fn stop_agent_run(app: AppHandle, runs: State<'_, agents::Runs>, run_id: u64) ->
 }
 
 /// The next run with this agent starts a new conversation.
+/// Async so that waiting for Guardian's gate never blocks the main thread.
 #[tauri::command]
-fn new_agent_conversation(
+async fn new_agent_conversation(
     runs: State<'_, agents::Runs>,
     repo_id: RepoId,
     agent: spectra_agents::AgentKind,
     slot: u16,
-) {
+) -> Result<(), CommandError> {
     if let Ok(mut gate) = runs.gate.lock() {
         gate.guardian
             .reset(&guardian::assignment(&repo_id, agent, slot, &(), None).session);
         runs.forget_conversation(&repo_id, agent, slot);
     }
+    Ok(())
 }
 
 /// Repositories opened before (favourites first, then most recent).

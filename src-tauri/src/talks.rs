@@ -274,15 +274,19 @@ pub async fn relay_talk_open(
 }
 
 /// This worktree's conversations.
+/// Async, as are all commands that take Guardian's gate (see center.rs).
 #[tauri::command]
-pub fn relay_talks(runs: State<'_, Runs>, repo_id: RepoId) -> Result<Vec<TalkInfo>, CommandError> {
+pub async fn relay_talks(
+    runs: State<'_, Runs>,
+    repo_id: RepoId,
+) -> Result<Vec<TalkInfo>, CommandError> {
     let mut gate = runs.gate.lock().map_err(|_| CommandError::Internal)?;
     Ok(gate.guardian.talks(repo_id.key()))
 }
 
 /// End a conversation and stop its current turn. Only reduces what is allowed.
 #[tauri::command]
-pub fn relay_talk_stop(
+pub async fn relay_talk_stop(
     app: AppHandle,
     runs: State<'_, Runs>,
     repo_id: RepoId,
