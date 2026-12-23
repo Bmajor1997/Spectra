@@ -181,7 +181,9 @@ mod tests {
 
     fn repo_with_history() -> (tempfile::TempDir, Genesis) {
         let d = tempfile::tempdir().unwrap();
-        fs::write(d.path().join("a.txt"), "one\n").unwrap();
+        // Another size than the next text: on Windows both writes can get the same
+        // modification time, and a walk compares size and time before it reads.
+        fs::write(d.path().join("a.txt"), "first\n").unwrap();
         let mut g = Genesis::new(1000);
         g.tick(d.path(), 1).unwrap();
         fs::write(d.path().join("a.txt"), "two\n").unwrap();
