@@ -97,6 +97,7 @@ abstract class NoAgents {
   async notifyDesktop() {
     return false;
   }
+  async reportUnsaved() {}
   onCheckEnded() {
     return () => {};
   }
@@ -331,6 +332,9 @@ class TauriBridge implements SpectraBridge {
   }
   notifyDesktop(title: string, body?: string) {
     return this.invoke<boolean>('desktop_notify', { title, body: body ?? null });
+  }
+  reportUnsaved(files: number) {
+    return this.invoke<void>('set_unsaved', { files });
   }
   setCompactWindow(compact: boolean, alwaysOnTop: boolean) {
     return this.invoke<void>('set_compact_window', { compact, alwaysOnTop });

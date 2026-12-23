@@ -124,8 +124,11 @@ update itself, and it never contacts an update server.
   - **Install and restart** asks for a native confirmation first.
   - It is refused while agent runs or checks are active, because installing
     closes Spectra and ends them.
-  - It is checked again after the dialog and the download, in case a run or
-    check started meanwhile; the download is then kept for later.
+  - It is also refused while files have unsaved editor edits ("N files have
+    unsaved changes in the editor…"), which would be lost; save or discard
+    them first. The offer stays.
+  - Both are checked again after the dialog and the download, in case a run,
+    check or edit started meanwhile; the download is then kept for later.
   - Before installing, Spectra waits for the webview's pending saves
     (conversation history, notifications), then exits through its normal
     shutdown and restarts.
@@ -189,6 +192,7 @@ The release workflow:
 - **Not verified:** a real install and restart, on any platform. That needs a
   published release signed with your key.
 - **Not tested:** the refusal while agent runs or checks are active, the
+  refusal with unsaved edits on a real update (its message is unit-tested), the
   save flush before installing, and the signing job on GitHub's runners.
 
 ## Not done, and why
