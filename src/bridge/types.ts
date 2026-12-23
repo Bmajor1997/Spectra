@@ -259,6 +259,8 @@ export interface SpectraBridge {
   runCheck(repoId: string, command: string): Promise<number>;
   stopCheck(runId: number): Promise<boolean>;
   onCheckEnded(onEnded: (e: CheckEnded) => void): () => void;
+  /** Tell the desktop app how many files have unsaved editor edits, so quitting, closing or updating asks first (a no-op elsewhere). */
+  reportUnsaved(files: number): Promise<void>;
   /** Show an operating-system notification while Spectra is in the background; resolves to whether one was shown. */
   notifyDesktop(title: string, body?: string): Promise<boolean>;
   /** Resize the window to or from the compact monitor (desktop only; a no-op elsewhere). */
