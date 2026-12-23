@@ -5,7 +5,8 @@
 //! - Linux: `/proc` for the run's process group and every descendant of its
 //!   leader (resident memory, summed per process).
 //! - Windows: a job object per run, nested in Spectra's own job (CPU time,
-//!   active processes, peak committed memory of the job).
+//!   active processes; memory is the working set summed over the job's
+//!   processes, as on Linux).
 //! - Elsewhere: not measured; only output bytes and reported usage.
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
@@ -68,7 +69,7 @@ const fn method() -> (&'static str, &'static str) {
     } else if cfg!(windows) {
         (
             "windows",
-            "Measured every two seconds from a job object holding the run's processes. Memory is the job's peak committed memory, not its current use.",
+            "Measured every two seconds from a job object holding the run's processes. Memory is the working set summed per process, so pages shared between them are counted more than once.",
         )
     } else {
         (
@@ -227,8 +228,9 @@ pub struct Report {
 
 /// This worktree's runs: running ones and the latest that ended, with the
 /// limits that apply to them.
+/// Async: it takes Guardian's gate (see center.rs).
 #[tauri::command]
-pub fn resource_usage(
+pub async fn resource_usage(
     usage: State<'_, Usage>,
     runs: State<'_, crate::agents::Runs>,
     repo_id: RepoId,
