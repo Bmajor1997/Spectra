@@ -84,7 +84,7 @@ impl Entry {
     }
     pub fn path(mut self, path: Option<&str>) -> Self {
         self.path = path
-            .filter(|p| !crate::guardian::sensitive(p))
+            .filter(|p| !crate::guardian::secret_like(p))
             .map(|p| p.chars().take(SUMMARY).collect());
         self
     }
@@ -96,7 +96,7 @@ impl Entry {
 
 /// One line, shortened, with anything that looks like a credential withheld.
 pub fn clean(text: &str) -> String {
-    if crate::guardian::sensitive(text) {
+    if crate::guardian::secret_like(text) {
         return "[withheld: looks sensitive]".into();
     }
     let one = text.split_whitespace().collect::<Vec<_>>().join(" ");
