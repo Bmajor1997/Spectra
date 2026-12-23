@@ -3,6 +3,7 @@ import Editor, { DiffEditor } from '@monaco-editor/react';
 import { bridge, type GenesisRecord } from '../bridge';
 import { attribute, shown, useGenesis } from '../state/genesis';
 import { useSpectra } from '../state/store';
+import { usePageTitle } from '../state/views';
 import { useShell } from '../state/shell';
 import { useWatch } from '../state/watch';
 import { EDITOR_OPTIONS, languageFor } from './SourcePanel';
@@ -183,6 +184,7 @@ function Detail({ repoId, r, who }: { repoId: string; r: GenesisRecord; who: str
 }
 
 export default function GenesisPage() {
+  const title = usePageTitle('Editor Genesis');
   const repoId = useSpectra((s) => s.repoId);
   const repo = useGenesis((s) => (repoId ? s.repos[repoId] : undefined));
   const touches = useGenesis((s) => (repoId ? s.touches[repoId] : undefined));
@@ -208,7 +210,7 @@ export default function GenesisPage() {
   return (
     <section className="page genesis" aria-label="Editor Genesis">
       <header className="page__head">
-        <h1 className="page__title">Editor Genesis</h1>
+        <h1 className="page__title">{title}</h1>
         <p className="page__lead">
           Files and folders as they are created, changed, renamed and deleted in this repository, while Spectra runs.{' '}
           {watch === 'on'

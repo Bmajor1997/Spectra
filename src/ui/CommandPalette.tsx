@@ -13,6 +13,7 @@ import { useCenter } from '../guardian/center';
 import { globalSearch, parseSessionKey, type HitTarget, type Sources } from '../state/globalSearch';
 import { useOnboarding } from '../state/onboarding';
 import { PLANNED, useShell } from '../state/shell';
+import { placeName } from '../state/views';
 import { WORKSPACE_ITEMS } from './Sidebar';
 import { canDetach, mainToNextDisplay, PANEL_NAME, PANELS, usePanels } from '../state/panels';
 import { useLayouts } from '../state/layouts';
@@ -108,7 +109,7 @@ function useSearchHits(query: string): Command[] {
 
 const STAR_MODES = [
   { id: 'universe', label: 'Universe' },
-  { id: 'focus', label: 'Focus' },
+  { id: 'focus', label: 'Nearby' },
   { id: 'detail', label: 'Full detail' },
 ] as const;
 
@@ -293,12 +294,22 @@ function useCommands(query: string, openFile: (index: number) => void): Command[
     }
     if (model && surf.navigation) {
       const here = useShell.getState().workspace;
+      const { views, setViews } = useShell.getState();
+      out.push({
+        id: 'new-layout',
+        group: 'Layout',
+        title: views ? 'Return to the classic layout' : 'Try the new layout (preview)',
+        terms: 'four views permanent map shell',
+        run: () => setViews(!views),
+      });
       for (const w of WORKSPACE_ITEMS)
         if (w.id !== here && !PLANNED.has(w.id))
           out.push({
             id: `go-${w.id}`,
-            group: 'Workspace',
-            title: `Go to ${w.label}`,
+            group: views ? 'View' : 'Workspace',
+            title: `Go to ${views ? placeName(w.id) : w.label}`,
+            // The classic name still finds it.
+            terms: w.label,
             run: () => useShell.getState().go(w.id),
           });
       if (here === 'replay')

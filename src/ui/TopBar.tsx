@@ -9,7 +9,7 @@ function Highlight({ text, matches }: { text: string; matches: number[] }) {
   return <>{Array.from(text).map((ch, i) => (set.has(i) ? <mark key={i}>{ch}</mark> : <span key={i}>{ch}</span>))}</>;
 }
 
-function Breadcrumbs() {
+export function Breadcrumbs() {
   const model = useSpectra((s) => s.model)!;
   const focus = useSpectra((s) => s.focus);
   const selected = useSpectra((s) => s.selected);
@@ -36,7 +36,7 @@ function Breadcrumbs() {
   );
 }
 
-function SearchBox() {
+export function SearchBox() {
   const model = useSpectra((s) => s.model)!;
   const focusNode = useSpectra((s) => s.focusNode);
   const [q, setQ] = useState('');
@@ -141,6 +141,48 @@ function SearchBox() {
   );
 }
 
+/** Back, forward, the whole repository, and commands. */
+export function NavButtons({ onCommands }: { onCommands: () => void }) {
+  const history = useSpectra((s) => s.history);
+  useSpectra((s) => s.historyVersion);
+  const back = useSpectra((s) => s.back);
+  const forward = useSpectra((s) => s.forward);
+  const overview = useSpectra((s) => s.overview);
+  return (
+    <div className="nav-buttons">
+      <button
+        className="icon-btn"
+        onClick={back}
+        disabled={!history?.canBack}
+        aria-label="Back (Alt+Left)"
+        title="Back (Alt+←)"
+      >
+        ‹
+      </button>
+      <button
+        className="icon-btn"
+        onClick={forward}
+        disabled={!history?.canForward}
+        aria-label="Forward (Alt+Right)"
+        title="Forward (Alt+→)"
+      >
+        ›
+      </button>
+      <button className="icon-btn" onClick={overview} aria-label="Repository overview (Home)" title="Overview (Home)">
+        ◎
+      </button>
+      <button
+        className="icon-btn"
+        onClick={onCommands}
+        aria-label="Command palette and search (Ctrl+K)"
+        title="Commands and search (Ctrl+K)"
+      >
+        ⌘
+      </button>
+    </div>
+  );
+}
+
 interface TopBarProps {
   /** Search, branch chips and the inspector toggle (hidden in Ambient and Compact). */
   tools: boolean;
@@ -152,46 +194,11 @@ interface TopBarProps {
 
 export function TopBar({ tools, onOpenRepository, inspectorOpen, onToggleInspector, onCommands }: TopBarProps) {
   const model = useSpectra((s) => s.model)!;
-  const history = useSpectra((s) => s.history);
-  useSpectra((s) => s.historyVersion);
-  const back = useSpectra((s) => s.back);
-  const forward = useSpectra((s) => s.forward);
-  const overview = useSpectra((s) => s.overview);
   const { repo } = model.scene;
   return (
     <header className="topbar">
       <RepoSwitcher onOpen={onOpenRepository} />
-      <div className="nav-buttons">
-        <button
-          className="icon-btn"
-          onClick={back}
-          disabled={!history?.canBack}
-          aria-label="Back (Alt+Left)"
-          title="Back (Alt+←)"
-        >
-          ‹
-        </button>
-        <button
-          className="icon-btn"
-          onClick={forward}
-          disabled={!history?.canForward}
-          aria-label="Forward (Alt+Right)"
-          title="Forward (Alt+→)"
-        >
-          ›
-        </button>
-        <button className="icon-btn" onClick={overview} aria-label="Repository overview (Home)" title="Overview (Home)">
-          ◎
-        </button>
-        <button
-          className="icon-btn"
-          onClick={onCommands}
-          aria-label="Command palette and search (Ctrl+K)"
-          title="Commands and search (Ctrl+K)"
-        >
-          ⌘
-        </button>
-      </div>
+      <NavButtons onCommands={onCommands} />
       <Breadcrumbs />
       {tools && <SearchBox />}
       {tools && (

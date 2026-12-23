@@ -108,6 +108,19 @@ export const SECTIONS = [
 ] as const;
 export type Section = (typeof SECTIONS)[number];
 
+/**
+ * The new layout's five Guardian sections. Each shows whole sections of the list above,
+ * so every section, and every link to one, is still there.
+ */
+export const GUARDIAN_GROUPS: readonly { label: string; sections: readonly Section[] }[] = [
+  { label: 'Now', sections: ['Overview', 'Live Activity'] },
+  { label: 'Approvals', sections: ['Authorizations'] },
+  { label: 'Incidents', sections: ['Threats and Incidents', 'Quarantine and Recovery'] },
+  { label: 'Limits and rules', sections: ['Agent Monitoring', 'Security Policies'] },
+  { label: 'Audit', sections: ['Audit History'] },
+];
+export const groupOf = (s: Section) => GUARDIAN_GROUPS.find((g) => g.sections.includes(s)) ?? GUARDIAN_GROUPS[0];
+
 const KEEP = 500;
 
 /** Merge newly read activity into the feed, by sequence number, keeping the newest. */

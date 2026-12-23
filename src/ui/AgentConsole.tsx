@@ -324,7 +324,9 @@ export function AgentConsole({
             Spectra shows what the agent reports doing (messages, tools, files, commands). It does not show model
             reasoning.
           </li>
-          <li>Sessions started outside Spectra are not shown yet.</li>
+          <li>
+            Sessions started outside Spectra appear once you install the observation hooks, under Agent Connections.
+          </li>
         </ul>
         {bridge.canRunAgents && (
           <button className="btn btn--ghost" onClick={() => void refresh()}>

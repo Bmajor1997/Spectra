@@ -42,6 +42,8 @@ import { nodeMenu } from './ui/menus';
 import { commandFor } from './ui/shortcuts';
 import { ShortcutsDialog, useShortcutsDialog } from './ui/ShortcutsDialog';
 import { WORKSPACE_ITEMS } from './ui/Sidebar';
+import { ChangesButton, LiveState, Rail, TitleBar, ViewBar, ViewMenu } from './ui/ViewShell';
+import { NUMBERED, ONE_AT_A_TIME, panelPixels, useViews, viewOf } from './state/views';
 import { PanelNotice } from './ui/Detached';
 import { connectPanels } from './state/panels';
 
@@ -107,8 +109,9 @@ function Welcome({
 /** Open or close the console; from a workspace that does not show it, go where it does. */
 function toggleConsole() {
   const agents = useAgents.getState();
-  const away = surfaces(useSpectra.getState().prefs.operating).navigation && hidesConsole(useShell.getState().workspace);
-  if (away) useShell.getState().go('explorer');
+  const shell = useShell.getState();
+  const away = surfaces(useSpectra.getState().prefs.operating).navigation && hidesConsole(shell.workspace);
+  if (away) shell.go(shell.views ? 'communication' : 'explorer');
   agents.setConsole(away || !agents.consoleOpen);
 }
 
@@ -185,6 +188,12 @@ export default function App() {
   // Ambient and Compact are minimal: they always show Live Explorer, without the sidebar.
   const workspace: Workspace = surf.navigation ? chosen : 'explorer';
   const communication = workspace === 'communication';
+  // The new layout: the map stays on screen, and every other workspace is a panel beside it.
+  const views = useShell((s) => s.views) && surf.navigation;
+  const view = viewOf(workspace).id;
+  const panelWidth = useViews((s) => s.widths[view]) ?? useViews.getState().widthOf(view);
+  const panel = views && workspace !== 'explorer' ? panelPixels(panelWidth, workspaceWidth) : 0;
+  const panelFull = panel > 0 && panel >= workspaceWidth;
   // Source Control keeps its draft commit message, review and pending confirmation (and shows
   // the result of a running push or pull) after you leave it: once opened for a repository, its
   // page stays mounted and is only hidden.
@@ -220,6 +229,9 @@ export default function App() {
       st.focusNode(i);
     });
   }, [repoId]);
+  /** Whether a workspace hides the map (in the new layout, only a full-width panel does). */
+  const mapHidden = views ? panelFull : workspace !== 'explorer';
+  useEffect(() => useViews.setState({ mapHidden }), [mapHidden]);
   const sourceControlVisible = sourceControlShown || (!surf.navigation && gitOverPage && sourceControlMounted);
   const wasOpen = useRef(consoleOpen);
   useEffect(() => {
@@ -256,7 +268,7 @@ export default function App() {
     const el = workspaceRef.current;
     if (!el) return;
     const ro = new ResizeObserver(([e]) => {
-      setWorkspaceWidth(e.contentRect.width);
+      setWorkspaceWidth(e.target.clientWidth);
       setWorkspaceHeight(e.contentRect.height);
     });
     ro.observe(el);
@@ -295,7 +307,12 @@ export default function App() {
       setGitOverPage(false);
       return;
     }
-    if (useShell.getState().workspace !== 'explorer') useShell.getState().go('explorer');
+    const shell = useShell.getState();
+    if (shell.workspace === 'explorer') return;
+    // In the new layout the map is beside the panel: a folder moves it there. A file opens, which Explorer shows.
+    const folder = camera.kind === 'overview' || st().model?.nodes[camera.index]?.kind !== 'file';
+    if (shell.views && !useViews.getState().mapHidden && folder) return;
+    shell.go('explorer');
   }, [camera, st]);
   useEffect(() => {
     if (!model || selected === null || camera?.kind !== 'focus' || camera.quiet) return;
@@ -375,6 +392,10 @@ export default function App() {
               nodeMenu(s.selected),
             );
         } else handled = false;
+      } else if (command.startsWith('workspace-') && surf.navigation && useShell.getState().views) {
+        const v = NUMBERED[Number(command.slice('workspace-'.length)) - 1];
+        if (v) useViews.getState().open(v);
+        else handled = false;
       } else if (command.startsWith('workspace-') && surf.navigation) {
         const items = WORKSPACE_ITEMS.filter((w) => !PLANNED.has(w.id));
         const w = items[Number(command.slice('workspace-'.length)) - 1];
@@ -395,11 +416,16 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       const s = st();
       if (!s.model || document.querySelector('.palette')) return;
-      const away = surfaces(s.prefs.operating).navigation && useShell.getState().workspace !== 'explorer';
+      const shell = useShell.getState();
+      const elsewhere = surfaces(s.prefs.operating).navigation && shell.workspace !== 'explorer';
+      const target = e.target as HTMLElement | null;
+      // Beside a panel the map keeps its keys, unless the focus is on something of the panel's or the frame's.
+      const onMap = !useViews.getState().mapHidden && (target === document.body || !!target?.closest?.('.workspace__explorer'));
+      const away = elsewhere && !(shell.views && onMap);
       // F8 works everywhere: it returns to Live Explorer with Problems open, then steps.
       if (e.key === 'F8') {
         e.preventDefault();
-        if (away) useShell.getState().go('explorer');
+        if (elsewhere && useViews.getState().mapHidden) shell.go('explorer');
         useDiagnostics.getState().setPanel(true);
         return useDiagnostics.getState().step(e.shiftKey ? -1 : 1);
       }
@@ -429,8 +455,10 @@ export default function App() {
         }
         case 'Enter':
           if (s.selected !== null) {
-            if (m.nodes[s.selected].kind === 'file') openSource(s.selected);
-            else s.focusNode(s.selected);
+            if (m.nodes[s.selected].kind === 'file') {
+              if (elsewhere) shell.go('explorer');
+              openSource(s.selected);
+            } else s.focusNode(s.selected);
           }
           break;
         case '[':
@@ -472,25 +500,33 @@ export default function App() {
   // Each open file gets the preferred source width; the resolver shrinks them together if needed.
   const sourcePanels = beside.length + (source ? 1 : 0);
   const columns = resolveColumns(
-    workspaceWidth,
+    panelFull ? workspaceWidth : workspaceWidth - panel,
     {
       ...panels,
-      inspectorCollapsed: panels.inspectorCollapsed || !surf.inspector || communication || workspace === 'replay',
+      inspectorCollapsed:
+        panels.inspectorCollapsed || !surf.inspector || communication || workspace === 'replay' || panel > 0,
       sourceWidth: panels.sourceWidth * sourceColumns(sourcePanels),
     },
-    sourcePanels > 0 && surf.source && !communication,
+    sourcePanels > 0 && surf.source && !communication && panel === 0,
   );
   const showSource = sourcePanels > 0 && columns.source > 0;
   // Docked stage panels take room from the 3D view; floating ones sit over it. Communication
   // keeps the console filling the view, and layouts without overlays show neither.
   const docking = surf.overlays && !communication;
-  const consoleDock: Dock = docking && consoleOpen ? panels.consoleDock : 'float';
+  const consoleDock: Dock = docking && consoleOpen && !views ? panels.consoleDock : 'float';
   // Replay shows the past: a composer over it would send into the present. The console keeps its
   // place and what was typed, takes no room and is not shown.
   const consoleHidden = workspace === 'replay';
-  const problemsDock: Dock = docking && problemsOpen ? panels.problemsDock : 'float';
+  // In the new layout Problems is a drawer under the map, whichever view is open.
+  const problemsDock: Dock =
+    surf.overlays && problemsOpen && (views || !communication)
+      ? views && panels.problemsDock === 'float'
+        ? 'bottom'
+        : panels.problemsDock
+      : 'float';
   const docks = dockSizes(columns.stage, workspaceHeight, panels, [consoleHidden ? 'float' : consoleDock, problemsDock]);
   const agentConsole = (dock: Dock) =>
+    !views &&
     consoleDock === dock && (
       <ErrorBoundary region="agent console" onClose={() => setConsole(false)}>
         <AgentConsole docked={dock !== 'float'} dockable={docking} hidden={consoleHidden} />
@@ -539,10 +575,12 @@ export default function App() {
       <Inspector onOpenSource={openSource} />
     </ErrorBoundary>
   );
-  const covered = (isPage(workspace) && !sourceControlShown) || sourceControlVisible;
+  const covered = views ? panelFull : (isPage(workspace) && !sourceControlShown) || sourceControlVisible;
+  const panelStyle = views && !panelFull ? { left: 'auto', width: panel } : undefined;
+  const pageClass = `ws-page${views ? ' ws-page--panel' : ''}`;
   const page =
     isPage(workspace) && !sourceControlShown ? (
-      <div className="ws-page">
+      <div className={pageClass} style={panelStyle}>
         <ErrorBoundary region={workspace} resetKey={`${repoId}/${workspace}`}>
           {workspace === 'overview' && <Overview />}
           {workspace === 'mission' && <MissionPage />}
@@ -560,33 +598,61 @@ export default function App() {
       </div>
     ) : null;
   const sourceControlPage = sourceControlMounted ? (
-    <div className="ws-page" style={sourceControlVisible ? undefined : { display: 'none' }}>
+    <div className={pageClass} style={sourceControlVisible ? panelStyle : { display: 'none' }}>
       <ErrorBoundary region="source-control" resetKey={repoId}>
         <SourceControlPage />
       </ErrorBoundary>
     </div>
   ) : null;
+  // Conversations stay mounted behind the other views, with what was typed.
+  const conversations = views && consoleOpen && (
+    <div className={`${pageClass} ws-page--console`} style={communication ? panelStyle : { display: 'none' }}>
+      <ErrorBoundary region="agent console" onClose={() => setConsole(false)}>
+        <AgentConsole docked hidden={!communication} />
+      </ErrorBoundary>
+    </div>
+  );
+  const settingsButton = () => setSettingsOpen((o) => !o);
   return (
-    <div className={`shell${surf.navigation ? '' : ' shell--bare'}${st().prefs.highContrast ? ' app--hc' : ''}`}>
-      {surf.navigation && <Sidebar onSettings={() => setSettingsOpen((o) => !o)} settingsOpen={settingsOpen} />}
-      <div className={`app app--op-${operating} app--ws-${workspace}${st().prefs.highContrast ? ' app--hc' : ''}`}>
-        <TopBar
-          tools={surf.topbarTools}
-          onOpenRepository={run}
-          inspectorOpen={!inspectorHidden || inspectorOverlay}
-          onToggleInspector={toggleInspector}
-          onCommands={() => setPalette(true)}
-        />
+    <div className={`shell${views ? ' shell--views' : ''}${surf.navigation ? '' : ' shell--bare'}${st().prefs.highContrast ? ' app--hc' : ''}`}>
+      {views ? (
+        <Rail onSettings={settingsButton} settingsOpen={settingsOpen} />
+      ) : (
+        surf.navigation && <Sidebar onSettings={settingsButton} settingsOpen={settingsOpen} />
+      )}
+      <div className={`app app--op-${operating} ${views ? 'app--views' : `app--ws-${workspace}`}${st().prefs.highContrast ? ' app--hc' : ''}`}>
+        {views ? (
+          <TitleBar onOpenRepository={run} />
+        ) : (
+          <TopBar
+            tools={surf.topbarTools}
+            onOpenRepository={run}
+            inspectorOpen={!inspectorHidden || inspectorOverlay}
+            onToggleInspector={toggleInspector}
+            onCommands={() => setPalette(true)}
+          />
+        )}
         <GuardianBanner repoId={repoId} />
+        {views && (
+          <ViewBar
+            onCommands={() => setPalette(true)}
+            inspectorOpen={!inspectorHidden || inspectorOverlay}
+            onToggleInspector={toggleInspector}
+            sizable={workspaceWidth >= ONE_AT_A_TIME}
+          />
+        )}
         <main
           ref={workspaceRef}
-          className="workspace"
-          style={{ gridTemplateColumns: gridTemplate(columns, panels.inspectorSide) }}
+          className={`workspace${views && workspace === 'replay' ? ' workspace--past' : ''}`}
+          style={{
+            gridTemplateColumns: gridTemplate(columns, panels.inspectorSide),
+            paddingRight: panelFull ? 0 : panel,
+          }}
         >
           {/* Live Explorer stays mounted under a page; covered, it leaves the tab order and ignores input. */}
           <div className="workspace__explorer" inert={covered}>
             {/* Pages have their own heading; the spatial workspaces get one for screen readers. */}
-            {!covered && (
+            {!covered && !views && (
               <h1 className="visually-hidden">
                 {WORKSPACE_ITEMS.find((w) => w.id === workspace)?.label ?? 'Live Explorer'}
               </h1>
@@ -623,7 +689,7 @@ export default function App() {
                   {agentConsole('float')}
                   {problemsPanel('float')}
                   {surf.ticker && <Ticker />}
-                  {workspace === 'replay' && (
+                  {workspace === 'replay' && !views && (
                     <ErrorBoundary region="replay" resetKey={repoId}>
                       <ReplayDock />
                     </ErrorBoundary>
@@ -694,17 +760,27 @@ export default function App() {
             )}
           </div>
           {page}
+          {views && workspace === 'replay' && (
+            <div className={pageClass} style={panelStyle}>
+              <ErrorBoundary region="replay" resetKey={repoId}>
+                <ReplayDock />
+              </ErrorBoundary>
+            </div>
+          )}
           {sourceControlPage}
+          {conversations}
         </main>
         <footer className="statusbar" aria-label="Status">
           {bridge.canRunAgents && !surf.navigation && <EmergencyStop />}
+          {views && <LiveState />}
           {surf.statusDetails && (
             <>
               <span className="statusbar__minor">
                 {stats.dirs} folders · {stats.files} files · depth {stats.maxDepth}
                 {stats.truncated && ' · truncated'}
               </span>
-              {stats.changed > 0 && <span className="status-amber">{stats.changed} uncommitted</span>}
+              {views && <ChangesButton count={stats.changed} />}
+              {!views && stats.changed > 0 && <span className="status-amber">{stats.changed} uncommitted</span>}
               {watch === 'failed' && (
                 <span
                   className="status-amber"
@@ -728,7 +804,7 @@ export default function App() {
             className={`btn btn--ghost problems-toggle${checking ? ' is-live' : ''}`}
             onClick={() => {
               // Problems shows over Live Explorer only (pages and Communication cover it).
-              const away = workspace !== 'explorer';
+              const away = mapHidden;
               if (away) useShell.getState().go('explorer');
               setProblems(away || !problemsOpen);
             }}
@@ -754,17 +830,18 @@ export default function App() {
               Git
             </button>
           )}
-          {(bridge.canRunAgents || bridge.canRunChecks) && <Notifications />}
-          <button
+          {/* The new layout has these in its title bar (Attention, agents) and its View menu. */}
+          {!views && (bridge.canRunAgents || bridge.canRunChecks) && <Notifications />}
+          {!views && <button
             className={`btn btn--ghost agents-toggle${runningAgents ? ' is-live' : ''}`}
             onClick={toggleConsole}
             aria-expanded={consoleOpen && !(surf.navigation && hidesConsole(workspace))}
           >
             Agents{unread ? ` · ${unread} unread` : ''}
             {runningAgents ? ` · ${runningAgents} working` : ''}
-          </button>
-          {surf.statusDetails && <ModeSwitch />}
-          <OperatingSwitch />
+          </button>}
+          {!views && surf.statusDetails && <ModeSwitch />}
+          {views ? <ViewMenu /> : <OperatingSwitch />}
           {/* The sidebar shows the runtime and Settings; minimal modes keep them here. */}
           {!surf.navigation && (
             <button className="btn btn--ghost" onClick={() => setSettingsOpen((o) => !o)} aria-expanded={settingsOpen}>
@@ -772,7 +849,7 @@ export default function App() {
             </button>
           )}
         </footer>
-        {settingsOpen && <Settings onClose={() => setSettingsOpen(false)} />}
+        {settingsOpen && <Settings sheet={views} onClose={() => setSettingsOpen(false)} />}
         {palette && <CommandPalette onClose={() => setPalette(false)} openFile={openSource} />}
         <ContextMenu />
         <PanelNotice />

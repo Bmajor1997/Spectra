@@ -12,6 +12,8 @@ import { useSpectra } from '../state/store';
 const SILVER = new THREE.Color('#B0B7BC');
 const GRAPHITE = new THREE.Color('#2A2F35');
 const RADIUS = 0.08;
+/** Never smaller than this on screen, so Guardian can be found and clicked from any distance. */
+const MIN_PX = 5;
 const POLL_MS = 5000;
 
 async function invoke<T>(command: string, args?: Record<string, unknown>) {
@@ -91,7 +93,7 @@ export function GuardianSphere({ model }: { model: SceneModel }) {
   useGuardianReport();
   const snapshot = useGuardian((s) => s.snapshot);
   const reduced = useSpectra((s) => s.prefs.reducedMotion || s.prefs.pauseAnimation);
-  const { gl } = useThree();
+  const { gl, size } = useThree();
   const group = useRef<THREE.Group>(null!);
   const state = snapshot ? level(snapshot) : null;
   const since = useRef(0);
@@ -129,7 +131,7 @@ export function GuardianSphere({ model }: { model: SceneModel }) {
     [core, halo],
   );
 
-  useFrame(({ clock }) => {
+  useFrame(({ clock, camera }) => {
     if (!state || !group.current) return;
     const t = clock.elapsedTime;
     if (last.current !== state) {
@@ -144,7 +146,11 @@ export function GuardianSphere({ model }: { model: SceneModel }) {
     const glow = base + 0.18 * pulse + (reduced ? 0 : 0.6 * fresh);
     core.uniforms.uGlow.value = glow;
     halo.uniforms.uGlow.value = glow;
-    group.current.scale.setScalar(1 + (reduced ? 0 : 0.35 * fresh));
+    const cam = camera as THREE.PerspectiveCamera;
+    const px =
+      (2 * cam.position.distanceTo(group.current.position) * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)) /
+      size.height;
+    group.current.scale.setScalar(Math.max(1, (MIN_PX * px) / RADIUS) * (1 + (reduced ? 0 : 0.35 * fresh)));
   });
 
   if (!snapshot || !state) return null;

@@ -16,6 +16,8 @@ import { noConversationsNote, useHistory } from "../state/history";
 import { guardianStatus, useGuardianReport } from "../state/guardian";
 import { useShell, type Workspace } from "../state/shell";
 import { useSpectra } from "../state/store";
+import { REVIEW_STEPS, placeName, usePageTitle, useViews } from "../state/views";
+import { WORKSPACE_ITEMS } from "./Sidebar";
 import { AssignmentBoard } from "./AssignmentBoard";
 import { ExternalSessions } from "./ExternalSessions";
 import { MissionControl } from "./Relay";
@@ -35,10 +37,11 @@ function Page({
   lead?: ReactNode;
   children: ReactNode;
 }) {
+  const name = usePageTitle(title);
   return (
-    <section className="page" aria-label={title}>
+    <section className="page" aria-label={name}>
       <header className="page__head">
-        <h1 className="page__title">{title}</h1>
+        <h1 className="page__title">{name}</h1>
         {lead && <p className="page__lead">{lead}</p>}
       </header>
       {children}
@@ -52,11 +55,12 @@ function Card({
   children,
 }: {
   title: string;
-  /** Go to a workspace, then optionally open something there. */
-  action?: { label: string; to: Workspace; then?: () => void };
+  /** Go to a workspace, then optionally open something there. Without a label: the workspace's name. */
+  action?: { label?: string; to: Workspace; then?: () => void };
   children: ReactNode;
 }) {
   const go = useShell((s) => s.go);
+  const views = useShell((s) => s.views);
   return (
     <article className="card">
       <header className="card__head">
@@ -66,7 +70,11 @@ function Card({
             className="btn btn--ghost card__action"
             onClick={() => (go(action.to), action.then?.())}
           >
-            {action.label} →
+            {action.label ??
+              (views
+                ? placeName(action.to)
+                : WORKSPACE_ITEMS.find((w) => w.id === action.to)?.label)}{" "}
+            →
           </button>
         )}
       </header>
@@ -159,7 +167,7 @@ export function Overview() {
       <div className="cards">
         <Card
           title="Repository"
-          action={{ label: "Live Explorer", to: "explorer" }}
+          action={{ to: "explorer" }}
         >
           <dl className="facts">
             <dt>Name</dt>
@@ -187,7 +195,7 @@ export function Overview() {
 
         <Card
           title="Uncommitted changes"
-          action={{ label: "Source Control", to: "source-control" }}
+          action={{ to: "source-control" }}
         >
           <p className={`stat${stats.changed ? " stat--warning" : ""}`}>
             {stats.changed}
@@ -279,7 +287,7 @@ export function Overview() {
 
         <Card
           title="Pending approvals"
-          action={{ label: "Mission Control", to: "mission" }}
+          action={{ to: "mission" }}
         >
           <p className={`stat${pending.length ? " stat--warning" : ""}`}>
             {pending.length}
@@ -291,14 +299,14 @@ export function Overview() {
           </p>
         </Card>
 
-        <Card title="Guardian" action={{ label: "Guardian", to: "guardian" }}>
+        <Card title="Guardian" action={{ to: "guardian" }}>
           <p className={`guardian-line tone-${status.tone}`}>{status.label}</p>
           <p className="muted">{status.detail}</p>
         </Card>
 
         <Card
           title="Recent conversations"
-          action={{ label: "Communication", to: "communication" }}
+          action={{ to: "communication" }}
         >
           {sessions.length ? (
             <ul className="list">
@@ -365,7 +373,7 @@ export function MissionPage() {
       <div className="cards cards--wide">
         <Card
           title="Active sessions"
-          action={{ label: "Communication", to: "communication" }}
+          action={{ to: "communication" }}
         >
           {sessions.filter((s) => s.running).length ? (
             <ul className="list">
@@ -585,14 +593,25 @@ export function GuardianPage() {
 
 export function SourceControlPage() {
   const repoId = useSpectra((s) => s.repoId);
+  const views = useShell((s) => s.views);
+  const step = useViews((s) => s.step);
   if (!repoId) return null;
   return (
     <Page
-      title="Source Control"
+      title={
+        views
+          ? (REVIEW_STEPS.find((s) => s.id === step)?.label ?? "Review")
+          : "Source Control"
+      }
       lead="Stage, commit, branch, worktrees and GitHub status. Guardian asks before every write; nothing is pushed or merged automatically."
     >
       {bridge.kind === "tauri" ? (
-        <SourceControl key={repoId} repoId={repoId} page />
+        <SourceControl
+          key={repoId}
+          repoId={repoId}
+          page
+          step={views ? step : undefined}
+        />
       ) : (
         <DesktopOnly what="Source control" />
       )}
@@ -609,7 +628,7 @@ export function PlannedPage({ workspace }: { workspace: Workspace }) {
       <div className="cards">
         <Card
           title="Status"
-          action={{ label: "Live Explorer", to: "explorer" }}
+          action={{ to: "explorer" }}
         >
           <p>{t.body}</p>
         </Card>

@@ -4,6 +4,9 @@ import { bridge } from '../bridge';
 import { useSpectra } from '../state/store';
 import { hasDrafts, hasOtherDrafts } from '../state/drafts';
 import { useAgents } from '../state/agents';
+import { useShell } from '../state/shell';
+import { useViews, type ReviewStep } from '../state/views';
+import { ReadyToMerge, ReviewChecks } from './ReviewParts';
 import { parseStatus, type Change, type GitStatus } from './gitStatus';
 
 /** Operations that act on the typed value: nothing to ask Guardian about without one. */
@@ -41,7 +44,39 @@ interface Parts {
   error?: string;
 }
 
-export function SourceControl({ repoId, page = false }: { repoId: string; page?: boolean }) {
+/** What each command's button says. */
+const LABEL: Record<string, string> = {
+  history: 'History',
+  branches: 'Branches',
+  trees: 'Worktrees',
+  code: 'Open in your editor',
+  diff: 'View changes',
+  stage: 'Stage',
+  create: 'Create file',
+  branch: 'New branch',
+  switch: 'Switch branch',
+  worktree: 'New worktree',
+  fetch: 'Fetch',
+  pull: 'Pull',
+  push: 'Push',
+  prs: 'List pull requests',
+  runs: 'Workflow runs',
+  rules: 'Repository rules',
+  protection: 'Branch protection',
+  pr: 'Pull request',
+  patch: 'Pull request changes',
+  comments: 'Comments',
+  checks: 'Pull request checks',
+  'create-pr': 'Create pull request',
+  reviewer: 'Request reviewer',
+  commit: 'Commit',
+};
+
+/**
+ * Source control for one repository. With `step` (the new layout's Review) it shows one step of
+ * the path to a merge at a time; the draft message, review and results are the same throughout.
+ */
+export function SourceControl({ repoId, page = false, step }: { repoId: string; page?: boolean; step?: ReviewStep }) {
   const [shown, toggle] = useState(false);
   const open = page || shown;
   const [files, list] = useState<GitStatus | null>(null);
@@ -61,6 +96,20 @@ export function SourceControl({ repoId, page = false }: { repoId: string; page?:
     );
   // Parts belong to one repository and one listed file.
   useEffect(() => setParts(null), [repoId]);
+  // A review opens on what changed, without a press of Refresh (this only reads).
+  const steps = step !== undefined;
+  useEffect(() => {
+    let live = true;
+    if (steps)
+      call('status').then(
+        (s) => live && list((f) => f ?? parseStatus(s)),
+        (e) => live && show(String(e)),
+      );
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [steps, repoId]);
   const { conflicts, staged, unstaged } = files ?? CLEAN;
   useEffect(() => {
     if (parts && files && ![...files.staged, ...files.unstaged, ...files.conflicts].some((f) => f.path === parts.path))
@@ -152,7 +201,7 @@ export function SourceControl({ repoId, page = false }: { repoId: string; page?:
       wait(false);
     }
   }
-  const button = (op: string, arg = '', label = op) => (
+  const button = (op: string, arg = '', label = LABEL[op] ?? op) => (
     <button
       key={op}
       className="btn"
@@ -201,7 +250,8 @@ export function SourceControl({ repoId, page = false }: { repoId: string; page?:
     const index = s.model?.byPath.get(path);
     if (index !== undefined) {
       s.select(index);
-      s.focusNode(index);
+      // The new layout shows the map beside this panel: move it there and stay here.
+      s.focusNode(index, { quiet: useShell.getState().views && !useViews.getState().mapHidden });
     } else show('Path unavailable in this scene. Refresh the repository.');
   };
   /** One side of the changes. The heading, not a letter's column, says which. */
@@ -245,6 +295,37 @@ export function SourceControl({ repoId, page = false }: { repoId: string; page?:
       </section>
     );
   };
+  const argument = (placeholder: string) => (
+    <input
+      aria-label="Operation argument"
+      value={value}
+      onChange={(e) => edit(e.target.value)}
+      placeholder={placeholder}
+    />
+  );
+  const branches = (
+    <>
+      <p>
+        New worktrees use a new branch and sibling directory spectra-<em>branch</em>. Remove worktree deletes that
+        sibling directory only when it has no uncommitted or untracked files; the branch is kept.
+      </p>
+      <div>
+        {['create', 'branch', 'switch', 'worktree'].map((op) => button(op, value))}
+        {button('worktree-remove', value, 'Remove worktree')}
+      </div>
+    </>
+  );
+  const remotes = (
+    <>
+      <p>Origin · pull fast-forward only · push current feature branch</p>
+      <div>{['fetch', 'pull', 'push'].map((op) => button(op))}</div>
+      <p>
+        GitHub CLI · authenticate with gh auth login outside Spectra. List pull requests to verify association before
+        writes. They target the repository&apos;s default branch; push first. Each remote write is checked with the
+        remote or GitHub afterwards.
+      </p>
+    </>
+  );
   return (
     <>
       {!page && (
@@ -275,52 +356,78 @@ export function SourceControl({ repoId, page = false }: { repoId: string; page?:
             {repo?.root} · Only run Git in trusted repositories. Local hooks and configuration apply. Refresh after
             external edits.
           </small>
-          <div>
-            {button('status', '', 'Refresh changes')}
-            {button('history')}
-            {button('branches')}
-            {button('trees')}
-          </div>
-          {(source || selected) && (
-            <div>
-              {source || selected} {['code', 'diff', 'stage'].map((op) => button(op, source || selected || ''))}
-            </div>
+          {(!step || step === 'changes') && (
+            <>
+              <div>
+                {button('status', '', 'Refresh changes')}
+                {button('history')}
+                {button('branches')}
+                {button('trees')}
+              </div>
+              {(source || selected) && (
+                <div>
+                  {source || selected} {['code', 'diff', 'stage'].map((op) => button(op, source || selected || ''))}
+                </div>
+              )}
+              {conflicts.length > 0 &&
+                group('Conflicts', 'Resolve these in the editor before staging.', conflicts, 'conflict')}
+            </>
           )}
-          {conflicts.length > 0 && group('Conflicts', 'Resolve these in the editor before staging.', conflicts, 'conflict')}
-          {files && group('Staged', 'What the next commit will contain.', staged, 'staged')}
-          {files && group('Not staged', 'Left out of the next commit.', unstaged, 'unstaged')}
-          <textarea
-            aria-label="Commit message"
-            placeholder="Commit message"
-            value={message}
-            onChange={(e) => compose(e.target.value)}
-          />
-          {button('review', '', 'Review staged')}
-          {review && message.trim() && button('commit', message)}
-          <details>
-            <summary>Branches, worktrees &amp; GitHub</summary>
-            <input
-              aria-label="Operation argument"
-              value={value}
-              onChange={(e) => edit(e.target.value)}
-              placeholder="Root filename, branch, PR number, PR title or reviewer"
-            />
-            <p>
-              New worktrees use a new branch and sibling directory spectra-<em>branch</em>. Remove worktree deletes that
-              sibling directory only when it has no uncommitted or untracked files; the branch is kept.
-            </p>
-            {['create', 'branch', 'switch', 'worktree'].map((op) => button(op, value))}
-            {button('worktree-remove', value, 'remove worktree')}
-            <p>Origin · pull fast-forward only · push current feature branch</p>
-            {['fetch', 'pull', 'push'].map((op) => button(op))}
-            <p>
-              GitHub CLI · authenticate with gh auth login outside Spectra. List PRs to verify association before
-              writes. PRs target the repository&apos;s default branch; push first. Each remote write is checked with the
-              remote or GitHub afterwards.
-            </p>
-            {['prs', 'runs', 'rules', 'protection'].map((op) => button(op))}
-            {['pr', 'patch', 'comments', 'checks', 'create-pr', 'reviewer'].map((op) => button(op, value))}
-          </details>
+          {files &&
+            (!step || step === 'changes' || step === 'commit') &&
+            group('Staged', 'What the next commit will contain.', staged, 'staged')}
+          {files && (!step || step === 'changes') && group('Not staged', 'Left out of the next commit.', unstaged, 'unstaged')}
+          {step === 'checks' && <ReviewChecks repoId={repoId} />}
+          {(!step || step === 'commit') && (
+            <>
+              <textarea
+                aria-label="Commit message"
+                placeholder="Commit message"
+                value={message}
+                onChange={(e) => compose(e.target.value)}
+              />
+              {button('review', '', 'Review staged')}
+              {review && message.trim() && button('commit', message)}
+              {step && !(review && message.trim()) && (
+                <p className="muted">To commit: write a message, then review what is staged.</p>
+              )}
+            </>
+          )}
+          {!step && (
+            <details>
+              <summary>Branches, worktrees &amp; GitHub</summary>
+              {argument('Root filename, branch, PR number, PR title or reviewer')}
+              {branches}
+              {remotes}
+              <div>{['prs', 'runs', 'rules', 'protection'].map((op) => button(op))}</div>
+              <div>{['pr', 'patch', 'comments', 'checks', 'create-pr', 'reviewer'].map((op) => button(op, value))}</div>
+            </details>
+          )}
+          {step === 'changes' && (
+            <details>
+              <summary>Branches and worktrees</summary>
+              {argument('Root filename or branch')}
+              {branches}
+            </details>
+          )}
+          {step === 'pr' && (
+            <section className="review__card" aria-label="Pull request">
+              <h2>Pull request</h2>
+              {remotes}
+              <div>{button('prs')}</div>
+              {argument('PR number, PR title or reviewer')}
+              <div>{['create-pr', 'pr', 'patch', 'comments', 'reviewer'].map((op) => button(op, value))}</div>
+            </section>
+          )}
+          {step === 'ready' && (
+            <ReadyToMerge repoId={repoId} conflicts={conflicts.length}>
+              {argument('PR number')}
+              <div>
+                {button('checks', value)}
+                {['runs', 'rules', 'protection'].map((op) => button(op))}
+              </div>
+            </ReadyToMerge>
+          )}
           <pre role="status">{busy ? 'Working…' : output}</pre>
         </section>
       )}

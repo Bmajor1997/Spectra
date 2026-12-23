@@ -4,10 +4,10 @@ import { guardianAlerts, guardianStatus, nextLimit, type GuardianReport } from '
 
 describe('shell navigation', () => {
   it('restores only known workspaces and falls back to Live Explorer', () => {
-    expect(parseShell(JSON.stringify({ workspace: 'guardian', collapsed: true }))).toEqual({ workspace: 'guardian', collapsed: true });
-    expect(parseShell(JSON.stringify({ workspace: 'teams', collapsed: 'yes' }))).toEqual({ workspace: 'explorer', collapsed: false });
-    expect(parseShell('not json')).toEqual({ workspace: 'explorer', collapsed: false });
-    expect(parseShell(null)).toEqual({ workspace: 'explorer', collapsed: false });
+    expect(parseShell(JSON.stringify({ workspace: 'guardian', collapsed: true }))).toEqual({ workspace: 'guardian', collapsed: true, views: false });
+    expect(parseShell(JSON.stringify({ workspace: 'teams', collapsed: 'yes' }))).toEqual({ workspace: 'explorer', collapsed: false, views: false });
+    expect(parseShell('not json')).toEqual({ workspace: 'explorer', collapsed: false, views: false });
+    expect(parseShell(null)).toEqual({ workspace: 'explorer', collapsed: false, views: false });
   });
 
   it('draws pages over Live Explorer; Communication and Replay reuse its stage', () => {

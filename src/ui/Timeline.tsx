@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { bridge, type TimelineRead, type TimelineSource } from '../bridge';
+import { usePageTitle } from '../state/views';
 import { useShell } from '../state/shell';
 import { useSpectra } from '../state/store';
 import { Detached, DetachButton } from './Detached';
@@ -201,6 +202,7 @@ export function TimelinePage() {
   const model = useSpectra((s) => s.model);
   const go = useShell((s) => s.go);
   const read = useCallback(() => (repoId ? bridge.timeline(repoId) : Promise.resolve(null)), [repoId]);
+  const title = usePageTitle('Activity Timeline');
   const clear = useCallback(() => (repoId ? bridge.clearTimeline(repoId) : Promise.resolve(false)), [repoId]);
   if (!repoId) return null;
   const open = (path: string) => {
@@ -213,7 +215,7 @@ export function TimelinePage() {
   return (
     <section className="page" aria-label="Activity Timeline">
       <header className="page__head">
-        <h1 className="page__title">Activity Timeline</h1>
+        <h1 className="page__title">{title}</h1>
         <p className="page__lead">
           What happened in this repository, kept on this device. Each entry says how Spectra knows it: <b>observed</b>{' '}
           (Spectra did or saw it), <b>reported</b> (an agent said so; not checked against the disk) or <b>verified</b>{' '}

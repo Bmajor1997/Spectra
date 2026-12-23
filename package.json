@@ -14,6 +14,7 @@
     "test:watch": "vitest",
     "test:ci": "vitest run",
     "deadcode": "knip",
+    "tokens": "node scripts/check-tokens.mjs",
     "e2e": "node e2e/smoke.mjs",
     "a11y": "node e2e/a11y.mjs",
     "bench": "vitest run -c bench/vitest.config.ts",

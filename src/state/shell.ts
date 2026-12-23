@@ -26,16 +26,22 @@ export const PLANNED: ReadonlySet<Workspace> = new Set<Workspace>();
 /** Workspaces drawn over Live Explorer instead of using its stage. */
 export const isPage = (w: Workspace) => w !== 'explorer' && w !== 'communication' && w !== 'replay';
 
-/** Workspaces that do not show the agent console: pages cover it, and Replay shows the past, where nothing can be sent. */
-export const hidesConsole = (w: Workspace) => isPage(w) || w === 'replay';
+/**
+ * Workspaces that do not show the agent console: pages cover it, and Replay shows the past,
+ * where nothing can be sent. In the new layout conversations have one place, the Agents view.
+ */
+export const hidesConsole = (w: Workspace, views = useShell.getState().views) =>
+  views ? w !== 'communication' : isPage(w) || w === 'replay';
 
 interface ShellPrefs {
   workspace: Workspace;
   collapsed: boolean;
+  /** The new layout: four views beside a permanent map (state/views.ts). Off unless chosen in Settings. */
+  views: boolean;
 }
 
 const KEY = 'spectra.shell.v1';
-const DEFAULTS: ShellPrefs = { workspace: 'explorer', collapsed: false };
+const DEFAULTS: ShellPrefs = { workspace: 'explorer', collapsed: false, views: false };
 
 /** Validate stored preferences; anything unknown falls back to the defaults. */
 export function parseShell(raw: string | null): ShellPrefs {
@@ -44,6 +50,7 @@ export function parseShell(raw: string | null): ShellPrefs {
     return {
       workspace: WORKSPACES.includes(v.workspace as Workspace) ? (v.workspace as Workspace) : DEFAULTS.workspace,
       collapsed: typeof v.collapsed === 'boolean' ? v.collapsed : DEFAULTS.collapsed,
+      views: v.views === true,
     };
   } catch {
     return DEFAULTS;
@@ -61,13 +68,14 @@ function load(): ShellPrefs {
 interface ShellState extends ShellPrefs {
   go(workspace: Workspace): void;
   setCollapsed(collapsed: boolean): void;
+  setViews(views: boolean): void;
 }
 
 export const useShell = create<ShellState>((set, get) => {
   const save = () => {
-    const { workspace, collapsed } = get();
+    const { workspace, collapsed, views } = get();
     try {
-      globalThis.localStorage?.setItem(KEY, JSON.stringify({ workspace, collapsed }));
+      globalThis.localStorage?.setItem(KEY, JSON.stringify({ workspace, collapsed, views }));
     } catch {
       // Storage can be unavailable (private mode, quota); navigation still works.
     }
@@ -80,6 +88,10 @@ export const useShell = create<ShellState>((set, get) => {
     },
     setCollapsed(collapsed) {
       set({ collapsed });
+      save();
+    },
+    setViews(views) {
+      set({ views });
       save();
     },
   };

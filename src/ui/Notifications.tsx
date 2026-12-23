@@ -33,6 +33,38 @@ export function show(n: Notice) {
   else useAgents.getState().openSession(n.target.agent, n.target.slot);
 }
 
+/** Notices, newest first, each with where it leads. */
+export function NoticeList({ items, repoId }: { items: Notice[]; repoId: string | null }) {
+  return (
+    <ol className="notices__list">
+      {items.map((n) => (
+        <li key={n.id} className={`notice notice--${n.tone}${n.read ? '' : ' notice--unread'}`}>
+          <span className="notice__dot" aria-hidden="true" />
+          <div className="notice__text">
+            <strong>
+              {n.title}
+              {(n.count ?? 1) > 1 && <span className="muted"> · {n.count} times</span>}
+            </strong>
+            {n.detail && <span className="muted">{n.detail}</span>}
+            {n.earlier && <span className="muted">Earlier launch</span>}
+          </div>
+          <time className="muted">{time(n)}</time>
+          {/* Guardian notices that name no repository open the security center for the open one. */}
+          {n.repoId === repoId || (n.target.kind === 'guardian' && !n.repoId) ? (
+            <button className="btn btn--ghost" onClick={() => show(n)}>
+              Show
+            </button>
+          ) : (
+            <span className="muted" title="Open that repository to see it">
+              other repository
+            </span>
+          )}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 /** Status bar button and panel listing notices, this launch's and saved ones (hidden until there is one). */
 export function Notifications() {
   const items = useNotifications((s) => s.items);
@@ -88,32 +120,7 @@ export function Notifications() {
           {items.length === 0 ? (
             <p className="notices__empty">Finished agent runs and checks, and Guardian incidents, appear here.</p>
           ) : (
-            <ol className="notices__list">
-              {items.map((n) => (
-                <li key={n.id} className={`notice notice--${n.tone}${n.read ? '' : ' notice--unread'}`}>
-                  <span className="notice__dot" aria-hidden="true" />
-                  <div className="notice__text">
-                    <strong>
-                      {n.title}
-                      {(n.count ?? 1) > 1 && <span className="muted"> · {n.count} times</span>}
-                    </strong>
-                    {n.detail && <span className="muted">{n.detail}</span>}
-                    {n.earlier && <span className="muted">Earlier launch</span>}
-                  </div>
-                  <time className="muted">{time(n)}</time>
-                  {/* Guardian notices that name no repository open the security center for the open one. */}
-                  {n.repoId === repoId || (n.target.kind === 'guardian' && !n.repoId) ? (
-                    <button className="btn btn--ghost" onClick={() => show(n)}>
-                      Show
-                    </button>
-                  ) : (
-                    <span className="muted" title="Open that repository to see it">
-                      other repository
-                    </span>
-                  )}
-                </li>
-              ))}
-            </ol>
+            <NoticeList items={items} repoId={repoId} />
           )}
           <footer className="notices__foot">
             <button

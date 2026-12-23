@@ -52,7 +52,7 @@ const ICON: Record<Workspace | 'settings', ReactNode> = {
   ),
 };
 
-const Icon = ({ id }: { id: keyof typeof ICON }) => (
+export const Icon = ({ id }: { id: keyof typeof ICON }) => (
   <svg className="nav__icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
     <g fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" strokeLinecap="round">
       {ICON[id]}
