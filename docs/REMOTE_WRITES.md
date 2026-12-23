@@ -65,4 +65,12 @@ The test runs in a child process with global, system and environment-injected gi
 
 **Read-only live check.** The new REST reads were run against GitHub: the default branch, the open-PR list and finding a branch's PR.
 
-**Not yet verified.** Creating a pull request and requesting a reviewer have not been run on GitHub. That needs a disposable repository; none of the owner's repositories is disposable, and the brief rules out testing on them. Not tried from the desktop app on Windows or macOS.
+**Live check on GitHub (Linux desktop under Xvfb).** The owner created a private, disposable repository for this check (`spectra-pr-test`), and all three remote writes were run from Spectra's Source Control page. GitHub access came from the cloud session's GitHub connection through the real `gh`; Spectra did not read it. The local feature branch held one commit made for the test.
+- **Push:** the panel confirmation showed the address, branch and full commit, and Guardian asked (High risk, no session approval offered). Spectra reported "Pushed e76b523… Verified with the remote", and `git ls-remote` showed the same commit.
+- **prs** recorded `Bmajor1997/spectra-pr-test · spectra/remote-write-test @ e76b523f341b → main`.
+- **Create PR:** after both confirmations Spectra reported "Created pull request #1: spectra/remote-write-test into main at e76b523f341b. Verified with GitHub", with the link. GitHub's API showed PR #1 with that head, commit and base.
+- **Reviewer:** asking for the repository owner was refused by GitHub, because the owner authored the pull request. Spectra showed GitHub's words, "Review cannot be requested from pull request author. (HTTP 422)", and claimed nothing. GitHub listed no requested reviewers.
+
+**Not yet verified.**
+- A successful review request on GitHub. That needs a second account with access to the test repository.
+- Not tried from the desktop app on Windows or macOS.

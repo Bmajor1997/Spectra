@@ -60,7 +60,7 @@ The work ran in a **Linux cloud container**, not on your Windows PC.
 | Feature | What exists | What is missing, and why |
 |---|---|---|
 | Guardian safeguards (below) | All fourteen have native enforcement or checks | Containment only on Linux, and only offline; see the table |
-| Source Control | Stage, commit, branch, worktree; push, fetch, pull against a controlled remote | Create-PR and reviewer requests not run on GitHub (needs a disposable repository you approve). Hunk staging and worktree removal are in the stack (#70) |
+| Source Control | Stage, commit, branch, worktree; push, fetch, pull against a controlled remote | Push and create-PR run on GitHub against your disposable repository and checked; a reviewer request reached GitHub but was refused (you authored the PR); a successful one needs a second account. Hunk staging and worktree removal are in the stack (#70) |
 | Desktop distribution | MSI, NSIS and .deb install/upgrade/uninstall in CI; macOS app built and launched in CI; draft-release workflow | Unsigned; auto-update built and checked against a local signed server, waiting for your release key; no release published (each needs your decision) |
 | Website | Static page in `website/` | Not deployed (hosting and domain need approval) |
 | Subscription architecture | No tiers in code; every safety control works the same for everyone | Entitlements and billing deliberately not built: they need your decisions and must not go live without approval |
@@ -141,4 +141,4 @@ None merged. Codex review not requested (paused at your request).
    - the installers.
 
    These use your sign-in and may cost provider usage, so they need you.
-7. **Optionally approve a disposable GitHub repository** for checking create-PR and reviewer requests.
+7. **Optionally, a successful reviewer request:** give a second GitHub account access to `spectra-pr-test` (push and create-PR are now verified there). Delete the repository when you no longer need it.
