@@ -728,6 +728,22 @@ impl Board {
             .find(|a| a.runs.iter().any(|r| r.run == run && r.launch == launch))
     }
 
+    /// A session outside the participants received a Relay handoff from one
+    /// of this assignment's runs. Its run is not linked to the assignment, but
+    /// it may change the assignment's work, so it is remembered as a worker and
+    /// can never be the assignment's independent verifier.
+    pub fn handed_off_to(&mut self, id: u64, who: Participant, now: u64) -> Result<(), String> {
+        let a = self.get_mut(id)?;
+        if !a.workers.contains(&who) {
+            a.workers.push(who.clone());
+            a.note(
+                now,
+                format!("{} received a handoff and may work on it", who.label()),
+            );
+        }
+        Ok(())
+    }
+
     pub fn ended(&mut self, run: u64, launch: u64, outcome: Outcome, now: u64) -> bool {
         for a in &mut self.items {
             if let Some(r) = a
@@ -1191,6 +1207,40 @@ mod tests {
             outcome: Some(Outcome::Succeeded),
             outside_scope: vec![],
         });
+        assert!(b.act(id, Action::Verify, 9).is_err());
+    }
+
+    #[test]
+    fn a_session_handed_work_outside_the_participants_cannot_verify() {
+        let mut b = Board::default();
+        let id = b.create(draft("x"), 1).unwrap();
+        b.act(id, Action::Start, 2).unwrap();
+        b.started(id, 1, 1, p("codex", 1), Role::Work, 3).unwrap();
+        // CX-01's run hands off to CL-05, who is not a participant.
+        b.handed_off_to(id, p("claude-code", 5), 4).unwrap();
+        b.handed_off_to(id, p("claude-code", 5), 4).unwrap();
+        assert_eq!(
+            b.items[0]
+                .workers
+                .iter()
+                .filter(|w| **w == p("claude-code", 5))
+                .count(),
+            1
+        );
+        b.ended(1, 1, Outcome::Succeeded, 5);
+        b.act(id, Action::Complete, 6).unwrap();
+        assert!(b.items[0].did_work(&p("claude-code", 5)));
+        b.items[0].runs.push(RunRecord {
+            run: 9,
+            launch: 1,
+            who: p("claude-code", 5),
+            role: Role::Verify,
+            started_ms: 7,
+            ended_ms: Some(8),
+            outcome: Some(Outcome::Succeeded),
+            outside_scope: vec![],
+        });
+        assert!(b.items[0].independent_verification().is_none());
         assert!(b.act(id, Action::Verify, 9).is_err());
     }
 
