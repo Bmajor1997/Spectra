@@ -21,16 +21,16 @@
   --champagne: #d9b783;
   --amber: #c6a16b;
   /* Participants. */
-  --claude: #ce9560;         /* muted copper */
-  --codex: #7296b8;          /* steel blue */
+  --claude: #ff8c00;         /* orange */
+  --codex: #4c8dff;          /* blue; the README's #2979ff is under 4.5:1 as text on graphite */
   --human: #f0e6d2;          /* warm ivory */
   --testing: #789b83;        /* sage: testing agents and verification activity */
   --guardian: #b0b7bc;       /* silver */
   /* Semantic status (restrained). */
   --error: #c9655b;
   --error-bg: #c9655b1f;
-  --warning: #d2a04f;
-  --warning-bg: #d2a04f1c;
+  --warning: #f4d35e;        /* yellow: apart from the amber network and Claude's orange */
+  --warning-bg: #f4d35e1c;
   --verified: #6fae7c;
   --verified-bg: #6fae7c1a;
   /* Typography. */
@@ -418,7 +418,7 @@ button { font: inherit; color: inherit; }
 .source.is-dirty .source__path { color: var(--champagne); }
 .source__banner {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; font-size: 12.5px;
-  background: var(--warning-bg); border-bottom: 1px solid #d2a04f40; color: var(--text);
+  background: var(--warning-bg); border-bottom: 1px solid #f4d35e40; color: var(--text);
 }
 .source__banner span { flex: 1 1 200px; }
 .source__banner--confirm { background: #f8717114; border-bottom-color: #f8717140; }
@@ -624,6 +624,11 @@ button.source__path { background: transparent; color: inherit; border: none; cur
 .guardian-chip--warning .guardian-chip__dot { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--warning); }
 .guardian-chip--error .guardian-chip__dot { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--error); }
 .guardian-chip--error strong { color: var(--error); }
+.guardian-banner { display: flex; align-items: center; gap: var(--sp-2); padding: 6px var(--sp-4); font-size: var(--fs-md); color: var(--text); background: var(--warning-bg); border-bottom: 1px solid var(--warning); }
+.guardian-banner--error { background: var(--error-bg); border-bottom-color: var(--error); }
+.guardian-banner > span:nth-child(2) { flex: 1; min-width: 0; }
+.guardian-banner__mark { color: var(--warning); font-size: 10px; }
+.guardian-banner--error .guardian-banner__mark { color: var(--error); }
 
 /* Workspaces drawn over Live Explorer (which stays mounted underneath). */
 .workspace__explorer { display: contents; }

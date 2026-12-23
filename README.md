@@ -100,7 +100,7 @@ The initial palette is not a team-size limit.
 | Developer 4 | Hot pink `#FF4081` |
 | Developer 5 | Lemon yellow `#F4FF50` |
 | Claude Code | Vibrant orange `#FF8C00` |
-| Codex | Electric blue `#2979FF` |
+| Codex | Electric blue `#4C8DFF` (from `#2979FF`, which is under 4.5:1 as text on panels) |
 | Automated testing agents | Bright cyan `#00E5FF` |
 | Security agents | Silver `#A8B3C2` |
 
