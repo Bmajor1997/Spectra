@@ -53,6 +53,8 @@ const MAX_EARLY = 32;
 export class Conversation {
   entries: Entry[] = [];
   runs = new Map<number, RunInfo>();
+  /** The file the agent was last observed at: where its sphere rests in the 3D view. */
+  place: string | null = null;
   private seq = 0;
   /** tool_use id → file it targets, so a failed edit marks that file. */
   private toolFiles = new Map<string, string>();
@@ -124,6 +126,7 @@ export class Conversation {
         const shown = relPath ?? k.path;
         add({ at, speaker, runId, kind: 'file', text: `${k.op} ${shown}`, path: relPath ?? undefined });
         if (relPath) {
+          this.place = relPath;
           fx.push({ path: relPath, activity: 'touch', actor, comet: true });
           // The file belongs to the run's most recent tool call.
           const tool = this.pendingTool.get(runId);

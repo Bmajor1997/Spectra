@@ -12,6 +12,8 @@ import { useSpectra } from '../state/store';
  * frame imperatively: no per-label React roots, no re-render per frame.
  */
 const registry = new Map<number, HTMLElement>();
+/** Screen boxes of the agent tags, written by AgentSpheres each frame: file labels give way to them. */
+export const taken = new Map<string, number[]>();
 /** Current label indices in priority order (written by LabelOverlay). */
 let priority: number[] = [];
 
@@ -76,6 +78,7 @@ export function LabelProjector({ model }: { model: SceneModel }) {
   const placed: number[][] = [];
   useFrame(() => {
     placed.length = 0;
+    placed.push(...taken.values());
     for (const i of priority) {
       const el = registry.get(i);
       if (!el) continue;

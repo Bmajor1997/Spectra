@@ -10,7 +10,7 @@ import { palette } from '../theme';
  * Comets: one per real file event, flying from the actor's side of the
  * universe to the star the actor touched (Claude Code orange from the left,
  * Codex blue from the right, the user's own edits white from the viewer).
- * They are transient: the star's activity glow is what persists.
+ * They are transient: the agent's sphere (AgentSpheres) and the star's glow are what persist.
  */
 const FLIGHT = 1.25; // seconds
 const FLARE = 0.7;

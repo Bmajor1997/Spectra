@@ -6,6 +6,7 @@ import { SceneModel, idUnit, starRadius } from '../scene/model';
 import { buildSilk } from '../scene/silk';
 import { useSpectra } from '../state/store';
 import { palette } from '../theme';
+import { usePresences } from './AgentSpheres';
 import { haloFragment, haloVertex, starFragment, starVertex } from './shaders/star';
 import { useContextMenu } from '../ui/ContextMenu';
 import { nodeMenu } from '../ui/menus';
@@ -199,6 +200,10 @@ export function SpatialScene({ model }: { model: SceneModel }) {
   const zoomOpen = useRef<Set<number>>(new Set());
   const activeKey = useRef('');
   const active = useRef<number[]>([]);
+  // A star an agent rests beside stays visible, however far out the view is.
+  const agentsAt = usePresences(model)
+    .map((p) => p.node)
+    .join(',');
 
   const applyVisibility = useCallback(() => {
     const vis = visibleSet(model, {
@@ -207,7 +212,7 @@ export function SpatialScene({ model }: { model: SceneModel }) {
       density: prefs.density,
       zoomOpen: zoomOpen.current,
       expanded,
-      active: active.current,
+      active: agentsAt ? [...active.current, ...agentsAt.split(',').map(Number)] : active.current,
     });
     const m = new THREE.Matrix4();
     for (let i = 0; i < model.size; i++) {
@@ -220,7 +225,7 @@ export function SpatialScene({ model }: { model: SceneModel }) {
     }
     pickMesh.current.instanceMatrix.needsUpdate = true;
     pickMesh.current.computeBoundingSphere();
-  }, [model, focus, mode, prefs.density, expanded, state, attrs]);
+  }, [model, focus, mode, prefs.density, expanded, agentsAt, state, attrs]);
 
   useEffect(() => {
     zoomOpen.current = new Set();

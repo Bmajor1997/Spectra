@@ -163,6 +163,8 @@ export const useAgents = create<AgentsState>((set, get) => ({
     const slot = get().slot;
     const key = address(repoId, agent, slot);
     await bridge.newAgentConversation(repoId, agent, slot);
+    // The new conversation has not been anywhere yet.
+    get().conversation(key).place = null;
     get().conversation(key).note(agent, 'system', `New ${AGENT_NAME[agent]} conversation.`);
     set((s) => ({ version: s.version + 1 }));
   },

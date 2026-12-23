@@ -5,6 +5,7 @@ import type { SceneModel } from '../scene/model';
 import { idUnit } from '../scene/model';
 import { useSpectra } from '../state/store';
 import { palette } from '../theme';
+import { AgentSpheres, AgentTags } from './AgentSpheres';
 import { CameraRig } from './CameraRig';
 import { GuardianSphere } from './GuardianSphere';
 import { Comets } from './Comets';
@@ -87,6 +88,7 @@ export function Viewport({
         <Dust radius={Math.max(20, model.scene.stats.radius)} />
         <SpatialScene model={model} />
         <Comets model={model} />
+        <AgentSpheres model={model} />
         <GuardianSphere model={model} />
         <ReplayMarks model={model} />
         <LabelProjector model={model} />
@@ -94,6 +96,7 @@ export function Viewport({
         <FrameMeter onSample={onFps} />
       </Canvas>
       <LabelOverlay model={model} />
+      <AgentTags model={model} />
     </>
   );
 }
