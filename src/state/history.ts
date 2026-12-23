@@ -1,7 +1,7 @@
-import { create } from 'zustand';
-import { beforeClose } from './closing';
-import { bridge, type HistoryRecord } from '../bridge';
-import type { Conversation, Entry } from '../agents/conversation';
+import { create } from "zustand";
+import { beforeClose } from "./closing";
+import { bridge, type HistoryRecord } from "../bridge";
+import type { Conversation, Entry } from "../agents/conversation";
 
 /**
  * Conversation history kept on this device (desktop only).
@@ -14,7 +14,7 @@ import type { Conversation, Entry } from '../agents/conversation';
  * has written so far and its new lines.
  */
 export const MAX_SAVED = 600;
-const PREF = 'spectra.history.v1';
+const PREF = "spectra.history.v1";
 
 export function toRecords(entries: readonly Entry[]): HistoryRecord[] {
   return entries.map((e) => ({
@@ -36,7 +36,8 @@ export interface OffPeriod {
 }
 
 /** Whether a line recorded at `at` falls in a period with saving off. */
-const recordedWhileOff = (at: number, off: readonly OffPeriod[]) => off.some((p) => at >= p.from && (p.to === null || at < p.to));
+const recordedWhileOff = (at: number, off: readonly OffPeriod[]) =>
+  off.some((p) => at >= p.from && (p.to === null || at < p.to));
 
 /** This launch's lines already written for one conversation, and the last entry id looked at. */
 export interface Written {
@@ -49,16 +50,25 @@ export interface Written {
  * recorded while saving was off, newest kept. Lines already written stay even after the
  * bounded live transcript has dropped them.
  */
-export function appended(written: Written, entries: readonly Entry[], off: readonly OffPeriod[] = []): Written {
-  const fresh = entries.filter((e) => e.id > written.last && !recordedWhileOff(e.at, off));
-  return { records: [...written.records, ...toRecords(fresh)].slice(-MAX_SAVED), last: entries.at(-1)?.id ?? written.last };
+export function appended(
+  written: Written,
+  entries: readonly Entry[],
+  off: readonly OffPeriod[] = [],
+): Written {
+  const fresh = entries.filter(
+    (e) => e.id > written.last && !recordedWhileOff(e.at, off),
+  );
+  return {
+    records: [...written.records, ...toRecords(fresh)].slice(-MAX_SAVED),
+    last: entries.at(-1)?.id ?? written.last,
+  };
 }
 
-export const repoOf = (key: string) => key.slice(0, key.indexOf('/'));
+export const repoOf = (key: string) => key.slice(0, key.indexOf("/"));
 
 function readPref(): boolean {
   try {
-    return localStorage.getItem(PREF) !== 'off';
+    return localStorage.getItem(PREF) !== "off";
   } catch {
     return true;
   }
@@ -95,6 +105,13 @@ const chains = new Map<string, Promise<unknown>>();
 const retryHeld = new Set<() => void>();
 
 const initiallyOn = readPref();
+/** What the Overview says when this launch has no conversation yet. */
+export function noConversationsNote(saving: boolean): string {
+  return saving
+    ? "No conversations in this session yet. Conversations are saved on this device; earlier ones are in Communication under History."
+    : "No conversations in this session yet. Saving is off, so conversations are kept only until Spectra closes; turn it on in Communication under History.";
+}
+
 export const useHistory = create<HistoryState>((set, get) => ({
   enabled: initiallyOn,
   saved: new Map(),
@@ -104,13 +121,15 @@ export const useHistory = create<HistoryState>((set, get) => ({
   error: null,
   setEnabled(enabled) {
     try {
-      localStorage.setItem(PREF, enabled ? 'on' : 'off');
+      localStorage.setItem(PREF, enabled ? "on" : "off");
     } catch {
       /* the choice still applies to this launch */
     }
     if (enabled === get().enabled) return;
     const now = Date.now();
-    const off = enabled ? get().off.map((p) => (p.to === null ? { ...p, to: now } : p)) : [...get().off, { from: now, to: null }];
+    const off = enabled
+      ? get().off.map((p) => (p.to === null ? { ...p, to: now } : p))
+      : [...get().off, { from: now, to: null }];
     set({ enabled, off });
     // Lines recorded before it was turned off and not yet written are saved now.
     if (enabled) for (const retry of retryHeld) retry();
@@ -132,7 +151,9 @@ export const useHistory = create<HistoryState>((set, get) => ({
         .catch((e) => {
           // Without the earlier lines, saving would overwrite them: stay read-only for this repository.
           loading.delete(repoId);
-          set({ error: `Saved history unavailable: ${String((e as Error).message ?? e)}` });
+          set({
+            error: `Saved history unavailable: ${String((e as Error).message ?? e)}`,
+          });
           throw e;
         });
       loading.set(repoId, pending);
@@ -141,7 +162,9 @@ export const useHistory = create<HistoryState>((set, get) => ({
   },
   save(key, conversation) {
     // One write per conversation at a time: each takes the newest snapshot when it starts.
-    const run = (chains.get(key) ?? Promise.resolve()).then(() => saveNow(key, conversation));
+    const run = (chains.get(key) ?? Promise.resolve()).then(() =>
+      saveNow(key, conversation),
+    );
     chains.set(
       key,
       run.catch(() => false),
@@ -167,14 +190,21 @@ export const useHistory = create<HistoryState>((set, get) => ({
     saved.set(repoId, new Map());
     // This launch's lines so far were deleted too; keep saving only what comes next.
     const written = new Map(get().written);
-    for (const key of written.keys()) if (repoOf(key) === repoId) written.set(key, { records: [], last: written.get(key)!.last });
-    for (const [key, c] of live) if (repoOf(key) === repoId) written.set(key, { records: [], last: c.entries.at(-1)?.id ?? 0 });
+    for (const key of written.keys())
+      if (repoOf(key) === repoId)
+        written.set(key, { records: [], last: written.get(key)!.last });
+    for (const [key, c] of live)
+      if (repoOf(key) === repoId)
+        written.set(key, { records: [], last: c.entries.at(-1)?.id ?? 0 });
     set({ saved, written, error: null });
   },
 }));
 
 /** Write one conversation now (called one at a time per conversation). */
-async function saveNow(key: string, conversation: Conversation): Promise<boolean> {
+async function saveNow(
+  key: string,
+  conversation: Conversation,
+): Promise<boolean> {
   if (!bridge.canSaveHistory) return true;
   const get = useHistory.getState;
   const set = useHistory.setState;
@@ -183,7 +213,9 @@ async function saveNow(key: string, conversation: Conversation): Promise<boolean
   // lines from before it was turned off stay owed, and are written once it is back on.
   if (!get().enabled) {
     const last = get().written.get(key)?.last ?? 0;
-    return !conversation.entries.some((e) => e.id > last && !recordedWhileOff(e.at, get().off));
+    return !conversation.entries.some(
+      (e) => e.id > last && !recordedWhileOff(e.at, get().off),
+    );
   }
   if (clearing.has(repoId)) return false; // Retried once the delete has finished.
   const started = gen(repoId);
@@ -193,20 +225,28 @@ async function saveNow(key: string, conversation: Conversation): Promise<boolean
     return false; // reported by load
   }
   // A delete started or finished while this waited: retried with the new state.
-  if (clearing.has(repoId) || gen(repoId) !== started || !get().enabled) return false;
+  if (clearing.has(repoId) || gen(repoId) !== started || !get().enabled)
+    return false;
   const saved = get().saved.get(repoId)?.get(key) ?? [];
-  const next = appended(get().written.get(key) ?? { records: [], last: 0 }, conversation.entries, get().off);
+  const next = appended(
+    get().written.get(key) ?? { records: [], last: 0 },
+    conversation.entries,
+    get().off,
+  );
   const records = [...saved, ...next.records].slice(-MAX_SAVED);
   if (!records.length) return true;
   const write = bridge.saveHistory(repoId, key, records);
   inflight.add(write);
   try {
     await write;
-    if (gen(repoId) === started) set({ written: new Map(get().written).set(key, next) });
+    if (gen(repoId) === started)
+      set({ written: new Map(get().written).set(key, next) });
     if (get().error) set({ error: null });
     return true;
   } catch (e) {
-    set({ error: `Could not save history: ${String((e as Error).message ?? e)}` });
+    set({
+      error: `Could not save history: ${String((e as Error).message ?? e)}`,
+    });
     return false;
   } finally {
     inflight.delete(write);
@@ -217,7 +257,10 @@ async function saveNow(key: string, conversation: Conversation): Promise<boolean
  * Save conversations shortly after they change; only conversations with
  * new entries are written.
  */
-export function connectHistory(subscribe: (listener: () => void) => () => void, conversations: () => Map<string, Conversation>) {
+export function connectHistory(
+  subscribe: (listener: () => void) => () => void,
+  conversations: () => Map<string, Conversation>,
+) {
   const written = new Map<string, number>();
   let timer: ReturnType<typeof setTimeout> | null = null;
   const flush = () => {
