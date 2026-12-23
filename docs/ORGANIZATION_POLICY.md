@@ -34,7 +34,7 @@ Spectra reads the file when it starts. Restart Spectra after changing it.
 | Setting | Effect | Where it is enforced |
 |---|---|---|
 | `maxConcurrentAgents` (1, 2, 3 or 6) | The concurrent-run ceiling is the **lower** of this and the developer's own choice | Guardian's admission check (`spectra-core`) |
-| `allowedAgents` | Runs of agents not listed are refused (the empty list refuses all) | Guardian's admission check |
+| `allowedAgents` | Runs of agents not listed are refused (the empty list refuses all). Every kind of run counts as its agent: a managed run, a controlled task and a cloud review (Claude Code, `claude-cell`, `anthropic-api`; Codex, `codex-cell`, `openai-api`); a run Spectra cannot attribute is refused | Guardian's admission check |
 | `allowMonitoredRuns: false` | Only isolated (offline profile) runs; monitored, unsandboxed runs are refused | Guardian's admission check |
 | `allowSessionApprovals: false` | "Approve for this session" is not offered and earlier session approvals are not used; Guardian asks every time | Guardian's authorization path |
 | `allowRemoteWrites: false` | Push, pull request creation and reviewer requests are refused without asking | Guardian's authorization path |

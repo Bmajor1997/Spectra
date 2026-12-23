@@ -63,6 +63,10 @@ asks every time: no session approval is offered. The file is written only if:
 
 Otherwise nothing is written and you review again.
 
+The new file replaces the old one atomically. If the settings file is a symbolic link (into a dotfiles repository, for example), Spectra writes the file it points to, so the link stays a link.
+
+A hook that connects in the moment between Spectra publishing `observe.json` and being ready is dropped (its relay gives up quietly); observation continues.
+
 | Target | File | Covers |
 |---|---|---|
 | Claude Code, user | `~/.claude/settings.json` (`$CLAUDE_CONFIG_DIR/settings.json` when set) | Every Claude Code session for your account |
