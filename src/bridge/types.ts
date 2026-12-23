@@ -433,6 +433,8 @@ export interface SpectraBridge {
   /** Watch this repository instead of the previous one (null stops); false if the OS watcher failed. */
   watchRepository(repoId: string | null): Promise<boolean>;
   onRepositoryChanged(onChanged: (e: RepositoryChanged) => void): () => void;
+  /** Tell the desktop app how many files have unsaved editor edits, so quitting, closing or updating asks first (a no-op elsewhere). */
+  reportUnsaved(files: number): Promise<void>;
   /** Show an operating-system notification while Spectra is in the background; resolves to whether one was shown. */
   notifyDesktop(title: string, body?: string): Promise<boolean>;
   /** Resize the window to or from the compact monitor (desktop only; a no-op elsewhere). */

@@ -43,6 +43,7 @@ mod registry;
 mod relay_log;
 mod talks;
 mod timeline;
+mod unsaved;
 mod usage;
 mod watcher;
 mod window_geometry;
@@ -1117,7 +1118,8 @@ pub fn run() {
                 set_compact_window,
                 closing::ready_to_close,
                 background::glue::get_window_behavior,
-                background::glue::set_window_behavior
+                background::glue::set_window_behavior,
+                unsaved::set_unsaved
             ];
             move |invoke: tauri::ipc::Invoke<tauri::Wry>| {
                 if !window_may_call(invoke.message.webview().label(), invoke.message.command()) {
@@ -1142,11 +1144,16 @@ pub fn run() {
         .manage(background::Background::default())
         .manage(panels::glue::Panels::default())
         .manage(closing::Closing::default())
+        .manage(unsaved::Unsaved::default())
         .on_window_event(|win, event| {
             window_geometry::on_event(win, event);
             background::on_event(win, event);
             panels::glue::on_event(win, event);
-            closing::on_event(win, event);
+            // A close held to ask about unsaved edits is not also held for the
+            // saves, whose timeout would otherwise close the window anyway.
+            if !unsaved::on_event(win, event) {
+                closing::on_event(win, event);
+            }
         })
         .setup(|app| {
             if let Ok(dir) = app.path().app_config_dir() {
