@@ -148,6 +148,20 @@ impl Grants {
             None => false,
         }
     }
+    /// Record "Approve for this session" only if nothing was stopped, paused or
+    /// quarantined while the person was being asked (`asked` is the epochs when
+    /// the question opened, `now` after the answer). A grant made under the new
+    /// epochs would otherwise outlive the incident that should have ended it.
+    pub fn grant_if_unchanged(
+        &mut self,
+        root: &str,
+        operation: &str,
+        argument: &str,
+        asked: (u64, u64),
+        now: (u64, u64),
+    ) -> bool {
+        asked == now && self.grant(root, operation, argument, now)
+    }
     pub fn covers(&self, root: &str, operation: &str, argument: &str, epochs: (u64, u64)) -> bool {
         Self::key(root, operation, argument).is_some_and(|k| self.map.get(&k) == Some(&epochs))
     }
@@ -1135,6 +1149,20 @@ impl Guardian {
 #[cfg(test)]
 mod grant_tests {
     use super::*;
+
+    #[test]
+    fn a_session_approval_answered_after_a_quarantine_is_not_recorded() {
+        let mut g = Grants::default();
+        // Guardian's epoch moved (a pause or quarantine) while the dialog was open.
+        assert!(!g.grant_if_unchanged("/r", "save", "a", (3, 1), (4, 1)));
+        assert!(!g.covers("/r", "save", "a", (4, 1)));
+        // So did the stop epoch.
+        assert!(!g.grant_if_unchanged("/r", "save", "a", (3, 1), (3, 2)));
+        assert!(!g.covers("/r", "save", "a", (3, 2)));
+        // Nothing changed: recorded as before.
+        assert!(g.grant_if_unchanged("/r", "save", "a", (3, 1), (3, 1)));
+        assert!(g.covers("/r", "save", "b", (3, 1)));
+    }
 
     #[test]
     fn remote_writes_and_agent_prompts_are_never_granted_for_a_session() {
