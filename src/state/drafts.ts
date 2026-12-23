@@ -50,6 +50,12 @@ export function clearDraft(key: string) {
   if (drafts.delete(key)) changed();
 }
 
+/** How many files, in any repository, have unsaved edits. */
+export const draftCount = () => drafts.size;
+
+/** Call `onChange` whenever a file gains or loses unsaved edits; returns an unsubscribe function. */
+export const watchDrafts = (onChange: () => void) => subscribe(onChange);
+
 export const hasDrafts = (repoId: string) =>
   [...drafts.keys()].some(key => key.startsWith(repoId + '\u0000'));
 
