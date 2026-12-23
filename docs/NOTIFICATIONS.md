@@ -60,11 +60,11 @@ their read state.
   when saving and loading: known categories, tones and targets only, bounded
   text, and text that looks like a credential is withheld with the same check
   Guardian uses (it can miss secrets). Unknown fields are dropped.
-- **When:** about a second after the list changes. Nothing is saved before
+- **When:** about a second after the list changes, and before the window closes if a change is still waiting. Nothing is saved before
   the earlier notices have been read, so a new launch never replaces them
   with an empty list.
 - **Unreadable file:** it is never overwritten. The page says why notices are
-  not being saved, and **Clear** deletes the file.
+  not being saved. **Clear** deletes the file, and saving starts again.
 - **Clear** (page and panel) asks for a native confirmation, then deletes the
   list and the saved copy. Cancelling changes nothing. Guardian's audit
   journal and the activity timeline are not affected.

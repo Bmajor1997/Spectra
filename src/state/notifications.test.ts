@@ -260,7 +260,10 @@ describe('notification history on this device', () => {
     group: 'q:r1',
     ...over,
   });
+  // The close hook is attached once, at the first save registered: keep it.
+  let closing: () => Promise<unknown> = () => Promise.resolve();
   const desktop = (load: () => Promise<Notice[]>) => {
+    vi.spyOn(bridge, 'onClosing').mockImplementation((cb) => ((closing = cb), () => {}));
     Object.defineProperty(bridge, 'canSaveNotices', { value: true, configurable: true });
     const save = vi.spyOn(bridge, 'saveNotices').mockResolvedValue();
     vi.spyOn(bridge, 'loadNotices').mockImplementation(load);
@@ -309,6 +312,31 @@ describe('notification history on this device', () => {
     await vi.advanceTimersByTimeAsync(2_000);
     expect(save).not.toHaveBeenCalled();
     expect(useNotifications.getState().saveError).toMatch(/cannot be read/);
+    // Clear deletes the unreadable file; saving starts again.
+    vi.spyOn(bridge, 'clearNotices').mockResolvedValue();
+    await useNotifications.getState().clearAll();
+    useNotifications.getState().push(fromRun(run(), 6_000));
+    await vi.advanceTimersByTimeAsync(1_100);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save.mock.calls[0][0]).toHaveLength(1);
+    off();
+    reset();
+  });
+
+  it('writes a change still waiting for the timer when the window closes', async () => {
+    reset();
+    vi.useFakeTimers();
+    const save = desktop(() => Promise.resolve([]));
+    const off = connectNotifications();
+    await vi.advanceTimersByTimeAsync(0);
+    useNotifications.getState().push(fromRun(run({ ok: false }), 5_000));
+    expect(save).not.toHaveBeenCalled();
+    await closing();
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save.mock.calls[0][0][0].title).toBe('Codex CX-01 failed');
+    // Nothing waiting: closing writes nothing more.
+    await closing();
+    expect(save).toHaveBeenCalledTimes(1);
     off();
     reset();
   });

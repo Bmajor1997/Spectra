@@ -3,6 +3,7 @@ import { bridge, type AgentKind, type CheckEnded, type RunEnded, type RunEvent }
 import { AGENT_NAME } from '../agents/conversation';
 import { participant } from '../agents/participants';
 import { isSuperseded } from './diagnostics';
+import { beforeClose } from './closing';
 import type { Section } from '../guardian/center';
 
 /**
@@ -347,7 +348,8 @@ export const useNotifications = create<NotificationsState>((set, get) => ({
   async clearAll() {
     // Rejects when the developer cancels the native confirmation: nothing is cleared then.
     if (bridge.canSaveNotices) await bridge.clearNotices();
-    set({ items: [], unread: 0, saveError: null });
+    // The saved file is gone, so saving starts again, also after a read failure.
+    set({ items: [], unread: 0, saveError: null, restored: true });
   },
   saveError: null,
   restored: false,
@@ -376,6 +378,17 @@ function keepOnDevice(): () => void {
   if (!bridge.canSaveNotices) return () => {};
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
+  let inflight: Promise<unknown> = Promise.resolve();
+  const saveNow = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    const s = useNotifications.getState();
+    if (!s.restored || s.saveError) return inflight;
+    inflight = bridge
+      .saveNotices(toSaved(s.items))
+      .catch((e: unknown) => useNotifications.setState({ saveError: e instanceof Error ? e.message : String(e) }));
+    return inflight;
+  };
   bridge
     .loadNotices()
     .then((saved) => {
@@ -388,21 +401,20 @@ function keepOnDevice(): () => void {
   const unsubscribe = useNotifications.subscribe((s, prev) => {
     if (s.items === prev.items || !s.restored || s.saveError) return;
     clearTimeout(timer);
-    timer = setTimeout(() => {
-      bridge
-        .saveNotices(toSaved(useNotifications.getState().items))
-        .catch((e: unknown) => useNotifications.setState({ saveError: e instanceof Error ? e.message : String(e) }));
-    }, SAVE_DELAY_MS);
+    timer = setTimeout(() => void saveNow(), SAVE_DELAY_MS);
+  });
+  // Closing the window does not unmount the page: a change still waiting for
+  // the timer is written (and a write in flight finished) before it closes.
+  const unclose = beforeClose(async () => {
+    if (timer) await saveNow();
+    await inflight;
   });
   return () => {
     stopped = true;
     unsubscribe();
+    unclose();
     // A change waiting to be written is written now, not lost.
-    if (timer) {
-      clearTimeout(timer);
-      const s = useNotifications.getState();
-      if (s.restored && !s.saveError) void bridge.saveNotices(toSaved(s.items)).catch(() => {});
-    }
+    if (timer) void saveNow();
   };
 }
 
