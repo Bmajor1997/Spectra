@@ -1676,6 +1676,15 @@ pub fn stop(sessions: &Sessions, repo_id: &str, session: Option<u64>) -> Result<
 }
 
 impl Sessions {
+    /// Whether a debug session is open in the repository or worktree with this
+    /// key. Unknown when the state is unavailable: answered as open.
+    pub fn running_in(&self, key: &str) -> bool {
+        self.map
+            .lock()
+            .map(|m| m.values().any(|s| s.repo_id == key))
+            .unwrap_or(true)
+    }
+
     /// Stop every debug session (on exit).
     pub fn shutdown(&self) {
         let all: Vec<Session> = self

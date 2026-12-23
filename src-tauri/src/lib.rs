@@ -168,6 +168,32 @@ pub(crate) fn root_of(
         .ok_or(CommandError::UnknownRepository)
 }
 
+/// Why a worktree cannot be removed now, besides Guardian: a process Spectra
+/// started is working in it and would lose its directory. (Language servers
+/// only read it; they are stopped once it is removed.)
+fn worktree_in_use(app: &AppHandle, key: &str) -> Option<String> {
+    if app.state::<checks::Checks>().running_in(key) {
+        return Some("A check is running in this worktree. Stop it first.".to_owned());
+    }
+    app.state::<dap::Sessions>()
+        .running_in(key)
+        .then(|| "A debug session is open in this worktree. Stop it first.".to_owned())
+}
+
+/// Ends a worktree's "being removed" mark however the removal ends.
+struct Removing<'a> {
+    runs: &'a agents::Runs,
+    key: &'a str,
+}
+
+impl Drop for Removing<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut gate) = self.runs.gate.lock() {
+            gate.end_removal(self.key);
+        }
+    }
+}
+
 #[tauri::command]
 async fn interoperate(
     app: AppHandle,
@@ -190,6 +216,10 @@ async fn interoperate(
             return Err(CommandError::Source(
                 "Guardian holds this worktree or agents are running in it. Release it in Guardian first.".into(),
             ));
+        }
+        drop(gate);
+        if let Some(why) = worktree_in_use(&app, key.key()) {
+            return Err(CommandError::Source(why));
         }
         Some((key, target))
     } else {
@@ -220,18 +250,27 @@ async fn interoperate(
         let Some(key) = held else {
             return interop::run(&root, &op, &value, &proof);
         };
-        // The state may have changed while the prompt was open: check again, and keep
-        // Guardian's admission lock until the removal is done so no agent starts there.
-        let runs = app.state::<agents::Runs>();
-        let gate = runs.gate.lock().map_err(|_| "Guardian state unavailable")?;
-        if gate.guardian.paused(key.key()) || !gate.guardian.active(key.key()).is_empty() {
-            return Err(
-                "Guardian holds this worktree or agents are running in it. Release it in Guardian first.".into(),
-            );
+        // The state may have changed while the prompt was open: check again, and
+        // mark the worktree as being removed so Guardian admits no agent there.
+        // The gate itself is not held while git removes the folder, which can take
+        // a while: everything else that needs Guardian keeps working meanwhile.
+        if let Some(why) = worktree_in_use(&app, key.key()) {
+            return Err(why);
         }
-        let result = interop::run(&root, &op, &value, &proof);
-        drop(gate);
-        result
+        let runs = app.state::<agents::Runs>();
+        let _removing = {
+            let mut gate = runs.gate.lock().map_err(|_| "Guardian state unavailable")?;
+            if gate.guardian.paused(key.key()) || !gate.guardian.active(key.key()).is_empty() {
+                return Err(
+                    "Guardian holds this worktree or agents are running in it. Release it in Guardian first.".into(),
+                );
+            }
+            if !gate.begin_removal(key.key()) {
+                return Err("This worktree is already being removed.".into());
+            }
+            Removing { runs: &runs, key: key.key() }
+        };
+        interop::run(&root, &op, &value, &proof)
     })
     .await
     .map_err(|_| CommandError::Internal)?
@@ -251,6 +290,8 @@ async fn interoperate(
         }
         // Editor Genesis stops walking it (its history for this launch goes with it).
         app.state::<genesis::Watchers>().forget(key.key());
+        // Language servers that read it have nothing left to read.
+        let _ = lsp::stop(&app.state::<lsp::Sessions>(), key.key(), None);
     }
     Ok(result)
 }
@@ -541,7 +582,14 @@ pub(crate) fn launch(
                 None,
                 start,
             ),
-            (None, _) => start(),
+            // A handoff outside the participants is not linked to the assignment,
+            // but the recipient may change its work: it is recorded as a worker
+            // first, so it can never verify that work independently.
+            (None, Some(r)) => {
+                assignments::handed_off_to(&app, &key, r.id, this)?;
+                start()
+            }
+            (None, None) => start(),
         }
     }
 }
@@ -706,18 +754,20 @@ fn stop_agent_run(app: AppHandle, runs: State<'_, agents::Runs>, run_id: u64) ->
 }
 
 /// The next run with this agent starts a new conversation.
+/// Async so that waiting for Guardian's gate never blocks the main thread.
 #[tauri::command]
-fn new_agent_conversation(
+async fn new_agent_conversation(
     runs: State<'_, agents::Runs>,
     repo_id: RepoId,
     agent: spectra_agents::AgentKind,
     slot: u16,
-) {
+) -> Result<(), CommandError> {
     if let Ok(mut gate) = runs.gate.lock() {
         gate.guardian
             .reset(&guardian::assignment(&repo_id, agent, slot, &(), None).session);
         runs.forget_conversation(&repo_id, agent, slot);
     }
+    Ok(())
 }
 
 /// Repositories opened before (favourites first, then most recent).
