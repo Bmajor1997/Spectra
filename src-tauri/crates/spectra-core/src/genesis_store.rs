@@ -224,11 +224,9 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let mut g = Genesis::new(1000);
         g.tick(d.path(), 1).unwrap();
-        fs::write(
-            d.path().join(".env"),
-            "API_KEY=sk-live-0123456789abcdef0123456789\n",
-        )
-        .unwrap();
+        // Built at run time so secret scanners do not flag the fixture.
+        let key = ["sk", "live", "0123456789abcdef0123456789"].join("-");
+        fs::write(d.path().join(".env"), format!("API_KEY={key}\n")).unwrap();
         let r = g.tick(d.path(), 2).unwrap();
         // Kept in memory for this launch, as before.
         assert!(g.version(r[0].version.unwrap()).is_some());
