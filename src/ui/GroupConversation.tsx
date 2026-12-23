@@ -8,6 +8,7 @@ import {
   DEVELOPER,
   GROUP_MESSAGE,
   GROUP_SIZE,
+  NEXT,
   ROUNDS,
   freeSlots,
   groupThread,
@@ -42,6 +43,8 @@ function takenLabels(repo: string) {
 interface Member {
   agent: AgentKind;
   slot: number;
+  /** Turns this agent may take for the message. */
+  turns: number;
 }
 
 /**
@@ -143,6 +146,7 @@ export function GroupConversation({
           onReply={(message, rounds) =>
             act(() => invoke('relay_group_continue', { repoId: repo, talk: current.id, rounds, message }))
           }
+          onNote={(message) => act(() => invoke('relay_group_note', { repoId: repo, talk: current.id, message }))}
         />
       ) : (
         <NewGroup
@@ -178,15 +182,18 @@ function NewGroup({
     purpose: string;
     objective: string;
     rounds: number;
+    budgets: number[];
     message: string;
   }) => Promise<void>;
 }) {
-  const [members, setMembers] = useState<Member[]>(() => freeSlots(['claude-code', 'codex'], takenLabels(repo)));
+  const [members, setMembers] = useState<Member[]>(() =>
+    freeSlots(['claude-code', 'codex'], takenLabels(repo)).map((m) => ({ ...m, turns: 1 })),
+  );
   const [purpose, setPurpose] = useState<string>('Coordination');
   const [objective, setObjective] = useState('');
-  const [rounds, setRounds] = useState(1);
   const [message, setMessage] = useState('');
   const labels = members.map((m) => label(m.agent, m.slot));
+  const total = members.reduce((n, m) => n + m.turns, 0);
   const duplicate = labels.some((l, i) => labels.indexOf(l) !== i);
   const absent = [...new Set(members.map((m) => m.agent))].filter(missing);
   const problem = running
@@ -215,15 +222,18 @@ function NewGroup({
           members: members.map((m) => ({ provider: m.agent, slot: m.slot })),
           purpose,
           objective: objective.trim(),
-          rounds,
+          rounds: members[0].turns,
+          budgets: members.map((m) => m.turns),
           message: message.trim(),
         });
       }}
     >
       <p className="muted">
-        Write to several agents at once. Your message goes to each agent in turn, and each reply to the agents after it.
-        Guardian asks once, in its own window; it screens every reply and holds the group if one looks dangerous. The
-        group may only talk: anything an agent wants to do still needs its own approval.
+        Write to several agents at once. Your message goes to the first agent. Each agent can choose who speaks next by
+        ending its reply with “{NEXT} CX-01”, or hand the floor back to you with “{NEXT} developer”; otherwise the order
+        below continues. No agent speaks twice in a row or beyond its turns. Guardian asks once, in its own window; it
+        screens every reply and holds the group if one looks dangerous. The group may only talk: anything an agent wants
+        to do still needs its own approval.
       </p>
       <fieldset className="group__members">
         <legend>Agents, in turn order</legend>
@@ -249,6 +259,20 @@ function NewGroup({
               />
             </label>
             <span className="mono">{label(m.agent, m.slot)}</span>
+            <label>
+              Turns{' '}
+              <select
+                aria-label={`Turns for ${label(m.agent, m.slot)}`}
+                value={m.turns}
+                onChange={(e) => set(i, { turns: Number(e.target.value) })}
+              >
+                {ROUNDS.map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </label>
             {members.length > GROUP_SIZE.min && (
               <button
                 type="button"
@@ -270,7 +294,7 @@ function NewGroup({
                 const agent: AgentKind =
                   all.filter((m) => m.agent === 'codex').length * 2 < all.length ? 'codex' : 'claude-code';
                 const used = new Set([...taken, ...all.map((m) => label(m.agent, m.slot))]);
-                return [...all, ...freeSlots([agent], used)];
+                return [...all, ...freeSlots([agent], used).map((m) => ({ ...m, turns: all[0]?.turns ?? 1 }))];
               })
             }
           >
@@ -302,7 +326,9 @@ function NewGroup({
             onChange={(e) => setObjective(e.target.value.replace(/[\r\n]/g, ' '))}
           />
         </label>
-        <Rounds value={rounds} onChange={setRounds} agents={members.length} />
+        <span className="muted">
+          {total} turn{total === 1 ? '' : 's'} in all
+        </span>
       </div>
       <textarea
         rows={4}
@@ -326,11 +352,11 @@ function NewGroup({
 function Rounds({ value, onChange, agents }: { value: number; onChange: (n: number) => void; agents: number }) {
   return (
     <label className="field">
-      Rounds{' '}
+      Turns each{' '}
       <select value={value} onChange={(e) => onChange(Number(e.target.value))}>
         {ROUNDS.map((n) => (
           <option key={n} value={n}>
-            {n} ({n * agents} turns)
+            {n} ({n * agents} in all)
           </option>
         ))}
       </select>
@@ -345,6 +371,7 @@ function Thread({
   onOpen,
   onStop,
   onReply,
+  onNote,
 }: {
   repo: string;
   talk: TalkInfo;
@@ -352,8 +379,10 @@ function Thread({
   onOpen: (agent: AgentKind, slot: number) => void;
   onStop: () => void;
   onReply: (message: string, rounds: number) => Promise<void>;
+  onNote: (message: string) => Promise<void>;
 }) {
   const [message, setMessage] = useState('');
+  const [note, setNote] = useState('');
   const [rounds, setRounds] = useState(1);
   const list = useRef<HTMLOListElement>(null);
   const store = useAgents.getState();
@@ -378,6 +407,9 @@ function Thread({
       <details className="group__summary">
         <summary>
           {t.members.join(', ')} · {t.purpose} · {t.used} of {t.turns} turns ·{' '}
+          {t.state === 'active' && t.left.length > 0 && (
+            <>left: {t.members.map((m, i) => `${m} ${t.left[i] ?? 0}`).join(', ')} · </>
+          )}
           <span className={`group__state group__state--${t.state}`}>
             {t.state === 'active' ? 'talking' : t.state === 'held' ? 'held by Guardian' : 'ended'}
           </span>
@@ -402,6 +434,7 @@ function Thread({
             <li key={item.run} className={`entry entry--message entry--${parseLabel(item.by)?.agent ?? 'human'}`}>
               <span className="entry__who" title={nameOf(item.by)}>
                 {item.by}
+                {item.chosenBy && <span className="muted"> · chosen by {item.chosenBy}</span>}
                 <button
                   className="group__open"
                   aria-label={`Open ${item.by}'s transcript`}
@@ -442,13 +475,41 @@ function Thread({
         </p>
       )}
       {t.state === 'active' ? (
-        <div className="console__running">
-          <span className="agent-dot is-live" aria-hidden="true" />
-          {t.current !== null ? `${t.log.at(-1)?.to ?? 'An agent'} is answering…` : 'Starting the next turn…'}
-          <button className="btn btn--ghost" disabled={busy} onClick={onStop}>
-            Stop group
-          </button>
-        </div>
+        <>
+          <div className="console__running">
+            <span className="agent-dot is-live" aria-hidden="true" />
+            {t.current !== null ? `${t.log.at(-1)?.to ?? 'An agent'} is answering…` : 'Starting the next turn…'}
+            <button className="btn btn--ghost" disabled={busy} onClick={onStop}>
+              Stop group
+            </button>
+          </div>
+          <form
+            className="console__compose"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!note.trim() || busy) return;
+              void onNote(note.trim()).then(() => setNote(''));
+            }}
+          >
+            <textarea
+              rows={2}
+              maxLength={GROUP_MESSAGE}
+              value={note}
+              aria-label={`Add a message to group ${t.id}`}
+              placeholder="Add to the conversation while it talks…"
+              onChange={(e) => setNote(e.target.value)}
+            />
+            <div className="console__actions">
+              <span className="muted">
+                Each agent receives it at its next turn; it adds no turns. Guardian asks first.
+              </span>
+              <span className="spacer" />
+              <button className="btn" type="submit" disabled={busy || !note.trim()}>
+                Add message…
+              </button>
+            </div>
+          </form>
+        </>
       ) : (
         t.state === 'ended' && (
           <form

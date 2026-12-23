@@ -52,7 +52,7 @@ fn open(g: &mut Guardian, rounds: u8) -> Next {
         trio(),
         "Coordination",
         "Split the parser work",
-        rounds,
+        &[rounds; 3],
         "Who takes the tokenizer?",
         "head1",
         0,
@@ -156,7 +156,7 @@ fn only_the_prepared_developer_turn_may_start_without_a_source_run() {
 }
 
 #[test]
-fn a_reply_may_only_start_the_turn_of_the_agent_after_its_sender() {
+fn a_reply_may_only_start_the_turn_guardian_prepared_for_it() {
     let mut g = Guardian::default();
     let first = open(&mut g, 2);
     start(&mut g, 1, &first);
@@ -191,7 +191,16 @@ fn invalid_groups_are_refused() {
     let api = vec![session("codex", 1), session("claude-api", 1)];
     for members in [one, twice, five, elsewhere, api] {
         assert!(g
-            .open_group("repo", members, "Coordination", "Plan", 1, "Hi", "head1", 0)
+            .open_group(
+                "repo",
+                members,
+                "Coordination",
+                "Plan",
+                &[1; 2],
+                "Hi",
+                "head1",
+                0
+            )
             .is_err());
     }
     for (purpose, objective, rounds, message) in [
@@ -218,7 +227,7 @@ fn invalid_groups_are_refused() {
                 trio(),
                 purpose,
                 objective,
-                rounds,
+                &[rounds; 3],
                 message,
                 "head1",
                 0
@@ -232,13 +241,31 @@ fn invalid_groups_are_refused() {
     let permit = g.request(a, "look at the lexer", false).unwrap();
     g.admit(50, permit, "look at the lexer", false).unwrap();
     assert!(g
-        .open_group("repo", trio(), "Coordination", "Plan", 1, "Hi", "head1", 0)
+        .open_group(
+            "repo",
+            trio(),
+            "Coordination",
+            "Plan",
+            &[1; 3],
+            "Hi",
+            "head1",
+            0
+        )
         .unwrap_err()
         .contains("busy"));
     g.finish(50, true, vec![]);
     open(&mut g, 1);
     assert!(g
-        .open_group("repo", trio(), "Coordination", "Plan", 1, "Hi", "head1", 0)
+        .open_group(
+            "repo",
+            trio(),
+            "Coordination",
+            "Plan",
+            &[1; 3],
+            "Hi",
+            "head1",
+            0
+        )
         .unwrap_err()
         .contains("already running"));
 }
@@ -301,7 +328,16 @@ fn long_replies_are_shortened_to_fit_one_turn_and_say_so() {
         session("codex", 2),
     ];
     let mut next = g
-        .open_group("repo", members, "Coordination", "Plan", 2, "Go", "head1", 0)
+        .open_group(
+            "repo",
+            members,
+            "Coordination",
+            "Plan",
+            &[2; 4],
+            "Go",
+            "head1",
+            0,
+        )
         .unwrap();
     for run in 1..=4u64 {
         start(&mut g, run, &next);
@@ -318,4 +354,175 @@ fn long_replies_are_shortened_to_fit_one_turn_and_say_so() {
         .iter()
         .any(|(_, t)| t.contains("[shortened by Spectra: the rest is in")));
     start(&mut g, 5, &next);
+}
+
+#[test]
+fn a_reply_can_name_the_next_speaker_and_hand_the_floor_back() {
+    let mut g = Guardian::default();
+    let first = open(&mut g, 1);
+    start(&mut g, 1, &first);
+    // CL-01 names CL-02, skipping CX-01.
+    let second = g
+        .finish_with(1, true, vec![], Some("Parser first.\nNext: CL-02".into()))
+        .unwrap();
+    assert_eq!(second.to, session("claude-code", 2));
+    // The order's agent cannot take the chosen agent's turn.
+    assert!(g
+        .request(
+            assignment(session("codex", 1), Some(1)),
+            &second.prompt,
+            false
+        )
+        .is_err());
+    start(&mut g, 2, &second);
+    assert!(g.talks("repo")[0].log[1].chosen);
+    // Naming itself, or an agent with no turns left, falls back to the order.
+    let third = g
+        .finish_with(2, true, vec![], Some("Agreed.\nNext: CL-01".into()))
+        .unwrap();
+    assert_eq!(third.to, session("codex", 1));
+    start(&mut g, 3, &third);
+    assert!(!g.talks("repo")[0].log[2].chosen);
+    // CX-01 heard the developer, CL-01 and CL-02, in order.
+    assert_eq!(quoted(&third).len(), 3);
+    assert!(g
+        .finish_with(3, true, vec![], Some("Fine.".into()))
+        .is_none());
+
+    // Handing the floor back ends the group early; continuing gives each
+    // agent fresh turns, not the ones left over.
+    let id = g
+        .continue_group("repo", first.talk, 2, "Now the tokenizer.", "head1")
+        .unwrap();
+    start(&mut g, 4, &id);
+    assert!(g
+        .finish_with(4, true, vec![], Some("Done.\nNext: developer".into()))
+        .is_none());
+    let info = &g.talks("repo")[0];
+    assert_eq!(info.state, State::Ended);
+    assert_eq!(
+        info.reason.as_deref(),
+        Some("CL-01 handed the floor back to you")
+    );
+    assert_eq!(info.left, vec![1, 2, 2]);
+    let again = g
+        .continue_group("repo", first.talk, 1, "And the tests?", "head1")
+        .unwrap();
+    assert!(again
+        .prompt
+        .contains("Turns left for the others: CX-01 1, CL-02 1."));
+}
+
+#[test]
+fn each_agent_keeps_to_its_own_budget() {
+    let mut g = Guardian::default();
+    let pair = vec![session("claude-code", 1), session("codex", 1)];
+    let mut next = g
+        .open_group(
+            "repo",
+            pair,
+            "Coordination",
+            "Plan",
+            &[3, 1],
+            "Go",
+            "head1",
+            0,
+        )
+        .unwrap();
+    assert!(next.prompt.contains("turn 1 of 4, a group"));
+    start(&mut g, 1, &next);
+    // CL-01 names CX-01 and then itself; CX-01 has one turn.
+    next = g
+        .finish_with(1, true, vec![], Some("Next: CX-01".into()))
+        .unwrap();
+    assert_eq!(next.to, session("codex", 1));
+    start(&mut g, 2, &next);
+    next = g
+        .finish_with(2, true, vec![], Some("Back to you.".into()))
+        .unwrap();
+    assert_eq!(next.to, session("claude-code", 1));
+    start(&mut g, 3, &next);
+    // CX-01 has no turns left and CL-01 never follows itself: the group ends
+    // with CL-01's last turn unused.
+    assert!(g
+        .finish_with(3, true, vec![], Some("Next: CX-01".into()))
+        .is_none());
+    let info = &g.talks("repo")[0];
+    assert_eq!(
+        info.reason.as_deref(),
+        Some("Every agent has used its turns")
+    );
+    assert_eq!(info.left, vec![1, 0]);
+    // Budgets outside the allowed range, or not one per agent, are refused.
+    for budgets in [&[0u8, 1][..], &[4, 1], &[1]] {
+        assert!(g
+            .open_group(
+                "repo",
+                vec![session("claude-code", 3), session("codex", 3)],
+                "Coordination",
+                "Plan",
+                budgets,
+                "Go",
+                "head1",
+                0
+            )
+            .is_err());
+    }
+}
+
+#[test]
+fn the_developer_can_add_a_message_while_the_group_talks() {
+    let mut g = Guardian::default();
+    let first = open(&mut g, 2);
+    start(&mut g, 1, &first);
+    // Added while CL-01 is answering: it reaches CX-01 after CL-01's reply was
+    // asked for, in the order it was said, and still reaches CL-01 later.
+    g.note_group("repo", first.talk, "Keep it small.").unwrap();
+    let second = g
+        .finish_with(1, true, vec![], Some("I will.".into()))
+        .unwrap();
+    assert_eq!(
+        quoted(&second),
+        vec![
+            (talk::DEVELOPER.into(), "Who takes the tokenizer?".into()),
+            (talk::DEVELOPER.into(), "Keep it small.".into()),
+            ("CL-01".into(), "I will.".into()),
+        ]
+    );
+    start(&mut g, 2, &second);
+    let third = g
+        .finish_with(2, true, vec![], Some("Then I take the parser.".into()))
+        .unwrap();
+    start(&mut g, 3, &third);
+    let fourth = g
+        .finish_with(3, true, vec![], Some("Tests from me.".into()))
+        .unwrap();
+    assert_eq!(fourth.to, session("claude-code", 1));
+    let heard: Vec<_> = quoted(&fourth).into_iter().map(|(_, t)| t).collect();
+    assert_eq!(
+        heard,
+        vec![
+            "Keep it small.",
+            "Then I take the parser.",
+            "Tests from me."
+        ]
+    );
+    let info = &g.talks("repo")[0];
+    assert_eq!(info.notes[1], (1, "Keep it small.".into()));
+    assert_eq!(info.turns, 6, "a message adds no turns");
+    // Refused: a secret, an empty message, another worktree, an ended group.
+    assert!(g
+        .note_group(
+            "repo",
+            first.talk,
+            "use ghp_abcdefghijklmnopqrstuvwxyz0123456789"
+        )
+        .is_err());
+    assert!(g.note_group("repo", first.talk, "  ").is_err());
+    assert!(g.note_group("other", first.talk, "Hi").is_err());
+    g.end_talk(first.talk, "Stopped by you");
+    assert!(g
+        .note_group("repo", first.talk, "Hi")
+        .unwrap_err()
+        .contains("no longer talking"));
 }

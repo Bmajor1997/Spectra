@@ -1148,6 +1148,7 @@ pub fn run() {
                 talks::relay_talk_stop,
                 talks::relay_group_open,
                 talks::relay_group_continue,
+                talks::relay_group_note,
                 usage::resource_usage,
                 ci::ci_failures,
                 center::guardian_activity,

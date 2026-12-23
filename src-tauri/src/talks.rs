@@ -328,6 +328,9 @@ pub struct OpenGroup {
     purpose: String,
     objective: String,
     rounds: u8,
+    /// Turns for each agent, in member order; `rounds` each when absent.
+    #[serde(default)]
+    budgets: Option<Vec<u8>>,
     message: String,
 }
 
@@ -358,7 +361,7 @@ fn group_ask(
         ),
         initiator: "You, from the Communication workspace".into(),
         action: format!(
-            "Send your message to {} first, then carry each reply to the agents after it, in turn, without asking for each message. Purpose: {purpose}. Objective: {objective}",
+            "Send your message to {} first, then carry each reply to the agent it names or the next in order, without asking for each message. Purpose: {purpose}. Objective: {objective}",
             members[0]
         ),
         why: "Each turn starts an agent run, so the conversation as a whole needs your approval.".into(),
@@ -418,6 +421,10 @@ pub async fn relay_group_open(
                 slot: m.slot,
             })
             .collect();
+        let budgets = request
+            .budgets
+            .clone()
+            .unwrap_or_else(|| vec![request.rounds; members.len()]);
         let revision = revision_key(&root);
         let (isolated, ticket) = {
             let gate = runs.gate.lock().map_err(|_| "Guardian unavailable")?;
@@ -427,7 +434,7 @@ pub async fn relay_group_open(
                 &members,
                 &request.purpose,
                 &request.objective,
-                request.rounds,
+                &budgets,
                 &request.message,
             )?;
             (!gate.guardian.monitored(repo_id.key()), gate.human_epoch())
@@ -435,7 +442,7 @@ pub async fn relay_group_open(
         let labels: Vec<String> = members.iter().map(talk::label).collect();
         let ask = group_ask(
             &labels,
-            request.rounds as usize * members.len(),
+            budgets.iter().map(|b| *b as usize).sum(),
             isolated,
             &request.purpose,
             request.objective.trim(),
@@ -461,7 +468,7 @@ pub async fn relay_group_open(
                 members,
                 &request.purpose,
                 &request.objective,
-                request.rounds,
+                &budgets,
                 &request.message,
                 &revision,
                 now_ms(),
@@ -537,6 +544,72 @@ pub async fn relay_group_continue(
         guardian::record(&app, "group-continue", &format!("{talk}/{}", repo_id.key()))?;
         start_turn(&app, repo_id, root, next);
         Ok(())
+    })
+    .await
+    .map_err(|_| CommandError::Internal)?
+    .map_err(CommandError::Agent)
+}
+
+/// Ask the developer, once, to add their message to a group that is talking.
+/// Each agent receives it with the other messages at its next turn.
+#[tauri::command]
+pub async fn relay_group_note(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    repo_id: RepoId,
+    talk: u64,
+    message: String,
+) -> Result<(), CommandError> {
+    let root = root_of(&state, &repo_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let runs = app.state::<Runs>();
+        let (info, ticket) = {
+            let mut gate = runs.gate.lock().map_err(|_| "Guardian unavailable")?;
+            gate.guardian.note_check(repo_id.key(), talk, &message)?;
+            let info = gate
+                .guardian
+                .talks(repo_id.key())
+                .into_iter()
+                .find(|t| t.id == talk && t.group)
+                .ok_or("No such group conversation")?;
+            (info, gate.human_epoch())
+        };
+        let ask = Ask {
+            title: "Add your message to the group".into(),
+            summary: format!(
+                "Spectra is requesting permission to add your message to the conversation of {}.",
+                info.members.join(", ")
+            ),
+            initiator: "You, from the Communication workspace".into(),
+            action: "Give your message to each agent with the other messages at its next turn. It adds no turns.".into(),
+            why: "Your messages enter a group only after you approve them, so agents can tell them apart from each other's.".into(),
+            resources: vec![format!("The group's remaining turns ({} of {} used)", info.used, info.turns)],
+            risk: Risk::Moderate,
+            execution: "No new runs: the group's approved turns carry it.".into(),
+            privileges: "No new privileges. A message grants no permission.".into(),
+            approve: "Each agent receives your message at its next turn. If no turns are left, it is delivered when you carry the group on.".into(),
+            deny: "Nothing is added.".into(),
+            policy: "Guardian §6: only messages you approved are marked as yours.".into(),
+            quote: Some(message.trim().to_owned()),
+            session: None,
+            technical: vec![
+                ("Group".into(), format!("Conversation {talk}")),
+                ("Worktree".into(), root.display().to_string()),
+            ],
+        };
+        guardian::record(&app, "group-request", repo_id.key())?;
+        if !guardian::confirm(&app, ask) {
+            guardian::record(&app, "group-denied", repo_id.key())?;
+            return Err("Cancelled".into());
+        }
+        {
+            let mut gate = runs.gate.lock().map_err(|_| "Guardian unavailable")?;
+            if gate.human_epoch() != ticket {
+                return Err("Stop state changed. Ask again.".into());
+            }
+            gate.guardian.note_group(repo_id.key(), talk, &message)?;
+        }
+        guardian::record(&app, "group-note", &format!("{talk}/{}", repo_id.key()))
     })
     .await
     .map_err(|_| CommandError::Internal)?

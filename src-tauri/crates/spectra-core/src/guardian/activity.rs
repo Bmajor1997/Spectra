@@ -58,6 +58,11 @@ pub fn describe(event: &str) -> (&'static str, Severity, &'static str) {
         "group-denied" => ("Communication", Low, "Group message denied"),
         "group-open" => ("Communication", Moderate, "Group conversation approved"),
         "group-continue" => ("Communication", Moderate, "Group message approved"),
+        "group-note" => (
+            "Communication",
+            Moderate,
+            "Message added to a talking group",
+        ),
         "talk-turn" => ("Communication", Info, "Message carried"),
         "talk-turn-refused" => ("Communication", Moderate, "Turn refused"),
         "talk-stopped" => ("Communication", Info, "Conversation stopped"),

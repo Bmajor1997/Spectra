@@ -14,17 +14,19 @@ const base: TalkInfo = {
   state: 'active',
   reason: null,
   log: [
-    { run: 2, from: 'CL-01', to: 'CX-01', findings: [] },
+    { run: 2, from: 'CL-01', to: 'CX-01', findings: [], chosen: false },
     {
       run: 3,
       from: 'CX-01',
       to: 'CL-01',
       findings: [{ rule: 'Destructive', severity: 'moderate', evidence: 'git reset --hard' }],
+      chosen: false,
     },
   ],
   held: [],
   current: 3,
   notes: [],
+  left: [],
 };
 const answer = (t: TalkInfo, q: string) => talkSummary(t).find(([k]) => k === q)?.[1];
 
@@ -53,10 +55,10 @@ describe('group conversations', () => {
     turns: 6,
     used: 4,
     log: [
-      { run: 10, from: DEVELOPER, to: 'CL-01', findings: [] },
-      { run: 11, from: 'CL-01', to: 'CX-01', findings: [] },
-      { run: 12, from: 'CX-01', to: 'CL-02', findings: [] },
-      { run: 13, from: DEVELOPER, to: 'CL-01', findings: [] },
+      { run: 10, from: DEVELOPER, to: 'CL-01', findings: [], chosen: false },
+      { run: 11, from: 'CL-01', to: 'CX-01', findings: [], chosen: false },
+      { run: 12, from: 'CX-01', to: 'CL-02', findings: [], chosen: true },
+      { run: 13, from: DEVELOPER, to: 'CL-01', findings: [], chosen: false },
     ],
     notes: [
       [0, 'Who takes the tokenizer?'],
@@ -85,6 +87,11 @@ describe('group conversations', () => {
       'you: Good. Start now.',
       'CL-01: working',
     ]);
+  });
+
+  it('says which agent chose the next speaker', () => {
+    const thread = groupThread(group, () => ({ texts: [], running: false }));
+    expect(thread.flatMap((i) => (i.kind === 'turn' ? [i.chosenBy] : []))).toEqual([null, null, 'CX-01', null]);
   });
 
   it('shows a message sent before its first turn starts', () => {

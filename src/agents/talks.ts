@@ -6,8 +6,10 @@ import type { AgentKind } from '../bridge';
  * carries every turn; this module only shows them. See src-tauri/src/talks.rs.
  */
 export const BUDGETS = [2, 4, 6, 8] as const;
-/** Rounds a group can be given at a time: each round is one turn per agent. */
+/** Turns each group agent can be given per developer message (spectra-core `talk::ROUNDS`). */
 export const ROUNDS = [1, 2, 3] as const;
+/** The line a group agent ends its reply with to choose the next speaker (spectra-core `talk::NEXT`). */
+export const NEXT = 'Next:';
 /** Agents in a group, besides the developer (spectra-core `talk::GROUP_SIZES`). */
 export const GROUP_SIZE = { min: 2, max: 4 } as const;
 /** Longest developer message in a group (spectra-core `talk::GROUP_MESSAGE`). */
@@ -25,6 +27,8 @@ interface Turn {
   from: string;
   to: string;
   findings: Finding[];
+  /** The previous speaker chose this agent with a `Next:` line, rather than the order. */
+  chosen: boolean;
 }
 export interface TalkInfo {
   id: number;
@@ -45,6 +49,8 @@ export interface TalkInfo {
   current: number | null;
   /** The developer's messages, each with the number of turns before it. */
   notes: [number, string][];
+  /** Groups: turns each agent has left, in member order. */
+  left: number[];
 }
 export interface TurnStarted {
   repoId: string;
@@ -95,6 +101,8 @@ export type ThreadItem =
       run: number;
       /** The agent that answered in this turn. */
       by: string;
+      /** The agent whose reply chose `by` to speak next, if one did. */
+      chosenBy: string | null;
       findings: Finding[];
       replies: string[];
       state: 'working' | 'answered' | 'silent';
@@ -119,6 +127,7 @@ export function groupThread(
       kind: 'turn',
       run: turn.run,
       by: turn.to,
+      chosenBy: turn.chosen ? turn.from : null,
       findings: turn.findings,
       replies: r.texts,
       state: r.running ? 'working' : r.texts.length ? 'answered' : 'silent',
