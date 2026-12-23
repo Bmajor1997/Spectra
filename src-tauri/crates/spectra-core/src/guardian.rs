@@ -413,10 +413,55 @@ impl Guardian {
     pub fn capacity(&self) -> usize {
         self.org.capacity(self.capacity.unwrap_or(1))
     }
-    pub fn configure(&mut self, n: usize) -> Result<(), String> {
-        if ![1, 2, 3, 6].contains(&n) || !self.active.is_empty() {
-            return Err("Stop managed runs before changing capacity".into());
+    /// Why the ceiling cannot become `n`, if it cannot. Raising it leaves running
+    /// agents as they are, so it may happen beside them; lowering it waits until
+    /// nothing runs, so no more agents are ever active than the ceiling says.
+    fn check_capacity(&self, n: usize) -> Result<(), String> {
+        if ![1, 2, 3, 6].contains(&n) {
+            return Err("Choose a limit of 1, 2, 3 or 6".into());
         }
+        if !self.active.is_empty() && n <= self.capacity.unwrap_or(1) {
+            return Err("Stop managed runs before lowering the limit".into());
+        }
+        Ok(())
+    }
+    /// Whether a policy change could be made now. Asked before the person is, so
+    /// they never approve something that is then refused. It decides nothing:
+    /// the change itself checks everything again after the approval.
+    pub fn check_change(
+        &self,
+        repo: &str,
+        action: &str,
+        epoch: u64,
+        value: usize,
+    ) -> Result<(), String> {
+        if epoch != self.epoch {
+            return Err("Stale control. Refresh.".into());
+        }
+        match action {
+            "capacity" => {
+                self.check_capacity(value)?;
+                if self.org.capacity(value) < value {
+                    return Err(format!(
+                        "Your organization's policy allows at most {} agents at once",
+                        self.org.capacity(value)
+                    ));
+                }
+            }
+            "release" | "offline" | "monitored" if !self.active(repo).is_empty() => {
+                return Err("Stop this worktree's running agents first".into());
+            }
+            "memory" if !crate::usage::MEMORY_CEILINGS_MIB.contains(&(value as u64)) => {
+                return Err("Choose a listed memory ceiling".into());
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+    /// Any change also ends pending approvals, session approvals and Relay
+    /// conversations, which were given under the earlier ceiling.
+    pub fn configure(&mut self, n: usize) -> Result<(), String> {
+        self.check_capacity(n)?;
         self.epoch += 1;
         self.capacity = Some(n);
         Ok(())

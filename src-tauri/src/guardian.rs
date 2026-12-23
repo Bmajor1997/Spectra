@@ -651,6 +651,7 @@ fn apply_control(
     } else if action != "status" {
         let current = {
             let gate = runs.gate.lock().map_err(|_| "Guardian unavailable")?;
+            gate.guardian.check_change(repo, action, epoch, capacity)?;
             gate.guardian.capacity()
         };
         let ask = policy_ask(root, action, capacity, current).ok_or("Unknown policy action")?;

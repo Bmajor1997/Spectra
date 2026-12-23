@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PLANNED, WORKSPACES, isPage, parseShell } from './shell';
-import { guardianAlerts, guardianStatus, type GuardianReport } from './guardian';
+import { guardianAlerts, guardianStatus, nextLimit, type GuardianReport } from './guardian';
 
 describe('shell navigation', () => {
   it('restores only known workspaces and falls back to Live Explorer', () => {
@@ -55,6 +55,13 @@ describe('Guardian status label', () => {
     expect(guardianAlerts(report({ paused: true }), true)[0].text).toMatch(/worktree is paused/);
     expect(guardianAlerts(report(), true, 'gone')[0]).toMatchObject({ tone: 'error' });
     expect(guardianAlerts(null, false)).toEqual([]);
+  });
+
+  it('offers the next limit only for a launch refused at the ceiling', () => {
+    expect(nextLimit('Launch ceiling reached: 1 of 1 agent runs are active')).toBe(2);
+    expect(nextLimit('Launch ceiling reached: 3 of 3 agent runs are active')).toBe(6);
+    expect(nextLimit('Launch ceiling reached: 6 of 6 agent runs are active')).toBeNull();
+    expect(nextLimit('Cancelled')).toBeNull();
   });
 
   it('says when the state is unknown or unavailable instead of guessing', () => {

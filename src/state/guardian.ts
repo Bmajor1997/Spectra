@@ -120,6 +120,23 @@ async function status(repoId: string) {
   return { ...report, stopped: stop !== null };
 }
 
+/** Limits Guardian offers for agents running at once. */
+const LIMITS_AT_ONCE = [1, 2, 3, 6] as const;
+
+/** The next limit that would admit a launch refused at the ceiling; null for any other message. */
+export function nextLimit(message: string): number | null {
+  const m = /^Launch ceiling reached: (\d+) of \d+ /.exec(message);
+  return m ? (LIMITS_AT_ONCE.find((n) => n > Number(m[1])) ?? null) : null;
+}
+
+/** Ask Guardian to raise the limit; resolves once its window approved it, and rejects otherwise. */
+export async function raiseLimit(repoId: string, capacity: number) {
+  const { epoch } = await status(repoId);
+  const { invoke } = await import('@tauri-apps/api/core');
+  await invoke('guardian_control', { repoId, action: 'capacity', epoch, capacity });
+  refreshGuardian();
+}
+
 /** Poll Guardian's status for a repository (desktop only). */
 export function useGuardianReport(repoId: string | null, everyMs = 5000) {
   const [report, setReport] = useState<GuardianReport | null>(null);

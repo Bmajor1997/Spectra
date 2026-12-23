@@ -5,6 +5,7 @@
  * Guardian's window. Status follows what you mark and what runs actually did:
  * an agent's own report of success is never shown as verification.
  */
+import { RaiseLimit } from './RaiseLimit';
 import { useCallback, useEffect, useState } from 'react';
 import {
   COLUMNS,
@@ -335,7 +336,11 @@ function RunForm({ repo, card, role, done }: { repo: string; card: Card; role: R
           ? 'Spectra builds the prompt from the assignment. Guardian shows it before anything is sent.'
           : 'The reviewer is told to review only. Its run succeeding means the CLI finished, not that the work is right: read its report before accepting.'}
       </p>
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p role="alert">
+          {error} <RaiseLimit repo={repo} message={error} onRaised={() => setError('')} onError={setError} />
+        </p>
+      )}
       <div className="ab-actions">
         <button className="btn btn--primary" type="submit" disabled={busy}>
           {role === 'work' ? 'Start work run' : 'Request verification'}

@@ -1,3 +1,4 @@
+import { RaiseLimit } from './RaiseLimit';
 import { useEffect, useRef, useState } from 'react';
 
 import { bridge, type AgentKind } from '../bridge';
@@ -136,7 +137,7 @@ export function GroupConversation({
       </div>
       {error && (
         <p className="console__error" role="alert">
-          {error}
+          {error} <RaiseLimit repo={repo} message={error} onRaised={() => setError('')} onError={setError} />
         </p>
       )}
       {current ? (

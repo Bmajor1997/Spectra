@@ -6,6 +6,8 @@ import { AGENT_NAME, MAX_ENTRIES, type Entry } from '../agents/conversation';
 import { useAgents } from '../state/agents';
 import { useSpectra } from '../state/store';
 import { DockPicker } from './DockPicker';
+import { RaiseLimit } from './RaiseLimit';
+import { nextLimit } from '../state/guardian';
 import { GroupConversation } from './GroupConversation';
 import { toRecords, useHistory } from '../state/history';
 import { Replay } from './Replay';
@@ -27,6 +29,10 @@ const SPEAKER: Record<Entry['speaker'], string> = { human: 'You', 'claude-code':
 /** Say what a refusal means for the prompt, and where the way forward is. */
 function explain(why: string): string {
   if (why === 'Cancelled') return 'Not sent: the request was denied or closed in Guardian.';
+  if (nextLimit(why)) {
+    const n = Number(/\d+/.exec(why)?.[0]);
+    return `Not sent: ${n} agent${n === 1 ? ' is' : 's are'} already running, which is the limit.`;
+  }
   if (why.startsWith('Offline mode requires'))
     return `Not sent: ${why}. This CLI is installed elsewhere; Agent Guardian above has monitored mode.`;
   // Guardian's journal no longer verifies: it refuses every run rather than work without its record.
@@ -67,6 +73,8 @@ export function AgentConsole({ docked = false, dockable = false }: { docked?: bo
   // Writing to a group of agents instead of one session.
   const [group, setGroup] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** A launch refused at the limit on agents running at once, and the session it was for. */
+  const [refused, setRefused] = useState<{ key: string; why: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const list = useRef<HTMLOListElement>(null);
   /** Whether the log follows new entries: true until the reader scrolls up, and again once back at the end. */
@@ -137,10 +145,13 @@ export function AgentConsole({ docked = false, dockable = false }: { docked?: bo
     if (!draft.trim() || busy || running.length) return;
     setBusy(true);
     setError(null);
+    setRefused(null);
     try {
       await send(agent, draft, cont);
     } catch (e) {
-      setError(explain(String((e as Error).message ?? e)));
+      const why = String((e as Error).message ?? e);
+      setError(explain(why));
+      if (nextLimit(why)) setRefused({ key, why });
     } finally {
       setBusy(false);
     }
@@ -480,6 +491,15 @@ export function AgentConsole({ docked = false, dockable = false }: { docked?: bo
                 <span className="console__error" role="alert">
                   {error}
                 </span>
+              )}
+              {refused?.key === key && repoId && (
+                <RaiseLimit
+                  repo={repoId}
+                  message={refused.why}
+                  then="and send"
+                  onRaised={() => void submit()}
+                  onError={(why) => setError(explain(why))}
+                />
               )}
               <span className="spacer" />
               <button
