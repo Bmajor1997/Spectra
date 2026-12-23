@@ -21,6 +21,8 @@ export interface GuardianReport {
   grants?: { operation: string; exact: boolean }[];
   /** Agent conversations Guardian held for review. */
   heldTalks?: number;
+  /** Stop all agents is in force, in every repository (read with the report). */
+  stopped?: boolean;
 }
 
 export type GuardianTone = 'neutral' | 'ok' | 'warning' | 'error';
@@ -46,6 +48,12 @@ export function guardianStatus(
       detail: 'A session is held after an incident. Review it in Guardian before releasing.',
       tone: 'error',
     };
+  if (report.stopped)
+    return {
+      label: 'All agents stopped',
+      detail: 'New agent prompts are refused in every repository until you resume dispatch.',
+      tone: 'error',
+    };
   if (report.paused) return { label: 'Worktree paused', detail: 'Managed dispatch is stopped for this worktree.', tone: 'warning' };
   if (report.monitored)
     return {
@@ -66,6 +74,35 @@ export function guardianStatus(
   };
 }
 
+/**
+ * States that must be seen from any workspace, for the banner under the top
+ * bar. All that apply are listed: a quarantine never hides that everything is
+ * stopped, nor the other way round.
+ */
+export function guardianAlerts(
+  report: GuardianReport | null | undefined,
+  available: boolean,
+  error?: string | null,
+): { tone: 'warning' | 'error'; text: string }[] {
+  if (!available) return [];
+  if (error)
+    return [{ tone: 'error', text: 'Guardian’s status cannot be read. Treat agent runs as unsupervised until it returns.' }];
+  if (!report) return [];
+  const n = report.incidents.length;
+  return [
+    ...(report.stopped
+      ? [{ tone: 'error' as const, text: 'All agents are stopped. New prompts are refused in every repository until you resume dispatch.' }]
+      : []),
+    ...(n
+      ? [{ tone: 'error' as const, text: `${n} agent session${n === 1 ? ' is' : 's are'} quarantined and need${n === 1 ? 's' : ''} your review.` }]
+      : []),
+    // A quarantine pauses its worktree too: said once.
+    ...(report.paused && !n && !report.stopped
+      ? [{ tone: 'warning' as const, text: 'This worktree is paused. No agent can start here until you release it.' }]
+      : []),
+  ];
+}
+
 /** The desktop webview's OS, for status wording only (enforcement is decided natively). */
 const isLinux = () => /Linux/.test(globalThis.navigator?.userAgent ?? '') && !/Android/.test(globalThis.navigator?.userAgent ?? '');
 
@@ -75,7 +112,12 @@ export const refreshGuardian = () => listeners.forEach((f) => f());
 
 async function status(repoId: string) {
   const { invoke } = await import('@tauri-apps/api/core');
-  return invoke<GuardianReport>('guardian_control', { repoId, action: 'status', epoch: 0, capacity: 1 });
+  const [report, stop] = await Promise.all([
+    invoke<GuardianReport>('guardian_control', { repoId, action: 'status', epoch: 0, capacity: 1 }),
+    // The global stop is not part of the worktree report.
+    invoke<number | null>('agent_pause_state'),
+  ]);
+  return { ...report, stopped: stop !== null };
 }
 
 /** Poll Guardian's status for a repository (desktop only). */

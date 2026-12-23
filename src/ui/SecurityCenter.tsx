@@ -101,7 +101,7 @@ function Overview({
             v={
               <>
                 <strong className={`tone-${status.tone}`}>{status.label}</strong>
-                {stopped && <strong className="tone-warning"> · Emergency stop in force (all worktrees)</strong>}
+                {stopped && !report?.stopped && <strong className="tone-warning"> · Emergency stop in force (all worktrees)</strong>}
                 {stopped === null && <span className="tone-error"> · Emergency stop state unknown</span>}
               </>
             }

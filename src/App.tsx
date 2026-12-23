@@ -26,6 +26,7 @@ import { surfaces } from './ui/operating';
 import { Ticker } from './ui/Ticker';
 import { Settings } from './ui/Settings';
 import { TopBar } from './ui/TopBar';
+import { GuardianBanner } from './ui/GuardianBanner';
 import { Emblem } from './ui/Emblem';
 import { Sidebar } from './ui/Sidebar';
 import { TimelinePage } from './ui/Timeline';
@@ -560,6 +561,7 @@ export default function App() {
           onToggleInspector={toggleInspector}
           onCommands={() => setPalette(true)}
         />
+        <GuardianBanner repoId={repoId} />
         <main
           ref={workspaceRef}
           className="workspace"

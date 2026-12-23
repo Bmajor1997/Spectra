@@ -81,7 +81,7 @@ button { font: inherit; color: inherit; }
 .spacer { flex: 1; }
 
 /* ---------- Shell ---------- */
-.app { display: grid; grid-template-rows: 48px minmax(0, 1fr) minmax(28px, auto); height: 100%; min-height: 0; }
+.app { display: grid; grid-template-rows: 48px auto minmax(0, 1fr) minmax(28px, auto); height: 100%; min-height: 0; }
 /* The window never scrolls as a whole: the status bar and the sidebar's emergency stop stay on screen at any size. */
 .app > * { min-width: 0; }
 .workspace { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 6px 300px; min-height: 0; min-width: 0; }

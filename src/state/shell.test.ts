@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PLANNED, WORKSPACES, isPage, parseShell } from './shell';
-import { guardianStatus, type GuardianReport } from './guardian';
+import { guardianAlerts, guardianStatus, type GuardianReport } from './guardian';
 
 describe('shell navigation', () => {
   it('restores only known workspaces and falls back to Live Explorer', () => {
@@ -41,6 +41,20 @@ describe('Guardian status label', () => {
     const incident: GuardianReport['incidents'][number] = [{ provider: 'codex', slot: 1 }, 'sensitive prompt'];
     expect(guardianStatus(report({ monitored: true, paused: true, incidents: [incident] }), true).tone).toBe('error');
     expect(guardianStatus(report({ paused: true }), true).label).toBe('Worktree paused');
+  });
+
+  it('says that all agents are stopped, over monitored mode and a paused worktree', () => {
+    const s = guardianStatus(report({ monitored: true, paused: true, stopped: true }), true);
+    expect(s).toMatchObject({ label: 'All agents stopped', tone: 'error' });
+  });
+
+  it('lists every state that needs attention, and nothing in normal use', () => {
+    const incident: GuardianReport['incidents'][number] = [{ provider: 'codex', slot: 1 }, 'x'];
+    expect(guardianAlerts(report({ monitored: true }), true)).toEqual([]);
+    expect(guardianAlerts(report({ stopped: true, incidents: [incident], paused: true }), true)).toHaveLength(2);
+    expect(guardianAlerts(report({ paused: true }), true)[0].text).toMatch(/worktree is paused/);
+    expect(guardianAlerts(report(), true, 'gone')[0]).toMatchObject({ tone: 'error' });
+    expect(guardianAlerts(null, false)).toEqual([]);
   });
 
   it('says when the state is unknown or unavailable instead of guessing', () => {
