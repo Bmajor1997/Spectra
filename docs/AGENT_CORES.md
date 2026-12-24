@@ -101,6 +101,12 @@ Measured in this repository's Linux container **without a graphics card** (the p
 | 24 at rest | 21 | 21–25 | 3.2 ms | 3.0–3.6 ms | 16.6 MB | 16.5 MB |
 | 24 all moving | 26 | 16–23 | 3.7 ms | 3.9–7.2 ms | 16.8 MB | 17.0–17.6 MB |
 
+## Seen in the desktop app
+
+![Two agents meeting while Spectra carries a message, and both after Stop all agents](media/agent-core-desktop.png)
+
+Linux desktop under Xvfb with stand-in agent programs: travel with its tail, completed, a real group conversation (both meet, then one works while the other waits), Stop all agents, resume. Not reached there and shown only with test states: quarantine, blocked, failed, a held conversation, and Guardian's incident states. Before and after: [agent-core-before-after.png](media/agent-core-before-after.png).
+
 ## Checks
 
 - Vitest: states and their order, Guardian's levels, looks that differ without colour, one path without halts or sharp turns, bounded tails, sharing, Replay, freed buffers.
