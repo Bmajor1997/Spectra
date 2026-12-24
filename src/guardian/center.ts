@@ -145,19 +145,22 @@ interface CenterState {
   section: Section;
   /** The incident a link pointed at (guardian/incidents), so that its card comes into view. */
   incident: string | null;
+  /** When what the link is about happened: a session's name, and a finding's words, can stand for a later one. */
+  asOf: number | null;
   feed: Activity[];
   /** Set while the native feed cannot be read. */
   error: string | null;
-  go(section: Section, incident?: string | null): void;
+  go(section: Section, incident?: string | null, asOf?: number): void;
   add(incoming: Activity[]): void;
 }
 
 export const useCenter = create<CenterState>((set) => ({
   section: 'Overview',
   incident: null,
+  asOf: null,
   feed: [],
   error: null,
-  go: (section, incident = null) => set({ section, incident }),
+  go: (section, incident = null, asOf) => set({ section, incident, asOf: asOf ?? null }),
   add: (incoming) => set((s) => ({ feed: mergeActivity(s.feed, incoming), error: null })),
 }));
 

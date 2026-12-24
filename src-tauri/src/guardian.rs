@@ -79,6 +79,7 @@ pub(crate) fn describe(op: &str, argument: &str) -> Ask {
             technical: vec![],
         },
         "stage" => git("Stage authorization required", "stage a change", Risk::Moderate, false),
+        "stage-all" => git("Stage authorization required", "stage every change", Risk::Moderate, false),
         "unstage" => git("Unstage authorization required", "unstage a change", Risk::Moderate, false),
         "hunk-stage" => git("Stage authorization required", "stage part of a file", Risk::Moderate, false),
         "hunk-unstage" => git("Unstage authorization required", "unstage part of a file", Risk::Moderate, false),
@@ -214,6 +215,14 @@ const WHOLE_PATH: usize = 8192;
 /// How many files an approval names before it counts the rest.
 const NAMED_FILES: usize = 12;
 
+/// How much of a list of files "Technical details" holds, in characters.
+const LISTED: usize = 20_000;
+
+/// Whether one approval can name all of these. If not, "Stage all" is not asked.
+pub(crate) fn nameable(files: &[String]) -> bool {
+    files.iter().map(|f| f.chars().count() + 1).sum::<usize>() <= LISTED
+}
+
 /// The request for a Source Control operation, naming the exact files, branch,
 /// remote or message. `proof` comes from the webview, so it is only shown for
 /// operations that compare it with the repository again after the approval
@@ -248,7 +257,7 @@ pub(crate) fn describe_git(
                 _ => format!("open {v} in your external editor"),
             }
         }
-        "commit" => {
+        "commit" | "stage-all" => {
             affects.extend(
                 files
                     .iter()
@@ -261,15 +270,20 @@ pub(crate) fn describe_git(
                     files.len() - NAMED_FILES
                 ));
                 ask.technical.push((
-                    "All staged files".into(),
-                    visible_lines(&files.join("\n"), 20_000),
+                    if op == "commit" {
+                        "All staged files".into()
+                    } else {
+                        "All files to stage".into()
+                    },
+                    visible_lines(&files.join("\n"), LISTED),
                 ));
             }
-            format!(
-                "commit {} staged {}",
-                files.len(),
-                if files.len() == 1 { "file" } else { "files" }
-            )
+            let noun = if files.len() == 1 { "file" } else { "files" };
+            if op == "commit" {
+                format!("commit {} staged {noun}", files.len())
+            } else {
+                format!("stage {} {noun}", files.len())
+            }
         }
         "branch" => format!("create the branch {v}"),
         "switch" => format!("switch to the branch {v}"),
@@ -909,6 +923,23 @@ mod tests {
         let limit = policy_ask(Path::new("/work/atlas"), "capacity", 3, 1).unwrap();
         assert!(limit.action.ends_with("from 1 to 3"));
         assert!(policy_ask(Path::new("/w"), "anything", 1, 1).is_none());
+    }
+
+    #[test]
+    fn staging_everything_names_every_file_and_is_always_asked() {
+        let files: Vec<_> = (0..20).map(|i| format!("f{i}.ts")).collect();
+        let ask = git("stage-all", "", "", &files);
+        assert_eq!(ask.action, "stage 20 files");
+        assert_eq!(ask.resources[0], "f0.ts");
+        let (_, all) = ask
+            .technical
+            .iter()
+            .find(|(k, _)| k == "All files to stage")
+            .unwrap();
+        assert!(files.iter().all(|f| all.lines().any(|l| l == f)));
+        assert_eq!(session_offer("stage-all", ""), None);
+        assert!(nameable(&files));
+        assert!(!nameable(&vec!["a".repeat(200); 100]));
     }
 
     #[test]

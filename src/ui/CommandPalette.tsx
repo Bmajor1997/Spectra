@@ -37,7 +37,7 @@ function goTo(t: HitTarget) {
   if (t.kind === 'session') useAgents.getState().openSession(t.agent, t.slot);
   else if (t.kind === 'mission') useShell.getState().go('mission');
   else {
-    useCenter.getState().go('Threats and Incidents', t.incident);
+    useCenter.getState().go('Threats and Incidents', t.incident, t.at);
     useShell.getState().go('guardian');
   }
 }

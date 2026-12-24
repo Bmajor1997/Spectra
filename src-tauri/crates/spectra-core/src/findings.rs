@@ -384,6 +384,7 @@ mod tests {
             code: Some("Test: rule".into()),
             security: true,
             risk: Some(Risk::High),
+            advice: None,
         }
     }
     fn ended<'a>(at_ms: u64, findings: &'a [Diagnostic], incomplete: bool) -> Ended<'a> {

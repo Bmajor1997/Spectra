@@ -9,6 +9,7 @@ import TsWorker from "monaco-editor/language/typescript/ts.worker?worker";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { bridge, type SourceFile } from "../bridge";
 import { useAgents } from "../state/agents";
+import { useAsks } from "../state/asks";
 import { useDiagnostics } from "../state/diagnostics";
 import {
   clearDraft,
@@ -627,6 +628,15 @@ function SourceEditor({
   }, [note]);
 
   const canEdit = base.editable && bridge.canWrite;
+  // Chosen in the composer or a menu; the request is for this file or for none.
+  const wanted = useAsks((s) => s.task);
+  useEffect(() => {
+    // Another file may be on screen beside while this one loads: only its own editor takes the request.
+    if (wanted !== path) return;
+    useAsks.setState({ task: null });
+    if (!canEdit) setNote("The isolated task needs a file that can be edited here.");
+    else setPlanning(true);
+  }, [wanted, path, canEdit]);
   const editReason = !bridge.canWrite
     ? "Saving needs the Spectra desktop app"
     : !base.editable

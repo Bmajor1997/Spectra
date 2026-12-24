@@ -1,11 +1,12 @@
 import { HistoryControls } from './HistoryControls';
-import { handOver } from './menus';
+import { handOver, openExcerptReview, openIsolatedTask } from './menus';
 import { Forward, MissionControl } from './Relay';
 import { address, participant, matchesParticipant } from '../agents/participants';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { bridge, type AgentKind } from '../bridge';
 import { AGENT_NAME, MAX_ENTRIES } from '../agents/conversation';
 import { useAgents } from '../state/agents';
+import { canIsolate, MAX_EXCERPT } from '../state/asks';
 import { useSpectra } from '../state/store';
 import { DockPicker } from './DockPicker';
 import { RaiseLimit } from './RaiseLimit';
@@ -41,6 +42,38 @@ function explain(why: string): string {
   if (/^(Audit|Broken audit|Incomplete audit|Invalid audit|Incomplete archive)/.test(why))
     return `Not sent: ${why}. Guardian's audit journal failed its check, so no agent can start. Spectra does not repair it; keep its files (guardian-v1.log and those beside it) for inspection.`;
   return why;
+}
+
+/** A message here goes to the agent's own CLI, which works in the repository. These two do not. */
+function SaferWays() {
+  const path = useSpectra((s) => s.source?.path ?? (s.selected === null ? undefined : s.model?.nodes[s.selected]?.path));
+  const off = !bridge.canRunAgents;
+  return (
+    <details className="how console__safer">
+      <summary>Ask without giving access to this repository</summary>
+      <p>
+        <button
+          type="button"
+          className="btn"
+          disabled={off || !canIsolate(path)}
+          onClick={() => canIsolate(path) && openIsolatedTask(path)}
+        >
+          Isolated task…
+        </button>{' '}
+        {canIsolate(path) ? <code>{path}</code> : 'Open a Python file with its tests first.'} The agent works on a copy
+        in a container and returns a draft. Needs setting up.
+      </p>
+      <p>
+        <button type="button" className="btn" disabled={off} onClick={() => openExcerptReview()}>
+          Cloud review…
+        </button>{' '}
+        You paste up to {MAX_EXCERPT} characters and get an opinion. Nothing runs. Needs your own API key.
+      </p>
+      <p className="muted">
+        {off ? 'Both need the desktop app.' : 'Both are paid, need monitored mode off, and Guardian asks before anything is sent.'}
+      </p>
+    </details>
+  );
 }
 
 export function AgentConsole({
@@ -492,6 +525,7 @@ export function AgentConsole({
                 }
               }}
             />
+            <SaferWays />
             <div className="console__actions">
               <label className="field">
                 <input type="checkbox" checked={cont} onChange={(e) => setCont(e.target.checked)} /> Continue

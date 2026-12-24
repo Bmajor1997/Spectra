@@ -171,6 +171,7 @@ pub fn annotations(
             code: Some(format!("CI: {job}")),
             security: false,
             risk: None,
+            advice: None,
         };
         if !out.contains(&d) {
             out.push(d);

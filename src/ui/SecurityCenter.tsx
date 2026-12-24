@@ -29,6 +29,7 @@ import { guardianStatus, refreshGuardian, useGuardianReport, type GuardianReport
 import { useSpectra } from '../state/store';
 import { useShell } from '../state/shell';
 import { EmergencyStop, Guardian, Talks } from './Relay';
+import { isPointed } from '../guardian/incidents';
 import { IncidentCard } from './IncidentCard';
 import { Block, Feed, LiveActivity, Sev } from './securityParts';
 import { Detached, DetachButton } from './Detached';
@@ -205,32 +206,48 @@ function useRelease(report: GuardianReport | null, repo: string) {
   return { error, release, blocked: busy || !!report?.active.length };
 }
 
+const NO_TALKS: TalkInfo[] = [];
 function Threats({
   report,
-  talks,
+  talks: talksRead,
   feed,
   repo,
 }: {
   report: GuardianReport | null;
-  talks: TalkInfo[];
+  /** Null until they are read, and while they cannot be. */
+  talks: TalkInfo[] | null;
   feed: Activity[];
   repo: string;
 }) {
+  const talks = talksRead ?? NO_TALKS;
   // From this page's own report, as everything on it: the app's is read apart and may be older.
   const incidents = useIncidents(talks, report);
   const findings = useOpenRisks().filter((r) => r.finding);
   const failed = useRiskFeed((s) => s.failed);
   // A link to a finding opens its card: there can be thousands, so the others are lines in a list.
   const pointed = useCenter((s) => s.incident);
+  const asOf = useCenter((s) => s.asOf);
   const [chosen, setChosen] = useState<string | null>(null);
   useEffect(() => {
     if (pointed?.startsWith('scan:')) setChosen(pointed);
   }, [pointed]);
   const finding = findings.find((f) => f.id === chosen);
+  // A link to one that is over. Said only when all three were read since it was followed: a notice can be faster.
+  const [then, setThen] = useState({ pointed, report, talksRead });
+  if (then.pointed !== pointed) setThen({ pointed, report, talksRead });
+  const scansRead = useRiskFeed((s) => s.repo === repo && s.scans !== null && !s.reading && !s.failed);
+  const read = scansRead && !!report && !!talksRead && report !== then.report && talksRead !== then.talksRead;
+  const gone = !!pointed && read && ![...incidents, ...findings].some((i) => isPointed(i, { incident: pointed, asOf }));
   const { error, release, blocked } = useRelease(report, repo);
   const go = useCenter((s) => s.go);
   return (
     <div className="cards cards--wide">
+      {gone && (
+        <p className="sc-gone" role="status">
+          The incident that you followed is not open under that name: it was resolved or released, or a later scan
+          describes it differently. What is open is listed here; the Activity Timeline has what became of it.
+        </p>
+      )}
       {!report && (
         <Block title="Open incidents">
           <p className="muted">Guardian&apos;s state is not available.</p>
@@ -267,7 +284,7 @@ function Threats({
       <Block title="Found by security scans">
         {failed && <p role="alert">The saved findings could not be read. There may be more than are listed here.</p>}
         {findings.length ? (
-          <RiskRows risks={findings} onOpen={(r) => useCenter.setState({ incident: r.id })} />
+          <RiskRows risks={findings} onOpen={(r) => useCenter.getState().go('Threats and Incidents', r.id)} />
         ) : (
           <p className="muted">
             None open that Spectra knows of. Only a scan can find them: run one in Problems. No findings is not proof
@@ -638,7 +655,8 @@ export function SecurityCenter({ repo }: { repo: string }) {
   const feed = useCenter((s) => s.feed);
   const feedError = useCenter((s) => s.error);
   const pending = usePoll<PendingInfo[]>('guardian_pending', undefined, 2000).data ?? [];
-  const talks = usePoll<TalkInfo[]>('relay_talks', { repoId: repo }, 3000).data ?? [];
+  const talksRead = usePoll<TalkInfo[]>('relay_talks', { repoId: repo }, 3000).data;
+  const talks = talksRead ?? [];
   const policies = usePoll<Policies>('guardian_policies', undefined, 60000).data;
   // The global emergency stop is separate from the per-worktree report.
   const pause = usePoll<number | null>('agent_pause_state', undefined, 2000);
@@ -717,7 +735,7 @@ export function SecurityCenter({ repo }: { repo: string }) {
                 <LiveActivity feed={feed} error={feedError} actions={<DetachButton panel="security" repoId={repo} />} />
               </Detached>
             )}
-            {part === 'Threats and Incidents' && <Threats report={report} talks={talks} feed={feed} repo={repo} />}
+            {part === 'Threats and Incidents' && <Threats report={report} talks={talksRead} feed={feed} repo={repo} />}
             {part === 'Authorizations' && <Authorizations report={report} pending={pending} feed={feed} repo={repo} />}
             {part === 'Agent Monitoring' && (
               <div className="cards cards--wide">

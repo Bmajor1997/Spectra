@@ -140,7 +140,7 @@ Guardian decides from a fixed table in `spectra-core` (`guardian::scope`), not a
 
 | Scope | Operations | What a session approval covers |
 |---|---|---|
-| Ask every time | push, pull, pull requests and reviewers, worktree changes, agent runs and Relay handoffs, paid API requests, policy changes, resuming dispatch, anything unknown | Nothing. Only **Approve once** is offered. |
+| Ask every time | push, pull, pull requests and reviewers, worktree changes, staging everything at once, agent runs and Relay handoffs, paid API requests, policy changes, resuming dispatch, anything unknown | Nothing. Only **Approve once** is offered. |
 | Routine local work | save, create file, stage, unstage, local commit, create or switch branch, fetch, GitHub reads | Any use of that operation in the same repository. |
 | Repeated action | verification command, debugger, language server | Only the identical command, program or server in the same repository. Anything different asks again. |
 

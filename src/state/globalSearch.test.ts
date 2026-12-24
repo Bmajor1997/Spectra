@@ -35,6 +35,7 @@ const src: Sources = {
   incidents: [
     {
       seq: 9,
+      event: 'quarantine',
       atMs: 50,
       category: 'Quarantine',
       severity: 'high',
@@ -44,6 +45,7 @@ const src: Sources = {
     },
     {
       seq: 8,
+      event: 'turn-sent',
       atMs: 40,
       category: 'Communication',
       severity: 'informational',
@@ -86,6 +88,13 @@ describe('global search', () => {
   it('lists only incidents, not routine Guardian activity', () => {
     const hits = globalSearch(src, 'cx-02').filter((h) => h.kind === 'incident');
     expect(hits.map((h) => h.id)).toEqual(['incident-9']);
+    // To the incident as it was then. One that is about none opens the list alone.
+    expect(hits[0].target).toEqual({ kind: 'incidents', incident: 'CX-02', at: 50 });
+    const held = { ...src.incidents[0], event: 'talk-held', actor: 'CX-01', resource: 'talk 3 · CX-01 → CL-02' };
+    const blocked = { ...src.incidents[0], event: 'other', actor: 'CX-01' };
+    const to = (i: typeof held) => globalSearch({ ...src, incidents: [i] }, 'cx-01').find((h) => h.kind === 'incident')!.target;
+    expect(to(held)).toMatchObject({ incident: 'talk-3' });
+    expect(to(blocked)).toMatchObject({ incident: undefined });
     expect(isIncident({ severity: 'low', category: 'Emergency stop' })).toBe(true);
     expect(isIncident({ severity: 'moderate', category: 'Policy' })).toBe(false);
   });

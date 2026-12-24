@@ -15,7 +15,8 @@
 //!
 //! A scanner report is untrusted input like any tool output:
 //! * locations outside the repository are dropped (by the caller's `map`);
-//! * messages are cut to one line of [`MAX_MESSAGE`] characters;
+//! * messages are cut to one line of [`MAX_MESSAGE`] characters, explanations and advice to [`MAX_ADVICE`];
+//! * a link is kept only if it is a plain `https` address, and Spectra never opens it;
 //! * a message that looks like it holds a credential is withheld. Secret
 //!   scanners quote what they found, and that must not reach the screen or
 //!   an agent prompt. Code snippets in a report are never read.
@@ -24,10 +25,15 @@
 //! problems; they stay in the scanner's own report.
 use serde_json::Value;
 
-use crate::diagnostics::{Diagnostic, Risk, Severity, MAX_DIAGNOSTICS};
+use crate::diagnostics::{Advice, Diagnostic, Risk, Severity, MAX_DIAGNOSTICS};
 
 /// Longest finding message kept, in characters.
 pub const MAX_MESSAGE: usize = 400;
+/// Longest explanation or advice kept, in characters.
+pub const MAX_ADVICE: usize = 800;
+const MAX_LINK: usize = 300;
+/// Advice kept for one report, in bytes: thousands of findings may each bring their rule's text.
+const ADVICE_BUDGET: usize = 1_000_000;
 const WITHHELD: &str =
     "Finding text withheld: it may contain a credential. See the scanner's own report.";
 
@@ -84,6 +90,63 @@ fn clean(text: &str) -> String {
         short.push('…');
     }
     short
+}
+
+/// Several lines, without empty ones, at most [`MAX_ADVICE`] characters, withheld if sensitive.
+fn prose(text: &str) -> Option<String> {
+    if crate::guardian::secret_like(text) {
+        return Some("Withheld: it may contain a credential. See the scanner's own report.".into());
+    }
+    let whole = text
+        .lines()
+        .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut short: String = whole.chars().take(MAX_ADVICE).collect();
+    if short.len() < whole.len() {
+        short.push('…');
+    }
+    (!short.is_empty()).then_some(short)
+}
+
+/// A plain web address: no credentials in it, nothing that could look like another one.
+fn link(uri: &str) -> Option<String> {
+    let rest = uri.strip_prefix("https://")?;
+    let host = rest.split(['/', '?', '#']).next()?;
+    let plain = uri.len() <= MAX_LINK
+        && uri
+            .chars()
+            .all(|c| c.is_ascii_graphic() && !"\"<>\\^`{|}".contains(c));
+    (plain && !host.is_empty() && !host.contains('@') && !crate::guardian::secret_like(uri))
+        .then(|| uri.to_owned())
+}
+
+/// What there is of it, without what the message says already, and within the report's budget.
+fn advice(
+    message: &str,
+    about: Option<&str>,
+    help: Option<&str>,
+    uri: Option<&str>,
+    left: &mut usize,
+) -> Option<Advice> {
+    let new = |t: Option<&str>| t.filter(|t| clean(t) != message).and_then(prose);
+    let about = new(about);
+    let help = new(help).filter(|h| about.as_ref() != Some(h));
+    let a = Advice {
+        about,
+        help,
+        link: uri.and_then(link),
+    };
+    let size = [&a.about, &a.help, &a.link]
+        .iter()
+        .filter_map(|t| t.as_ref().map(String::len))
+        .sum::<usize>();
+    if size == 0 || size > *left {
+        return None;
+    }
+    *left -= size;
+    Some(a)
 }
 
 fn str_at<'a>(v: &'a Value, path: &str) -> Option<&'a str> {
@@ -208,6 +271,8 @@ fn sarif_rule<'a>(run: &'a Value, result: &Value) -> Option<&'a Value> {
 }
 
 fn sarif(v: &Value, map: &dyn Fn(&str) -> Option<String>) -> Report {
+    let mut budget = ADVICE_BUDGET;
+    let mut told = Vec::new();
     let mut findings: Vec<Diagnostic> = Vec::new();
     let mut tools: Vec<String> = Vec::new();
     let mut unplaced = Vec::new();
@@ -306,11 +371,25 @@ fn sarif(v: &Value, map: &dyn Fn(&str) -> Option<String>) -> Report {
                 code,
                 security: true,
                 risk: Some(risk(r, rule, level)),
+                // Added at the end: once its budget is spent, a repeated result must still be the same one.
+                advice: None,
             };
-            if findings.len() < MAX_DIAGNOSTICS && !findings.contains(&d) {
-                findings.push(d);
+            if findings.len() >= MAX_DIAGNOSTICS || findings.contains(&d) {
+                continue;
             }
+            let of_rule = |k: &str| rule.and_then(|x| str_at(x, k));
+            told.push(advice(
+                &d.message,
+                of_rule("/fullDescription/text").or_else(|| of_rule("/shortDescription/text")),
+                str_at(r, "/fixes/0/description/text").or_else(|| of_rule("/help/text")),
+                of_rule("/helpUri"),
+                &mut budget,
+            ));
+            findings.push(d);
         }
+    }
+    for (d, advice) in findings.iter_mut().zip(told) {
+        d.advice = advice;
     }
     Report {
         tool: if tools.is_empty() {
@@ -329,6 +408,7 @@ fn sarif(v: &Value, map: &dyn Fn(&str) -> Option<String>) -> Report {
 }
 
 fn npm_audit(v: &Value, map: &dyn Fn(&str) -> Option<String>) -> Report {
+    let mut budget = ADVICE_BUDGET;
     let mut findings = Vec::new();
     let mut unplaced = Vec::new();
     let vulns = v["vulnerabilities"].as_object().into_iter().flatten();
@@ -391,6 +471,10 @@ fn npm_audit(v: &Value, map: &dyn Fn(&str) -> Option<String>) -> Report {
         if findings.len() >= MAX_DIAGNOSTICS {
             break;
         }
+        // The message has the fix already, and the first title of several.
+        let all = (titles.len() > 1).then(|| titles.join("\n"));
+        let page = via.iter().find_map(|a| str_at(a, "/url"));
+        let advice = advice(&message, all.as_deref(), None, page, &mut budget);
         findings.push(Diagnostic {
             path,
             line: None,
@@ -405,6 +489,7 @@ fn npm_audit(v: &Value, map: &dyn Fn(&str) -> Option<String>) -> Report {
                 "moderate" => Risk::Moderate,
                 _ => Risk::Low,
             }),
+            advice,
         });
     }
     Report {
@@ -433,8 +518,11 @@ mod tests {
           "runs": [{
             "tool": {"driver": {"name": "Semgrep", "rules": [
               {"id": "py.sqli", "shortDescription": {"text": "SQL built from input"},
+               "fullDescription": {"text": "Input that reaches a query\ncan change it."},
+               "help": {"text": "Use   parameters.\n\nNever join strings."}, "helpUri": "https://example.com/py.sqli",
                "defaultConfiguration": {"level": "error"}},
-              {"id": "py.weak-hash", "defaultConfiguration": {"level": "note"}}
+              {"id": "py.weak-hash", "fullDescription": {"text": "md5"}, "helpUri": "javascript:alert(1)",
+               "defaultConfiguration": {"level": "note"}}
             ]}},
             "originalUriBaseIds": {"SRCROOT": {"uri": "file:///repo/"}},
             "results": [
@@ -481,6 +569,20 @@ mod tests {
         assert_eq!(sqli.message, "User input reaches a query");
         assert_eq!(sqli.code.as_deref(), Some("Semgrep: py.sqli"));
         assert!(sqli.security);
+        let told = sqli.advice.as_ref().unwrap();
+        assert_eq!(
+            told.about.as_deref(),
+            Some("Input that reaches a query\ncan change it.")
+        );
+        assert_eq!(
+            told.help.as_deref(),
+            Some("Use parameters.\nNever join strings.")
+        );
+        assert_eq!(told.link.as_deref(), Some("https://example.com/py.sqli"));
+        assert_eq!(
+            r.findings[1].advice, None,
+            "only what the message says, and no web page"
+        );
         let hash = &r.findings[1];
         assert_eq!(
             (hash.path.as_str(), hash.line, hash.severity),
@@ -585,6 +687,17 @@ mod tests {
             l.code.as_deref(),
             Some("npm audit: high, GHSA-35jh-r3h4-6jhm")
         );
+        let told = l.advice.as_ref().unwrap();
+        assert_eq!(
+            told.about.as_deref(),
+            Some("Command Injection in lodash\nPrototype Pollution in lodash")
+        );
+        assert!(told
+            .link
+            .as_deref()
+            .unwrap()
+            .ends_with("GHSA-35jh-r3h4-6jhm"));
+        assert_eq!(by("deep").advice, None);
         let d = by("deep");
         assert_eq!(
             (d.path.as_str(), d.severity),
@@ -653,5 +766,50 @@ mod tests {
             .map(|d| d.risk.unwrap())
             .collect();
         assert_eq!(risks, [Risk::Critical, Risk::Low]);
+    }
+
+    #[test]
+    fn advice_is_bounded_and_its_link_is_plain() {
+        for bad in [
+            "http://example.com/x",
+            "https://user:pw@example.com/x",
+            "https://",
+            "https://example.com/a b",
+            "https://ex\u{430}mple.com/",
+        ] {
+            assert_eq!(link(bad), None, "{bad}");
+        }
+        let key = ["AKIA", "IOSFODNN7EXAMPLE"].concat();
+        assert!(!prose(&format!("rotate {key}")).unwrap().contains(&key));
+        assert_eq!(
+            prose(&"é".repeat(2000)).unwrap().chars().count(),
+            MAX_ADVICE + 1
+        );
+        let mut left = 10;
+        assert!(advice("m", Some("eight ch"), None, None, &mut left).is_some());
+        assert_eq!(advice("m", Some("eight ch"), None, None, &mut left), None);
+    }
+
+    #[test]
+    fn a_repeated_result_is_one_finding_also_when_the_advice_is_spent() {
+        let n = 700;
+        let text = "x".repeat(MAX_ADVICE);
+        let rules: Vec<_> = (0..n)
+            .map(|i| {
+                serde_json::json!({"id": format!("r{i}"),
+                    "fullDescription": {"text": format!("{i} {text}")}, "help": {"text": format!("h{i} {text}")}})
+            })
+            .collect();
+        let results: Vec<_> = (0..n)
+            .map(|i| {
+                serde_json::json!({"ruleId": format!("r{i}"), "message": {"text": "m"},
+                    "locations": [{"physicalLocation": {"artifactLocation": {"uri": "a.js"}}}]})
+            })
+            .collect();
+        let run = serde_json::json!({"tool": {"driver": {"name": "S", "rules": rules}}, "results": results});
+        let report = serde_json::json!({"version": "2.1.0", "runs": [run, run]}).to_string();
+        let r = parse(&report, &map).unwrap();
+        assert_eq!(r.findings.len(), n);
+        assert!(r.findings[0].advice.is_some() && r.findings[n - 1].advice.is_none());
     }
 }

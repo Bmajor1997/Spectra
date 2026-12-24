@@ -352,6 +352,100 @@ pub fn staged_files(root: &Path) -> Result<Vec<String>, String> {
     .collect())
 }
 
+/// Everything that is not staged yet, as "Stage all" takes it.
+pub struct Stageable {
+    /// What one file at a time could be staged too.
+    pub files: Vec<String>,
+    /// What cannot: conflicts, links, folders, protected paths and names that cannot be shown safely.
+    pub left: Vec<String>,
+}
+
+/// Read from the repository itself, not from what the window listed.
+pub fn stageable(root: &Path) -> Result<Stageable, String> {
+    at_root(root)?;
+    let mut out = Stageable {
+        files: vec![],
+        left: vec![],
+    };
+    let listed = status(
+        root,
+        &[
+            "--porcelain=v1",
+            "-z",
+            "--no-renames",
+            "--untracked-files=all",
+        ],
+    )?;
+    for row in listed.split('\0') {
+        let (Some(what), Some(path)) = (row.get(..2), row.get(3..)) else {
+            continue;
+        };
+        if what.ends_with(' ') {
+            continue;
+        }
+        let conflict = what.contains('U') || what == "AA" || what == "DD";
+        if conflict || spectra_core::guardian::protected(path) || path_ok(root, path).is_err() {
+            out.left.push(path.to_owned());
+        } else {
+            out.files.push(path.to_owned());
+        }
+    }
+    Ok(out)
+}
+
+/// Stage exactly these files: those that were approved, whatever changed since. Gives back the new files among them
+/// that are gone by now: git has nothing to stage for those, and would stop at the first one.
+pub fn stage_files(root: &Path, files: &[String]) -> Result<Vec<String>, String> {
+    at_root(root)?;
+    for path in files {
+        if spectra_core::guardian::protected(path) {
+            return Err("Protected path. Use independent review outside Spectra.".into());
+        }
+        path_ok(root, path)?;
+    }
+    let missing = |f: &String| {
+        root.join(f)
+            .symlink_metadata()
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+    };
+    // One that git knows is staged as deleted. Asked about these alone: the whole index can be too much to read.
+    let absent: Vec<&str> = files
+        .iter()
+        .filter(|f| missing(f))
+        .map(String::as_str)
+        .collect();
+    let mut known = std::collections::HashSet::new();
+    let mut rest = &absent[..];
+    while !rest.is_empty() {
+        // As many as a Windows command line holds.
+        let mut size = 0;
+        let fit = rest.iter().take_while(|f| {
+            size += f.len() + 3;
+            size < 20_000
+        });
+        let (now, later) = rest.split_at(fit.count().max(1));
+        let mut args = vec!["ls-files", "--cached", "-z", "--"];
+        args.extend(now);
+        known.extend(execute(root, "git", &args)?.split('\0').map(str::to_owned));
+        rest = later;
+    }
+    let (gone, files): (Vec<String>, Vec<String>) = files
+        .iter()
+        .cloned()
+        .partition(|f| missing(f) && !known.contains(f));
+    if files.is_empty() {
+        return Err("Nothing to stage: the files are gone.".into());
+    }
+    // Over standard input: hundreds of names do not fit a Windows command line.
+    execute_with(
+        root,
+        "git",
+        &["add", "--pathspec-from-file=-", "--pathspec-file-nul"],
+        Some(files.join("\0").as_bytes()),
+    )?;
+    Ok(gone)
+}
+
 /// The text of the change a hunk write would apply, for the native
 /// confirmation: computed here, not taken from the webview's preview.
 pub fn hunk_preview(root: &Path, op: &str, path: &str, proof: &str) -> Result<String, String> {
@@ -520,7 +614,8 @@ pub fn commits(root: &Path) -> Result<Vec<Entry>, String> {
     Ok(out)
 }
 
-pub fn run(root: &Path, op: &str, value: &str, proof: &str) -> Result<String, String> {
+/// Only the top folder of a worktree is worked on.
+fn at_root(root: &Path) -> Result<(), String> {
     let git = |args: &[&str]| execute(root, "git", args);
     if root.canonicalize().map_err(|e| e.to_string())? != root
         || !root.join(".git").exists()
@@ -529,6 +624,12 @@ pub fn run(root: &Path, op: &str, value: &str, proof: &str) -> Result<String, St
     {
         return Err("Open the worktree root".into());
     }
+    Ok(())
+}
+
+pub fn run(root: &Path, op: &str, value: &str, proof: &str) -> Result<String, String> {
+    let git = |args: &[&str]| execute(root, "git", args);
+    at_root(root)?;
     if value.len() > 8192 || value.contains('\0') {
         return Err("Invalid argument".into());
     }
@@ -1493,6 +1594,43 @@ mod tests {
         git(&["config", "user.email", "fixture@example.invalid"]);
         git(&["config", "commit.gpgsign", "false"]);
         let call = |op: &str, arg: &str| run(&root, op, arg, "");
+        fs::create_dir(root.join(".github")).unwrap();
+        for f in ["one.txt", "two [x].txt", ".github/x.yml"] {
+            fs::write(root.join(f), f).unwrap();
+        }
+        let all = stageable(&root).unwrap();
+        assert_eq!(all.files, ["one.txt", "two [x].txt"]);
+        assert_eq!(all.left, [".github/x.yml"]);
+        fs::write(root.join("later.txt"), "not approved").unwrap();
+        stage_files(&root, &all.files).unwrap();
+        assert_eq!(staged_files(&root).unwrap(), all.files);
+        for bad in [".github/x.yml", "../out", ".git/config"] {
+            assert!(stage_files(&root, &[bad.into()]).is_err());
+        }
+        assert!(stage_files(&root, &[]).is_err());
+        // One that is gone is staged as gone; what is staged already is not listed again.
+        git(&["commit", "-m", "first"]);
+        fs::remove_file(root.join("one.txt")).unwrap();
+        fs::remove_file(root.join("later.txt")).unwrap();
+        let gone = stageable(&root).unwrap().files;
+        assert_eq!(gone, ["one.txt"]);
+        // New files that are gone since do not keep the others from being staged. More of them than one command
+        // line holds: each is still told apart from one that git knows.
+        let never: Vec<String> = (0..300)
+            .map(|i| format!("{}{i}", "n".repeat(100)))
+            .collect();
+        let approved = [never.clone(), gone.clone()].concat();
+        assert_eq!(stage_files(&root, &approved).unwrap(), never);
+        assert_eq!(staged_files(&root).unwrap(), gone);
+        assert!(stage_files(&root, &never).is_err());
+        assert!(stageable(&root).unwrap().files.is_empty());
+        git(&["reset", "--hard"]);
+        git(&["update-ref", "-d", "HEAD"]);
+        git(&["rm", "-r", "--cached", "."]);
+        fs::remove_dir_all(root.join(".github")).unwrap();
+        for f in ["one.txt", "two [x].txt"] {
+            fs::remove_file(root.join(f)).unwrap();
+        }
         for invalid in ["../out", ".git/config", "/etc/passwd", ".", "*"] {
             assert!(call("stage", invalid).is_err())
         }

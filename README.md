@@ -23,8 +23,8 @@ Ambient / Workspace / Focus / Compact operating modes.
 See [`docs/FEATURE_STATUS.md`](docs/FEATURE_STATUS.md) for exactly what works and how it was verified.
 
 The master brief's work since then (Guardian, Relay and group conversations, Mission Control, Editor
-Genesis, Replay, notifications, distribution and automated assurance) is in open pull requests, not
-yet in `main`. [`docs/FINAL_REPORT.md`](docs/FINAL_REPORT.md) summarises what is complete, what is
+Genesis, Replay, notifications, distribution and automated assurance) and the redesign are in `main`.
+[`docs/FINAL_REPORT.md`](docs/FINAL_REPORT.md) summarises what is complete, what is
 partial, the evidence for each, and the decisions that are yours.
 
 ## Documentation

@@ -246,18 +246,56 @@ async fn interoperate(
         } else {
             None
         };
+        // Named from the index itself, not from what the window listed.
+        let (files, left) = match op.as_str() {
+            "commit" => (interop::staged_files(&root)?, vec![]),
+            "stage-all" => {
+                let all = interop::stageable(&root)?;
+                if all.files.is_empty() {
+                    return Err(if all.left.is_empty() {
+                        "Nothing to stage.".into()
+                    } else {
+                        format!("Nothing that can be staged here. Left out: {}", some(&all.left))
+                    });
+                }
+                if !guardian::nameable(&all.files) {
+                    return Err(format!(
+                        "{} files are too many to name in one approval. Stage them in smaller groups.",
+                        all.files.len()
+                    ));
+                }
+                (all.files, all.left)
+            }
+            _ => (vec![], vec![]),
+        };
         let details = match &change {
             Some(text) => format!("{value:?} / {proof:?}\nChange:\n{text}"),
+            // For the journal; the approval has them all.
+            None if op == "stage-all" => format!("{} files: {}", files.len(), some(&files)),
             None => format!("{value:?} / {proof:?}"),
         };
-        // Named from the index itself, not from what the window listed.
-        let files = if op == "commit" {
-            interop::staged_files(&root)?
-        } else {
-            vec![]
-        };
-        let ask = guardian::describe_git(&root, &op, &value, &proof, &details, &files, change);
+        let mut ask = guardian::describe_git(&root, &op, &value, &proof, &details, &files, change);
+        if !left.is_empty() {
+            ask.why = format!(
+                "{} Left out, {} of the changed files: protected, in conflict, or not a plain file.",
+                ask.why,
+                left.len()
+            );
+        }
         guardian::authorize_ask(&app, &root, &op, &details, ask)?;
+        if op == "stage-all" {
+            let gone = interop::stage_files(&root, &files)?;
+            let n = files.len() - gone.len();
+            let mut staged = format!("Staged {n} {}.", if n == 1 { "file" } else { "files" });
+            if !gone.is_empty() {
+                staged.push_str(&format!(" Gone since you were asked: {}.", some(&gone)));
+            }
+            return Ok(if left.is_empty() {
+                staged
+            } else {
+                format!("{staged} Left out, as they are protected, in conflict, or not a plain file: {}", some(&left))
+            });
+        }
         let Some(key) = held else {
             return interop::run(&root, &op, &value, &proof);
         };
@@ -306,6 +344,21 @@ async fn interoperate(
         let _ = lsp::stop(&app.state::<lsp::Sessions>(), key.key(), None);
     }
     Ok(result)
+}
+
+/// The first names of a list, and how many more there are.
+fn some(names: &[String]) -> String {
+    const SHOWN: usize = 20;
+    let mut out = names
+        .iter()
+        .take(SHOWN)
+        .map(|n| format!("{n:?}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    if names.len() > SHOWN {
+        out.push_str(&format!(" and {} more", names.len() - SHOWN));
+    }
+    out
 }
 
 /// Check executable presence without launching an unapproved process.

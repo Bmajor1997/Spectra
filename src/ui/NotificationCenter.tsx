@@ -104,10 +104,14 @@ export function NotificationCenter() {
       <header className="page__head">
         <h1 className="page__title">Notifications</h1>
         <p className="page__lead">
-          What needs you, from events Spectra observed or an agent reported. The latest 100 notices are kept on this
-          device, readable by your account only, with text that looks like a credential withheld; Clear deletes them
-          after a confirmation. Guardian&apos;s audit journal and the <b>Activity Timeline</b> keep the full record.
+          What needs you, from events Spectra observed or an agent reported.
         </p>
+        <details className="how page__lead">
+          <summary>How this works, and what is saved</summary>
+          The latest 100 notices are kept on this device, readable by your account only, with text that looks like a
+          credential withheld. Clear deletes them after a confirmation. Guardian&apos;s audit journal and the{' '}
+          <b>Activity Timeline</b> keep the full record.
+        </details>
         {saveError && (
           <p className="status-amber" role="status">
             Notifications are not being saved: {saveError}
