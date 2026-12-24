@@ -377,13 +377,22 @@ async function check_incident() {
     return `${t.useShell.getState().workspace}, ${section}, ${incident}`;
   });
   check('Guardian on the map leads to the incident', at === 'guardian, Threats and Incidents, CL-01', at);
-  const note = page.locator('.stage__view > .mapfilter[role=alert]');
+  const note = page.locator('.stage__view .mapfilter[role=alert]');
   check('no warning while nothing went wrong', (await note.count()) === 0);
   await page.evaluate(() =>
     t.useProtection.setState({ model: t.useSpectra.getState().model, nodes: [], error: 'no answer' }),
   );
   check('Guardian view says when protected files are not known', /could not be read/.test(await note.innerText()));
   await page.screenshot({ path: `${out}/protection.png` });
+  await note.getByRole('button', { name: 'Try again' }).click();
+  // There is no Guardian to answer in a browser: it fails for another reason, and says that one.
+  await page.waitForFunction(() => !t.useProtection.getState().reading && t.useProtection.getState().error !== 'no answer');
+  check('trying again asks again and says how it went', !(await note.innerText()).includes('no answer'));
+  await page.evaluate(() => t.useLens.getState().set_filter('changed'));
+  const boxes = await page.locator('.mapfilter').evaluateAll((l) => l.map((e) => e.getBoundingClientRect().toJSON()));
+  check('two notes do not cover each other', boxes.length === 2 && boxes[0].bottom <= boxes[1].top, JSON.stringify(boxes));
+  await page.screenshot({ path: `${out}/notes.png` });
+  await page.evaluate(() => t.useLens.getState().set_filter('all'));
   await page.evaluate(() => t.useShell.getState().go('explorer'));
   check('and only there', (await note.count()) === 0);
   check('no errors in an incident', !errors.length, errors.join(' | '));

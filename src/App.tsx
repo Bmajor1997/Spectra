@@ -718,8 +718,10 @@ export default function App() {
                     <Viewport key={repoId} model={model} on_fps={set_fps} paused={covered || listShown} />
                   </ErrorBoundary>
                   {listShown && <MapList key={repoId} model={model} />}
-                  <FilterNote model={model} />
-                  <ProtectionNote model={model} className="mapfilter" />
+                  <div className="mapnotes">
+                    <FilterNote model={model} />
+                    <ProtectionNote model={model} onMap />
+                  </div>
                   {loading && <div className="stage__loading">Indexing…</div>}
                   {error && (
                     <p className="error stage__error" role="alert">

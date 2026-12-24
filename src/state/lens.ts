@@ -345,8 +345,10 @@ interface Protection {
   nodes: readonly number[];
   /** Why Guardian's answer for `model` could not be read. It still refuses writes to what it protects. */
   error: string | null;
+  /** Guardian is being asked now. */
+  reading: boolean;
 }
-export const useProtection = create<Protection>(() => ({ model: null, nodes: NONE, error: null }));
+export const useProtection = create<Protection>(() => ({ model: null, nodes: NONE, error: null, reading: false }));
 
 /** Guardian's own rule for these paths, as indices (`guardian_protects`). */
 async function ask_guardian(paths: string[]): Promise<number[]> {
@@ -361,13 +363,17 @@ let asked: SceneModel | null = null;
 export async function read_protection(model: SceneModel, ask = ask_guardian): Promise<void> {
   if (asked === model) return;
   asked = model;
+  useProtection.setState({ reading: true });
   try {
     const nodes = await ask(model.nodes.map((n) => n.path));
     if (asked === model) useProtection.setState({ model, nodes: outermost(model, nodes), error: null });
   } catch (e) {
     if (asked === model) useProtection.setState({ model, nodes: NONE, error: e instanceof Error ? e.message : String(e) });
   } finally {
-    if (asked === model) asked = null;
+    if (asked === model) {
+      asked = null;
+      useProtection.setState({ reading: false });
+    }
   }
 }
 
@@ -386,9 +392,16 @@ export function useProtectedNodes(model: SceneModel | null): readonly number[] {
   return inGuardian ? known : NONE;
 }
 
-/** Why the protected files here are not known, in the Guardian view; null when they are. */
+/**
+ * Why the protected files of `model` are not known; null when they are. After a rescan it stays until Guardian
+ * answers again: otherwise the warning would go out and be announced anew each time a file changes.
+ */
+export const protection_error = (s: Protection, model: SceneModel | null): string | null =>
+  model && s.model?.scene.repo.root === model.scene.repo.root ? s.error : null;
+
+/** The same for the Guardian view, where the marks are. */
 export function useProtectionError(model: SceneModel | null): string | null {
   const inGuardian = useShownWorkspace() === 'guardian';
-  const error = useProtection((s) => (s.model === model ? s.error : null));
+  const error = useProtection((s) => protection_error(s, model));
   return inGuardian ? error : null;
 }

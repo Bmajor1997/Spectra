@@ -15,6 +15,17 @@ it('says nothing when the text was copied', async () => {
   expect(usePanels.getState().error).toBeNull();
 });
 
+it('takes back its own message once a copy works, and no other', async () => {
+  vi.stubGlobal('navigator', {});
+  await copy_text('abc');
+  vi.stubGlobal('navigator', { clipboard: { writeText: () => Promise.resolve() } });
+  await copy_text('abc');
+  expect(usePanels.getState().error).toBeNull();
+  usePanels.setState({ error: 'The window could not move.' });
+  await copy_text('abc');
+  expect(usePanels.getState().error).toBe('The window could not move.');
+});
+
 it.each([
   ['refused', { clipboard: { writeText: () => Promise.reject(new Error('denied')) } }],
   ['missing', {}],
