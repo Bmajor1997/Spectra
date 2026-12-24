@@ -85,15 +85,14 @@ async function light(page, name) {
 }
 
 /** Files that are drawn far enough apart to be told apart: one of each of four folders, else any. */
-const four = () =>
-  t.files.filter((f, i, all) => i % Math.max(1, Math.floor(all.length / 4)) === 0).slice(0, 4);
+const four = () => t.files.filter((f, i, all) => i % Math.max(1, Math.floor(all.length / 4)) === 0).slice(0, 4);
 const LEVELS = ['Low', 'Moderate', 'High', 'Critical'];
 
 async function pulse() {
   const { page, errors } = await open();
   check(
     'with no scan, the overview says that risks are not known',
-    /not known/.test(await page.locator('.risk-summary').getAttribute('aria-label')),
+    /not known/.test(await page.locator('.risk-summary').textContent()),
   );
   // One file alone, so that nothing else is near it: each severity in turn on the same star.
   const seen = {};
@@ -114,7 +113,11 @@ async function pulse() {
     seen[level] = { max: Math.max(...sums), min: Math.min(...sums), top };
   }
   const max = LEVELS.map((l) => seen[l].max);
-  check('each severity is brighter than the one below', max.every((v, i) => !i || v > max[i - 1] * 1.08), max.join(' '));
+  check(
+    'each severity is brighter than the one below',
+    max.every((v, i) => !i || v > max[i - 1] * 1.08),
+    max.join(' '),
+  );
   for (const l of LEVELS) {
     const { max, min, top } = seen[l];
     check(`${l}: it pulses and is never dark`, min < max * 0.93 && min > max * 0.2, `${min} to ${max}`);
@@ -124,14 +127,24 @@ async function pulse() {
   const still = await label.evaluate((e) => getComputedStyle(e).opacity + getComputedStyle(e).animationName);
   check('the words do not pulse', still === '1none', still);
   // Resolved: only now does it have its own colour again.
-  const spot = await page.locator('.risk-tag').first().evaluate((e) => e.style.transform);
+  const spot = await page
+    .locator('.risk-tag')
+    .first()
+    .evaluate((e) => e.style.transform);
   await page.evaluate(() => t.find([]));
   await page.waitForTimeout(2200);
   check('a resolved risk has no label', (await page.locator('.risk-tag').count()) === 0);
   await page.evaluate(() => t.find([[t.files[0], 'low']]));
   await page.locator('.risk-tag__label').first().waitFor();
   await page.waitForTimeout(300);
-  check('a risk does not move its star', spot === (await page.locator('.risk-tag').first().evaluate((e) => e.style.transform)));
+  check(
+    'a risk does not move its star',
+    spot ===
+      (await page
+        .locator('.risk-tag')
+        .first()
+        .evaluate((e) => e.style.transform)),
+  );
   check('no errors from the pulse', !errors.length, errors.join(' | '));
   await page.close();
 }
@@ -153,7 +166,7 @@ async function use() {
   const summary = page.locator('.risk-summary');
   check(
     'the overview counts the whole repository',
-    /5 unresolved security risks: 1 critical, 2 high, 1 moderate, 1 low/.test(await summary.getAttribute('aria-label')),
+    /5 unresolved security risks: 1 critical, 2 high, 1 moderate, 1 low/.test(await summary.getAttribute('title')),
   );
   await page.screenshot({ path: `${out}/map.png` });
   const worst = page.getByRole('button', { name: /critical, 1 high/ }).first();
@@ -185,14 +198,21 @@ async function use() {
   await panel.getByRole('button', { name: 'Show all places' }).click();
   await page.waitForTimeout(2300);
   const note = await page.locator('.mapfilter').innerText();
-  check('a filter says which risks it leaves out', /1 low|1 file.*Not in it: 1 critical, 2 high, 1 moderate/s.test(note) && /1 critical/.test(note), note);
-  const shown = await page.locator('.risk-tag__label').evaluateAll((l) => l.map((e) => e.getAttribute('aria-label')).join(' | '));
+  check(
+    'a filter says which risks it leaves out',
+    /1 low|1 file.*Not in it: 1 critical, 2 high, 1 moderate/s.test(note) && /1 critical/.test(note),
+    note,
+  );
+  const shown = await page.locator('.risk-tag__label').evaluateAll((l) => l.map((e) => e.textContent).join(' | '));
   check('and a critical risk stays marked, on what is still drawn', /Critical/.test(shown), shown);
   const folder = page.getByRole('button', { name: /inside · Critical/ }).first();
   if (await folder.count()) {
     await folder.hover();
     await page.waitForTimeout(200);
-    check('a folder that stands for its files is not called vulnerable', /Nothing is wrong with the folder itself/.test(await card.innerText()));
+    check(
+      'a folder that stands for its files is not called vulnerable',
+      /Nothing is wrong with the folder itself/.test(await card.innerText()),
+    );
   } else check('a folder stands for files that are not drawn', false, shown);
   await page.screenshot({ path: `${out}/filtered.png` });
   await page.evaluate(() => {
@@ -203,10 +223,14 @@ async function use() {
 
   await panel.getByRole('button', { name: /^All/ }).click();
   await panel.locator('.risk-row').first().click();
-  await page.waitForFunction(() => t.useShell.getState().workspace === 'guardian', null, { timeout: 10_000 }).catch(() => {});
-  const where = await page.evaluate(() => `${t.useShell.getState().workspace} ${t.useCenter.getState().section} ${t.useCenter.getState().incident}`);
+  await page
+    .waitForFunction(() => t.useShell.getState().workspace === 'guardian', null, { timeout: 10_000 })
+    .catch(() => {});
+  const where = await page.evaluate(
+    () => `${t.useShell.getState().workspace} ${t.useCenter.getState().section} ${t.useCenter.getState().incident}`,
+  );
   check('a line opens its incident in Guardian', /^guardian Threats and Incidents scan:/.test(where), where);
-  check('leaving the list or the view resolves nothing', /5 unresolved/.test(await summary.getAttribute('aria-label')));
+  check('leaving the list or the view resolves nothing', /5 unresolved/.test(await summary.getAttribute('title')));
 
   // The same facts without the map.
   await page.evaluate(() => t.useShell.getState().go('explorer'));
@@ -236,7 +260,11 @@ async function still() {
     sums.push((await light(page, name)).sum);
     await page.waitForTimeout(250);
   }
-  check('with reduced motion it glows and does not pulse', Math.min(...sums) > 0 && Math.max(...sums) === Math.min(...sums), sums.join(' '));
+  check(
+    'with reduced motion it glows and does not pulse',
+    Math.min(...sums) > 0 && Math.max(...sums) === Math.min(...sums),
+    sums.join(' '),
+  );
   await page.screenshot({ path: `${out}/still.png` });
   check('no errors with reduced motion', !errors.length, errors.join(' | '));
   await page.close();

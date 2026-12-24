@@ -250,7 +250,8 @@ export function useIncidents(talks: readonly TalkInfo[]): Incident[] {
   const feed = useCenter((s) => s.feed);
   const version = useAgents((s) => s.version);
   return useMemo(
-    () => (repoId ? incidentsOf({ repoId, report, talks, feed, conversations: useAgents.getState().conversations }) : []),
+    () =>
+      repoId ? incidentsOf({ repoId, report, talks, feed, conversations: useAgents.getState().conversations }) : [],
     // version: conversations change in place.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [repoId, report, talks, feed, version],

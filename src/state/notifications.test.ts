@@ -353,3 +353,38 @@ describe('notification history on this device', () => {
     reset();
   });
 });
+
+describe('a security scan', () => {
+  it('leads to Guardian, with how serious its findings are', () => {
+    const d = (risk: 'low' | 'high') => ({
+      path: 'a',
+      line: 1,
+      column: null,
+      severity: 'warning' as const,
+      message: 'x',
+      code: null,
+      security: true,
+      risk,
+    });
+    const e = {
+      runId: 1,
+      repoId: 'r',
+      command: 'scan .',
+      exitCode: 0,
+      timedOut: false,
+      durationMs: 1,
+      diagnostics: [d('low'), d('high')],
+      output: '',
+      outputTruncated: false,
+      scanner: { tool: 'Semgrep', findings: 2, unplaced: 0 },
+    };
+    expect(fromCheck(e)).toMatchObject({
+      category: 'security',
+      tone: 'error',
+      title: 'Semgrep reports 2 security risks',
+      detail: '1 high, 1 low',
+      target: { kind: 'guardian', section: 'Threats and Incidents' },
+    });
+    expect(fromCheck({ ...e, diagnostics: [] }).category).toBe('check');
+  });
+});

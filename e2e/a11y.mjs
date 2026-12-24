@@ -176,6 +176,31 @@ for (const contrast of [true, false]) {
   await audit(prefix + 'Showing only changed files');
   await page.getByRole('radio', { name: 'Everything', exact: true }).click();
   await page.keyboard.press('Escape');
+  await page.evaluate(async () => {
+    const [r, st] = await Promise.all(['risks', 'store'].map((m) => import(/* @vite-ignore */ `/src/state/${m}.ts`)));
+    const { repoId, model } = st.useSpectra.getState();
+    const findings = model.nodes
+      .filter((n) => n.kind === 'file')
+      .slice(0, 4)
+      .map((n, i) => ({
+        path: n.path,
+        line: 1,
+        column: null,
+        severity: 'error',
+        message: `Test finding ${i + 1}`,
+        code: 'Test: demo',
+        security: true,
+        risk: ['low', 'moderate', 'high', 'critical'][i],
+        sinceMs: Date.now(),
+      }));
+    const scans = [{ command: 'scan .', tool: 'Test scanner', atMs: Date.now(), findings }];
+    r.useRiskFeed.setState({ repo: repoId, failed: false, scans });
+  });
+  await page.locator('.risk-tag__label').first().waitFor();
+  await audit(prefix + 'Security risks on the map');
+  await page.locator('.risk-summary').click();
+  await audit(prefix + 'The list of security risks');
+  await page.keyboard.press('Escape');
 }
 
 fs.writeFileSync(`${out}/axe.json`, JSON.stringify(report, null, 1));

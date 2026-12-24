@@ -5,9 +5,10 @@
  * audit journal and the policy tables computed from the enforcing code.
  * Controls are the existing native ones; nothing here approves anything.
  */
+import { countsText, tally } from '../scene/risks';
 import { useIncidents, useOpenRisks, useProtectedNodes } from '../state/lens';
 import { useRiskFeed } from '../state/risks';
-import { RiskRows } from './Risks';
+import { RiskRows, useKnown } from './Risks';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { TalkInfo } from '../agents/talks';
 import {
@@ -85,6 +86,8 @@ function Overview({
   const go = useCenter((s) => s.go);
   const held = talks.filter((t) => t.state === 'held');
   const active = talks.filter((t) => t.state === 'active');
+  const found = tally(useOpenRisks().filter((r) => r.finding));
+  const known = useKnown();
   const threats = (report?.incidents.length ?? 0) + held.length;
   const recent = filterActivity(feed, '', 'high').slice(0, 5);
   const Item = ({ k, v, to }: { k: string; v: ReactNode; to?: (typeof SECTIONS)[number] }) => (
@@ -126,6 +129,11 @@ function Overview({
           <Item
             k="Active threats"
             v={report ? (threats ? `${threats} need your review` : 'None reported') : 'Unknown'}
+            to="Threats and Incidents"
+          />
+          <Item
+            k="Found by scans"
+            v={found ? `${countsText(found.counts)}, unresolved` : known.sure ? 'None in the last scan' : 'Not known'}
             to="Threats and Incidents"
           />
           <Item
@@ -228,8 +236,8 @@ function Threats({
         </Block>
       )}
       {report && !incidents.length && (
-        <Block title="Open incidents">
-          <p>None reported for this worktree.</p>
+        <Block title="Held by Guardian">
+          <p>No agent session is quarantined in this worktree.</p>
         </Block>
       )}
       {incidents.map((i) => (

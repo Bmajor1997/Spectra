@@ -176,7 +176,7 @@ export function ReplayDock() {
             <button className="tl-link" onClick={load}>
               Reload
             </button>{' '}
-            to include newer ones.
+            to include newer ones. Security risks found before it starts are not in it.
           </p>
           {people.length > 1 && (
             <div className="tl-cats" aria-label="Agents and people">

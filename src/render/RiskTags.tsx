@@ -90,7 +90,14 @@ function Card({
   const node = model.nodes[b.node];
   const [first] = risks;
   const facts: [string, string][] = [];
-  if (b.places.length > 1) facts.push(['Where', b.places.slice(0, LISTED).map((n) => model.nodes[n].path || node.name).join(', ')]);
+  if (b.places.length > 1)
+    facts.push([
+      'Where',
+      b.places
+        .slice(0, LISTED)
+        .map((n) => model.nodes[n].path || node.name)
+        .join(', '),
+    ]);
   else facts.push([b.direct ? 'File' : 'Folder', node.name], ['Path', node.path || '/']);
   if (risks.length === 1) {
     facts.push(['Risk', first.title]);
@@ -101,7 +108,14 @@ function Card({
       ['Status', standingOf(first)],
       ['Next', adviceOf(first)],
     );
-  } else facts.push(['Risks', risks.slice(0, LISTED).map((r) => `${cap(r.severity)}: ${r.title}`).join('\n')]);
+  } else
+    facts.push([
+      'Risks',
+      risks
+        .slice(0, LISTED)
+        .map((r) => `${cap(r.severity)}: ${r.title}`)
+        .join('\n'),
+    ]);
   // Some may have a mark of their own further in.
   const all = b.direct || b.places.length > 1 ? risks.length : risksIn(model, [...every.values()], b.node).length;
   return (
@@ -166,7 +180,6 @@ const RiskTag = memo(function RiskTag({ model, beacon: b, every, near }: TagProp
     >
       <button
         className="risk-tag__label"
-        aria-label={`${labelOf(b, true, b.places.length)}, ${where}: ${risks.length > 1 ? countsText(b.counts) : (risks[0]?.title ?? '')}`}
         aria-describedby={shown ? id : undefined}
         onClick={() => open(b, risks, model)}
         onPointerEnter={() => useOpen.setState({ node: b.node })}
@@ -179,6 +192,7 @@ const RiskTag = memo(function RiskTag({ model, beacon: b, every, near }: TagProp
           <span className="risk-dot" aria-hidden="true" />
           {labelOf(b, near, b.places.length)}
         </span>
+        <span className="visually-hidden">{`. ${labelOf(b, true, b.places.length)}, ${where}: ${risks.length > 1 ? countsText(b.counts) : (risks[0]?.title ?? '')}`}</span>
       </button>
       {shown && <Card id={id} beacon={b} risks={risks} every={every} model={model} />}
     </div>
@@ -258,9 +272,7 @@ export function RiskProjector({ model }: { model: SceneModel }) {
       );
       if (to.size !== was.size || [...to].some(([n, l]) => was.get(n) !== l)) useJoined.setState({ to });
       const before = useNear.getState().nodes;
-      const near = new Set(
-        spots.filter((s) => s.r > pulse.nearPx * (before.has(s.node) ? 0.8 : 1)).map((s) => s.node),
-      );
+      const near = new Set(spots.filter((s) => s.r > pulse.nearPx * (before.has(s.node) ? 0.8 : 1)).map((s) => s.node));
       if (near.size !== before.size || [...near].some((n) => !before.has(n))) useNear.setState({ nodes: near });
     }
 
@@ -271,9 +283,11 @@ export function RiskProjector({ model }: { model: SceneModel }) {
     named.clear();
     const pointed = useOpen.getState().node;
     const near = useNear.getState().nodes;
+    // No label stands at another's star: it would be read as that one's.
+    const placed = beacons.flatMap((b) => at(b.node) ?? []);
     for (const b of beacons) {
       const el = elements.get(b.node);
-      const p = at(b.node);
+      const p = placed.find((s) => s.node === b.node);
       if (!el || !p) continue;
       el.style.visibility = p.seen ? '' : 'hidden';
       if (!p.seen) continue;
@@ -295,10 +309,22 @@ export function RiskProjector({ model }: { model: SceneModel }) {
         [away, y + h + 2],
         [away, y - h - 12],
       ];
-      const box = (i: number): Box => [p.x + tries[i][0], p.y + tries[i][1], p.x + tries[i][0] + w, p.y + tries[i][1] + h];
+      const box = (i: number): Box => [
+        p.x + tries[i][0],
+        p.y + tries[i][1],
+        p.x + tries[i][0] + w,
+        p.y + tries[i][1] + h,
+      ];
       const free = (i: number) => {
         const x = box(i);
-        return x[0] > 0 && x[2] < size.width && x[1] > 0 && x[3] < size.height && !others.some((o) => meets(x, o));
+        return (
+          x[0] > 0 &&
+          x[2] < size.width &&
+          x[1] > 0 &&
+          x[3] < size.height &&
+          !others.some((o) => meets(x, o)) &&
+          !placed.some((s) => s !== p && s.seen && meets(x, [s.x - 10, s.y - 10, s.x + 10, s.y + 10]))
+        );
       };
       const kept = sides.get(b.node);
       const side = kept !== undefined && free(kept) ? kept : tries.findIndex((_, i) => free(i));

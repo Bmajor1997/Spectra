@@ -23,7 +23,7 @@ export function RiskWord({ level }: { level: Level }) {
 }
 
 /** What is known about risks here, so that an empty list is never read as safe. */
-function useKnown() {
+export function useKnown() {
   const { scans, failed } = useRiskFeed();
   const last = scans?.length ? Math.max(...scans.map((s) => s.atMs)) : null;
   return {
@@ -57,7 +57,6 @@ export function RiskSummary({ compact = false }: { compact?: boolean }) {
     <button
       className={`risk-summary${all ? ` has-risks risk--${all.worst}` : ''}`}
       aria-expanded={open}
-      aria-label={words}
       title={`${words}. Open the list`}
       onClick={() => useRiskList.setState({ open: !open, only: null, level: null })}
     >
@@ -65,17 +64,27 @@ export function RiskSummary({ compact = false }: { compact?: boolean }) {
         compact ? (
           <>
             <span className="risk-dot" aria-hidden="true" /> {n}
+            <span className="visually-hidden"> {words.replace(/^\d+ /, '')}</span>
           </>
         ) : (
-          parts.map((l) => (
-            <span key={l} className={`risk-count risk--${l}`}>
-              <span className="risk-dot" aria-hidden="true" />
-              {all.counts[l]}
-            </span>
-          ))
+          [
+            ...parts.map((l) => (
+              <span key={l} className={`risk-count risk--${l}`}>
+                <span className="risk-dot" aria-hidden="true" />
+                {all.counts[l]}
+                <span className="visually-hidden"> {l},</span>
+              </span>
+            )),
+            <span key="said" className="visually-hidden">
+              unresolved security risks
+            </span>,
+          ]
         )
       ) : (
-        <span className="muted">{compact ? '–' : sure ? 'No open risks' : 'Risks not known'}</span>
+        <span className="muted">
+          {compact ? '–' : sure ? 'None in last scan' : 'Risks not known'}
+          <span className="visually-hidden">. {words}</span>
+        </span>
       )}
     </button>
   );
@@ -96,7 +105,11 @@ export function RiskRows({ risks, onOpen }: { risks: readonly Incident[]; onOpen
             </span>
           </button>
           {filesOf(r).length > 0 && (
-            <button className="btn btn--ghost" aria-label={`Show on the map: ${filesOf(r)[0]}`} onClick={() => showRisk(r)}>
+            <button
+              className="btn btn--ghost"
+              aria-label={`Show on the map: ${filesOf(r)[0]}`}
+              onClick={() => showRisk(r)}
+            >
               Show
             </button>
           )}
@@ -148,17 +161,21 @@ export function RiskPanel() {
         close();
       }}
     >
-      <header className="risk-panel__head">
+      <div className="risk-panel__head">
         <h2>Security risks</h2>
         <button className="btn btn--ghost" onClick={close} aria-label="Close security risks">
           ✕
         </button>
-      </header>
+      </div>
       <p className={known.sure && status.tone === 'ok' ? 'muted' : 'risk-panel__unsure'}>
         Guardian: {status.label}. {known.scans}
       </p>
       <div className="risk-panel__counts" role="group" aria-label="In the whole repository">
-        <button className="btn" aria-pressed={!level && !only} onClick={() => useRiskList.setState({ level: null, only: null })}>
+        <button
+          className="btn"
+          aria-pressed={!level && !only}
+          onClick={() => useRiskList.setState({ level: null, only: null })}
+        >
           All {risks.length}
         </button>
         {WORST_FIRST.map((l) => (

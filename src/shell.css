@@ -395,6 +395,8 @@ li.past__row .past__text { white-space: normal; }
 .risk--high { --risk: var(--risk-high); }
 .risk--critical { --risk: var(--risk-critical); }
 .risk-dot { flex: none; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--risk); }
+.facts dd:has(> .risk-word) { white-space: normal; }
+.facts .risk-word { white-space: normal; text-align: left; }
 .risk-word { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--risk-text); white-space: nowrap; }
 .risk-tag { position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform; }
 .risk-tag:has(> .core-card) { z-index: var(--layer-tools); }

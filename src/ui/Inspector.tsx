@@ -1,6 +1,9 @@
 import { useAgents } from '../state/agents';
 import { contents } from '../scene/model';
 import { useSpectra } from '../state/store';
+import { useOpenRisks } from '../state/lens';
+import { useRiskList } from '../state/risks';
+import { countsText, risksIn, tally } from '../scene/risks';
 import { openFromEvent } from './ContextMenu';
 import { nodeMenu } from './menus';
 
@@ -40,6 +43,7 @@ export function Inspector({ onOpenSource }: { onOpenSource: (index: number) => v
   const n = model.nodes[target];
   const f = model.nodes[focus];
   const children = contents(model.nodes, focus);
+  const risks = tally(risksIn(model, useOpenRisks(), target));
 
   return (
     <aside className="inspector" aria-label="Inspector">
@@ -78,6 +82,27 @@ export function Inspector({ onOpenSource }: { onOpenSource: (index: number) => v
             <>
               <dt>Uncommitted</dt>
               <dd>{n.changedBelow} changed below</dd>
+            </>
+          )}
+          {risks && (
+            <>
+              <dt>Risks</dt>
+              <dd>
+                <button
+                  className={`tl-link risk-word risk--${risks.worst}`}
+                  title="List them"
+                  onClick={() =>
+                    useRiskList.setState({
+                      open: true,
+                      level: null,
+                      only: { ids: risks.ids, name: n.path || n.name },
+                    })
+                  }
+                >
+                  <span className="risk-dot" aria-hidden="true" /> {countsText(risks.counts)}
+                  {n.kind !== 'file' && ' inside'}
+                </button>
+              </dd>
             </>
           )}
           {n.isSymlink && (

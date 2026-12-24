@@ -1,37 +1,65 @@
 import { FILTERS, type MapFilter } from '../scene/lens';
 import type { SceneModel } from '../scene/model';
 import { useLens, useMapFilter, useOpenRisks } from '../state/lens';
-import { countsText, tally } from '../scene/risks';
+import { LEVELS } from '../guardian/center';
+import { cap, countsText, tally } from '../scene/risks';
 
 const FILTER: Record<MapFilter, { label: string; hint: string }> = {
   all: { label: 'Everything', hint: 'The whole repository' },
-  changed: { label: 'Changed', hint: 'Only files with uncommitted changes, and the folders they are in' },
-  risks: { label: 'Risks', hint: 'Only files with open security risks, and the folders they are in' },
-  agents: { label: 'Agents', hint: 'Only files agents went to in their latest run, and the folders they are in' },
+  changed: {
+    label: 'Changed',
+    hint: 'Only files with uncommitted changes, and the folders they are in',
+  },
+  risks: {
+    label: 'Risks',
+    hint: 'Only files with open security risks, and the folders they are in',
+  },
+  agents: {
+    label: 'Agents',
+    hint: 'Only files agents went to in their latest run, and the folders they are in',
+  },
 };
 
 /** What the map and its list are filtered to, until it is changed back or another repository opens. */
 export function FilterSwitch() {
   const filter = useLens((s) => s.filter);
   const setFilter = useLens((s) => s.setFilter);
+  const level = useLens((s) => s.level);
   return (
-    <div className="segmented" role="radiogroup" aria-label="Show on the map">
-      <span className="segmented__caption" aria-hidden="true">
-        Show
-      </span>
-      {FILTERS.map((f) => (
-        <button
-          key={f}
-          role="radio"
-          aria-checked={f === filter}
-          className={`segmented__btn${f === filter ? ' is-on' : ''}`}
-          title={FILTER[f].hint}
-          onClick={() => setFilter(f)}
-        >
-          {FILTER[f].label}
-        </button>
-      ))}
-    </div>
+    <>
+      <div className="segmented" role="radiogroup" aria-label="Show on the map">
+        <span className="segmented__caption" aria-hidden="true">
+          Show
+        </span>
+        {FILTERS.map((f) => (
+          <button
+            key={f}
+            role="radio"
+            aria-checked={f === filter}
+            className={`segmented__btn${f === filter ? ' is-on' : ''}`}
+            title={FILTER[f].hint}
+            onClick={() => setFilter(f)}
+          >
+            {FILTER[f].label}
+          </button>
+        ))}
+      </div>
+      {filter === 'risks' && (
+        <div className="segmented" role="radiogroup" aria-label="Which risks to show">
+          {([null, ...LEVELS] as const).map((l) => (
+            <button
+              key={l ?? 'all'}
+              role="radio"
+              aria-checked={l === level}
+              className={`segmented__btn${l === level ? ' is-on' : ''}`}
+              onClick={() => setFilter('risks', l)}
+            >
+              {l ? cap(l) : 'All'}
+            </button>
+          ))}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -51,8 +79,8 @@ export function FilterNote({ model }: { model: SceneModel }) {
     : filter === 'risks'
       ? `No ${level ? `${level} ` : ''}security risk with a file is known${others ? `. Others: ${countsText(others.counts)}` : ''}`
       : filter === 'changed'
-      ? 'No changed files to show'
-      : 'No agent has been at a file yet';
+        ? 'No changed files to show'
+        : 'No agent has been at a file yet';
   return (
     <div className="mapfilter" role="status">
       {text}

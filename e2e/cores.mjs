@@ -362,7 +362,7 @@ async function incident() {
   check('the search closes and leaves the list', (await page.locator('.maplist').count()) === 1);
   await page.getByRole('radio', { name: 'Map', exact: true }).click();
   await page.waitForTimeout(600);
-  const said = await page.locator('.risk-tag__label').evaluateAll((l) => l.map((e) => e.getAttribute('aria-label')).join(' '));
+  const said = await page.locator('.risk-tag__label').evaluateAll((l) => l.map((e) => e.textContent).join(' '));
   check('files a quarantined agent changed are marked on the map', touched.every((n) => said.includes(n)), said);
   await page.screenshot({ path: `${out}/incident.png` });
   await page.locator('.agent-tag', { hasText: 'Guardian' }).click();

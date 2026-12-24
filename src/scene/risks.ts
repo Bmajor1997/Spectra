@@ -22,9 +22,7 @@ export interface RiskMark extends Tally {
 export const rank = (l: Level) => LEVELS.indexOf(l) + 1;
 /** Worst first, then the longest open; those without a time last. */
 export const byWorst = (a: Incident, b: Incident) =>
-  rank(b.severity) - rank(a.severity) ||
-  (a.since ?? Infinity) - (b.since ?? Infinity) ||
-  a.id.localeCompare(b.id);
+  rank(b.severity) - rank(a.severity) || (a.since ?? Infinity) - (b.since ?? Infinity) || a.id.localeCompare(b.id);
 
 /** The files a risk is about, as far as they are known. */
 export const filesOf = (i: Incident): readonly string[] => i.changed ?? [];
@@ -113,7 +111,10 @@ export const countsText = (counts: Readonly<Record<Level, number>>) =>
 export function labelOf(m: Tally & { direct: boolean }, near: boolean, places = 1): string {
   const n = m.ids.length;
   if (places > 1) return `${plural(n)} in ${places} places · ${cap(m.worst)}`;
-  if (!m.direct) return near ? `${n} unresolved ${n === 1 ? 'risk' : 'risks'} inside · ${cap(m.worst)}` : `${plural(n)} · ${cap(m.worst)}`;
+  if (!m.direct)
+    return near
+      ? `${n} unresolved ${n === 1 ? 'risk' : 'risks'} inside · ${cap(m.worst)}`
+      : `${plural(n)} · ${cap(m.worst)}`;
   if (n > 1) return near ? `Security Risk: ${cap(m.worst)} · ${n} unresolved` : `${plural(n)} · ${cap(m.worst)}`;
   return near ? `Security Risk: ${cap(m.worst)}` : `${cap(m.worst)} Risk`;
 }
