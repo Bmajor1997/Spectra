@@ -2,7 +2,8 @@
 //   node scripts/check-indexed-access.mjs            fail if any file has more than its recorded count
 //   node scripts/check-indexed-access.mjs --update   record lower counts; it refuses to raise one
 // TypeScript's noUncheckedIndexedAccess finds them. The code written before the check is recorded in
-// indexed-access.json and may only go down; a file that is not listed there must have none.
+// indexed-access.json and may only go down; a file that is not listed there must have none. Tests are left out: there, a missing item
+// already fails the test.
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -23,7 +24,7 @@ if (tsc.error || (tsc.status !== 0 && !errors.length)) {
 }
 
 const counts = {};
-for (const { file } of errors) counts[file] = (counts[file] ?? 0) + 1;
+for (const { file } of errors) if (!file.endsWith('.test.ts')) counts[file] = (counts[file] ?? 0) + 1;
 const recorded = JSON.parse(readFileSync(RECORD, 'utf8'));
 const total = (record) => Object.values(record).reduce((sum, count) => sum + count, 0);
 
