@@ -7,6 +7,7 @@
  */
 import { counts_text, count_risks } from '../scene/risks';
 import { useIncidents, useOpenRisks, useProtectedNodes } from '../state/lens';
+import { ProtectionNote } from './MapFilter';
 import { useRiskFeed } from '../state/risks';
 import { RiskRows, useKnown } from './Risks';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -625,6 +626,7 @@ function SecurityPolicies() {
       <SecurityCard title="Protected paths">
         <p>Saves, file creation and staging are refused for paths through:</p>
         <p className="mono">{data?.protected.join(' · ')}</p>
+        <ProtectionNote model={model} />
         <p className="muted">
           {here.length > 0 &&
             `In this repository: ${here.slice(0, 12).join(', ')}${here.length > 12 ? ` and ${here.length - 12} more` : ''}. They have a silver ring on the map. `}

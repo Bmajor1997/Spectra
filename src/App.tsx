@@ -30,7 +30,7 @@ import { GuardianBanner } from './ui/GuardianBanner';
 import { Emblem } from './ui/Emblem';
 import { Sidebar } from './ui/Sidebar';
 import { TimelinePage } from './ui/Timeline';
-import { FilterNote } from './ui/MapFilter';
+import { FilterNote, ProtectionNote } from './ui/MapFilter';
 import { MapList } from './ui/MapList';
 import { useGuardianSnapshot } from './state/guardian';
 import { useExchangeFeed } from './state/lens';
@@ -718,7 +718,10 @@ export default function App() {
                     <Viewport key={repoId} model={model} on_fps={set_fps} paused={covered || listShown} />
                   </ErrorBoundary>
                   {listShown && <MapList key={repoId} model={model} />}
-                  <FilterNote model={model} />
+                  <div className="mapnotes">
+                    <FilterNote model={model} />
+                    <ProtectionNote model={model} onMap />
+                  </div>
                   {loading && <div className="stage__loading">Indexing…</div>}
                   {error && (
                     <p className="error stage__error" role="alert">

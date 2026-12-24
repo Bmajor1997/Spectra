@@ -9,7 +9,7 @@ const REQUIRED_NAMES = `^(${[
   'use[A-Z]\\w*', // React hooks, which React's lint rules and compiler find by this prefix
   'getDerivedStateFrom(Error|Props)|componentDidCatch', // React error boundaries
   'preventDefault|onContextMenu', // browser events
-  '(get|set|remove)Item', // browser storage
+  '(get|set|remove)Item|writeText', // browser storage and clipboard
   'getWorker|openCodeEditor|provide(Hover|Definition|References)', // Monaco
   'configureServer|setHeader', // Vite and Node
   'defineProperty|getOwnPropertyDescriptors', // JavaScript's own

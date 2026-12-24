@@ -4,6 +4,7 @@ import { bridge, type AgentKind } from '../bridge';
 import { ACTION_LABEL, actions_for, draft_for, type Subject } from '../agents/contextual';
 import { AGENT_NAME } from '../agents/conversation';
 import { useAgents } from '../state/agents';
+import { copy_text } from '../state/clipboard';
 
 export type MenuItem =
   | { label: string; run: () => void; disabled?: boolean; hint?: string; keys?: string }
@@ -69,7 +70,7 @@ export function agent_items(subject: Subject): MenuItem[] {
 
 export const copy_item = (label: string, text: string): MenuItem => ({
   label,
-  run: () => void navigator.clipboard?.writeText(text).catch(() => {}),
+  run: () => void copy_text(text),
 });
 
 /** The open context menu, if any. Arrow keys, Home/End, Enter and Escape work; focus returns on close. */

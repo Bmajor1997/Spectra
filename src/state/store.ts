@@ -155,10 +155,23 @@ interface RepoView {
 const MODES: VizMode[] = ['universe', 'focus', 'detail'];
 const view_key = (root: string) => `spectra.view.v1:${root}`;
 
+/** A saved view, without what is damaged in it: it must never keep a repository from opening. */
+function parse_view(raw: string): RepoView | null {
+  const v: unknown = JSON.parse(raw);
+  if (typeof v !== 'object' || v === null) return null;
+  const { focus, selected, mode, expanded } = v as Partial<Record<keyof RepoView, unknown>>;
+  return {
+    focus: typeof focus === 'string' ? focus : '',
+    selected: typeof selected === 'string' ? selected : null,
+    mode: MODES.find((m) => m === mode),
+    expanded: Array.isArray(expanded) ? expanded.filter((p): p is string => typeof p === 'string') : [],
+  };
+}
+
 function load_view(root: string): RepoView | null {
   try {
     const raw = localStorage.getItem(view_key(root));
-    return raw ? (JSON.parse(raw) as RepoView) : null;
+    return raw ? parse_view(raw) : null;
   } catch {
     return null;
   }
@@ -223,7 +236,7 @@ export const useSpectra = create<SpectraState>((set, get) => ({
     if (previous) get().activity.remap((i) => model.byPath.get(previous.nodes[i].path));
     else get().activity.clear();
     set({
-      mode: view?.mode && MODES.includes(view.mode) ? view.mode : 'focus',
+      mode: view?.mode ?? 'focus',
       expanded,
       repoId: r.repoId,
       model,

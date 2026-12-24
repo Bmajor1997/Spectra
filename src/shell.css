@@ -313,13 +313,17 @@ li.past__row .past__text { white-space: normal; }
 }
 
 /* Said on the map while it is filtered. */
+.mapnotes {
+  position: absolute; left: var(--sp-3); top: var(--sp-3); z-index: var(--layer-tools); max-width: calc(100% - 24px);
+  display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); pointer-events: none;
+}
 .mapfilter {
-  position: absolute; left: var(--sp-3); top: var(--sp-3); z-index: var(--layer-tools);
-  display: flex; align-items: center; gap: var(--sp-2); max-width: calc(100% - 24px); padding: 0 0 0 var(--sp-3);
+  display: flex; align-items: center; gap: var(--sp-2); padding: 0 0 0 var(--sp-3); pointer-events: auto;
   border: 1px solid var(--line-2); border-radius: var(--round-2); background: var(--surface); color: var(--text); font-size: var(--type-note);
 }
 /* Over the list it would cover the first lines. */
-.stage__view:has(> .mapfilter) > .maplist { top: 52px; }
+.stage__view:has(> .mapnotes > .mapfilter) > .maplist { top: 52px; }
+.stage__view:has(> .mapnotes > .mapfilter + .mapfilter) > .maplist { top: 100px; }
 
 /* ---------- Agent Cores and Guardian: names and cards (render/cores/tags.tsx) ---------- */
 .core-tag { position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform; color: var(--who-text); }

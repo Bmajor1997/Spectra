@@ -340,28 +340,68 @@ export function useRiskMarks(model: SceneModel): readonly RiskMark[] {
   return risks.length && drawn ? marked(model, risks, drawn) : NO_MARKS;
 }
 
-const useProtection = create<{ model: SceneModel | null; nodes: readonly number[] }>(() => ({
-  model: null,
-  nodes: NONE,
-}));
+interface Protection {
+  model: SceneModel | null;
+  nodes: readonly number[];
+  /** Why Guardian's answer for `model` could not be read. It still refuses writes to what it protects. */
+  error: string | null;
+  /** Guardian is being asked now. */
+  reading: boolean;
+}
+export const useProtection = create<Protection>(() => ({ model: null, nodes: NONE, error: null, reading: false }));
+
+/** Guardian's own rule for these paths, as indices (`guardian_protects`). */
+async function ask_guardian(paths: string[]): Promise<number[]> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  return invoke<number[]>('guardian_protects', { paths });
+}
+
+/** The model last asked about: an answer for an earlier one is dropped, and none is asked about twice at once. */
+let asked: SceneModel | null = null;
+
+/** Ask Guardian what it protects in `model`. A failure is kept, so that no marks never reads as nothing protected. */
+export async function read_protection(model: SceneModel, ask = ask_guardian): Promise<void> {
+  if (asked === model) return;
+  asked = model;
+  useProtection.setState({ reading: true });
+  try {
+    const nodes = await ask(model.nodes.map((n) => n.path));
+    if (asked === model) useProtection.setState({ model, nodes: outermost(model, nodes), error: null });
+  } catch (e) {
+    if (asked === model) useProtection.setState({ model, nodes: NONE, error: e instanceof Error ? e.message : String(e) });
+  } finally {
+    if (asked === model) {
+      asked = null;
+      useProtection.setState({ reading: false });
+    }
+  }
+}
 
 /**
  * What Guardian refuses to save or stage here, from its own rule (`guardian_protects`): a protected folder
- * stands for its contents. Empty until Guardian has answered, and in the browser build.
+ * stands for its contents. Empty until Guardian has answered, when its answer could not be read
+ * (`useProtectionError`), and in the browser build.
  */
 export function useProtectedNodes(model: SceneModel | null): readonly number[] {
   const inGuardian = useShownWorkspace() === 'guardian';
   const known = useProtection((s) => (s.model === model ? s.nodes : NONE));
   useEffect(() => {
     if (!model || !inGuardian || bridge.kind !== 'tauri' || useProtection.getState().model === model) return;
-    let live = true;
-    void import('@tauri-apps/api/core')
-      .then(({ invoke }) => invoke<number[]>('guardian_protects', { paths: model.nodes.map((n) => n.path) }))
-      .then((nodes) => live && useProtection.setState({ model, nodes: outermost(model, nodes) }))
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
+    void read_protection(model);
   }, [model, inGuardian]);
   return inGuardian ? known : NONE;
+}
+
+/**
+ * Why the protected files of `model` are not known; null when they are. After a rescan it stays until Guardian
+ * answers again: otherwise the warning would go out and be announced anew each time a file changes.
+ */
+export const protection_error = (s: Protection, model: SceneModel | null): string | null =>
+  model && s.model?.scene.repo.root === model.scene.repo.root ? s.error : null;
+
+/** The same for the Guardian view, where the marks are. */
+export function useProtectionError(model: SceneModel | null): string | null {
+  const inGuardian = useShownWorkspace() === 'guardian';
+  const error = useProtection((s) => protection_error(s, model));
+  return inGuardian ? error : null;
 }

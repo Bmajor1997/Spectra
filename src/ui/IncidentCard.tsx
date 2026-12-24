@@ -7,6 +7,7 @@ import { show_problems } from '../state/views';
 import { agent_items, open_from_event } from './ContextMenu';
 import { RiskWord } from './Risks';
 import { useAgents } from '../state/agents';
+import { copy_text } from '../state/clipboard';
 import { refresh_guardian } from '../state/guardian';
 import { useSpectra } from '../state/store';
 import { map_beside } from '../state/views';
@@ -113,12 +114,7 @@ function FindingAdvice({ of: a }: { of: NonNullable<NonNullable<Incident['findin
           <code className="incident__link">{link}</code>{' '}
           <button
             className="btn btn--ghost"
-            onClick={() =>
-              void navigator.clipboard
-                ?.writeText(link)
-                .then(() => set_copied(true))
-                .catch(() => {})
-            }
+            onClick={() => void copy_text(link).then(set_copied)}
           >
             {copied ? 'Copied' : 'Copy link'}
           </button>
