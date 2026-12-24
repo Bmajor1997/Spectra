@@ -355,6 +355,10 @@ async function incident() {
   check('files a quarantined agent changed are named on the map', touched.every((n) => said.includes(n)), said.join(' '));
   await page.screenshot({ path: `${out}/incident.png` });
   await page.locator('.agent-tag', { hasText: 'Guardian' }).click();
+  // A click waits to see whether it is a double one.
+  await page
+    .waitForFunction(() => t.useShell.getState().workspace === 'guardian', null, { timeout: 10_000 })
+    .catch(() => {});
   // The card itself needs the desktop app's report: here, what the page is asked to show.
   const at = await page.evaluate(async () => {
     const { useCenter } = await import(/* @vite-ignore */ '/src/guardian/center.ts');
