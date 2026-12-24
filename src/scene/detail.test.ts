@@ -3,7 +3,8 @@ import type { Scene, SceneNode } from '../bridge/types';
 import { ActivityField, HALF_LIFE, STATE } from './activity';
 import { DENSITY_BUDGET, ZOOM, emphasis, visibleSet, zoomExpansion } from './detail';
 import { labelPriority } from './labels';
-import { SceneModel } from './model';
+import { JOIN_PX, changedFiles, drawnAt, joinedFolders, outermost, withFolders } from './lens';
+import { SceneModel, listRows } from './model';
 
 /**
  * Synthetic unit-test tree (not a real repository): root → 3 folders, each
@@ -189,5 +190,69 @@ describe('label priority', () => {
     const m = tree();
     const out = labelPriority(m, { focus: 0, selected: null, hovered: null, showLabels: true });
     expect(out.every((i) => m.nodes[i].kind !== 'file')).toBe(true);
+  });
+});
+
+describe('what a view brings out on the map', () => {
+  const m = tree();
+  const file = m.nodes.findIndex((n) => n.kind === 'file');
+  const folder = m.nodes[file].parent!;
+  const other = m.nodes.findIndex((n) => n.kind === 'file' && n.parent !== folder);
+
+  it('a filter shows its files, their folders, and where the user is, in every mode', () => {
+    const only = withFolders(m, [file]);
+    for (const mode of ['universe', 'focus', 'detail'] as const) {
+      const vis = visibleSet(m, { focus: 0, mode, density: 'dense', only });
+      expect([...vis.keys()].filter((i) => vis[i])).toEqual([...only].sort((a, b) => a - b));
+    }
+    expect(visibleSet(m, { focus: m.nodes[other].parent!, mode: 'detail', density: 'dense', only })[m.nodes[other].parent!]).toBe(1);
+  });
+  it('a filtered map names only what it draws, and its list has the same lines', () => {
+    const only = withFolders(m, [file]);
+    const named = labelPriority(m, { focus: 0, selected: null, hovered: null, showLabels: true, only });
+    expect(named).toContain(file);
+    expect(named.every((i) => only.has(i))).toBe(true);
+    const rows = listRows(m.nodes, new Set(m.nodes.map((n) => n.path)), only);
+    expect(new Set(rows.map((r) => r.node))).toEqual(only);
+    expect(rows.every((r) => r.of === 1)).toBe(true);
+  });
+  it('lit files stand out from the rest, and the selection still shows', () => {
+    const e = emphasis(m, { focus: 0, selected: other, mode: 'focus', lit: withFolders(m, [file]) });
+    expect(e[file]).toBe(1);
+    expect(e[other]).toBe(1);
+    expect(Math.min(...e)).toBeLessThan(0.3);
+  });
+  it('a protected folder stands for its contents', () => {
+    expect(outermost(m, [file, folder, other])).toEqual([folder, other]);
+  });
+  it('only files with a change count as changed', () => {
+    expect(changedFiles(m)).toEqual([]);
+    const t = tree();
+    t.nodes[file].change = 'modified';
+    expect(changedFiles(t)).toEqual([file]);
+  });
+});
+
+describe('agents that are close together on screen', () => {
+  const m = tree();
+  const files = m.nodes.flatMap((n, i) => (n.kind === 'file' ? [i] : []));
+  const folder = m.nodes[files[0]].parent!;
+  const pair = files.filter((i) => m.nodes[i].parent === folder).slice(0, 2);
+  const [f, ...ps] = [folder, ...pair].map((i) => m.nodes[i].pos);
+  const spread = Math.max(...ps.map((p) => Math.hypot(p[0] - f[0], p[1] - f[1], p[2] - f[2])));
+  const at = (px: number) => () => spread / px;
+
+  it('share their folder, and part only when clearly apart', () => {
+    expect(joinedFolders(m, pair, at(JOIN_PX.near - 1), new Set()).has(folder)).toBe(true);
+    expect(joinedFolders(m, pair, at(JOIN_PX.near + 1), new Set()).has(folder)).toBe(false);
+    expect(joinedFolders(m, pair, at(JOIN_PX.near + 1), new Set([folder])).has(folder)).toBe(true);
+    expect(joinedFolders(m, pair, at(JOIN_PX.far + 1), new Set([folder])).has(folder)).toBe(false);
+  });
+  it('are drawn at the outermost joined folder; one alone keeps its file, and none is drawn at the root', () => {
+    const joined = joinedFolders(m, pair, () => 1e9, new Set());
+    expect(joined.has(0)).toBe(false);
+    expect(drawnAt(m, joined, pair[0])).toBe(m.trail(pair[0])[1]);
+    expect(joinedFolders(m, [pair[0]], () => 1e9, new Set()).size).toBe(0);
+    expect(drawnAt(m, new Set(), pair[0])).toBe(pair[0]);
   });
 });

@@ -2,11 +2,12 @@ import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { emphasis, visibleSet, zoomExpansion } from '../scene/detail';
+import { withFolders } from '../scene/lens';
 import { SceneModel, idUnit, pickRadius, starRadius } from '../scene/model';
 import { buildSilk } from '../scene/silk';
 import { useSpectra } from '../state/store';
 import { palette } from '../theme';
-import { usePresences } from './AgentSpheres';
+import { useLit, useMapFilter, useMarkedStars } from '../state/lens';
 import { haloFragment, haloVertex, starFragment, starVertex } from './shaders/star';
 import { useContextMenu } from '../ui/ContextMenu';
 import { nodeMenu } from '../ui/menus';
@@ -200,10 +201,10 @@ export function SpatialScene({ model }: { model: SceneModel }) {
   const zoomOpen = useRef<Set<number>>(new Set());
   const activeKey = useRef('');
   const active = useRef<number[]>([]);
-  // A star an agent rests beside stays visible, however far out the view is.
-  const agentsAt = usePresences(model)
-    .map((p) => p.node)
-    .join(',');
+  // A star an agent rests beside, or that the open view rings, stays visible, however far out the view is.
+  const marked = useMarkedStars(model);
+  const { only } = useMapFilter(model);
+  const lit = useLit(model);
 
   const applyVisibility = useCallback(() => {
     const vis = visibleSet(model, {
@@ -212,7 +213,8 @@ export function SpatialScene({ model }: { model: SceneModel }) {
       density: prefs.density,
       zoomOpen: zoomOpen.current,
       expanded,
-      active: agentsAt ? [...active.current, ...agentsAt.split(',').map(Number)] : active.current,
+      active: marked ? [...active.current, ...marked.split(',').map(Number)] : active.current,
+      only: only && marked ? new Set([...only, ...withFolders(model, marked.split(',').map(Number))]) : only,
     });
     const m = new THREE.Matrix4();
     for (let i = 0; i < model.size; i++) {
@@ -225,7 +227,7 @@ export function SpatialScene({ model }: { model: SceneModel }) {
     }
     pickMesh.current.instanceMatrix.needsUpdate = true;
     pickMesh.current.computeBoundingSphere();
-  }, [model, focus, mode, prefs.density, expanded, agentsAt, state, attrs]);
+  }, [model, focus, mode, prefs.density, expanded, marked, only, state, attrs]);
 
   useEffect(() => {
     zoomOpen.current = new Set();
@@ -233,9 +235,9 @@ export function SpatialScene({ model }: { model: SceneModel }) {
   useEffect(applyVisibility, [applyVisibility]);
 
   useEffect(() => {
-    const e = emphasis(model, { focus, selected, mode });
+    const e = emphasis(model, { focus, selected, mode, lit });
     state.emphTarget.set(e);
-  }, [model, focus, selected, mode, state]);
+  }, [model, focus, selected, mode, lit, state]);
 
   // A new event may light a star that is not shown yet.
   useEffect(() => {

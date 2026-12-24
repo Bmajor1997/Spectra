@@ -254,6 +254,15 @@ const inside = (await srcRow.getAttribute('aria-selected')) === 'false';
 await srcRow.locator('.maplist__twist').click();
 await page.waitForTimeout(100);
 check('closing a folder keeps the place in the list', inside && (await srcRow.getAttribute('aria-selected')) === 'true');
+// The filter holds for the map and its list, says so, and goes away again.
+const total = await mapTree.locator('[role="treeitem"]').count();
+await page.locator('.viewmenu > summary').click();
+await page.getByRole('radio', { name: 'Agents', exact: true }).click();
+await page.keyboard.press('Escape');
+const filtered = await mapTree.locator('[role="treeitem"]').count();
+check('the filter shows only what agents went to, and says so', filtered < total && (await onTop('.mapfilter')), `${total} to ${filtered} rows, ${(await page.textContent('.mapfilter'))?.slice(0, 40)}`);
+await page.getByRole('button', { name: 'Show everything' }).click();
+check('the whole repository comes back', (await mapTree.locator('[role="treeitem"]').count()) === total && (await page.locator('.mapfilter').count()) === 0);
 await page.reload();
 await page.waitForSelector('.maplist');
 check('the list is remembered', await page.getByRole('radio', { name: 'List', exact: true }).isChecked());

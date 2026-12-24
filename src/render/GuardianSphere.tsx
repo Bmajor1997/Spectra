@@ -1,10 +1,9 @@
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { bridge } from '../bridge';
 import { pickRadius, starRadius, type SceneModel } from '../scene/model';
 import { useCenter } from '../guardian/center';
-import { describeLevel, level, useGuardian, type GuardianSnapshot } from '../state/guardian';
+import { describeLevel, level, useGuardian } from '../state/guardian';
 import { useShell } from '../state/shell';
 import { useSpectra } from '../state/store';
 
@@ -16,37 +15,6 @@ const RADIUS = 0.08;
 const MIN_PX = 5;
 /** The invisible click target, in sphere radii. */
 const TARGET = 3;
-const POLL_MS = 5000;
-
-async function invoke<T>(command: string, args?: Record<string, unknown>) {
-  const api = await import('@tauri-apps/api/core');
-  return api.invoke<T>(command, args);
-}
-
-/** Read Guardian's real report for the open repository while the view is shown. */
-function useGuardianReport() {
-  const repoId = useSpectra((s) => s.repoId);
-  const setReport = useGuardian((s) => s.set);
-  useEffect(() => {
-    if (!repoId || !bridge.canRunAgents) return;
-    let live = true;
-    const read = () =>
-      Promise.all([
-        invoke<GuardianSnapshot>('guardian_control', { repoId, action: 'status', epoch: 0, capacity: 1 }),
-        // The global stop is not part of the worktree report.
-        invoke<number | null>('agent_pause_state'),
-      ])
-        .then(([r, pause]) => live && setReport(repoId, { ...r, stopped: pause !== null }))
-        .catch(() => live && setReport(repoId, null));
-    void read();
-    const t = window.setInterval(read, POLL_MS);
-    return () => {
-      live = false;
-      window.clearInterval(t);
-      setReport(repoId, null);
-    };
-  }, [repoId, setReport]);
-}
 
 const vertex = /* glsl */ `
   varying vec3 vNormal;
@@ -92,7 +60,6 @@ const haloFragment = /* glsl */ `
  * or stop needs attention. Clicking it opens the Guardian section.
  */
 export function GuardianSphere({ model }: { model: SceneModel }) {
-  useGuardianReport();
   const snapshot = useGuardian((s) => s.snapshot);
   const reduced = useSpectra((s) => s.prefs.reducedMotion || s.prefs.pauseAnimation);
   const { gl, size } = useThree();

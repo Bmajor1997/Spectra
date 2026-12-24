@@ -1253,6 +1253,7 @@ pub fn run() {
                 center::guardian_pending,
                 center::guardian_audit,
                 center::guardian_policies,
+                center::guardian_protects,
                 debug_available,
                 debug_programs,
                 debug_start,

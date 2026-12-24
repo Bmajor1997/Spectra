@@ -78,6 +78,9 @@
 /* Working is a filled sphere and idle a ring, as on the map: a shape, not only a shade. */
 .tb-orb { width: 12px; height: 12px; flex: none; border-radius: 50%; border: 2px solid var(--who); }
 .is-working > .tb-orb { background: var(--who); }
+.is-quarantined > .tb-orb { border-style: dashed; }
+.is-stopped > .tb-orb { border-radius: 2px; }
+.is-quarantined .tb-long { color: var(--error-text); }
 .is-failed .tb-long { color: var(--error-text); }
 .is-idle .tb-long { color: var(--text-2); }
 .tb-unread { width: 6px; height: 6px; border-radius: 50%; background: var(--brand); }
@@ -300,3 +303,13 @@ li.past__row .past__text { white-space: normal; }
   .titlebar { gap: var(--sp-1); padding: 0 var(--sp-1); }
   .tb-chip, .tb-guardian__open { padding: 0 6px; }
 }
+
+/* Said on the map while it is filtered. */
+.mapfilter {
+  position: absolute; left: var(--sp-3); top: var(--sp-3); z-index: var(--layer-tools);
+  display: flex; align-items: center; gap: var(--sp-2); max-width: calc(100% - 24px); padding: 0 0 0 var(--sp-3);
+  border: 1px solid var(--line-2); border-radius: var(--round-2); background: var(--surface); color: var(--text); font-size: var(--type-note);
+}
+/* Over the list it would cover the first lines. */
+.stage__view:has(> .mapfilter) > .maplist { top: 52px; }
+.agent-tag.is-quarantined { outline: 1px dashed currentcolor; }

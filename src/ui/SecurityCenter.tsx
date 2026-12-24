@@ -5,6 +5,7 @@
  * audit journal and the policy tables computed from the enforcing code.
  * Controls are the existing native ones; nothing here approves anything.
  */
+import { useProtectedNodes } from '../state/lens';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { TalkInfo } from '../agents/talks';
 import {
@@ -22,6 +23,7 @@ import {
   type Policies,
 } from '../guardian/center';
 import { guardianStatus, refreshGuardian, useGuardianReport, type GuardianReport } from '../state/guardian';
+import { useSpectra } from '../state/store';
 import { useShell } from '../state/shell';
 import { EmergencyStop, Guardian, Talks } from './Relay';
 import { Block, Feed, LiveActivity, Sev } from './securityParts';
@@ -434,6 +436,9 @@ function Recovery({
 }
 
 function SecurityPolicies() {
+  const model = useSpectra((s) => s.model);
+  const protectedHere = useProtectedNodes(model);
+  const here = model ? protectedHere.map((i) => model.nodes[i].path) : [];
   const { data, error } = usePoll<Policies>('guardian_policies', undefined, 60000);
   const org = data?.organization;
   return (
@@ -535,7 +540,10 @@ function SecurityPolicies() {
         <p>Saves, file creation and staging are refused for paths through:</p>
         <p className="mono">{data?.protected.join(' · ')}</p>
         <p className="muted">
-          Checked against guardian::protected; the full rule also covers Guardian's own files and drive or UNC paths.
+          {here.length > 0 &&
+            `In this repository: ${here.slice(0, 12).join(', ')}${here.length > 12 ? ` and ${here.length - 12} more` : ''}. They have a silver ring on the map. `}
+          An agent in monitored mode runs under your account, so this does not stop it from writing there. Checked against
+          guardian::protected; the full rule also covers Guardian's own files and drive or UNC paths.
         </p>
       </Block>
       <Block title="Not enforced">

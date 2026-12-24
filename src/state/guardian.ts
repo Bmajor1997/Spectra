@@ -1,6 +1,8 @@
 import { create } from 'zustand';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { bridge } from '../bridge';
+import { CLEAR, sessionId, type Standing } from '../agents/presence';
+import { useSpectra } from './store';
 
 interface GuardianSession {
   provider: string;
@@ -187,8 +189,8 @@ export function useGuardianReport(repoId: string | null, everyMs = 5000) {
 export interface GuardianSnapshot {
   paused: boolean;
   monitored: boolean;
-  active: unknown[];
-  incidents: unknown[];
+  active: GuardianReport['active'];
+  incidents: GuardianReport['incidents'];
   /** Agent conversations Guardian held for review (see agents/talks.ts). */
   heldTalks?: number;
   /** Stop all agents is in force (read separately from the worktree report). */
@@ -237,3 +239,46 @@ export const useGuardian = create<GuardianState>((set) => ({
   snapshot: null,
   set: (repo, snapshot) => set({ repo, snapshot }),
 }));
+
+/** Which sessions Guardian holds, and whether anything can start here. */
+export function standing(s: GuardianSnapshot | null): Standing {
+  if (!s) return CLEAR;
+  return {
+    quarantined: new Set(s.incidents.flatMap(([who]) => sessionId(who.provider, who.slot) ?? [])),
+    stopped: s.paused || !!s.stopped,
+  };
+}
+
+/** The open repository's `standing`. Without a report nothing is claimed; Guardian's own status says why. */
+export function useStanding(): Standing {
+  const repoId = useSpectra((s) => s.repoId);
+  const snapshot = useGuardian((s) => (s.repo === repoId ? s.snapshot : null));
+  return useMemo(() => standing(snapshot), [snapshot]);
+}
+
+/** Keep `useGuardian` in step with the native report for the open repository (call once, in the app). */
+export function useGuardianSnapshot(everyMs = 5000) {
+  const repoId = useSpectra((s) => s.repoId);
+  const set = useGuardian((s) => s.set);
+  useEffect(() => {
+    if (!repoId || !bridge.canRunAgents) return;
+    let live = true;
+    let latest = 0;
+    const read = () => {
+      const id = ++latest;
+      const current = () => live && id === latest;
+      status(repoId)
+        .then((r) => current() && set(repoId, r))
+        .catch(() => current() && set(repoId, null));
+    };
+    read();
+    listeners.add(read);
+    const timer = setInterval(read, everyMs);
+    return () => {
+      live = false;
+      listeners.delete(read);
+      clearInterval(timer);
+      set(repoId, null);
+    };
+  }, [repoId, set, everyMs]);
+}

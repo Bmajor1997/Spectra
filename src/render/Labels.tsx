@@ -3,6 +3,7 @@ import { useMemo } from 'react';
 import * as THREE from 'three';
 import { labelPriority } from '../scene/labels';
 import type { SceneModel } from '../scene/model';
+import { useLit, useMapFilter, useProtectedNodes } from '../state/lens';
 import { useSpectra } from '../state/store';
 
 
@@ -17,7 +18,15 @@ export const taken = new Map<string, number[]>();
 /** Current label indices in priority order (written by LabelOverlay). */
 let priority: number[] = [];
 
-function useLabelIndices(model: SceneModel | null): number[] {
+function useLabelIndices(model: SceneModel): number[] {
+  const { only } = useMapFilter(model);
+  const guarded = useProtectedNodes(model);
+  const lit = useLit(model);
+  // The files the open view is about, by name.
+  const marked = useMemo(
+    () => (guarded.length ? guarded : [...(lit ?? [])].filter((i) => model.nodes[i].kind === 'file')),
+    [guarded, lit, model],
+  );
   const focus = useSpectra((s) => s.focus);
   const hovered = useSpectra((s) => s.hovered);
   const selected = useSpectra((s) => s.selected);
@@ -26,7 +35,6 @@ function useLabelIndices(model: SceneModel | null): number[] {
   const activity = useSpectra((s) => s.activity);
   const activityVersion = useSpectra((s) => s.activityVersion);
   return useMemo(() => {
-    if (!model) return [];
     const now = performance.now() / 1000;
     return labelPriority(model, {
       focus,
@@ -36,10 +44,12 @@ function useLabelIndices(model: SceneModel | null): number[] {
       problems: activity.problems().map((p) => p.node),
       active: activity.active(now),
       expanded,
+      only,
+      marked: marked.slice(0, 12),
     });
     // activityVersion: re-rank when real events arrive.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model, focus, selected, hovered, showLabels, expanded, activity, activityVersion]);
+  }, [model, focus, selected, hovered, showLabels, expanded, activity, activityVersion, only, marked]);
 }
 
 export function LabelOverlay({ model }: { model: SceneModel }) {

@@ -75,10 +75,19 @@ export function visibleSet(
     zoomOpen?: ReadonlySet<number>;
     expanded?: ReadonlySet<number>;
     active?: Iterable<number>;
+    /** The map is filtered: these stars and nothing else, whatever the mode (see scene/lens `withFolders`). */
+    only?: ReadonlySet<number> | null;
     /** Overrides the density budget (tests, benchmarks). */
     budget?: number;
   },
 ): Uint8Array {
+  if (opts.only) {
+    const vis = new Uint8Array(model.size);
+    for (const i of opts.only) if (i < model.size) vis[i] = 1;
+    // Where the user is stays on screen, so that nothing they opened disappears.
+    revealPath(model, vis, opts.focus);
+    return vis;
+  }
   if (opts.mode === 'detail') return new Uint8Array(model.size).fill(1);
   const budget = opts.budget ?? DENSITY_BUDGET[opts.density];
   // Universe keeps the camera from opening folders; structure stays legible.
@@ -109,8 +118,23 @@ function revealPath(model: SceneModel, vis: Uint8Array, i: number) {
  * recedes — strongly in Focus mode, gently otherwise. Overview keeps the
  * hierarchy readable by fading deep filaments slightly.
  */
-export function emphasis(model: SceneModel, opts: { focus: number; selected: number | null; mode: VizMode }): Float32Array {
+export function emphasis(
+  model: SceneModel,
+  opts: {
+    focus: number;
+    selected: number | null;
+    mode: VizMode;
+    /** What the open view is about: these stand out and the rest recedes (see scene/lens `withFolders`). */
+    lit?: ReadonlySet<number> | null;
+  },
+): Float32Array {
   const out = new Float32Array(model.size);
+  if (opts.lit) {
+    out.fill(0.2);
+    for (const i of opts.lit) if (i < model.size) out[i] = model.nodes[i].kind === 'file' ? 1 : 0.7;
+    if (opts.selected !== null) for (const i of model.trail(opts.selected)) out[i] = 1;
+    return out;
+  }
   const rest = opts.mode === 'focus' ? 0.22 : opts.mode === 'universe' ? 0.75 : 0.55;
   if (opts.focus === 0 && opts.selected === null) {
     for (let i = 0; i < model.size; i++) out[i] = Math.max(rest, 1 - 0.09 * model.nodes[i].depth);

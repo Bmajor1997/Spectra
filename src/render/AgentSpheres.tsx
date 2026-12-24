@@ -1,13 +1,15 @@
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { create } from 'zustand';
 import { AGENT_NAME } from '../agents/conversation';
 import { GROUP_PAST } from '../agents/grouping';
-import { marks, presences, type Mark, type Presence } from '../agents/presence';
+import { marks, stateText, type Mark, type Presence, type SessionState } from '../agents/presence';
+import { drawnAt, joinedFolders } from '../scene/lens';
 import type { SceneModel } from '../scene/model';
 import { starRadius } from '../scene/model';
 import { useAgents } from '../state/agents';
-import { useShell } from '../state/shell';
+import { usePresences } from '../state/lens';
 import { useSpectra } from '../state/store';
 import { palette } from '../theme';
 import { taken } from './Labels';
@@ -18,33 +20,36 @@ const RADIUS = 0.12;
 const MIN_PX = 6.5;
 const MAX_PX = 14;
 
-/**
- * The agents to draw now. Replay shows the past, so live agents are not drawn there.
- * Shared by the spheres, their tags and the stars that must stay visible under them.
- */
-export function usePresences(model: SceneModel): Presence[] {
-  const version = useAgents((s) => s.version);
-  const repoId = useSpectra((s) => s.repoId);
-  const replaying = useShell((s) => s.workspace === 'replay');
+/** Folders whose agents share a sphere, because from here they are too close together to tell apart. */
+const useJoined = create<{ model: SceneModel | null; folders: ReadonlySet<number> }>(() => ({
+  model: null,
+  folders: new Set(),
+}));
+
+/** The spheres to draw. Past six agents, those close together on screen share one, until the view comes nearer. */
+function useMarks(model: SceneModel): { all: Presence[]; list: Mark[] } {
+  const all = usePresences(model);
+  const joined = useJoined((s) => (s.model === model ? s.folders : null));
   return useMemo(
-    () => (replaying ? [] : presences(useAgents.getState().conversations, repoId, model.byPath)),
-    // version: conversations are updated in place.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [version, repoId, replaying, model],
+    () => ({ all, list: marks(all, joined ? (n) => drawnAt(model, joined, n) : undefined) }),
+    [all, joined, model],
   );
 }
+
+/** Where each session's sphere is drawn now, for the lines between them (see AgentTrails). */
+export const spots = new Map<string, THREE.Vector3>();
 
 const tags = new Map<string, HTMLElement>();
 
 /** Names beside the spheres, in the DOM layer over the canvas. The agent console says the same in text. */
 export function AgentTags({ model }: { model: SceneModel }) {
-  const list = marks(usePresences(model));
+  const { list } = useMarks(model);
   return (
     <div className="label-layer" aria-hidden="true">
       {list.map((p) => (
         <div
           key={p.key}
-          className={`agent-tag agent-tag--${p.agent}${p.working ? '' : ' is-idle'}`}
+          className={`agent-tag agent-tag--${p.agent} is-${p.state}`}
           ref={(el) => {
             if (el) tags.set(p.key, el);
             else tags.delete(p.key);
@@ -52,7 +57,7 @@ export function AgentTags({ model }: { model: SceneModel }) {
         >
           {p.id}
           {p.others.length > 0 && ` +${p.others.length}`}
-          {p.working ? '' : ' · idle'}
+          {p.state !== 'working' && ` · ${stateText(p)}`}
         </div>
       ))}
     </div>
@@ -69,18 +74,34 @@ const vertex = /* glsl */ `
     gl_Position = projectionMatrix * mv;
   }
 `;
-// Working: a lit solid sphere. Idle: only its rim, so the difference is a shape and not a shade.
+// The state is a shape and not a shade. Working: a lit solid sphere. Idle: only its rim. Stopped: the rim
+// around a square, as on a stop button. Quarantined: the rim broken into dashes, held where it was.
+const SHAPE: Record<SessionState, number> = { idle: 0, working: 1, stopped: 2, quarantined: 3 };
 const fragment = /* glsl */ `
   uniform vec3 uColor;
-  uniform float uWorking;
+  uniform float uShape;
   varying vec3 vNormal;
   varying vec3 vView;
   void main() {
     float facing = clamp(dot(vNormal, vView), 0.0, 1.0);
-    float spec = pow(clamp(dot(vNormal, normalize(vec3(-0.4, 0.6, 0.7))), 0.0, 1.0), 14.0);
-    vec3 solid = uColor * (0.45 + 0.65 * facing) + vec3(spec * 0.55);
     float rim = smoothstep(0.72, 0.5, facing);
-    gl_FragColor = vec4(mix(uColor * 0.8, solid, uWorking), mix(rim, 1.0, uWorking));
+    // Across the disc as it is seen, so that a shape stays centred away from the middle of the view.
+    vec2 disc = (vNormal - dot(vNormal, vView) * vView).xy;
+    vec3 color = uColor * 0.8;
+    float alpha = rim;
+    if (uShape > 2.5) {
+      float turn = atan(disc.y, disc.x) / 6.2831853;
+      alpha = smoothstep(0.86, 0.7, facing) * step(0.42, fract(turn * 7.0));
+      color = uColor;
+    } else if (uShape > 1.5) {
+      alpha = max(rim, step(max(abs(disc.x), abs(disc.y)), 0.34));
+      color = uColor;
+    } else if (uShape > 0.5) {
+      float spec = pow(clamp(dot(vNormal, normalize(vec3(-0.4, 0.6, 0.7))), 0.0, 1.0), 14.0);
+      color = uColor * (0.45 + 0.65 * facing) + vec3(spec * 0.55);
+      alpha = 1.0;
+    }
+    gl_FragColor = vec4(color, alpha);
     if (gl_FragColor.a < 0.02) discard;
     #include <colorspace_fragment>
   }
@@ -128,7 +149,7 @@ function Sphere({
         vertexShader: vertex,
         fragmentShader: fragment,
         transparent: true,
-        uniforms: { uColor: { value: new THREE.Color(COLOR[presence.agent]) }, uWorking: { value: 1 } },
+        uniforms: { uColor: { value: new THREE.Color(COLOR[presence.agent]) }, uShape: { value: 1 } },
       }),
     [presence.agent],
   );
@@ -140,6 +161,8 @@ function Sphere({
     },
     [presence.key],
   );
+  const keys = useMemo(() => [presence.key, ...presence.others.map((o) => o.key)], [presence]);
+  useEffect(() => () => keys.forEach((k) => spots.delete(k)), [keys]);
 
   useFrame(({ camera }, dt) => {
     const node = model.nodes[presence.node];
@@ -152,7 +175,9 @@ function Sphere({
     const cam = camera as THREE.PerspectiveCamera;
     const distance = Math.max(0.1, cam.position.distanceTo(at.current));
     const px = (2 * distance * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)) / size.height;
-    const r = THREE.MathUtils.clamp(RADIUS, MIN_PX * px, MAX_PX * px);
+    // A held or stopped session needs room for its shape.
+    const least = presence.state === 'quarantined' || presence.state === 'stopped' ? 9 : MIN_PX;
+    const r = THREE.MathUtils.clamp(RADIUS, least * px, MAX_PX * px);
     // Beside the star, never over it: up and to the right, each further agent one step higher.
     const gap = starRadius(node) + r * 1.6;
     right.setFromMatrixColumn(cam.matrixWorld, 0);
@@ -164,7 +189,12 @@ function Sphere({
       .addScaledVector(up, gap + 9 * px + order * r * 2.6);
     mesh.current.position.copy(shown);
     mesh.current.scale.setScalar(r);
-    material.uniforms.uWorking.value = presence.working ? 1 : 0;
+    for (const key of keys) {
+      const spot = spots.get(key);
+      if (spot) spot.copy(shown);
+      else spots.set(key, shown.clone());
+    }
+    material.uniforms.uShape.value = SHAPE[presence.state];
 
     const tag = tags.get(presence.key);
     if (!tag) return;
@@ -195,7 +225,7 @@ function Sphere({
       onPointerOver={(e) => {
         e.stopPropagation();
         gl.domElement.style.cursor = 'pointer';
-        gl.domElement.title = `${presence.id} · ${AGENT_NAME[presence.agent]} · ${presence.working ? 'working' : 'idle'}, last seen at ${model.nodes[presence.node]?.path || model.scene.repo.name}.${presence.others.length ? ` Also here: ${presence.others.map((o) => o.id).join(', ')}.` : ''} Click to open the session.`;
+        gl.domElement.title = `${presence.id} · ${AGENT_NAME[presence.agent]} · ${stateText(presence)}, last seen at ${model.nodes[presence.node]?.path || model.scene.repo.name}.${presence.others.length ? ` Also here: ${presence.others.map((o) => `${o.id} (${stateText(o)})`).join(', ')}.` : ''} Click to open the session.`;
       }}
       onPointerOut={() => {
         gl.domElement.style.cursor = '';
@@ -210,11 +240,33 @@ function Sphere({
 /**
  * One lasting sphere per agent session, resting beside the file it was last
  * observed at. Comets still mark each action; the sphere is where the agent is
- * between them. Solid while a run is active, hollow once it is idle.
+ * between them. Its shape says whether it works, rests, is stopped or is quarantined.
  */
 export function AgentSpheres({ model }: { model: SceneModel }) {
-  const all = usePresences(model);
-  const list = marks(all);
+  const { all, list } = useMarks(model);
+  const { size } = useThree();
+  const since = useRef(1);
+  useFrame(({ camera }, dt) => {
+    since.current += dt;
+    if (since.current < 0.25) return;
+    since.current = 0;
+    const was = useJoined.getState();
+    const before = was.model === model ? was.folders : new Set<number>();
+    const cam = camera as THREE.PerspectiveCamera;
+    const scale = (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)) / size.height;
+    const folders =
+      all.length > GROUP_PAST
+        ? joinedFolders(
+            model,
+            all.map((p) => p.node),
+            (i) =>
+              Math.max(0.1, Math.hypot(...model.nodes[i].pos.map((v, k) => v - cam.position.getComponent(k)))) * scale,
+            before,
+          )
+        : new Set<number>();
+    if (was.model !== model || folders.size !== before.size || [...folders].some((f) => !before.has(f)))
+      useJoined.setState({ model, folders });
+  });
   const seen = new Map<number, number>();
   return (
     <>

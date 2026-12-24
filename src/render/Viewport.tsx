@@ -7,6 +7,8 @@ import { idUnit } from '../scene/model';
 import { useSpectra } from '../state/store';
 import { palette } from '../theme';
 import { AgentSpheres, AgentTags } from './AgentSpheres';
+import { AgentTrails } from './AgentTrails';
+import { ProtectedRings } from './ProtectedRings';
 import { CameraRig } from './CameraRig';
 import { GuardianSphere } from './GuardianSphere';
 import { Comets } from './Comets';
@@ -90,6 +92,8 @@ export function Viewport({
         <SpatialScene model={model} />
         <Comets model={model} />
         <AgentSpheres model={model} />
+        <AgentTrails model={model} />
+        <ProtectedRings model={model} />
         <GuardianSphere model={model} />
         <ReplayMarks model={model} />
         <LabelProjector model={model} />
