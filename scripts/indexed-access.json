@@ -34,7 +34,7 @@
   "src/state/replay.ts": 2,
   "src/state/risks.ts": 2,
   "src/state/search.ts": 5,
-  "src/state/store.ts": 8,
+  "src/state/store.ts": 5,
   "src/state/timeline.ts": 9,
   "src/state/views.ts": 2,
   "src/ui/AgentConsole.tsx": 1,
@@ -61,5 +61,5 @@
   "src/ui/gitStatus.ts": 4,
   "src/ui/languageService.ts": 2,
   "src/ui/lspClient.ts": 2,
-  "src/ui/menus.ts": 4
+  "src/ui/menus.ts": 3
 }

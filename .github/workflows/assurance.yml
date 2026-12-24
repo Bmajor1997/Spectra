@@ -133,6 +133,11 @@ jobs:
       - name: Native workspace tests
         working-directory: src-tauri
         run: cargo test --locked --workspace
+      - name: Lint the Rust code for this system
+        # The native job lints Windows; code behind cfg(target_os) is only compiled on its own system.
+        if: runner.os != 'Windows'
+        working-directory: src-tauri
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Desktop packaging
         shell: bash
         run: |
@@ -294,23 +299,27 @@ jobs:
           docker cp "$container:/usr/local/bin/codex" "$RUNNER_TEMP/codex"
           bash scripts/guardian-probe.sh "$RUNNER_TEMP/claude" "$RUNNER_TEMP/codex"
   coverage:
-    # The two library crates. The desktop shell's own tests run in the native and desktop jobs, unmeasured.
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Linux native dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
       - name: Rust test coverage
         working-directory: src-tauri
         run: |
           set -euo pipefail
           rustup component add llvm-tools-preview
           cargo install cargo-llvm-cov --locked --version 0.9.4
-          cargo llvm-cov --locked -p spectra-core -p spectra-agents --summary-only --json --output-path "$RUNNER_TEMP/rust-coverage.json" --fail-under-lines 88
+          cargo llvm-cov --locked --workspace --summary-only --json --output-path "$RUNNER_TEMP/rust-coverage.json"
       - name: Coverage summary
-        if: ${{ !cancelled() }}
-        run: node scripts/coverage-summary.mjs "$RUNNER_TEMP/rust-coverage.json" | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash # with pipefail, so a floor that is not met fails the step
+        # Floors, not goals: raise them when coverage rises, never lower them to pass.
+        run: node scripts/coverage-summary.mjs "$RUNNER_TEMP/rust-coverage.json" crates=88 shell=1 | tee -a "$GITHUB_STEP_SUMMARY"
   required:
     name: Required assurance
     if: always()

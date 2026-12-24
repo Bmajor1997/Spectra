@@ -110,10 +110,14 @@ jobs:
           HEAD: ${{ needs.select.outputs.head }}
         run: |
           set -euo pipefail
-          git -C pr diff --no-ext-diff --no-textconv "$BASE...$HEAD" -- . ':!*package-lock.json' ':!*Cargo.lock' > changes.diff
+          # Attributes come from an empty tree: a .gitattributes in the pull request could otherwise hide a file
+          # from the diff. files.txt lists every changed path, including lockfiles and links left out below.
+          empty="$(git -C pr hash-object -t tree /dev/null)"
+          git -C pr --attr-source="$empty" diff --no-ext-diff --no-textconv --name-status "$BASE...$HEAD" > files.txt
+          git -C pr --attr-source="$empty" diff --no-ext-diff --no-textconv "$BASE...$HEAD" -- . ':(exclude,glob)**/package-lock.json' ':(exclude,glob)**/Cargo.lock' > changes.diff
           test -s changes.diff || echo 'Only lockfiles changed.' > changes.diff
           find pr -type l -delete
-          tar --exclude=pr/.git -cf change.tar changes.diff pr
+          tar --exclude=pr/.git -cf change.tar files.txt changes.diff pr
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: change
@@ -173,7 +177,7 @@ jobs:
           fi
           bash "$reviewer/review.sh" "$reviewer/node_modules/@anthropic-ai/claude-code-linux-x64/claude" "$RUNNER_TEMP/result.json"
           # The token must never reach a public comment.
-          if grep -qF -- "$CLAUDE_CODE_OAUTH_TOKEN" "$RUNNER_TEMP/result.json" || grep -q 'sk-ant-' "$RUNNER_TEMP/result.json"; then
+          if grep -qF -- "$CLAUDE_CODE_OAUTH_TOKEN" "$RUNNER_TEMP/result.json" || grep -qE 'sk-ant-[a-z0-9]+-[A-Za-z0-9_-]{20}' "$RUNNER_TEMP/result.json"; then
             echo '::error::The review contained a credential and was discarded.'
             exit 1
           fi
@@ -199,10 +203,10 @@ jobs:
             function build_review({ result, head, run_id }) {
               if (typeof result?.summary !== "string" || !Array.isArray(result.findings)) throw new Error("The review has no summary or findings list");
               // Model output is plain text here: no mentions, no hidden markers.
-              const plain = (text, length) => String(text).replace(/<!--|-->/g, "").replace(/@(?=[\w-])/g, "@\u200b").slice(0, length);
+              const plain = (text, length) => String(text).replaceAll("<!--", "<\u200b!--").replace(/@(?=[\w-])/g, "@\u200b").slice(0, length);
               const findings = result.findings.map(item => {
                 if (!/^P[0-3]$/.test(item.severity) || typeof item.path !== "string" || !Number.isInteger(item.line)) throw new Error("A finding is malformed");
-                return { severity: item.severity, path: item.path.replace(/^pr\//, ""), line: item.line, body: `**${item.severity}: ${plain(item.title, 200)}**\n\n${plain(item.detail, 4000)}` };
+                return { severity: item.severity, path: item.path.replace(/^pr\//, ""), line: item.line, body: `**${item.severity}: ${plain(item.title, 200)}**\n\n${plain(item.detail, 1500)}` };
               });
               const blocking = findings.filter(item => item.severity !== "P3");
               const notes = findings.filter(item => item.severity === "P3");

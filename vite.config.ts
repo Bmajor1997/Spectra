@@ -25,7 +25,7 @@ export default defineConfig({
   // re-optimise and reload mid-start (which would drop the startup repository).
   optimizeDeps: { include: ['@tauri-apps/api/core', '@tauri-apps/api/event'] },
   test: {
-    include: ['src/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'dev/**/*.test.ts'],
     environment: 'node',
     coverage: {
       provider: 'v8',

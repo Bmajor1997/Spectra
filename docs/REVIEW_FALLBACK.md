@@ -8,7 +8,8 @@ instead, and **Review readiness** accepts that review.
 1. On your computer, run `claude setup-token` and sign in with your Claude subscription. It prints a token.
 2. On GitHub, open the repository's **Settings**, then **Environments**, then **New environment**. Name it `claude-review`.
 3. Under **Deployment branches and tags**, choose **Selected branches and tags** and add `main`. This stops a workflow
-   changed on another branch from reading the token.
+   changed on another branch from reading the token. If `claude-review` is already listed, a run created it without this
+   limit: open it and add the limit.
 4. Under **Environment secrets**, add `CLAUDE_CODE_OAUTH_TOKEN` with the token as its value.
 
 Do not add required reviewers to this environment, or each review waits for a click. Without the token the review job

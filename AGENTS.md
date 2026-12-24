@@ -18,8 +18,7 @@ From the repository root:
 
 ```sh
 npm ci --ignore-scripts
-npm run lint && npm run tokens && npm run typecheck && npm run indexed
-npm run test:coverage && npm run deadcode && npm run build
+npm run check
 python3 -m unittest discover -s assurance -p 'test_*.py'
 ```
 
@@ -37,7 +36,8 @@ Say which of these you ran and which you could not. Never report a check as pass
 
 - Name every new function in snake_case, in TypeScript too. The exceptions are names a library or framework needs:
   React components (`SourcePanel`), hooks (`useHistory`) and methods an outside interface defines. Older TypeScript
-  functions are camelCase; do not rename them as part of other work.
+  functions are camelCase; do not rename them as part of other work. ESLint counts those per file in
+  `eslint-suppressions.json` and fails a file that gains one; never add to that file.
 - Every promise is awaited, has its rejection handled, or is marked `void` because the called function reports its
   own errors. Never write `void` only to quiet the lint rule.
 - Check that a list item exists before using it. `npm run indexed` fails if a file gains an unchecked read. Do not
@@ -64,6 +64,7 @@ Say which of these you ran and which you could not. Never report a check as pass
 - Never commit a secret. Build token-like test values at run time so the secret scan stays quiet.
 - In workflows, pin every action to a full commit, give each job the least permission, and never run pull request
   code in a job that has a secret or a write token.
+- Keep signing keys and tokens in a GitHub environment limited to `main`, never in a repository secret.
 
 ## Pull requests
 

@@ -56,7 +56,7 @@ function saferItems(path: string | undefined, text = ''): MenuItem[] {
 /** The file's source view, showing what changed in it. */
 const showChanges = (index: number) => {
   const s = useSpectra.getState();
-  const path = s.model?.nodes[index].path;
+  const path = s.model?.nodes[index]?.path;
   if (path === undefined) return;
   if (s.source?.path !== path || useShell.getState().workspace !== 'explorer') openFile(index);
   s.compare(path); // last: opening a file shows its text

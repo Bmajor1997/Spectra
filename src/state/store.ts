@@ -260,8 +260,10 @@ export const useSpectra = create<SpectraState>((set, get) => ({
     const { model, history } = get();
     if (!model) return;
     const n = model.nodes[index];
+    // A menu, a link or an agent's position can hold a number from before a rescan that removed files.
+    if (!n) return;
     const folder = n.kind === 'file' ? (n.parent ?? 0) : index;
-    if (opts?.record !== false) history?.push(model.nodes[folder].path);
+    if (opts?.record !== false) history?.push(model.nodes[folder]?.path ?? '');
     set((s) => ({
       focus: folder,
       selected: index,
@@ -269,8 +271,9 @@ export const useSpectra = create<SpectraState>((set, get) => ({
       historyVersion: s.historyVersion + 1,
     }));
   },
-  select: (selected) => set({ selected }),
-  hover: (hovered) => set({ hovered }),
+  // As in focusNode: a number the open repository no longer has selects nothing.
+  select: (selected) => set((s) => ({ selected: selected !== null && s.model && !s.model.nodes[selected] ? null : selected })),
+  hover: (hovered) => set((s) => ({ hovered: hovered !== null && s.model && !s.model.nodes[hovered] ? null : hovered })),
   back() {
     const { history, model } = get();
     const p = history?.back();

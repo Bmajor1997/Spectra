@@ -25,7 +25,7 @@ cargo audit
 cd ..
 
 npm audit --audit-level=high
-npm run lint && npm run typecheck && npm run indexed && npm run test:coverage && npm run deadcode && npm run build
+npm run check
 ```
 
 ## Browser development against real repositories

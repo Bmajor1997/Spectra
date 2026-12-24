@@ -2,8 +2,8 @@
 //   node scripts/check-indexed-access.mjs            fail if any file has more than its recorded count
 //   node scripts/check-indexed-access.mjs --update   record lower counts; it refuses to raise one
 // TypeScript's noUncheckedIndexedAccess finds them. The code written before the check is recorded in
-// indexed-access.json and may only go down; a file that is not listed there must have none. Tests are left out: there, a missing item
-// already fails the test.
+// indexed-access.json and may only go down; a file that is not listed there must have none. Tests are left out: there,
+// a missing item already fails the test. ESLint refuses `list[i]!`, which would hide a read from this check.
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

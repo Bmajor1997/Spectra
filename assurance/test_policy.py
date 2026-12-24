@@ -1,4 +1,5 @@
 import pathlib
+import re
 import unittest
 import subprocess
 import json
@@ -189,10 +190,23 @@ assert.throws(() => build_review({result: {summary: 'x'}, head, run_id: 7}));
         review = workflow[workflow.index("\n  review:\n") : workflow.index("\n  publish:\n")]
         self.assertNotIn(": write", review)
         self.assertNotIn("needs.select.outputs.head }}\n          fetch-depth", review)
+        # A .gitattributes in the pull request must not hide a file from the reviewer.
+        self.assertEqual(workflow.count("--attr-source="), 2)
         self.assertNotIn("CLAUDE_CODE_OAUTH_TOKEN", workflow.replace(review, "").split("\non:\n")[1])
         script = (ROOT / ".github/reviewer/review.sh").read_text()
         for flag in ("--restricted", "--safe-mode", "--strict-mcp-config", "--permission-mode dontAsk", "--tools 'Read,Grep,Glob'"):
             self.assertIn(flag, script)
+
+
+class ReleaseTests(unittest.TestCase):
+    def test_release_needs_main_the_checks_and_a_guarded_key(self):
+        text = (ROOT / ".github/workflows/release.yml").read_text()
+        jobs = dict(re.findall(r"\n  (\w+):\n(.*?)(?=\n  (?:#|\w+:\n)|\Z)", text.split("\njobs:")[1], re.S))
+        self.assertIn('check_name: "Required assurance"', jobs["verify"])
+        self.assertIn("context.ref !== `refs/heads/${main}`", jobs["verify"])
+        self.assertIn("needs: verify", jobs["build"])
+        self.assertNotIn("secrets.", jobs["build"])
+        self.assertIn("environment: release", jobs["sign"])
 
 
 if __name__ == "__main__":

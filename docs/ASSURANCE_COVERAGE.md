@@ -20,12 +20,12 @@ into claiming coverage that is not there. Gaps are listed with each area, not hi
 
 | Job | Runs |
 |---|---|
-| `frontend` (Linux) | lint (including unhandled promises), typecheck, unchecked list reads (`scripts/check-indexed-access.mjs`), Vitest with a coverage floor (with the Rust indexer contract required), knip, build, `npm audit`, the browser smoke (`e2e/smoke.mjs`), the accessibility gate (`e2e/a11y.mjs`) and the scale benchmark |
+| `frontend` (Linux) | lint (including unhandled promises and function names), typecheck, unchecked list reads (`scripts/check-indexed-access.mjs`), Vitest with a coverage floor (with the Rust indexer contract required), knip, build, `npm audit`, the browser smoke (`e2e/smoke.mjs`), the accessibility gate (`e2e/a11y.mjs`) and the scale benchmark |
 | `native` (Windows) | rustfmt, clippy with warnings as errors, `cargo test`, `cargo audit` |
-| `desktop` (Windows, macOS, Linux) | `cargo test --workspace`, debug packaging, upgrade packaging, install/upgrade/uninstall (Linux deb; Windows MSI and NSIS), a window-launch check (Windows, macOS; Linux inside the install check) |
+| `desktop` (Windows, macOS, Linux) | `cargo test --workspace`, clippy (macOS, Linux), debug packaging, upgrade packaging, install/upgrade/uninstall (Linux deb; Windows MSI and NSIS), a window-launch check (Windows, macOS; Linux inside the install check) |
 | `sandbox` (Linux 22.04) | ignored-by-default containment tests: bubblewrap, Docker cells with cgroup limits, pinned CLI binaries against offline model replies |
 | `security` | zizmor on the workflows, gitleaks on the history |
-| `coverage` (Linux) | test coverage of `spectra-core` and `spectra-agents`, with a floor |
+| `coverage` (Linux) | Rust test coverage, with separate floors for the library crates and the desktop shell |
 | `baseline` | whitespace check, these policy and coverage tests, actionlint |
 
 ## Coverage by area

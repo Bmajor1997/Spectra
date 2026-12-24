@@ -5,12 +5,15 @@ name: Release (draft)
 # publishes a release or pushes code. Publishing the draft is a separate, manual
 # decision on GitHub.
 #
+# It builds only a commit of the default branch whose Required assurance passed.
+#
 # Updates (docs/DISTRIBUTION.md): when the repository variable
-# SPECTRA_UPDATER_PUBKEY and the secret TAURI_SIGNING_PRIVATE_KEY are both set,
+# SPECTRA_UPDATER_PUBKEY is set and the environment "release" holds the secret
+# TAURI_SIGNING_PRIVATE_KEY,
 # the builds carry the public key, the update packages are signed with the
 # private key in a separate job that runs no project code, and the draft gets
-# latest.json. With neither set, the builds
-# cannot update themselves. With only one set, the release stops.
+# latest.json. Without the variable the builds cannot update themselves. With the
+# variable but no key, the sign job fails and there is no draft.
 on:
   workflow_dispatch:
     inputs:
@@ -24,7 +27,24 @@ concurrency:
   group: release
   cancel-in-progress: false
 jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      checks: read # whether Required assurance passed
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const main = context.payload.repository.default_branch;
+            if (context.ref !== `refs/heads/${main}`) throw new Error(`Releases are built from ${main} only, not ${context.ref}`);
+            const checks = await github.paginate(github.rest.checks.listForRef, {
+              ...context.repo, ref: context.sha, check_name: "Required assurance", filter: "latest", per_page: 100,
+            });
+            if (!checks.length || !checks.every(item => item.app?.slug === "github-actions" && item.conclusion === "success"))
+              throw new Error(`Required assurance has not passed on ${context.sha}`);
   build:
+    needs: verify
     strategy:
       fail-fast: true
       matrix:
@@ -61,16 +81,11 @@ jobs:
         env:
           TARGETS: ${{ matrix.targets }}
           SPECTRA_UPDATER_PUBKEY: ${{ vars.SPECTRA_UPDATER_PUBKEY }}
-          # Only whether the secret is set; the key itself never reaches this
-          # runner, which runs Vite plugins and Cargo build scripts.
-          HAS_SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
         run: |
           set -euo pipefail
-          if [ -n "$SPECTRA_UPDATER_PUBKEY" ] && [ "$HAS_SIGNING_KEY" = true ]; then
+          # The signing key never reaches this runner, which runs Vite plugins and Cargo build scripts.
+          if [ -n "$SPECTRA_UPDATER_PUBKEY" ]; then
             echo "Updates: on. Update packages are signed in the sign job."
-          elif [ -n "$SPECTRA_UPDATER_PUBKEY" ] || [ "$HAS_SIGNING_KEY" = true ]; then
-            echo "Set both the SPECTRA_UPDATER_PUBKEY variable and the TAURI_SIGNING_PRIVATE_KEY secret, or neither."
-            exit 1
           else
             echo "Updates: off. These builds cannot update themselves."
           fi
@@ -107,6 +122,8 @@ jobs:
     needs: build
     if: vars.SPECTRA_UPDATER_PUBKEY != ''
     runs-on: ubuntu-latest
+    # Limited to main, with the owner's approval (docs/DISTRIBUTION.md).
+    environment: release
     timeout-minutes: 10
     permissions:
       actions: read
@@ -140,6 +157,7 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
+          [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] || { echo '::error::TAURI_SIGNING_PRIVATE_KEY is not set in the release environment. See docs/DISTRIBUTION.md.'; exit 1; }
           mkdir -p ../signatures
           for f in *.msi *-setup.exe *.app.tar.gz *.AppImage *.deb; do
             "$SIGNER" signer sign --app-version "${TAG#v}" "$f"

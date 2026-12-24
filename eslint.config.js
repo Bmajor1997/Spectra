@@ -21,6 +21,15 @@ export default tseslint.config(
       '@typescript-eslint/no-floating-promises': 'error',
       '@typescript-eslint/no-misused-promises': 'error',
       '@typescript-eslint/await-thenable': 'error',
+      // `list[i]!` hides a missing item from the compiler and from `npm run indexed`.
+      'no-restricted-syntax': ['error', { selector: 'TSNonNullExpression > MemberExpression[computed=true]', message: 'Check that the item exists instead of using `!`.' }],
+      // Functions are snake_case; React needs its own names for components and hooks. Functions named before the
+      // rule are counted per file in eslint-suppressions.json; a file that gains one fails.
+      '@typescript-eslint/naming-convention': ['error',
+        { selector: ['function', 'variable'], modifiers: ['destructured'], format: null },
+        { selector: 'function', format: ['snake_case'], filter: { regex: '^([A-Z]|use[A-Z])', match: false } },
+        { selector: 'variable', types: ['function'], format: ['snake_case'], filter: { regex: '^([A-Z]|use[A-Z])', match: false } },
+      ],
     },
   },
   {
