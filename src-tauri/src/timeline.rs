@@ -188,6 +188,46 @@ pub fn check_ended(
     );
 }
 
+/// Findings written one by one for each scan: a first scan can have thousands.
+const RISKS: usize = 200;
+
+/// Security findings a scan opened or closed, on their files, so that Replay can show them as they were.
+pub fn risks(
+    app: &AppHandle,
+    repo: &str,
+    event: &str,
+    found: &[spectra_core::diagnostics::Diagnostic],
+) {
+    let outcome = if event == "risk-found" {
+        "Security risk found"
+    } else {
+        "Security risk resolved"
+    };
+    let entry = |severity: &str, text: &str| {
+        Entry::new(
+            now(),
+            "Security risk",
+            event,
+            outcome,
+            severity,
+            "You",
+            Source::Observed,
+            text,
+        )
+    };
+    let mut found: Vec<_> = found.iter().collect();
+    found.sort_by_key(|d| std::cmp::Reverse(d.risk));
+    for d in found.iter().take(RISKS) {
+        let mut e = entry(d.risk.map_or("moderate", |r| r.name()), &d.message);
+        e.path = Some(d.path.clone());
+        record(app, repo, e);
+    }
+    if found.len() > RISKS {
+        let text = format!("and {} more", found.len() - RISKS);
+        record(app, repo, entry("informational", &text));
+    }
+}
+
 /// An approval decision on an operation (a save, a check, …). The journal's
 /// subject for these names the folder rather than the repository key, so the
 /// entry is added here.

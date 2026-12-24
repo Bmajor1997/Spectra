@@ -351,29 +351,42 @@ impl Checks {
                     stopped.remove(&run_id)
                 }
             };
+            let exit = if cancelled || timed_out {
+                None
+            } else {
+                status.and_then(|s| s.code())
+            };
             crate::timeline::check_ended(
                 &app,
                 repo_id.key(),
                 &command,
-                if cancelled || timed_out {
-                    None
-                } else {
-                    status.and_then(|s| s.code())
-                },
+                exit,
                 timed_out,
                 started.elapsed().as_millis() as u64,
             );
+            if let Some(r) = scanner
+                .as_ref()
+                .filter(|_| crate::findings::conclusive(exit, &diagnostics))
+            {
+                crate::findings::ended(
+                    &app,
+                    repo_id.key(),
+                    &spectra_core::findings::Ended {
+                        command: &command,
+                        tool: &r.tool,
+                        at_ms: crate::timeline::now(),
+                        findings: &diagnostics,
+                        incomplete: diagnostics_incomplete,
+                    },
+                );
+            }
             let _ = app.emit(
                 "check-ended",
                 CheckEnded {
                     run_id,
                     repo_id,
                     command,
-                    exit_code: if cancelled || timed_out {
-                        None
-                    } else {
-                        status.and_then(|s| s.code())
-                    },
+                    exit_code: exit,
                     timed_out,
                     duration_ms: started.elapsed().as_millis() as u64,
                     diagnostics,

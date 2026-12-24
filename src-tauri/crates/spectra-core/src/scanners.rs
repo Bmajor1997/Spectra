@@ -24,7 +24,7 @@
 //! problems; they stay in the scanner's own report.
 use serde_json::Value;
 
-use crate::diagnostics::{Diagnostic, Severity, MAX_DIAGNOSTICS};
+use crate::diagnostics::{Diagnostic, Risk, Severity, MAX_DIAGNOSTICS};
 
 /// Longest finding message kept, in characters.
 pub const MAX_MESSAGE: usize = 400;
@@ -136,6 +136,24 @@ fn sarif_path(uri: &str, base: Option<&str>, run: &Value) -> Option<String> {
     }
 }
 
+/// How serious a SARIF result is: the number GitHub code scanning reads (`security-severity`, a CVSS score) with
+/// its limits, on the result or on its rule; without one, by the result's level.
+fn risk(result: &Value, rule: Option<&Value>, level: &str) -> Risk {
+    let score = [Some(result), rule].into_iter().flatten().find_map(|x| {
+        let v = x.pointer("/properties/security-severity")?;
+        v.as_f64().or_else(|| v.as_str()?.trim().parse().ok())
+    });
+    match (score, level) {
+        (Some(n), _) if n >= 9.0 => Risk::Critical,
+        (Some(n), _) if n >= 7.0 => Risk::High,
+        (Some(n), _) if n >= 4.0 => Risk::Moderate,
+        (Some(n), _) if n > 0.0 => Risk::Low,
+        (_, "error") => Risk::High,
+        (_, "warning") => Risk::Moderate,
+        _ => Risk::Low,
+    }
+}
+
 fn sarif(v: &Value, map: &dyn Fn(&str) -> Option<String>) -> Report {
     let mut findings: Vec<Diagnostic> = Vec::new();
     let mut tools: Vec<String> = Vec::new();
@@ -211,6 +229,7 @@ fn sarif(v: &Value, map: &dyn Fn(&str) -> Option<String>) -> Report {
                     None => tool.clone(),
                 }),
                 security: true,
+                risk: Some(risk(r, rule, level)),
             };
             if findings.len() < MAX_DIAGNOSTICS && !findings.contains(&d) {
                 findings.push(d);
@@ -297,6 +316,12 @@ fn npm_audit(v: &Value, map: &dyn Fn(&str) -> Option<String>) -> Report {
                 None => format!("npm audit: {level}"),
             }),
             security: true,
+            risk: Some(match level {
+                "critical" => Risk::Critical,
+                "high" => Risk::High,
+                "moderate" => Risk::Moderate,
+                _ => Risk::Low,
+            }),
         });
     }
     Report {
@@ -440,5 +465,46 @@ mod tests {
         assert_eq!(decode("a%2Fb%zz%4"), "a/b%zz%4");
         let long = "x".repeat(MAX_MESSAGE + 50);
         assert!(clean(&long).ends_with('…'));
+    }
+
+    #[test]
+    fn a_finding_is_as_serious_as_its_scanner_says() {
+        let report = r#"{"version": "2.1.0", "runs": [{
+          "tool": {"driver": {"name": "Scan", "rules": [
+            {"id": "a", "properties": {"security-severity": "9.8"}},
+            {"id": "b", "properties": {"security-severity": 7.1}}
+          ]}},
+          "results": [
+            {"ruleId": "a", "level": "note", "message": {"text": "1"}, "locations": [{"physicalLocation": {"artifactLocation": {"uri": "x"}}}]},
+            {"ruleId": "b", "message": {"text": "2"}, "locations": [{"physicalLocation": {"artifactLocation": {"uri": "x"}}}]},
+            {"ruleId": "b", "properties": {"security-severity": "2"}, "message": {"text": "3"}, "locations": [{"physicalLocation": {"artifactLocation": {"uri": "x"}}}]},
+            {"level": "error", "message": {"text": "4"}, "locations": [{"physicalLocation": {"artifactLocation": {"uri": "x"}}}]},
+            {"message": {"text": "5"}, "locations": [{"physicalLocation": {"artifactLocation": {"uri": "x"}}}]}
+          ]}]}"#;
+        let risks: Vec<_> = parse(report, &map)
+            .unwrap()
+            .findings
+            .iter()
+            .map(|d| d.risk.unwrap())
+            .collect();
+        assert_eq!(
+            risks,
+            [
+                Risk::Critical,
+                Risk::High,
+                Risk::Low,
+                Risk::High,
+                Risk::Moderate
+            ]
+        );
+        let audit = r#"{"auditReportVersion": 2, "vulnerabilities": {
+          "a": {"severity": "critical", "isDirect": true}, "b": {"severity": "low", "isDirect": true}}}"#;
+        let risks: Vec<_> = parse(audit, &map)
+            .unwrap()
+            .findings
+            .iter()
+            .map(|d| d.risk.unwrap())
+            .collect();
+        assert_eq!(risks, [Risk::Critical, Risk::Low]);
     }
 }
