@@ -278,18 +278,30 @@ async function still() {
     t.run('CX-01', 2, t.files.at(-9));
   });
   await page.waitForTimeout(700);
-  const before = await where(page, 'CL-01');
-  await page.evaluate(() => t.touch('CL-01', 1, t.files.at(-2)));
-  await page.waitForTimeout(250);
+  // Every place it is drawn at, frame by frame: how long a frame takes on this machine does not matter.
+  await page.evaluate(() => {
+    window.places = [];
+    const look = () => {
+      const tag = [...document.querySelectorAll('.core-tag')].find((e) => e.textContent.includes('CL-01'));
+      if (tag && tag.style.transform !== window.places.at(-1)) window.places.push(tag.style.transform);
+      requestAnimationFrame(look);
+    };
+    look();
+    t.touch('CL-01', 1, t.files.at(-2));
+  });
+  await page.waitForFunction(() => window.places.length > 1, null, { timeout: 10_000 }).catch(() => {});
+  await page.waitForTimeout(700);
+  const places = await page.evaluate(() => window.places);
+  check('reduced motion: an agent is at its next file at once', places.length === 2, places.join(' '));
   const first = await where(page, 'CL-01');
-  await page.waitForTimeout(500);
-  check(
-    'reduced motion: an agent is at its next file at once',
-    first !== before && first === (await where(page, 'CL-01')),
-  );
   await page.evaluate(() =>
     t.useExchanges.setState({ list: [], meetings: [{ from: 'CL-01', to: 'CX-01', message: 'm' }] }),
   );
+  await page
+    .locator('.agent-tag[aria-label*="communicating"]')
+    .first()
+    .waitFor({ timeout: 10_000 })
+    .catch(() => {});
   await page.waitForTimeout(300);
   check(
     'an exchange is said without travelling',
