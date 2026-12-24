@@ -100,6 +100,15 @@
   --layer-guide: 90;
   --layer-search: 100;
   --layer-menu: 120;
+  /* Shared with the new layout (shell.css), and here because the panel windows load this sheet alone. */
+  --weight: 400;
+  --weight-medium: 500;
+  --weight-strong: 600;
+  --layer-tools: 10;           /* layers, bottom to top */
+  --layer-panel: 60;
+  --layer-tray: 66;
+  --layer-dialog: 80;
+  --error-text: #f08a80;       /* error words on a raised surface, 5:1 or better */
 }
 
 * { box-sizing: border-box; }
@@ -184,12 +193,18 @@ button { font: inherit; color: inherit; }
 .crumb[aria-current] { color: var(--champagne); }
 
 .search { position: relative; margin-left: auto; width: min(380px, 32vw); min-width: 140px; flex: 0 1 auto; }
-.search__input {
+.search__open {
   display: flex; align-items: center; gap: var(--sp-2); height: 30px; padding: 0 12px; border-radius: 8px; text-align: left;
   border: 1px solid var(--line-2); background: var(--obsidian); color: var(--text-3); font: inherit; cursor: pointer;
 }
-.search__input:hover { color: var(--text); }
+.search__open:hover { color: var(--text); }
 .search__hint { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search__input {
+  width: 100%; height: 30px; padding: 0 12px; border-radius: 8px;
+  border: 1px solid var(--line-2); background: var(--obsidian); color: var(--text); font: inherit;
+}
+.search__input::placeholder { color: var(--text-3); }
+.search__input:focus { outline: none; border-color: var(--line-brand); box-shadow: 0 0 0 3px var(--pick); }
 
 .repo-meta { display: flex; gap: 8px; align-items: center; min-width: 0; flex: 0 0 auto; } /* chips have their own max-width */
 .repo-meta .chip { min-width: 0; overflow: hidden; text-overflow: ellipsis; max-width: 240px; }

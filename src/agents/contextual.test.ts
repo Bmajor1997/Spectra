@@ -43,17 +43,27 @@ describe('handing a failed run over', () => {
       run: 3,
       asked: 'Fix it ``` now',
       error: 'exit 1',
-      changed: Array.from({ length: 22 }, (_, i) => `f${i}.ts`),
+      changed: { inside: Array.from({ length: 22 }, (_, i) => `f${i}.ts`), outside: ['/etc/x'], complete: true },
     });
     expect(text).toContain('Claude Code CL-01');
     expect(text).toContain('run #3 failed');
     // The quoted task cannot close its own fence.
     expect(text).toContain('````\nFix it ``` now\n````');
     expect(text).toContain('not verified');
-    expect(text).toContain('and 2 more');
+    expect(text).toContain('and 3 more');
+    expect(text).toContain('`/etc/x` (outside the repository)');
   });
 
   it('says so when the run reported no change', () => {
-    expect(handOverDraft({ who: 'x', run: 1, asked: null, error: null, changed: [] })).toContain('changing no files');
+    const none = { inside: [] as string[], outside: [], complete: true };
+    const draft = (changed: typeof none | null) =>
+      handOverDraft({ who: 'x', run: 1, asked: null, error: null, changed });
+    expect(draft(none)).toContain('changing no files');
+    // Lines were let go, or there is no transcript: none is not what is known.
+    for (const c of [{ ...none, complete: false }, null]) {
+      expect(draft(c)).toContain('not known');
+      expect(draft(c)).not.toContain('changing no files');
+    }
+    expect(draft({ inside: ['a.ts'], outside: [], complete: false })).toContain('there may be others');
   });
 });

@@ -6,7 +6,6 @@ import { useCenter, type Section } from '../guardian/center';
 import { changedBy } from '../guardian/incidents';
 import { useAgents } from '../state/agents';
 import { useDiagnostics, type Problem } from '../state/diagnostics';
-import { useGenesis } from '../state/genesis';
 import { standing, useGuardian } from '../state/guardian';
 import { parseSessionKey } from '../state/globalSearch';
 import { shownWorkspace } from '../state/lens';
@@ -29,9 +28,23 @@ const showChanges = (index: number) => {
   const s = useSpectra.getState();
   const path = s.model?.nodes[index].path;
   if (path === undefined) return;
-  useGenesis.getState().compare(path);
   if (s.source?.path !== path || useShell.getState().workspace !== 'explorer') openFile(index);
+  s.compare(path); // last: opening a file shows its text
 };
+
+/** Whether what a session said may be passed on: only while Guardian's report is here and does not hold it. */
+function mayPassOn(key: string): boolean {
+  const at = key.lastIndexOf('/');
+  const { repo, snapshot } = useGuardian.getState();
+  return !!snapshot && repo === key.slice(0, at) && !standing(snapshot).quarantined.has(key.slice(at + 1));
+}
+
+/** The same for the session whose run found a problem; not when that session is not known. */
+export function mayHandOn(repoId: string, run: number): boolean {
+  for (const [key, c] of useAgents.getState().conversations)
+    if (key.slice(0, key.lastIndexOf('/')) === repoId && c.runs.has(run)) return mayPassOn(key);
+  return false;
+}
 
 /** The other agent a failed run can be handed to: never what Guardian holds, and never sent by itself. */
 export function handOver(key: string, run: number): MenuItem[] {
@@ -39,8 +52,7 @@ export function handOver(key: string, run: number): MenuItem[] {
   const info = c?.runs.get(run);
   if (!c || info?.status !== 'failed' || !bridge.canRunAgents) return [];
   const id = key.slice(key.lastIndexOf('/') + 1);
-  const { snapshot, failed } = useGuardian.getState();
-  if (standing(snapshot, failed).quarantined.has(id)) return [];
+  if (!mayPassOn(key)) return [];
   const of = c.entries.filter((e) => e.runId === run);
   const to: AgentKind = info.agent === 'codex' ? 'claude-code' : 'codex';
   return [
@@ -48,6 +60,7 @@ export function handOver(key: string, run: number): MenuItem[] {
       label: `Hand to ${AGENT_NAME[to]}…`,
       hint: 'as a draft',
       run: () => {
+        if (!mayPassOn(key)) return; // held since this was shown
         withNavigation();
         useAgents.getState().askAbout(
           to,
@@ -56,7 +69,7 @@ export function handOver(key: string, run: number): MenuItem[] {
             run,
             asked: of.find((e) => e.kind === 'prompt')?.text ?? null,
             error: of.filter((e) => e.kind === 'error').at(-1)?.text ?? null,
-            changed: changedBy(c, run).inside,
+            changed: changedBy(c, run),
           }),
         );
       },

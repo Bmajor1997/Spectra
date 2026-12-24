@@ -23,6 +23,8 @@ export interface Incident {
   changed: string[] | null;
   /** Of these, files outside the repository, as the agent named them. */
   outside: string[];
+  /** Whether the transcript still holds everything that run said. */
+  complete: boolean;
   /** Guardian's own events about it, oldest first. */
   events: Activity[];
 }
@@ -37,8 +39,12 @@ const EVENTS = 8;
 const WRITE = /^(?:create|write|edit|delete) (.+)$/s;
 const runOf = (a: Pick<Activity, 'resource'>) => Number(/\brun #?(\d+)/i.exec(a.resource)?.[1] ?? NaN);
 
-/** What a run reported changing, in order, each file once. */
-export function changedBy(c: Pick<Conversation, 'entries'>, run: number) {
+/**
+ * What a run reported changing, in order, each file once. Null when the transcript does not hold the run;
+ * not `complete` when lines were let go, which may have been its own.
+ */
+export function changedBy(c: Pick<Conversation, 'entries' | 'runs' | 'dropped'>, run: number) {
+  if (!c.runs.has(run)) return null;
   const inside = new Set<string>();
   const outside = new Set<string>();
   for (const e of c.entries) {
@@ -46,7 +52,7 @@ export function changedBy(c: Pick<Conversation, 'entries'>, run: number) {
     const named = WRITE.exec(e.text)?.[1];
     if (named) (e.path ? inside : outside).add(e.path ?? named);
   }
-  return { inside: [...inside], outside: [...outside] };
+  return { inside: [...inside], outside: [...outside], complete: !c.dropped };
 }
 
 /** Open incidents of a repository; those whose agent still runs first. */
@@ -83,6 +89,7 @@ export function incidentsOf(x: {
       run,
       changed: files?.inside ?? null,
       outside: files?.outside ?? [],
+      complete: !!files?.complete,
       events: events.slice(-EVENTS),
     };
   });
@@ -98,6 +105,7 @@ export function incidentsOf(x: {
         run: null,
         changed: [],
         outside: [],
+        complete: true,
         events: here.filter((a) => a.event === 'talk-held' && a.resource.startsWith(`talk ${t.id} `)),
       }),
     );

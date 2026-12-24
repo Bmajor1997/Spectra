@@ -82,7 +82,7 @@ One box, in the title bar: files, text, agents, conversations, assignments, inci
 
 ## What changed
 
-An open file has **What changed**: the file against the last commit, or one of the changes Spectra saw to it, with when and who. It reads what File changes keeps, and is also in the menus of files, Review and History.
+An open file has **What changed**: the file against the last commit, or one of the changes Spectra saw to it, with when and who. Opening the file again, or at a line, shows its text. It reads what File changes keeps, and is also in the menus of files, Review and History.
 
 ## Settings
 

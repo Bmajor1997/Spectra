@@ -35,7 +35,7 @@ export function SearchBox() {
   const open = usePalette((s) => s.scope !== null);
   return (
     <button
-      className="search search__input"
+      className="search search__open"
       aria-haspopup="dialog"
       aria-expanded={open}
       title="Search files, text, agents and commands (/ or Ctrl+K)"

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { DiffEditor } from '@monaco-editor/react';
 import { bridge } from '../bridge';
 import { attribute, useGenesis } from '../state/genesis';
+import { useSpectra } from '../state/store';
 import { DIFF_NAMES, DROPPED, NO_EARLIER, useTexts, VERB, when } from './changeTexts';
 import { EDITOR_OPTIONS, languageFor } from './SourcePanel';
 
@@ -18,7 +19,8 @@ export default function WhatChanged({ repoId, path, text }: { repoId: string; pa
   const [chosen, choose] = useState<number | null>(null);
   const r = changes.find((c) => c.seq === chosen);
   const texts = useTexts(repoId, r);
-  // Undefined: still being read. Read again when the file on screen changes: a commit may have been made.
+  // Undefined: still being read. Read again after a commit, and when the file on screen changes.
+  const head = useSpectra((s) => s.model?.scene.repo.head);
   const [committed, setCommitted] = useState<string | null | undefined>();
   useEffect(() => {
     let live = true;
@@ -29,7 +31,7 @@ export default function WhatChanged({ repoId, path, text }: { repoId: string; pa
     return () => {
       live = false;
     };
-  }, [repoId, path, text, changes]);
+  }, [repoId, path, text, changes, head]);
 
   const pair = r
     ? texts && { before: texts.before.text, after: texts.after.text }

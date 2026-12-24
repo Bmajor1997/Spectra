@@ -1,31 +1,22 @@
 /* The new layout (Settings → New layout): state/views.ts, ui/ViewShell.tsx, ui/Attention.tsx.
    Every size, weight, colour and layer here is a token; scripts/check-tokens.mjs keeps it so. */
 :root {
-  /* Type: five sizes, three weights. */
+  /* Type: five sizes. */
   --type-note: 12px;
   --type-ui: 13px;
   --type-body: 14px;
   --type-title: 16px;
   --type-page: 20px;
-  --weight: 400;
-  --weight-medium: 500;
-  --weight-strong: 600;
   /* Shape. */
   --round-1: 4px;
   --round-2: 8px;
   --round-3: 12px;
-  /* Layers, bottom to top. The numbers fit around the older sheet's. */
-  --layer-tools: 10;
-  --layer-panel: 60;
-  --layer-tray: 66;
-  --layer-dialog: 80;
   /* Frame. */
   --rail: 76px;
   --bar: 48px;
   --viewbar: 36px;
   --stop-bg: #2a1817;
   --stop-text: #ffb3ae;
-  --error-text: #f08a80; /* error words on a raised surface, 5:1 or better */
   /* Names on the map (render/cores): dark enough to read over silk, open enough to see it. */
   --core-claude: #ffb04d;
   --core-codex: #66bdff;

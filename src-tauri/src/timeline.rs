@@ -311,7 +311,10 @@ pub async fn with_commits(app: &AppHandle, repo_id: RepoId) -> Result<Read, Comm
     tauri::async_runtime::spawn_blocking(move || {
         let commits = crate::interop::commits(&root);
         let mut got = read(&app, &app.state::<Runs>(), &repo_id)?;
-        got.entries.extend(commits);
+        match commits {
+            Ok(c) => got.entries.extend(c),
+            Err(e) => got.commits_error = Some(e),
+        }
         got.entries.sort_by_key(|e| e.at_ms);
         Ok(got)
     })

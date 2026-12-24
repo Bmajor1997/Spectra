@@ -17,7 +17,6 @@ import {
   keepDraft,
   useDraftsVersion,
 } from "../state/drafts";
-import { useGenesis } from "../state/genesis";
 import { useSpectra } from "../state/store";
 import { palette } from "../theme";
 import {
@@ -283,10 +282,10 @@ function SourceEditor({
   const dirty = draft !== base.text;
   // What changed in it, in place of its text: another way to read it, so not while editing.
   const comparing =
-    useGenesis((s) => s.comparing === path) && mode === "review" && !!repoId;
+    useSpectra((s) => s.comparing === path) && mode === "review" && !!repoId;
   useEffect(() => keepDraft(key, base, draft), [key, base, draft]);
   const closeNow = () => {
-    if (comparing) useGenesis.getState().compare(null);
+    if (comparing) useSpectra.getState().compare(null);
     clearDraft(key);
     onClose();
   };
@@ -672,7 +671,7 @@ function SourceEditor({
             aria-pressed={comparing}
             title="Compare this file with the last commit, or see one of its changes"
             onClick={() =>
-              useGenesis.getState().compare(comparing ? null : path)
+              useSpectra.getState().compare(comparing ? null : path)
             }
           >
             What changed

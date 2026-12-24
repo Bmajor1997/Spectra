@@ -12,7 +12,9 @@ each other §27 item.
 
 - With Spectra's hooks installed, Claude Code and Codex sessions started anywhere (a
   terminal, an IDE's terminal) report session, prompt, tool and file events to the running
-  Spectra.
+  Spectra. The agents that Spectra starts itself run the same hooks, but they carry
+  `SPECTRA_MANAGED` in their environment and the hook then reports nothing: they are followed
+  as runs, not listed here a second time.
 - Each session is listed with:
   - its state (idle, working, waiting in the agent, ended);
   - its latest activity (a tool name, a repository-relative path, or a command's program

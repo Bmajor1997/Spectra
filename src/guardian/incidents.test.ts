@@ -37,7 +37,10 @@ describe('open incidents', () => {
       ],
       [2, 3],
     );
-    expect(changedBy(c, 3)).toEqual({ inside: ['src/b.ts'], outside: ['/etc/x'] });
+    expect(changedBy(c, 3)).toEqual({ inside: ['src/b.ts'], outside: ['/etc/x'], complete: true });
+    // A run of an earlier launch, or one whose lines were let go: not known, never none.
+    expect(changedBy(c, 99)).toBeNull();
+    expect(changedBy(Object.assign(talking([], [3]), { dropped: 1 }), 3)?.complete).toBe(false);
     const [i] = incidentsOf({
       ...base,
       report: { active: [], incidents: [[claude, 'why']] },
