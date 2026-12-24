@@ -69,7 +69,7 @@
   display: flex; align-items: center; gap: var(--sp-2); min-width: 0; padding: 0 var(--sp-3);
   background: var(--surface); border-bottom: 1px solid var(--line-2);
 }
-.titlebar .search { flex: 1 100 160px; max-width: 420px; min-width: 60px; width: auto; margin: 0 auto; }
+.titlebar .search { flex: 1 100 160px; max-width: 420px; min-width: 96px; width: auto; margin: 0 auto; }
 .titlebar .switcher { flex: 0 1 auto; min-width: 48px; }
 .tb-branch { flex: 0 2 auto; min-width: 40px; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); font-size: var(--type-note); }
 .tb-agents { display: flex; gap: var(--sp-1); flex: none; }
@@ -381,3 +381,4 @@ li.past__row .past__text { white-space: normal; }
 .changed { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .changed__bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--line-2); font-size: var(--type-note); }
 .changed__diff { flex: 1; min-height: 0; }
+.entry__hand { grid-column: 2; justify-self: start; margin-top: var(--sp-1); }

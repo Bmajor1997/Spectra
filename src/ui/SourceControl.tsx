@@ -285,9 +285,9 @@ export function SourceControl({ repoId, page = false, step }: { repoId: string; 
     };
     return (
       <section className={`git-group git-group--${side}`} aria-label={title}>
-        <h3>
+        <h2>
           {title} <span className="git-group__count">{changes.length}</span>
-        </h3>
+        </h2>
         <p className="muted">{changes.length ? hint : 'None.'}</p>
         <ul>
           {changes.map(({ path, what }) => (

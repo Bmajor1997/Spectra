@@ -85,7 +85,7 @@ export function IncidentCard({ incident: i, children }: { incident: Incident; ch
             <ol className="plain">
               {i.events.map((e) => (
                 <li key={e.seq}>
-                  <span className="mono muted">{stamp(e.atMs)}</span> {e.category}: {e.outcome}{' '}
+                  <span className="mono muted">{stamp(e.atMs)}</span> {e.category}: {e.outcome} ·{' '}
                   <span className="muted">{e.resource}</span>
                 </li>
               ))}

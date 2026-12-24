@@ -24,6 +24,9 @@ export const NO_EARLIER =
 export const DROPPED =
   'dropped to stay within the size limit, or not saved from an earlier launch because it looked like it held a credential';
 
+/** What a screen reader calls the two sides of a comparison. */
+export const DIFF_NAMES = { originalAriaLabel: 'Before', modifiedAriaLabel: 'After' };
+
 type Text = { text: string | null; label: string };
 
 /** The text before and after a change, from kept versions or the last commit. */

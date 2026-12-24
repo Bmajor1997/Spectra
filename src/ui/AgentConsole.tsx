@@ -443,11 +443,11 @@ export function AgentConsole({
                     )}
                     {/* A failure is where another agent is wanted. What Guardian holds is not passed on. */}
                     {e.runId !== null &&
-                      e.kind === 'system' &&
+                      !entries.some((x) => x.runId === e.runId && x.id > e.id) &&
                       handOver(key, e.runId).map(
                         (i) =>
                           'run' in i && (
-                            <button key={i.label} className="btn" title="Writes a draft for it. Nothing is sent." onClick={i.run}>
+                            <button key={i.label} className="btn entry__hand" title="Writes a draft for it. Nothing is sent." onClick={i.run}>
                               {i.label}
                             </button>
                           ),

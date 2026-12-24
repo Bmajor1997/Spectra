@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { DiffEditor } from '@monaco-editor/react';
 import { bridge } from '../bridge';
 import { attribute, useGenesis } from '../state/genesis';
-import { DROPPED, NO_EARLIER, useTexts, VERB, when } from './changeTexts';
+import { DIFF_NAMES, DROPPED, NO_EARLIER, useTexts, VERB, when } from './changeTexts';
 import { EDITOR_OPTIONS, languageFor } from './SourcePanel';
 
 const LISTED = 30;
@@ -83,7 +83,7 @@ export default function WhatChanged({ repoId, path, text }: { repoId: string; pa
             modified={pair.after}
             language={languageFor(path)}
             theme="spectra-obsidian"
-            options={{ ...EDITOR_OPTIONS, readOnly: true, renderSideBySide: false }}
+            options={{ ...EDITOR_OPTIONS, ...DIFF_NAMES, readOnly: true, renderSideBySide: false }}
           />
         </div>
       )}

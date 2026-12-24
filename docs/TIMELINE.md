@@ -26,6 +26,7 @@ exit status, not a verified result.
 | Assignment changes | Created, changed, widened, status, run refused, out-of-scope, verification accepted | observed (verification: verified) |
 | File modifications, creation and deletion | What agents report changing; your saves in the editor | reported / observed |
 | Git operations | Branch or HEAD changes seen when the repository is opened or rescanned, whoever made them. Spectra performs no git writes on this branch | observed |
+| Commits | The latest 200 of the open branch, with their author and message. Read from Git each time, never stored in the timeline, so **Delete timeline…** leaves them. A message that looks like a credential is withheld | observed |
 | Test and build results | Checks you run from Problems: passed, failed with exit code, timed out or stopped, with the command and duration. Spectra does not guess whether a command was a test or a build | observed |
 | Security incidents, quarantine, recovery | Guardian's events: blocked, held, quarantined, released, resumed, emergency stops, policy changes | observed |
 | Approval decisions | Requested, approved once, approved for the session, denied, expired, for runs, handoffs, conversations, checks and saves | observed |

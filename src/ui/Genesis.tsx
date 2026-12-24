@@ -6,7 +6,7 @@ import { useSpectra } from '../state/store';
 import { usePageTitle } from '../state/views';
 import { useShell } from '../state/shell';
 import { useWatch } from '../state/watch';
-import { DROPPED, NO_EARLIER, useTexts, VERB, when } from './changeTexts';
+import { DIFF_NAMES, DROPPED, NO_EARLIER, useTexts, VERB, when } from './changeTexts';
 import { openFromEvent } from './ContextMenu';
 import { fileChangeMenu } from './menus';
 import { EDITOR_OPTIONS, languageFor } from './SourcePanel';
@@ -94,7 +94,7 @@ function Detail({ repoId, r, who }: { repoId: string; r: GenesisRecord; who: str
                 modified={texts.after.text}
                 language={languageFor(r.path)}
                 theme="spectra-obsidian"
-                options={{ ...EDITOR_OPTIONS, readOnly: true, renderSideBySide: true }}
+                options={{ ...EDITOR_OPTIONS, ...DIFF_NAMES, readOnly: true, renderSideBySide: true }}
               />
             </div>
           )}

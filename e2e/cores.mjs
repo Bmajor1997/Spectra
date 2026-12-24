@@ -329,7 +329,44 @@ async function still() {
   await page.close();
 }
 
-await Promise.all([live(), many(), still()]);
+/** An incident on the map and in Guardian: what it touched, and the way to its card. */
+async function incident() {
+  const { page, errors } = await open();
+  const touched = await page.evaluate(() => {
+    t.run('CL-01', 3, t.files[4]);
+    t.touch('CL-01', 3, t.files.at(-3));
+    t.guard({
+      paused: true,
+      incidents: [[{ provider: 'claude-code', slot: 1 }, 'It wrote outside its assignment.']],
+      active: [[3, { session: { provider: 'claude-code', slot: 1 }, parent: null }]],
+    });
+    t.useSpectra.getState().overview();
+    return [t.files[4], t.files.at(-3)].map((p) => p.split('/').pop());
+  });
+  await page.getByRole('radio', { name: 'List', exact: true }).click();
+  await page.keyboard.press('/');
+  await page.keyboard.type(touched[0]);
+  await page.waitForSelector('#palette-list li');
+  await page.keyboard.press('Escape');
+  check('the search closes and leaves the list', (await page.locator('.maplist').count()) === 1);
+  await page.getByRole('radio', { name: 'Map', exact: true }).click();
+  await page.waitForTimeout(600);
+  const said = await page.locator('.label__name').allTextContents();
+  check('files a quarantined agent changed are named on the map', touched.every((n) => said.includes(n)), said.join(' '));
+  await page.screenshot({ path: `${out}/incident.png` });
+  await page.locator('.agent-tag', { hasText: 'Guardian' }).click();
+  // The card itself needs the desktop app's report: here, what the page is asked to show.
+  const at = await page.evaluate(async () => {
+    const { useCenter } = await import(/* @vite-ignore */ '/src/guardian/center.ts');
+    const { section, incident } = useCenter.getState();
+    return `${t.useShell.getState().workspace}, ${section}, ${incident}`;
+  });
+  check('Guardian on the map leads to the incident', at === 'guardian, Threats and Incidents, CL-01', at);
+  check('no errors in an incident', !errors.length, errors.join(' | '));
+  await page.close();
+}
+
+await Promise.all([live(), many(), still(), incident()]);
 await browser.close();
 console.log(failed ? `${failed} FAILED` : 'CORES OK');
 process.exit(failed ? 1 : 0);

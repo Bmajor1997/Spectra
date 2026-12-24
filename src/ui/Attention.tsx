@@ -82,10 +82,10 @@ export function Attention({ guardian }: { guardian: ReturnType<typeof useGuardia
         ref={button}
         className={`tb-chip${total ? (urgent ? ' tb-chip--urgent' : ' tb-chip--waiting') : ''}`}
         aria-expanded={open}
-        aria-label={`Attention: ${waiting.length} waiting for you, ${unread.length} unread`}
+        aria-label={`Attention${total ? ` ${total > 99 ? '99+' : total}` : ''}: ${waiting.length} waiting for you, ${unread.length} unread`}
         onClick={() => setOpen(!open)}
       >
-        Attention
+        Attention{' '}
         {total > 0 && <span className="tb-count">{total > 99 ? '99+' : total}</span>}
       </button>
       {open && (
