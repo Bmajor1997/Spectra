@@ -10,6 +10,8 @@ import type { BoardView } from '../agents/assignments';
 import { AGENT_NAME } from '../agents/conversation';
 import { participant } from '../agents/participants';
 import { useCenter } from '../guardian/center';
+import { FILTERS } from '../scene/lens';
+import { useLens } from '../state/lens';
 import { globalSearch, parseSessionKey, type HitTarget, type Sources } from '../state/globalSearch';
 import { useOnboarding } from '../state/onboarding';
 import { PLANNED, useShell } from '../state/shell';
@@ -119,6 +121,7 @@ function useCommands(query: string, openFile: (index: number) => void): Command[
   const openRepo = useSpectra((s) => s.repoId);
   const selected = useSpectra((s) => s.selected);
   const prefs = useSpectra((s) => s.prefs);
+  const filter = useLens((s) => s.filter);
   return useMemo(() => {
     const s = useSpectra.getState;
     const out: Command[] = [];
@@ -169,6 +172,15 @@ function useCommands(query: string, openFile: (index: number) => void): Command[
               } satisfies Command,
             ]
           : []),
+        ...FILTERS.filter((f) => f !== filter).map(
+          (f): Command => ({
+            id: `filter-${f}`,
+            group: 'View',
+            title: `Map: show ${f === 'all' ? 'everything' : f === 'changed' ? 'only changed files' : 'only files agents went to'}`,
+            terms: 'filter',
+            run: () => useLens.getState().setFilter(f),
+          }),
+        ),
         {
           id: 'labels',
           group: 'View',
@@ -372,7 +384,7 @@ function useCommands(query: string, openFile: (index: number) => void): Command[
       return [...files, ...out];
     }
     return out;
-  }, [model, selected, prefs, query, openFile, openRepo]);
+  }, [filter, model, selected, prefs, query, openFile, openRepo]);
 }
 
 /** Ctrl+K / Ctrl+Shift+P: find a command, file or folder and run it. */

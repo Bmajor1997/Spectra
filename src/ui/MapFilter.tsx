@@ -1,0 +1,55 @@
+import { FILTERS, type MapFilter } from '../scene/lens';
+import type { SceneModel } from '../scene/model';
+import { useLens, useMapFilter } from '../state/lens';
+
+const FILTER: Record<MapFilter, { label: string; hint: string }> = {
+  all: { label: 'Everything', hint: 'The whole repository' },
+  changed: { label: 'Changed', hint: 'Only files with uncommitted changes, and the folders they are in' },
+  agents: { label: 'Agents', hint: 'Only files agents went to in their latest run, and the folders they are in' },
+};
+
+/** What the map and its list are filtered to, until it is changed back or another repository opens. */
+export function FilterSwitch() {
+  const filter = useLens((s) => s.filter);
+  const setFilter = useLens((s) => s.setFilter);
+  return (
+    <div className="segmented" role="radiogroup" aria-label="Show on the map">
+      <span className="segmented__caption" aria-hidden="true">
+        Show
+      </span>
+      {FILTERS.map((f) => (
+        <button
+          key={f}
+          role="radio"
+          aria-checked={f === filter}
+          className={`segmented__btn${f === filter ? ' is-on' : ''}`}
+          title={FILTER[f].hint}
+          onClick={() => setFilter(f)}
+        >
+          {FILTER[f].label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Said on the map for as long as it is filtered: what is missing is never a surprise. */
+export function FilterNote({ model }: { model: SceneModel }) {
+  const { filter, files } = useMapFilter(model);
+  if (!files) return null;
+  const n = files.filter((i) => model.nodes[i].kind === 'file').length;
+  const what = `${n} ${filter === 'changed' ? 'changed ' : ''}${n === 1 ? 'file' : 'files'}`;
+  const text = files.length
+    ? `Showing ${what}${filter === 'agents' ? ' agents went to' : ''}`
+    : filter === 'changed'
+      ? 'No changed files to show'
+      : 'No agent has been at a file yet';
+  return (
+    <div className="mapfilter" role="status">
+      {text}
+      <button className="btn btn--ghost" onClick={() => useLens.getState().setFilter('all')}>
+        Show everything
+      </button>
+    </div>
+  );
+}

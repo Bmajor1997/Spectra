@@ -167,6 +167,10 @@ for (const contrast of [true, false]) {
   await page.keyboard.press('Control+,');
   await page.locator('.viewmenu summary').click();
   await audit(prefix + 'View menu');
+  await page.getByRole('radio', { name: 'Changed', exact: true }).click();
+  await page.waitForSelector('.mapfilter');
+  await audit(prefix + 'Showing only changed files');
+  await page.getByRole('radio', { name: 'Everything', exact: true }).click();
   await page.keyboard.press('Escape');
 }
 

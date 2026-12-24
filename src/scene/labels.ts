@@ -24,18 +24,24 @@ export function labelPriority(
     active?: readonly number[];
     expanded?: ReadonlySet<number>;
     cap?: number;
+    /** The map is filtered to these: a star that is not drawn has no name. */
+    only?: ReadonlySet<number> | null;
+    /** Stars the open view marks; named like problems. */
+    marked?: readonly number[];
   },
 ): number[] {
   const out: number[] = [];
   const seen = new Set<number>();
   const add = (i: number | null | undefined) => {
     if (i === null || i === undefined || seen.has(i) || !model.nodes[i]) return;
+    if (opts.only && !opts.only.has(i) && i !== opts.selected) return;
     seen.add(i);
     out.push(i);
   };
   add(opts.hovered);
   add(opts.selected);
   opts.problems?.forEach(add);
+  opts.marked?.forEach(add);
   if (!opts.showLabels) return out;
   const cap = out.length + (opts.cap ?? (opts.focus === 0 ? 14 : 28));
   const room = () => out.length < cap;
@@ -51,5 +57,7 @@ export function labelPriority(
   for (const p of opts.expanded ?? []) {
     for (const c of [...(model.nodes[p]?.children ?? [])].sort(bySize)) if (room()) add(c);
   }
+  // A filtered map is small: name what it was filtered to.
+  if (opts.only) for (const i of opts.only) if (model.nodes[i]?.kind === 'file' && room()) add(i);
   return out;
 }

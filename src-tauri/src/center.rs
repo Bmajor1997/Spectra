@@ -215,6 +215,22 @@ const PROTECTED_SAMPLES: &[&str] = &[
     "README.md",
 ];
 
+/// Which of these repository paths Guardian refuses to save or stage, by index, from the rule that
+/// refuses them. The map rings them. The repository itself has the empty path and is not one of them.
+#[tauri::command]
+pub async fn guardian_protects(paths: Vec<String>) -> Vec<usize> {
+    protects(&paths)
+}
+
+fn protects(paths: &[String]) -> Vec<usize> {
+    paths
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| !p.is_empty() && guardian::protected(p))
+        .map(|(i, _)| i)
+        .collect()
+}
+
 /// Guardian's policy tables, computed from the code that enforces them.
 #[tauri::command]
 pub async fn guardian_policies(runs: State<'_, Runs>) -> Result<Policies, CommandError> {
@@ -278,6 +294,21 @@ mod command_thread_tests {
     /// Guardian's gate freezes every window while the gate is held (during a
     /// worktree removal, say), so every command that takes the gate, or is
     /// given the `Runs` state that holds it, is async.
+    #[test]
+    fn the_map_rings_what_guardian_refuses_and_never_the_whole_repository() {
+        let paths: Vec<String> = [
+            "",
+            "src",
+            ".github",
+            ".github/workflows/ci.yml",
+            "src/a.ts",
+            ".env",
+        ]
+        .map(String::from)
+        .into();
+        assert_eq!(super::protects(&paths), [2, 3, 5]);
+    }
+
     #[test]
     fn no_synchronous_command_takes_guardians_gate() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");

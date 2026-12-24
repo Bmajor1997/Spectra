@@ -27,6 +27,22 @@
 - Ambient and Compact are the same in both layouts.
 - Alt+1 to Alt+4 open the views and Alt+5 Guardian.
 
+## The map in each view
+
+The map is the same map everywhere; only what stands out changes.
+
+| View | What stands out |
+|---|---|
+| Review | Changed files and the folders they are in keep their light and their names; the rest is dimmer, never hidden |
+| Agents | A thin line through the files each agent went to in its latest run (six agents at most), and a line between two agents while a conversation passes from one to the other. It is broken and yellow while Guardian holds it. Nothing on these lines moves |
+| Guardian | A silver ring around protected files and folders, sixty at most. `guardian_protects` asks the same rule that refuses a write; the ring does not protect anything by itself |
+
+A sphere's shape is its state: solid while working, a rim when idle, a rim with a square when stopped, a broken rim when quarantined. Its name and its chip say the same in words. Stopped and quarantined come from Guardian's report; without a report, neither is shown.
+
+## Showing only some files
+
+View → *Show*: Everything, Changed or Agents (also in the command palette). It holds for the map and the list. A note on the map says what is shown and leads back to everything. It is not saved, ends when another repository opens, and does not apply in Replay. It only changes what is drawn: checks, commits and Guardian still cover every file.
+
 ## The map as a list
 
 Explorer → *Map* or *List* (or "Show the repository as a list" in the command palette). The list shows the same files and folders, changes, errors and agents, and shares the map's selection. It is for a screen reader, for the keyboard alone, and for a computer that cannot draw the map: if the 3D view fails, it offers the list. It is remembered, and it stands beside the other views too. Replay plays on the map, so there the map is shown.
@@ -44,7 +60,7 @@ All three only read what the timeline, saved conversations and saved handoffs al
 ## More than six agents
 
 - The title bar shows one chip for each assignment, with its number of sessions; it opens to them. Sessions without an assignment are together, last.
-- On the map, sessions at the same star share one sphere ("CL-01 +3"). Where names would overlap, working agents keep theirs.
+- On the map, sessions at the same star share one sphere ("CL-01 +3"). So do those in one folder when it is small on screen; they part when you come nearer. A shared sphere shows a quarantine if any session in it has one, and otherwise the working one. Where names would overlap, working agents keep theirs.
 
 Up to six, every session has its own.
 
@@ -68,5 +84,4 @@ Two names meant two things each, in both layouts:
 
 ## Not done yet
 
-- With many agents spread over one folder, their spheres are not joined at a distance; only names give way.
 - Sessions started outside Spectra and people have no chip.

@@ -3,7 +3,8 @@ import { bridge, type AgentKind, type OpenedRepository } from '../bridge';
 import { AGENT_NAME } from '../agents/conversation';
 import { GROUP_PAST, byAssignment } from '../agents/grouping';
 import { participant } from '../agents/participants';
-import { guardianStatus, useGuardianReport } from '../state/guardian';
+import { guardianStatus, useGuardianReport, useStanding } from '../state/guardian';
+import { sessionState, stateText, type SessionState } from '../agents/presence';
 import { parseSessionKey } from '../state/globalSearch';
 import { useAgents } from '../state/agents';
 import { useShell } from '../state/shell';
@@ -11,6 +12,7 @@ import { useSpectra } from '../state/store';
 import { RAIL, REVIEW_STEPS, VIEWS, WIDTHS, useViews, viewOf, type PanelWidth } from '../state/views';
 import { Attention } from './Attention';
 import { Emblem } from './Emblem';
+import { FilterSwitch } from './MapFilter';
 import { ModeSwitch } from './ModeSwitch';
 import { OperatingSwitch } from './OperatingSwitch';
 import { EmergencyStop } from './Relay';
@@ -92,20 +94,21 @@ interface Session {
   slot: number;
   working: boolean;
   unread: boolean;
-  state: 'working' | 'failed' | 'idle';
+  state: SessionState | 'failed';
 }
 
 function Chip({ session: s }: { session: Session }) {
+  const state = s.state === 'failed' ? s.state : stateText({ state: s.state, working: s.working });
   return (
     <button
       className={`tb-chip tb-chip--${s.agent} is-${s.state}`}
       onClick={() => useAgents.getState().openSession(s.agent, s.slot)}
-      title={`${AGENT_NAME[s.agent]} ${participant(s.agent, s.slot)} · ${s.state}`}
-      aria-label={`${AGENT_NAME[s.agent]} ${participant(s.agent, s.slot)}, ${s.state}${s.unread ? ', unread' : ''}`}
+      title={`${AGENT_NAME[s.agent]} ${participant(s.agent, s.slot)} · ${state}`}
+      aria-label={`${AGENT_NAME[s.agent]} ${participant(s.agent, s.slot)}, ${state}${s.unread ? ', unread' : ''}`}
     >
       <span className="tb-orb" aria-hidden="true" />
       {participant(s.agent, s.slot)}
-      <span className="tb-long"> {s.state}</span>
+      <span className="tb-long"> {state}</span>
       {s.unread && <span className="tb-unread" aria-hidden="true" />}
     </button>
   );
@@ -124,22 +127,27 @@ function GroupedChips({ repoId, sessions }: { repoId: string; sessions: Session[
         // With nothing assigned there is one group, and it is simply the agents.
         const label = g.id === null && chips.length === 1 ? 'Agents' : g.label;
         const working = g.sessions.filter((s) => s.working).length;
+        const held = g.sessions.filter((s) => s.state === 'quarantined').length;
         const unread = g.sessions.some((s) => s.unread);
-        const n = `${g.sessions.length} sessions${working ? `, ${working} working` : ''}${unread ? ', unread' : ''}`;
+        const n = `${g.sessions.length} sessions${held ? `, ${held} quarantined` : ''}${working ? `, ${working} working` : ''}${unread ? ', unread' : ''}`;
         return (
           <Pop
             key={g.id ?? 'none'}
             className="tb-group"
             summary={
               <summary
-                className={`tb-chip${working ? ' is-working' : ''}`}
+                className={`tb-chip${held ? ' is-quarantined' : working ? ' is-working' : ''}`}
                 title={`${label} · ${n}`}
                 aria-label={`${label}, ${n}`}
               >
-                {working > 0 && <span className="tb-orb" aria-hidden="true" />}
+                {(held > 0 || working > 0) && <span className="tb-orb" aria-hidden="true" />}
                 <span className="tb-group__name">{label}</span>
                 {g.sessions.length}
-                {working > 0 && <span className="tb-long"> · {working} working</span>}
+                {held > 0 ? (
+                  <span className="tb-long"> · {held} quarantined</span>
+                ) : (
+                  working > 0 && <span className="tb-long"> · {working} working</span>
+                )}
                 {unread && <span className="tb-unread" aria-hidden="true" />}
               </summary>
             }
@@ -161,6 +169,7 @@ function AgentChips() {
   const repoId = useSpectra((s) => s.repoId);
   const version = useAgents((s) => s.version);
   const unread = useAgents((s) => s.unread);
+  const standing = useStanding();
   void version; // conversations change in place
   if (!repoId) return null;
   const sessions = [...useAgents.getState().conversations]
@@ -169,7 +178,8 @@ function AgentChips() {
       const at = c.entries.at(-1)?.at ?? 0;
       if (!who || !at) return [];
       const working = c.running().length > 0;
-      const failed = !working && [...c.runs.values()].at(-1)?.status === 'failed';
+      const state = sessionState(participant(who.agent, who.slot), working, standing);
+      const failed = state === 'idle' && [...c.runs.values()].at(-1)?.status === 'failed';
       return [
         {
           ...who,
@@ -177,11 +187,17 @@ function AgentChips() {
           at,
           working,
           unread: unread.has(key),
-          state: working ? 'working' : failed ? 'failed' : 'idle',
+          state: failed ? 'failed' : state,
         },
       ];
     })
-    .sort((a, b) => +b.working - +a.working || +b.unread - +a.unread || b.at - a.at);
+    .sort(
+      (a, b) =>
+        +(b.state === 'quarantined') - +(a.state === 'quarantined') ||
+        +b.working - +a.working ||
+        +b.unread - +a.unread ||
+        b.at - a.at,
+    );
   const agents = () => useViews.getState().open('agents');
   if (!sessions.length)
     return (
@@ -426,6 +442,7 @@ export function ViewMenu() {
     <Pop className="viewmenu" summary={<summary className="btn btn--ghost">View</summary>}>
       <div className="viewmenu__pop">
         <ModeSwitch />
+        <FilterSwitch />
         <OperatingSwitch />
       </div>
     </Pop>

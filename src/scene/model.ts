@@ -42,14 +42,20 @@ export interface ListRow {
   open: boolean | null;
 }
 
-/** The lines of the map's list: the repository, and what is in each open folder (by path). */
-export function listRows(nodes: readonly SceneNode[], open: ReadonlySet<string>): ListRow[] {
+/** The lines of the map's list: the repository, and what is in each open folder (by path). `only`: the map's filter. */
+export function listRows(
+  nodes: readonly SceneNode[],
+  open: ReadonlySet<string>,
+  only: ReadonlySet<number> | null = null,
+): ListRow[] {
   const out: ListRow[] = [];
   const add = (node: number, level: number, at: number, of: number) => {
     const n = nodes[node];
     const isOpen = n.kind === 'file' ? null : open.has(n.path);
     out.push({ node, level, at, of, open: isOpen });
-    if (isOpen) contents(nodes, node).forEach((c, i, all) => add(c, level + 1, i + 1, all.length));
+    if (!isOpen) return;
+    const inside = contents(nodes, node).filter((c) => !only || only.has(c));
+    inside.forEach((c, i, all) => add(c, level + 1, i + 1, all.length));
   };
   if (nodes.length) add(0, 1, 1, 1);
   return out;

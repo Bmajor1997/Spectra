@@ -30,7 +30,9 @@ import { GuardianBanner } from './ui/GuardianBanner';
 import { Emblem } from './ui/Emblem';
 import { Sidebar } from './ui/Sidebar';
 import { TimelinePage } from './ui/Timeline';
+import { FilterNote } from './ui/MapFilter';
 import { MapList } from './ui/MapList';
+import { useGuardianSnapshot } from './state/guardian';
 import { DecisionsPage, FileHistoryPage, PastConversationsPage } from './ui/HistoryPages';
 import { ReplayDock } from './ui/ReplayWorkspace';
 import { ConnectionsPage, GuardianPage, MissionPage, Overview, PlannedPage, SourceControlPage } from './ui/Workspaces';
@@ -120,6 +122,7 @@ function toggleConsole() {
 export default function App() {
   const model = useSpectra((s) => s.model);
   const repoId = useSpectra((s) => s.repoId);
+  useGuardianSnapshot();
   const loading = useSpectra((s) => s.loading);
   const error = useSpectra((s) => s.error);
   const source = useSpectra((s) => s.source);
@@ -702,6 +705,7 @@ export default function App() {
                     <Viewport key={repoId} model={model} onFps={setFps} paused={covered || listShown} />
                   </ErrorBoundary>
                   {listShown && <MapList key={repoId} model={model} />}
+                  <FilterNote model={model} />
                   {loading && <div className="stage__loading">Indexing…</div>}
                   {error && (
                     <p className="error stage__error" role="alert">

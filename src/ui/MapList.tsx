@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { AGENT_NAME } from '../agents/conversation';
-import { usePresences } from '../render/AgentSpheres';
+import { stateText } from '../agents/presence';
+import { useMapFilter, usePresences } from '../state/lens';
 import { lineFor, listRows, type SceneModel } from '../scene/model';
 import { useAgents } from '../state/agents';
 import { useDiagnostics } from '../state/diagnostics';
@@ -38,7 +39,8 @@ export function MapList({ model }: { model: SceneModel }) {
     // The path, not the number: a rescan alone must not reopen what was closed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activePath]);
-  const rows = useMemo(() => listRows(model.nodes, open), [model, open]);
+  const { only } = useMapFilter(model);
+  const rows = useMemo(() => listRows(model.nodes, open, only), [model, open, only]);
   // What is inside a closed folder is shown on the folder, the selection too: there is always an active line.
   const listed = useMemo(() => new Set(rows.map((r) => r.node)), [rows]);
   const line = lineFor(model.nodes, listed, active);
@@ -183,7 +185,7 @@ export function MapList({ model }: { model: SceneModel }) {
                       useAgents.getState().openSession(a.agent, a.slot);
                     }}
                   >
-                    {a.id} {a.working ? 'working' : 'idle'}
+                    {a.id} {stateText(a)}
                   </button>
                 ))}
                 {bad && <span className="tone-error">{bad === 1 ? '1 error' : `${bad} errors`}</span>}
