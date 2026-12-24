@@ -81,6 +81,29 @@ export function guardianStatus(
   };
 }
 
+export interface GuardianAlert {
+  tone: 'warning' | 'error';
+  text: string;
+  /** The incident it is about, for a link to its card. */
+  incident?: string;
+  /** Runs of quarantined sessions that still go on: to stop from where it is said. */
+  running?: { run: number; id: string }[];
+}
+
+/** Runs of quarantined sessions that are still in Guardian's report. */
+const stillRunning = (s: Pick<GuardianReport, 'active' | 'incidents'>) =>
+  s.active.flatMap(([run, { session }]) =>
+    s.incidents.some(([who]) => who.provider === session.provider && who.slot === session.slot)
+      ? [{ run, id: sessionId(session.provider, session.slot) ?? `${session.provider} ${session.slot}` }]
+      : [],
+  );
+
+/** The incident to look at first: one that still runs, else the first. */
+const firstIncident = (s: Pick<GuardianReport, 'active' | 'incidents'>) => {
+  const who = s.incidents[0]?.[0];
+  return stillRunning(s)[0]?.id ?? (who && (sessionId(who.provider, who.slot) ?? `${who.provider} ${who.slot}`));
+};
+
 /**
  * States that must be seen from any workspace, for the banner under the top
  * bar. All that apply are listed: a quarantine never hides that everything is
@@ -90,7 +113,7 @@ export function guardianAlerts(
   report: GuardianReport | null | undefined,
   available: boolean,
   error?: string | null,
-): { tone: 'warning' | 'error'; text: string }[] {
+): GuardianAlert[] {
   if (!available) return [];
   if (error)
     return [{ tone: 'error', text: 'Guardian’s status cannot be read. Treat agent runs as unsupervised until it returns.' }];
@@ -101,7 +124,14 @@ export function guardianAlerts(
       ? [{ tone: 'error' as const, text: 'All agents are stopped. New prompts are refused in every repository until you resume dispatch.' }]
       : []),
     ...(n
-      ? [{ tone: 'error' as const, text: `${n} agent session${n === 1 ? ' is' : 's are'} quarantined and need${n === 1 ? 's' : ''} your review.` }]
+      ? [
+          {
+            tone: 'error' as const,
+            text: `${n} agent session${n === 1 ? ' is' : 's are'} quarantined and need${n === 1 ? 's' : ''} your review.`,
+            incident: firstIncident(report),
+            running: stillRunning(report),
+          },
+        ]
       : []),
     // A quarantine pauses its worktree too: said once.
     ...(report.paused && !n && !report.stopped
@@ -256,8 +286,13 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 export function guardianView(
   s: GuardianSnapshot | null,
   x: GuardianSignals = QUIET,
-): { level: GuardianLevel; text: string; section: Section } {
-  const say = (level: GuardianLevel, text: string, section: Section = 'Overview') => ({ level, text, section });
+): { level: GuardianLevel; text: string; section: Section; incident?: string } {
+  const say = (level: GuardianLevel, text: string, section: Section = 'Overview', incident?: string) => ({
+    level,
+    text,
+    section,
+    ...(incident ? { incident } : {}),
+  });
   if (!s || x.unreadable) return say('unavailable', 'status cannot be read: treat agents as unsupervised');
   const here = x.feed.filter((a) => a.repo === null || a.repo === x.repo);
   // Settled only when that very run is gone from the report. Its subject is "<repository>/<run>".
@@ -266,11 +301,9 @@ export function guardianView(
   );
   if (s.active.some(([run]) => unconfirmed.has(run)))
     return say('failure', 'a stop could not be confirmed: check the process', 'Quarantine and Recovery');
-  const running = s.incidents.filter(([who]) =>
-    s.active.some(([, { session }]) => session.provider === who.provider && session.slot === who.slot),
-  );
-  if (running.length)
-    return say('containing', `stopping ${plural(running.length, 'quarantined agent')}`, 'Quarantine and Recovery');
+  const running = new Set(stillRunning(s).map((r) => r.id)).size;
+  if (running)
+    return say('containing', `stopping ${plural(running, 'quarantined agent')}`, 'Threats and Incidents', firstIncident(s));
   if (s.auditMismatch)
     return say('critical', 'the audit journal does not match its checkpoint', 'Audit History');
   if (s.pending?.some((p) => RECOVERY.has(p.title)))
@@ -278,8 +311,8 @@ export function guardianView(
   if (s.incidents.length) {
     const n = `${s.incidents.length} quarantined`;
     return x.reviewing
-      ? say('investigating', `${n} · you are reviewing it`, 'Threats and Incidents')
-      : say('contained', `${n}, none running · needs your review`, 'Threats and Incidents');
+      ? say('investigating', `${n} · you are reviewing it`, 'Threats and Incidents', firstIncident(s))
+      : say('contained', `${n}, none running · needs your review`, 'Threats and Incidents', firstIncident(s));
   }
   if ((s.heldTalks ?? 0) > 0)
     return say('warning', 'an agent conversation is held for your review', 'Threats and Incidents');

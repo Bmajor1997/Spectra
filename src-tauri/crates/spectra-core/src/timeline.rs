@@ -119,6 +119,8 @@ pub struct Read {
     pub truncated: bool,
     /// The file could not be read at all.
     pub error: Option<String>,
+    /// Git's commits, which are read with it, could not be read.
+    pub commits_error: Option<String>,
 }
 
 pub struct Timeline {

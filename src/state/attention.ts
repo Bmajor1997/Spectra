@@ -8,6 +8,8 @@ export interface Decision {
   tone: 'warning' | 'error';
   title: string;
   detail: string;
+  /** The incident it leads to. */
+  incident?: string;
   to: 'approvals' | 'incidents' | 'guardian' | 'handoffs' | 'review';
 }
 
@@ -16,7 +18,7 @@ export interface AttentionInput {
   approvals: { title: string; risk: string; initiator: string; expiresInMs: number }[] | null;
   /** Relay handoffs waiting for approval. */
   handoffs: number;
-  alerts: { tone: 'warning' | 'error'; text: string }[];
+  alerts: { tone: 'warning' | 'error'; text: string; incident?: string }[];
   heldTalks: number;
   conflicts: number;
 }
@@ -38,7 +40,13 @@ export function decisions(i: AttentionInput): Decision[] {
         }),
       ),
     ...i.alerts.map(
-      (a, n): Decision => ({ id: `alert-${n}`, tone: a.tone, title: a.text, detail: 'Guardian', to: 'guardian' }),
+      (a, n): Decision => ({
+        id: `alert-${n}`,
+        tone: a.tone,
+        title: a.text,
+        detail: 'Guardian',
+        ...(a.incident ? { to: 'incidents' as const, incident: a.incident } : { to: 'guardian' as const }),
+      }),
     ),
     ...(i.heldTalks
       ? [

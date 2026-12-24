@@ -10,12 +10,18 @@ Open one by right-clicking, or with Shift+F10 or the Menu key.
 
 | Where | Items |
 |---|---|
-| A star, or a Navigator row | File: View source, Show in space, Show the containing folder, Copy path. Folder: Explore folder, Show the containing folder, Copy path. Then the agent actions. |
+| A star, or a Navigator row | File: View source, What changed, Show in space, Show the containing folder, Copy path. Folder: Explore folder, Show the containing folder, Copy path. Then the agent actions. |
 | A problem in Problems | Go to the location, Copy message, Copy location, Dismiss (not marked resolved). Then the agent actions. |
+| A changed file in Review | View changes, Stage or Unstage (Guardian asks as always), Stage or unstage parts, Locate on the map, View source, What changed, Copy path. Then the agent actions. |
+| An entry in History, or a file in File changes | Open the agent's session, Copy this entry, Copy commit id, and for a file: View source, What changed, Copy path, and the agent actions. |
 | Code in the editor | Monaco's own menu gains **Ask an agent about this…**. It opens Spectra's menu for the selection, or for the cursor's line: Copy location, then the agent actions. |
 
 - **Keyboard:** the arrow keys, Home and End move through a menu; Enter runs an item; Escape or Tab closes it. Focus returns to where the menu was opened.
 - **Shift+F10 and the Menu key:** these open the focused Navigator row's or problem's menu. With focus elsewhere and a star selected, they open that star's menu in the middle of the 3D view.
+
+## Handing a failure to another agent
+
+A failed run offers **Hand to Codex…** or **Hand to Claude Code…** at its end in the transcript and in the agent's menu on the map; a problem an agent reported offers it in Problems. It writes a draft for the other agent that quotes the task and the error and lists the files the run reported changing. Nothing is sent until you press Send. It is not offered for a quarantined agent. Passing on a *finished* reply is still Relay's, with its approval.
 
 ## Contextual agent actions
 

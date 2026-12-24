@@ -1,8 +1,13 @@
 # Command palette and global search
 
-Ctrl+K or Ctrl+Shift+P (Cmd on macOS), or the ⌘ button in the top bar, opens
-the palette (master brief §34). Inside the code editor, Ctrl+K stays with the
-editor's own chords, and Ctrl+Shift+P opens the palette.
+The search box in the title bar is the one way in (master brief §34). It searches files, text, agents,
+conversations, assignments, incidents and commands.
+
+| Key | Searches |
+|---|---|
+| Ctrl+K, Ctrl+Shift+P, or the box | Everything (inside the code editor, Ctrl+K stays with the editor's own chords) |
+| Ctrl+P, or `/` outside text fields | Files and folders. Tab changes between the two |
+| Ctrl+Shift+F | The text of files, in its own panel, which stays open while you follow its matches. **Find “…” in the text of files** in the results leads there too |
 
 ![Global search finding the repository's assignments](media/global-search.png)
 

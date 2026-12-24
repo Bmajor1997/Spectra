@@ -85,7 +85,11 @@ export function Notifications() {
         className={`btn btn--ghost${unread ? ' is-live' : ''}${critical ? ' notices-critical' : ''}`}
         onClick={() => setOpen(!open)}
         aria-expanded={open}
-        aria-label={`Notifications${unread ? `, ${unread} unread` : ''}${critical ? `, ${critical} critical` : ''}`}
+        aria-label={
+          critical
+            ? `Security · ${critical} critical, notifications, ${unread} unread`
+            : `Notifications${unread ? ` · ${unread} unread` : ''}`
+        }
       >
         {critical ? `Security · ${critical}` : `Notifications${unread ? ` · ${unread}` : ''}`}
       </button>

@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { bridge, type TimelineEntry, type TimelineRead, type TimelineSource } from '../bridge';
 import { usePageTitle } from '../state/views';
 import { useShell } from '../state/shell';
 import { useSpectra } from '../state/store';
+import { openFromEvent, type MenuItem } from './ContextMenu';
 import { Detached, DetachButton } from './Detached';
+import { eventMenu } from './menus';
 import { ALL, SOURCES, SOURCE_LABEL, day, filter, severe, values, type TimelineFilter } from '../state/timeline';
 
 const SOURCE_TAG: Record<TimelineSource, string> = { observed: 'observed', reported: 'reported', verified: 'verified' };
@@ -21,6 +23,8 @@ export interface TimelineSourceProps {
   openTitle: string;
   /** Deletes the timeline after a native confirmation (main window only). */
   clear?: () => Promise<boolean>;
+  /** What can be done with an entry (main window only: the detached one is read-only). */
+  menu?: (entry: TimelineEntry) => MenuItem[];
   /** Extra controls in the filter row (e.g. open in its own window). */
   actions?: ReactNode;
 }
@@ -65,7 +69,8 @@ export function TimelineList({
   canOpen,
   onOpen,
   openTitle,
-}: { entries: readonly TimelineEntry[] } & Pick<TimelineSourceProps, 'canOpen' | 'onOpen' | 'openTitle'>) {
+  menu,
+}: { entries: readonly TimelineEntry[] } & Pick<TimelineSourceProps, 'canOpen' | 'onOpen' | 'openTitle' | 'menu'>) {
   let lastDay = '';
   return (
     <ol className="tl-list">
@@ -76,7 +81,14 @@ export function TimelineList({
         return (
           <li key={`${e.atMs}-${i}`} className={`tl-row${severe(e) ? ' tl-row--severe' : ''}`}>
             {head && <h2 className="tl-day">{d}</h2>}
-            <div className="tl-line">
+            <div
+              className="tl-line"
+              {...(menu && {
+                'data-ctx': true,
+                tabIndex: 0,
+                onContextMenu: (ev: MouseEvent<HTMLElement>) => openFromEvent(ev, e.summary, menu(e)),
+              })}
+            >
               <span className="tl-time mono">{time(e.atMs)}</span>
               <span className={`tl-source tl-source--${e.source}`} title={SOURCE_LABEL[e.source]}>
                 {SOURCE_TAG[e.source]}
@@ -110,6 +122,7 @@ export function TimelineView({
   onOpen,
   openTitle,
   clear: clearTimeline,
+  menu,
   actions,
 }: TimelineSourceProps) {
   const { read, error, setError, load } = useTimelineRead(available, readTimeline);
@@ -176,7 +189,7 @@ export function TimelineView({
               Refresh
             </button>
             {clearTimeline && (
-              <button className="btn btn--ghost" onClick={clear} disabled={!entries.length}>
+              <button className="btn btn--ghost" onClick={clear} disabled={!entries.some((e) => e.event !== 'commit')}>
                 Delete timeline…
               </button>
             )}
@@ -198,6 +211,7 @@ export function TimelineView({
           )}
           {error && <p className="tone-error">The timeline could not be read: {error}</p>}
           {read?.error && <p className="tone-error">{read.error}</p>}
+          {read?.commitsError && <p className="tone-error">The commits could not be read: {read.commitsError}</p>}
           {read && (read.truncated || read.skipped > 0) && (
             <p className="muted">
               {read.truncated ? 'Only the latest 5,000 entries are shown. ' : ''}
@@ -206,14 +220,14 @@ export function TimelineView({
                 : ''}
             </p>
           )}
-          {read && !entries.length && !read.error && (
+          {read && !entries.some((e) => e.event !== 'commit') && !read.error && (
             <p className="muted">
               Nothing recorded yet. Approvals, agent runs, assignment changes, checks, saves and changes of branch or
               HEAD are added as they happen. Earlier activity was not recorded.
             </p>
           )}
           {entries.length > 0 && !shown.length && <p className="muted">No entries match these filters.</p>}
-          <TimelineList entries={shown} canOpen={canOpen} onOpen={onOpen} openTitle={openTitle} />
+          <TimelineList entries={shown} canOpen={canOpen} onOpen={onOpen} openTitle={openTitle} menu={menu} />
           {shown.length > SHOWN && (
             <p className="muted">
               Showing the latest {SHOWN} of {shown.length} matching entries. Narrow the filters to see older ones.
@@ -252,7 +266,8 @@ export function TimelinePage() {
         <p className="page__lead">
           What happened in this repository, kept on this device. Each entry says how Spectra knows it: <b>observed</b>{' '}
           (Spectra did or saw it), <b>reported</b> (an agent said so; not checked against the disk) or <b>verified</b>{' '}
-          (confirmed independently).
+          (confirmed independently). Commits are read from the repository itself: the latest 200 of the open branch, which
+          deleting the timeline leaves alone.
         </p>
       </header>
       <Detached panel="timeline" repoId={repoId}>
@@ -263,6 +278,7 @@ export function TimelinePage() {
           canOpen={(p) => !!model?.byPath.has(p)}
           onOpen={open}
           openTitle="Show in Live Explorer"
+          menu={eventMenu}
           actions={<DetachButton panel="timeline" repoId={repoId} />}
         />
       </Detached>

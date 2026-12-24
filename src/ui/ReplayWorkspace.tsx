@@ -71,14 +71,15 @@ export function ReplayDock() {
       .then((r) => {
         setRead(r);
         setError(null);
-        setI(Math.max(0, (r?.entries.length ?? 1) - 1));
+        setI(Number.MAX_SAFE_INTEGER);
       })
       .catch((e: unknown) => setError(String(e)));
   }, [repoId]);
   useEffect(load, [load]);
   useEffect(() => clearMarks, [clearMarks]);
 
-  const all = useMemo(() => read?.entries ?? [], [read]);
+  // Commits are Git's: they are no step of what Spectra saw, and the record does not hold them.
+  const all = useMemo(() => read?.entries.filter((e) => e.event !== 'commit') ?? [], [read]);
   const entries = useMemo(() => byActors(all, actors), [all, actors]);
   const last = entries.length - 1;
   const step = Math.max(0, Math.min(i, last));

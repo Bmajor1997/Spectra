@@ -393,13 +393,12 @@ pub mod glue {
     #[tauri::command]
     pub async fn panel_timeline(
         window: WebviewWindow,
-        runs: State<'_, crate::agents::Runs>,
     ) -> Result<spectra_core::timeline::Read, CommandError> {
         let panel = panel_of(&window)?;
         let repo = with(window.app_handle(), |i| i.bound.get(&panel).cloned())
             .flatten()
             .ok_or(CommandError::UnknownRepository)?;
-        crate::timeline::read(window.app_handle(), &runs, &repo)
+        crate::timeline::with_commits(window.app_handle(), repo).await
     }
 
     #[derive(Clone, Serialize)]

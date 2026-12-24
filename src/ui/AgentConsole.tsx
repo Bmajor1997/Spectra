@@ -1,4 +1,5 @@
 import { HistoryControls } from './HistoryControls';
+import { handOver } from './menus';
 import { Forward, MissionControl } from './Relay';
 import { address, participant, matchesParticipant } from '../agents/participants';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -8,7 +9,7 @@ import { useAgents } from '../state/agents';
 import { useSpectra } from '../state/store';
 import { DockPicker } from './DockPicker';
 import { RaiseLimit } from './RaiseLimit';
-import { nextLimit } from '../state/guardian';
+import { nextLimit, useGuardian } from '../state/guardian';
 import { GroupConversation } from './GroupConversation';
 import { sender, toRecords, useHistory } from '../state/history';
 import { Replay } from './Replay';
@@ -71,6 +72,7 @@ export function AgentConsole({
   const refresh = useAgents((s) => s.refreshAvailability);
   useAgents((s) => s.version); // re-render on transcript changes
   const repoId = useSpectra((s) => s.repoId);
+  useGuardian((s) => s.snapshot); // decides what may be handed to another agent
   const model = useSpectra((s) => s.model);
   const focusNode = useSpectra((s) => s.focusNode);
   const select = useSpectra((s) => s.select);
@@ -440,6 +442,17 @@ export function AgentConsole({
                     {e.kind === 'message' && e.runId !== null && conversation?.runs.get(e.runId)?.status === 'done' && (
                       <Forward entry={e} onError={setError} />
                     )}
+                    {/* A failure is where another agent is wanted. What Guardian holds is not passed on. */}
+                    {e.runId !== null &&
+                      !entries.some((x) => x.runId === e.runId && x.id > e.id) &&
+                      handOver(key, e.runId).map(
+                        (i) =>
+                          'run' in i && (
+                            <button key={i.label} className="btn entry__hand" title="Writes a draft for it. Nothing is sent." onClick={i.run}>
+                              {i.label}
+                            </button>
+                          ),
+                      )}
                   </li>
                 ))}
               </ol>

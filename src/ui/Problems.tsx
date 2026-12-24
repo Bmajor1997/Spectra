@@ -4,10 +4,11 @@ import { AGENT_NAME } from '../agents/conversation';
 import { useAgents } from '../state/agents';
 import { useDiagnostics, type CheckRun, type Problem } from '../state/diagnostics';
 import type { CiReport } from '../bridge';
+import { useGuardian } from '../state/guardian';
 import { useSpectra } from '../state/store';
 import { DockPicker } from './DockPicker';
 import { openFromEvent } from './ContextMenu';
-import { problemMenu } from './menus';
+import { mayHandOn, problemMenu } from './menus';
 
 const NO_RUNS: CheckRun[] = [];
 const SEVERITY_LABEL = { error: 'Error', warning: 'Warning', note: 'Note' } as const;
@@ -127,6 +128,8 @@ function askAgent(agent: AgentKind, p: Problem, review: boolean) {
   useAgents.getState().askAbout(agent, text);
 }
 
+const other = (a: AgentKind): AgentKind => (a === 'codex' ? 'claude-code' : 'codex');
+
 function ProblemRow({ p, open }: { p: Problem; open: boolean }) {
   const goTo = useDiagnostics((s) => s.goTo);
   const dismiss = useDiagnostics((s) => s.dismiss);
@@ -139,6 +142,10 @@ function ProblemRow({ p, open }: { p: Problem; open: boolean }) {
   });
   const original = p.source.kind === 'agent' ? p.source.agent : null;
   const agents: AgentKind[] = ['claude-code', 'codex'];
+  // What Guardian holds is not handed on, nor anything while its report is missing.
+  useGuardian((s) => s.snapshot);
+  const repoId = useSpectra((s) => s.repoId);
+  const mayHand = p.source.kind === 'agent' && !!repoId && mayHandOn(repoId, p.source.runId);
   return (
     <li className={`problem problem--${p.severity}${open ? ' is-open' : ''}`}>
       <button
@@ -198,6 +205,16 @@ function ProblemRow({ p, open }: { p: Problem; open: boolean }) {
                   <span className="agent-dot" /> Independent review ({AGENT_NAME[a]})
                 </button>
               ),
+            )}
+            {mayHand && original && (
+              <button
+                className="btn btn--ghost"
+                onClick={() => askAgent(other(original), p, false)}
+                disabled={!bridge.canRunAgents}
+                title="Writes a draft for it. Nothing is sent."
+              >
+                Hand to {AGENT_NAME[other(original)]}…
+              </button>
             )}
             {p.source.kind === 'check' && (
               <button

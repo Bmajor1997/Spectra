@@ -272,6 +272,8 @@ export interface TimelineRead {
   skipped: number;
   truncated: boolean;
   error: string | null;
+  /** Git's commits, which are read with it, could not be read. */
+  commitsError?: string | null;
 }
 
 export interface AgentConnections {

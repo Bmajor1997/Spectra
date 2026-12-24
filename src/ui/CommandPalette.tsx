@@ -6,7 +6,8 @@ import { useDiagnostics } from '../state/diagnostics';
 import { useSpectra } from '../state/store';
 import { withNavigation } from './menus';
 import { OPERATING, surfaces } from './operating';
-import { rank, type Command } from './palette';
+import { useFind } from '../state/search';
+import { rank, usePalette, type Command } from './palette';
 import type { BoardView } from '../agents/assignments';
 import { AGENT_NAME } from '../agents/conversation';
 import { participant } from '../agents/participants';
@@ -35,7 +36,7 @@ function goTo(t: HitTarget) {
   if (t.kind === 'session') useAgents.getState().openSession(t.agent, t.slot);
   else if (t.kind === 'mission') useShell.getState().go('mission');
   else {
-    useCenter.getState().go('Threats and Incidents');
+    useCenter.getState().go('Threats and Incidents', t.incident);
     useShell.getState().go('guardian');
   }
 }
@@ -111,7 +112,7 @@ const STAR_MODES = [
 ] as const;
 
 /** Commands available right now. Files and folders come first when the query matches them. */
-function useCommands(query: string, openFile: (index: number) => void): Command[] {
+function useCommands(query: string, scope: 'all' | 'files', openFile: (index: number) => void): Command[] {
   const model = useSpectra((s) => s.model);
   const openRepo = useSpectra((s) => s.repoId);
   const selected = useSpectra((s) => s.selected);
@@ -365,7 +366,7 @@ function useCommands(query: string, openFile: (index: number) => void): Command[
         run: () => void s().openRepository(bridge.pickRepository()),
       });
     if (model && query.trim()) {
-      const files = search(model.nodes, query, 8).map((h): Command => {
+      const files = search(model.nodes, query, scope === 'files' ? 12 : 8).map((h): Command => {
         const n = model.nodes[h.index];
         return n.kind === 'file'
           ? {
@@ -376,23 +377,38 @@ function useCommands(query: string, openFile: (index: number) => void): Command[
             }
           : { id: `dir-${n.id}`, group: 'Folder', title: n.path, run: () => s().focusNode(h.index) };
       });
-      return [...files, ...out];
+      const text = query.trim();
+      return [
+        ...files,
+        ...out,
+        {
+          id: 'text',
+          group: 'Text',
+          title: `Find “${text}” in the text of files`,
+          keys: 'Ctrl+Shift+F',
+          run: () => useFind.getState().find(text),
+        },
+      ];
     }
     return out;
-  }, [filter, model, selected, prefs, query, openFile, openRepo]);
+  }, [filter, model, selected, prefs, query, scope, openFile, openRepo]);
 }
 
-/** Ctrl+K / Ctrl+Shift+P: find a command, file or folder and run it. */
-export function CommandPalette({ onClose, openFile }: { onClose: () => void; openFile: (index: number) => void }) {
+/** The one search: files, text, agents, conversations, assignments, incidents and commands. */
+export function CommandPalette({ openFile }: { openFile: (index: number) => void }) {
+  const scope = usePalette((s) => s.scope) ?? 'all';
+  const onClose = () => usePalette.getState().show(null);
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement>(null);
-  const commands = useCommands(query, openFile);
+  const commands = useCommands(query, scope, openFile);
   const hits = useSearchHits(query);
   const ranked = useMemo(() => {
     const files = commands.filter((c) => c.group === 'File' || c.group === 'Folder');
+    const text = commands.filter((c) => c.group === 'Text');
+    if (scope === 'files') return [...files, ...text].map((command) => ({ command, matches: [] as number[] }));
     const rest = rank(
-      commands.filter((c) => c.group !== 'File' && c.group !== 'Folder'),
+      commands.filter((c) => c.group !== 'File' && c.group !== 'Folder' && c.group !== 'Text'),
       query,
     );
     // File hits are already ranked by the path search; keep them after strong command matches.
@@ -405,9 +421,10 @@ export function CommandPalette({ onClose, openFile }: { onClose: () => void; ope
       ...strong.map((r) => ({ command: r.command, matches: r.matches })),
       ...files.map((command) => ({ command, matches: [] as number[] })),
       ...hits.map((command) => ({ command, matches: [] as number[] })),
+      ...text.map((command) => ({ command, matches: [] as number[] })),
       ...rest.filter((r) => !isStrong(r)).map((r) => ({ command: r.command, matches: r.matches })),
     ].slice(0, 60);
-  }, [commands, hits, query]);
+  }, [commands, hits, query, scope]);
 
   // Opened over an editor (or any control): dismissing returns the keyboard there, unless the
   // command that ran moved focus somewhere on purpose.
@@ -419,7 +436,7 @@ export function CommandPalette({ onClose, openFile }: { onClose: () => void; ope
       if ((!now || now === document.body) && opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };
   }, [opener]);
-  useEffect(() => setActive(0), [query]);
+  useEffect(() => setActive(0), [query, scope]);
   useEffect(() => {
     document.getElementById(`palette-${active}`)?.scrollIntoView({ block: 'nearest' });
   }, [active]);
@@ -443,7 +460,7 @@ export function CommandPalette({ onClose, openFile }: { onClose: () => void; ope
       <div
         className="palette"
         role="dialog"
-        aria-label="Command palette"
+        aria-label="Search and commands"
         onMouseDown={(e) => {
           e.stopPropagation();
           // Keep focus in the input so Escape and the arrow keys keep working after a click.
@@ -451,12 +468,12 @@ export function CommandPalette({ onClose, openFile }: { onClose: () => void; ope
         }}
         onKeyDown={(e) => {
           // While the palette is open, keys stay here: no background shortcut (such as Ctrl+P
-          // focusing the search) and no Tab out to controls behind the backdrop.
+          // for the browser's print) and no Tab out to controls behind the backdrop: it changes the scope.
           e.stopPropagation();
           if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p' && !e.shiftKey) e.preventDefault();
           if (e.key === 'Tab') {
             e.preventDefault();
-            input.current?.focus();
+            usePalette.getState().show(scope === 'files' ? 'all' : 'files');
           } else if (e.key === 'Escape') {
             e.preventDefault();
             e.stopPropagation();
@@ -476,18 +493,24 @@ export function CommandPalette({ onClose, openFile }: { onClose: () => void; ope
         <input
           ref={input}
           className="palette__input"
-          placeholder="Search commands, files, agents, assignments, conversations, incidents…"
+          placeholder={
+            scope === 'files'
+              ? 'Search files and folders…'
+              : 'Search files, text, agents, conversations, assignments, incidents, commands…'
+          }
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           role="combobox"
           aria-expanded="true"
           aria-controls="palette-list"
           aria-activedescendant={ranked.length ? `palette-${active}` : undefined}
-          aria-label="Command"
+          aria-label="Search"
           spellCheck={false}
         />
-        <ul className="palette__list" id="palette-list" role="listbox" aria-label="Commands">
-          {ranked.length === 0 && <li className="palette__empty">Nothing matches.</li>}
+        <ul className="palette__list" id="palette-list" role="listbox" aria-label="Results">
+          {ranked.length === 0 && (
+            <li className="palette__empty">{query.trim() ? 'Nothing matches.' : 'Type part of a name or path.'}</li>
+          )}
           {ranked.map(({ command, matches }, i) => (
             <li
               key={command.id}
@@ -510,7 +533,7 @@ export function CommandPalette({ onClose, openFile }: { onClose: () => void; ope
           ))}
         </ul>
         <div className="palette__foot">
-          ↑↓ choose · Enter run · Esc close · Agent sends, Git writes and Stop all agents stay in their panels
+          ↑↓ choose · Enter run · Tab {scope === 'files' ? 'search everything' : 'only files and folders'} · Esc close · Agent sends, Git writes and Stop all agents stay in their panels
         </div>
       </div>
     </div>

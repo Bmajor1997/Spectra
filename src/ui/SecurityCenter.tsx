@@ -5,7 +5,7 @@
  * audit journal and the policy tables computed from the enforcing code.
  * Controls are the existing native ones; nothing here approves anything.
  */
-import { useProtectedNodes } from '../state/lens';
+import { useIncidents, useProtectedNodes } from '../state/lens';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { TalkInfo } from '../agents/talks';
 import {
@@ -26,6 +26,7 @@ import { guardianStatus, refreshGuardian, useGuardianReport, type GuardianReport
 import { useSpectra } from '../state/store';
 import { useShell } from '../state/shell';
 import { EmergencyStop, Guardian, Talks } from './Relay';
+import { IncidentCard } from './IncidentCard';
 import { Block, Feed, LiveActivity, Sev } from './securityParts';
 import { Detached, DetachButton } from './Detached';
 
@@ -178,27 +179,71 @@ function Overview({
   );
 }
 
-function Threats({ report, talks, feed }: { report: GuardianReport | null; talks: TalkInfo[]; feed: Activity[] }) {
-  const held = talks.filter((t) => t.state === 'held');
+/** Ask Guardian to release this worktree's holds. */
+function useRelease(report: GuardianReport | null, repo: string) {
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const release = () => {
+    if (!report) return;
+    setBusy(true);
+    setError('');
+    invoke('guardian_control', { repoId: repo, action: 'release', epoch: report.epoch, capacity: report.capacity })
+      .then(() => refreshGuardian())
+      .catch((e) => setError(describe(e)))
+      .finally(() => setBusy(false));
+  };
+  return { error, release, blocked: busy || !!report?.active.length };
+}
+
+function Threats({
+  report,
+  talks,
+  feed,
+  repo,
+}: {
+  report: GuardianReport | null;
+  talks: TalkInfo[];
+  feed: Activity[];
+  repo: string;
+}) {
+  // From this page's own report, as everything on it: the app's is read apart and may be older.
+  const incidents = useIncidents(talks, report);
+  const { error, release, blocked } = useRelease(report, repo);
+  const go = useCenter((s) => s.go);
   return (
     <div className="cards cards--wide">
-      <Block title="Open threats">
-        {!report && <p className="muted">Guardian's state is not available.</p>}
-        {report && !report.incidents.length && !held.length && <p>None reported for this worktree.</p>}
-        <ul className="plain">
-          {report?.incidents.map(([s, why]) => (
-            <li key={label(s)}>
-              <Sev s="critical" /> {label(s)} quarantined: {why}
-            </li>
-          ))}
-          {held.map((t) => (
-            <li key={t.id}>
-              <Sev s="high" /> Conversation {t.id} ({t.members.join(', ')}) held:{' '}
-              {t.held.map((f) => `${f.rule} (“${f.evidence}”)`).join('; ')}
-            </li>
-          ))}
-        </ul>
-      </Block>
+      {!report && (
+        <Block title="Open incidents">
+          <p className="muted">Guardian&apos;s state is not available.</p>
+        </Block>
+      )}
+      {report && !incidents.length && (
+        <Block title="Open incidents">
+          <p>None reported for this worktree.</p>
+        </Block>
+      )}
+      {incidents.map((i) => (
+        <IncidentCard key={i.id} incident={i}>
+          {i.kind === 'quarantine' ? (
+            <>
+              <button className="btn" disabled={blocked || !report} onClick={release}>
+                Review and release holds…
+              </button>
+              <p className="muted">
+                {report?.active.length
+                  ? 'Stop the running agents before releasing. '
+                  : 'Check its changes first. Guardian asks in its own window, and nothing restarts by itself. '}
+                {report && report.incidents.length > 1 && 'A release covers every quarantined agent in this worktree.'}
+              </p>
+              {error && <p role="alert">{error}</p>}
+            </>
+          ) : (
+            <button className="btn" onClick={() => go('Agent Monitoring')}>
+              Open the conversation
+            </button>
+          )}
+        </IncidentCard>
+      ))}
       <Block title="High and critical events (this session)">
         <Feed items={filterActivity(feed, '', 'high')} empty="None since Spectra started." />
       </Block>
@@ -368,28 +413,21 @@ function Recovery({
   feed,
   repo,
   stopped,
+  carded,
 }: {
   report: GuardianReport | null;
   feed: Activity[];
   repo: string;
   stopped: boolean | null;
+  /** The quarantines have their cards on this page already: they are not said twice. */
+  carded: boolean;
 }) {
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const { error, release, blocked } = useRelease(report, repo);
   const holds = !!report && (report.paused || report.incidents.length > 0);
-  const release = () => {
-    if (!report) return;
-    setBusy(true);
-    setError('');
-    invoke('guardian_control', { repoId: repo, action: 'release', epoch: report.epoch, capacity: report.capacity })
-      .then(() => refreshGuardian())
-      .catch((e) => setError(describe(e)))
-      .finally(() => setBusy(false));
-  };
   const history = feed.filter((a) => ['Quarantine', 'Recovery', 'Emergency stop', 'Incident'].includes(a.category));
   return (
     <div className="cards cards--wide">
-      <Block title="Quarantine">
+      {!carded && <Block title="Quarantine">
         {!report && <p className="muted">Guardian's state is not available.</p>}
         {report && !holds && <p>Nothing is held in this worktree.</p>}
         <ul className="plain">
@@ -400,7 +438,7 @@ function Recovery({
             </li>
           ))}
         </ul>
-        <button className="btn" disabled={busy || !holds || !!report?.active.length} onClick={release}>
+        <button className="btn" disabled={blocked || !holds} onClick={release}>
           Review and release holds…
         </button>
         <p className="muted">
@@ -414,7 +452,7 @@ function Recovery({
           </p>
         )}
         {error && <p role="alert">{error}</p>}
-      </Block>
+      </Block>}
       <Block title="Emergency stop">
         <p>
           {stopped === null
@@ -648,7 +686,7 @@ export function SecurityCenter({ repo }: { repo: string }) {
                 <LiveActivity feed={feed} error={feedError} actions={<DetachButton panel="security" repoId={repo} />} />
               </Detached>
             )}
-            {part === 'Threats and Incidents' && <Threats report={report} talks={talks} feed={feed} />}
+            {part === 'Threats and Incidents' && <Threats report={report} talks={talks} feed={feed} repo={repo} />}
             {part === 'Authorizations' && <Authorizations report={report} pending={pending} feed={feed} repo={repo} />}
             {part === 'Agent Monitoring' && (
               <div className="cards cards--wide">
@@ -668,7 +706,13 @@ export function SecurityCenter({ repo }: { repo: string }) {
             )}
             {part === 'Audit History' && <AuditHistory />}
             {part === 'Quarantine and Recovery' && (
-              <Recovery report={report} feed={feed} repo={repo} stopped={stopped} />
+              <Recovery
+                report={report}
+                feed={feed}
+                repo={repo}
+                stopped={stopped}
+                carded={grouped && !!report?.incidents.length}
+              />
             )}
             {part === 'Security Policies' && <SecurityPolicies />}
           </section>

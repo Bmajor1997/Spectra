@@ -103,6 +103,9 @@ interface SpectraState {
   forward(): void;
   overview(): void;
   setSource(s: SpectraState['source']): void;
+  /** The file whose source view shows what changed, instead of its text (ui/WhatChanged). Opening or closing a file ends it. */
+  comparing: string | null;
+  compare(path: string | null): void;
   /** Keep the active file open beside the next one. */
   keepBeside(): void;
   closeBeside(path: string): void;
@@ -230,6 +233,7 @@ export const useSpectra = create<SpectraState>((set, get) => ({
       history: previous && current.history ? current.history : new NavHistory(model.nodes[focus].path),
       historyVersion: previous ? current.historyVersion + 1 : 0,
       source: sameRoot ? current.source : null,
+      comparing: sameRoot ? current.comparing : null,
       tabs: sameRoot ? current.tabs : [],
       beside: sameRoot ? current.beside : [],
       error: null,
@@ -286,7 +290,9 @@ export const useSpectra = create<SpectraState>((set, get) => ({
     history?.push('');
     set((s) => ({ focus: 0, selected: null, camera: { kind: 'overview', seq: ++seq }, historyVersion: s.historyVersion + 1 }));
   },
-  setSource: (source) => set({ source }),
+  setSource: (source) => set({ source, comparing: null }),
+  comparing: null,
+  compare: (comparing) => set({ comparing }),
   keepBeside() {
     const { source, beside } = get();
     if (!source?.file) return;
@@ -299,6 +305,8 @@ export const useSpectra = create<SpectraState>((set, get) => ({
     const { model, repoId } = get();
     if (!model || !repoId || !model.nodes[index]) return;
     const path = model.nodes[index].path;
+    // Opened to be read (at a line, for a problem): also when it is on screen as what changed.
+    set({ comparing: null });
     // Already open: keep the panel (and any unsaved edits); it watches the disk itself.
     const open = get().source;
     if (open && open.repoId === repoId && open.path === path && (open.file || open.loading)) return;

@@ -5,8 +5,8 @@ import { draftKey, getDraft } from '../state/drafts';
 import { searchFiles, useFind, type SearchSummary } from '../state/search';
 import { useSpectra } from '../state/store';
 
-/** Status bar button and panel: search the text of the repository's indexed files (Ctrl+Shift+F). */
-export function FindInFiles() {
+/** Search the text of the repository's indexed files (Ctrl+Shift+F, or the search box). `button`: with its own in the status bar. */
+export function FindInFiles({ button }: { button: boolean }) {
   const open = useFind((s) => s.open);
   const setOpen = useFind((s) => s.setOpen);
   const repoId = useSpectra((s) => s.repoId);
@@ -28,7 +28,7 @@ export function FindInFiles() {
     setBusy(false);
   }, [repoId]);
 
-  async function search() {
+  async function search(query: string) {
     if (!repoId || !model || !query) return;
     const id = ++run.current;
     setBusy(true);
@@ -52,24 +52,36 @@ export function FindInFiles() {
     setBusy(false);
   }
 
+  const asked = useFind((s) => s.asked);
+  useEffect(() => {
+    if (!asked) return;
+    useFind.setState({ asked: null });
+    setQuery(asked.text);
+    void search(asked.text);
+    // Once for each time it is asked.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asked]);
+
   const count = summary?.results.reduce((n, r) => n + r.matches.length, 0) ?? 0;
   return (
     <>
-      <button
-        className="btn btn--ghost"
-        onClick={() => setOpen(!open)}
-        aria-expanded={open}
-        title="Search in files (Ctrl+Shift+F)"
-      >
-        Find
-      </button>
+      {button && (
+        <button
+          className="btn btn--ghost"
+          onClick={() => setOpen(!open)}
+          aria-expanded={open}
+          title="Search in files (Ctrl+Shift+F)"
+        >
+          Find
+        </button>
+      )}
       {open && (
         <section className="find" aria-label="Search in files">
           <header className="find__head">
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                void search();
+                void search(query);
               }}
             >
               <input

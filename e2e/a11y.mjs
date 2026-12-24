@@ -164,6 +164,10 @@ for (const contrast of [true, false]) {
   await page.keyboard.press('Escape');
   await page.keyboard.press('Control+,');
   await audit(prefix + 'Settings');
+  for (const name of ['Notifications', 'History', 'Agents and Guardian', 'Keyboard shortcuts']) {
+    await page.locator('.settings__nav').getByRole('button', { name }).click();
+    await audit(`${prefix}Settings · ${name}`);
+  }
   await page.keyboard.press('Control+,');
   await page.locator('.viewmenu summary').click();
   await audit(prefix + 'View menu');

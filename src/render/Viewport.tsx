@@ -6,7 +6,7 @@ import type { SceneModel } from '../scene/model';
 import { idUnit } from '../scene/model';
 import { useSpectra } from '../state/store';
 import { palette } from '../theme';
-import { ProtectedRings } from './ProtectedRings';
+import { AffectedMarks, ProtectedRings } from './ProtectedRings';
 import { CameraRig } from './CameraRig';
 import { AgentCores, AgentTags } from './cores/AgentCores';
 import { GuardianCore, GuardianTag } from './cores/GuardianCore';
@@ -91,6 +91,7 @@ export function Viewport({
         <SpatialScene model={model} />
         <Comets model={model} />
         <ProtectedRings model={model} />
+        <AffectedMarks model={model} />
         <GuardianCore model={model} />
         <AgentCores model={model} />
         <ReplayMarks model={model} />

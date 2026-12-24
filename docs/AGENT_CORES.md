@@ -75,6 +75,11 @@ The web build has no Guardian and draws none. Ambient and Compact always show th
 | Double-click, F | Brings the view to it | Whole map |
 | Right-click, Shift+F10 | Menu: session, where it is, its file, assignments, its incident, stop its run | Menu: its pages |
 
+
+## Files in an incident
+
+While an agent is quarantined, each file its run reported changing has a red diamond and its name, in every view but Replay. A diamond, so that it is not told from Guardian's silver rings by colour alone. They are what the agent reported, not what was checked: the incident's card says so, and says when nothing is known. Clicking Guardian, or the agent's **Show the incident in Guardian**, goes to that card.
+
 ## Many agents and distance
 
 Past six, agents too close to tell apart share a core with a ring in each one's colour and a name like `CL ×3 · CX ×2`. Stopped and paused ones share only with their like. Quarantined, failed, blocked, unknown and communicating ones, and Guardian, always keep their own. From far away names shorten to who it is, unless there is something to say. At most 24 agents are drawn, quarantined and working ones first.

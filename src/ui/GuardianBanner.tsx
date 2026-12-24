@@ -1,7 +1,7 @@
-import { guardianAlerts, useGuardianReport } from '../state/guardian';
+import { useAgents } from '../state/agents';
+import { guardianAlerts, refreshGuardian, useGuardianReport } from '../state/guardian';
+import { openGuardian } from './menus';
 import { useShell } from '../state/shell';
-import { useSpectra } from '../state/store';
-import { surfaces } from './operating';
 
 /** Stop, quarantine and lost supervision, said in every workspace and layout until they are over. */
 export function GuardianBanner({ repoId }: { repoId: string | null }) {
@@ -16,17 +16,23 @@ export function GuardianBanner({ repoId }: { repoId: string | null }) {
             {a.tone === 'error' ? '■' : '▲'}
           </span>
           <span>{a.text}</span>
-          {!open && (
+          {a.running?.map((r) => (
+            <button
+              key={r.run}
+              className="btn"
+              title={`${r.id} is quarantined and its run #${r.run} has not ended yet`}
+              onClick={() => void useAgents.getState().stop(r.run).finally(refreshGuardian)}
+            >
+              Stop {r.id}
+            </button>
+          ))}
+          {(!open || a.incident) && (
             <button
               className="btn"
-              onClick={() => {
-                // Ambient and Compact have no workspaces: Guardian opens in the full layout.
-                const s = useSpectra.getState();
-                if (!surfaces(s.prefs.operating).navigation) s.setPrefs({ operating: 'workspace' });
-                useShell.getState().go('guardian');
-              }}
+              // Ambient and Compact have no workspaces: Guardian opens in the full layout.
+              onClick={() => (a.incident ? openGuardian('Threats and Incidents', a.incident) : openGuardian())}
             >
-              Open Guardian
+              {a.incident ? 'Show the incident' : 'Open Guardian'}
             </button>
           )}
         </div>

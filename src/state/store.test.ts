@@ -93,6 +93,17 @@ describe('overlapping repository opens', () => {
 describe('source loading', () => {
   beforeEach(() => useSpectra.getState().setRepository(repo('a', ['x.ts', 'y.ts'])));
 
+  it('shows what changed only until the file is opened again or closed', async () => {
+    const open = () => useSpectra.getState().openSource(1, async (_r, p) => file(p, 'ok'));
+    await open();
+    useSpectra.getState().compare('x.ts');
+    await open(); // already open: a problem's line is in its text
+    expect(useSpectra.getState().comparing).toBeNull();
+    useSpectra.getState().compare('x.ts');
+    useSpectra.getState().setSource(null);
+    expect(useSpectra.getState().comparing).toBeNull();
+  });
+
   it('applies the result of the current request', async () => {
     await useSpectra.getState().openSource(1, async (_r, p) => file(p, 'ok'));
     expect(useSpectra.getState().source?.file?.text).toBe('ok');

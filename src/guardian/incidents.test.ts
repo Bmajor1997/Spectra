@@ -1,0 +1,115 @@
+import { describe, expect, it } from 'vitest';
+import { Conversation } from '../agents/conversation';
+import type { TalkInfo } from '../agents/talks';
+import type { Activity } from './center';
+import { changedBy, incidentsOf } from './incidents';
+
+const file = (runId: number, text: string, path: string | null) => ({ kind: 'file', runId, text, path, at: 1, seq: 1 });
+const talking = (entries: unknown[], runs: number[]) =>
+  Object.assign(Object.create(Conversation.prototype), {
+    entries,
+    runs: new Map(runs.map((r) => [r, {}])),
+  }) as Conversation;
+const event = (seq: number, over: Partial<Activity>): Activity => ({
+  seq,
+  atMs: seq,
+  event: 'guardian-denied',
+  category: 'Denied',
+  severity: 'high',
+  outcome: 'denied',
+  actor: 'CL-01',
+  resource: 'Run 3 · CL-01 session',
+  repo: 'r1',
+  ...over,
+});
+const claude = { provider: 'claude-code', slot: 1 };
+const base = { repoId: 'r1', talks: [], feed: [], conversations: new Map<string, Conversation>() };
+
+describe('open incidents', () => {
+  it('names the files the run reported changing, and not what it read or did before', () => {
+    const c = talking(
+      [
+        file(2, 'edit src/old.ts', 'src/old.ts'),
+        file(3, 'read src/a.ts', 'src/a.ts'),
+        file(3, 'edit src/b.ts', 'src/b.ts'),
+        file(3, 'write src/b.ts', 'src/b.ts'),
+        file(3, 'create /etc/x', null),
+        { ...file(3, 'edit src/refused.ts', 'src/refused.ts'), ok: false },
+      ],
+      [2, 3],
+    );
+    expect(changedBy(c, 3)).toEqual({ inside: ['src/b.ts'], outside: ['/etc/x'], complete: true });
+    // A run of an earlier launch, or one whose lines were let go: not known, never none.
+    expect(changedBy(c, 99)).toBeNull();
+    expect(changedBy(Object.assign(talking([], [3]), { dropped: 1 }), 3)?.complete).toBe(false);
+    const [i] = incidentsOf({
+      ...base,
+      report: { active: [], incidents: [[claude, 'why']] },
+      feed: [event(1, { event: 'quarantine', severity: 'critical' })],
+      conversations: new Map([['r1/CL-01', c]]),
+    });
+    expect(i).toMatchObject({ id: 'CL-01', run: 3, running: [], changed: ['src/b.ts'], outside: ['/etc/x'] });
+  });
+
+  it('says that the files are not known instead of none', () => {
+    const [i] = incidentsOf({ ...base, report: { active: [], incidents: [[claude, 'why']] } });
+    expect(i.changed).toBeNull();
+    expect(i.run).toBeNull();
+  });
+
+  it('does not blame an earlier run when what was refused never ran', () => {
+    const c = talking([file(3, 'edit src/a.ts', 'src/a.ts')], [3]);
+    const conversations = new Map([['r1/CL-01', c]]);
+    const report = { active: [], incidents: [[claude, 'why']] as [typeof claude, string][] };
+    const held = event(1, { event: 'quarantine', severity: 'critical', resource: 'CL-01 session' });
+    expect(incidentsOf({ ...base, report, conversations, feed: [held] })[0]).toMatchObject({ run: null, changed: [] });
+    // Refused after a run that was quarantined: still about that run, until it was released.
+    const ran = event(0, { event: 'quarantine', severity: 'critical' });
+    expect(incidentsOf({ ...base, report, conversations, feed: [ran, held] })[0]).toMatchObject({ run: 3, changed: ['src/a.ts'] });
+    const freed = { ...event(1, { event: 'release-hold', actor: '' }) };
+    const again = { ...held, seq: 2 };
+    expect(incidentsOf({ ...base, report, conversations, feed: [ran, freed, again] })[0]).toMatchObject({ run: null, changed: [] });
+    expect(incidentsOf({ ...base, report, conversations })[0]).toMatchObject({ run: null, changed: null });
+  });
+
+  it('has a quarantined task as a quarantine, with its events', () => {
+    const [i] = incidentsOf({
+      ...base,
+      report: { active: [], incidents: [[{ provider: 'claude-cell', slot: 1 }, 'why']] },
+      feed: [event(1, { actor: 'Task-01' })],
+    });
+    expect(i).toMatchObject({ kind: 'quarantine', session: null, changed: null });
+    expect(i.events).toHaveLength(1);
+  });
+
+  it('puts an agent that still runs first and keeps other agents and repositories out', () => {
+    const list = incidentsOf({
+      ...base,
+      report: {
+        active: [[7, { session: { provider: 'codex', slot: 1 } }]],
+        incidents: [
+          [claude, 'a'],
+          [{ provider: 'codex', slot: 1 }, 'b'],
+        ],
+      },
+      feed: [
+        event(1, { actor: 'CX-01' }),
+        event(2, { actor: 'CX-01', repo: 'other' }),
+        event(3, {}),
+        event(4, { actor: 'CX-01', severity: 'low' }),
+      ],
+    });
+    expect(list.map((i) => [i.id, i.running])).toEqual([
+      ['CX-01', [7]],
+      ['CL-01', []],
+    ]);
+    expect(list[0].events.map((e) => e.seq)).toEqual([1]);
+  });
+
+  it('has a held conversation, and none that goes on', () => {
+    const talk = (id: number, state: string) =>
+      ({ id, state, members: ['CL-01', 'CX-01'], held: [{ rule: 'secret', severity: 'high', evidence: 'x' }] }) as unknown as TalkInfo;
+    const list = incidentsOf({ ...base, report: null, talks: [talk(1, 'active'), talk(2, 'held')] });
+    expect(list.map((i) => i.id)).toEqual(['talk-2']);
+  });
+});

@@ -112,5 +112,13 @@ export async function searchFiles(
 interface FindState {
   open: boolean;
   setOpen(open: boolean): void;
+  /** Text to look for at once, from the search box. */
+  asked: { text: string } | null;
+  find(text: string): void;
 }
-export const useFind = create<FindState>((set) => ({ open: false, setOpen: (open) => set({ open }) }));
+export const useFind = create<FindState>((set) => ({
+  open: false,
+  setOpen: (open) => set({ open }),
+  asked: null,
+  find: (text) => set({ open: true, asked: { text } }),
+}));

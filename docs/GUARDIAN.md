@@ -333,3 +333,11 @@ Each notice says what happened and what to do next. **Show** opens the Guardian 
 **Not shown on the desktop:** the OS notification itself (the Xvfb session has no notification service), a held conversation's notice (tested in Rust and Vitest), and Windows or macOS.
 
 **Limits.** Notices are kept on this device with the other notifications (the latest 100; see [NOTIFICATIONS.md](NOTIFICATIONS.md#history)); Guardian's journal remains the audit record. On narrow windows the status bar can overflow and a horizontal scrollbar can cover the Notifications button; that comes from the shell layout in #14.
+
+## One card for an incident
+
+Threats and Incidents shows each open incident on one card (`src/ui/IncidentCard.tsx`, from `src/guardian/incidents.ts`): what happened, the files the run reported changing, Guardian's events that led to it, and what can be done. It joins existing records and decides nothing.
+
+- **Stop** is on the card and on the red banner while the quarantined run still goes on. It is the same request as Stop in the transcript.
+- **Review and release holds…** is the same request as before: refused natively while runs are active, decided in Guardian's own window, and for the whole worktree. The card says so.
+- The files are as reported by the agent. With no transcript from this launch the card says "Not known", never "none".

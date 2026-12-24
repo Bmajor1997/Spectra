@@ -1,10 +1,14 @@
 //! Only called with a root resolved by the session registry. Git uses local
 //! configuration (including hooks), so require a trusted repository.
+use spectra_core::timeline::{clean, Entry, Source};
 use std::{
     io::Write,
     path::{Component, Path, PathBuf},
     process::{Command, Stdio},
 };
+
+/// The first option of the Git reads that run without being asked for.
+const UNASKED: &str = "--no-optional-locks";
 
 pub(crate) fn execute(root: &Path, program: &str, args: &[&str]) -> Result<String, String> {
     execute_with(root, program, args, None)
@@ -15,10 +19,23 @@ fn execute_with(
     args: &[&str],
     input: Option<&[u8]>,
 ) -> Result<String, String> {
+    String::from_utf8(output_of(root, program, args, input)?)
+        .map_err(|_| "Non-UTF-8 output cannot be displayed safely.".into())
+}
+fn output_of(
+    root: &Path,
+    program: &str,
+    args: &[&str],
+    input: Option<&[u8]>,
+) -> Result<Vec<u8>, String> {
     let mut cmd = Command::new(program);
     cmd.env("GIT_PAGER", "cat")
         .env("GIT_NO_REPLACE_OBJECTS", "1")
         .env("GH_NO_UPDATE_NOTIFIER", "1");
+    if args.first() == Some(&UNASKED) {
+        // A partial clone fetches what it lacks, through the transport the repository names.
+        cmd.env("GIT_NO_LAZY_FETCH", "1");
+    }
     cmd.current_dir(root)
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -63,7 +80,7 @@ fn execute_with(
     if out.stdout.len() > 2_000_000 {
         return Err("Output too large. Narrow the selection.".into());
     }
-    String::from_utf8(out.stdout).map_err(|_| "Non-UTF-8 output cannot be displayed safely.".into())
+    Ok(out.stdout)
 }
 /// What a failed git or gh said, for the developer: the last lines of its
 /// error output, shortened. Withheld if it looks like it holds a credential.
@@ -443,14 +460,64 @@ fn removal_blocker(sibling: &str, status: &str) -> Option<String> {
 /// Like the scan's own status, it starts no program the repository configures (fsmonitor) and
 /// never takes the index lock, which would fail a commit an agent is making at that moment.
 fn status(root: &Path, options: &[&str]) -> Result<String, String> {
-    let mut args = vec![
-        "--no-optional-locks",
-        "-c",
-        "core.fsmonitor=false",
-        "status",
-    ];
+    let mut args = vec![UNASKED, "-c", "core.fsmonitor=false", "status"];
     args.extend(options);
     execute(root, "git", &args)
+}
+
+/// The latest commits of the open branch as timeline entries, oldest first. Reads only, and starts
+/// no program the repository configures (signature checks). None without a repository or a commit.
+/// The open folder may be one inside the repository.
+pub fn commits(root: &Path) -> Result<Vec<Entry>, String> {
+    if !root.ancestors().any(|d| d.join(".git").exists()) {
+        return Ok(vec![]);
+    }
+    // When it was committed, not written: that is when this branch got it.
+    let args = [
+        UNASKED,
+        "-c",
+        "log.showSignature=false",
+        "log",
+        "-200",
+        "--no-color",
+        "--encoding=UTF-8",
+        "--format=%ct%x1f%h%x1f%an%x1f%s",
+    ];
+    let text = match output_of(root, "git", &args, None) {
+        // One message in another encoding must not hide the others.
+        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        Err(e) => {
+            // A branch that has no commit yet is no failure.
+            let unborn = execute(root, "git", &["symbolic-ref", "-q", "HEAD"]).is_ok()
+                && execute(root, "git", &["rev-parse", "-q", "--verify", "HEAD"]).is_err();
+            return if unborn { Ok(vec![]) } else { Err(e) };
+        }
+    };
+    let mut out: Vec<Entry> = text
+        .lines()
+        .filter_map(|line| {
+            let mut part = line.splitn(4, '\u{1f}');
+            let at: u64 = part.next()?.parse().ok()?;
+            let (id, who, subject) = (part.next()?, part.next()?, part.next()?);
+            let mut entry = Entry::new(
+                at.saturating_mul(1000),
+                "Commit",
+                "commit",
+                "Committed",
+                "informational",
+                &clean(who),
+                Source::Observed,
+                "",
+            );
+            // The id stays when the message is withheld: it is how the commit is found.
+            entry.summary = format!("{id} {}", clean(subject));
+            Some(entry)
+        })
+        .collect();
+    // Git gives the newest first: turned round before the stable sort, commits of one second keep their order.
+    out.reverse();
+    out.sort_by_key(|e| e.at_ms);
+    Ok(out)
 }
 
 pub fn run(root: &Path, op: &str, value: &str, proof: &str) -> Result<String, String> {
@@ -980,6 +1047,96 @@ mod tests {
         let r = reason("fatal: could not read from https://user:hunter2@github.com/x/y\n");
         assert!(r.contains("withheld") && !r.contains("hunter2"));
         assert!(reason(&"x".repeat(2000)).ends_with('…'));
+    }
+
+    #[test]
+    fn commits_are_read_in_order_and_run_no_configured_program() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        assert!(commits(&root).unwrap().is_empty());
+        let git = |args: &[&str]| execute(&root, "git", args).unwrap();
+        git(&["init", "-q"]);
+        assert!(commits(&root).unwrap().is_empty());
+        git(&["config", "log.showSignature", "true"]);
+        git(&["config", "gpg.program", "./ran.sh"]);
+        for (at, text) in [("1700000000", "first"), ("1700000100", "token=hunter2")] {
+            execute(
+                &root,
+                "git",
+                &[
+                    "-c",
+                    "user.name=Ada",
+                    "-c",
+                    "user.email=ada@example.com",
+                    "-c",
+                    "commit.gpgsign=false",
+                    "commit",
+                    "-q",
+                    "--allow-empty",
+                    "--date",
+                    at,
+                    "-m",
+                    text,
+                ],
+            )
+            .unwrap();
+        }
+        let got = commits(&root).unwrap();
+        assert_eq!(got.len(), 2);
+        // In one second too, as these usually are.
+        assert!(got[0].at_ms <= got[1].at_ms);
+        let first = &got[0];
+        assert!(first.summary.ends_with(" first"));
+        assert_eq!(
+            (first.actor.as_str(), first.category.as_str()),
+            ("Ada", "Commit")
+        );
+        // A message that looks like a credential is withheld, as everywhere in the timeline.
+        assert!(got.iter().all(|e| !e.summary.contains("hunter2")));
+        // Its id is not.
+        let id = git(&["log", "-1", "--format=%h"]);
+        assert!(got[1].summary.starts_with(&format!("{} [", id.trim())));
+        // A folder in the repository has the same commits.
+        let sub = root.join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        assert_eq!(commits(&sub).unwrap().len(), 2);
+
+        // Bytes that are no UTF-8, under no other name, hide nothing else.
+        std::fs::write(root.join("m"), b"caf\xe9").unwrap();
+        #[rustfmt::skip]
+        git(&["-c", "user.name=Ada", "-c", "user.email=ada@example.com", "-c", "commit.gpgsign=false",
+            "commit", "-q", "--allow-empty", "-F", "m"]);
+        let got = commits(&root).unwrap();
+        assert_eq!(got.len(), 3);
+        assert!(got.iter().any(|e| e.summary.contains(" caf")));
+
+        // A failed read is said, not shown as no commits.
+        let tip = root
+            .join(".git")
+            .join(git(&["symbolic-ref", "HEAD"]).trim());
+        std::fs::write(tip, "1".repeat(40)).unwrap();
+        assert!(commits(&root).is_err());
+        // In a partial clone it is not fetched either: that starts the program the repository names.
+        #[cfg(unix)]
+        {
+            let ran = root.join("ran");
+            let script = root.join("ssh.sh");
+            std::fs::write(&script, format!("#!/bin/sh\ntouch '{}'\n", ran.display())).unwrap();
+            for (key, value) in [
+                ("core.repositoryformatversion", "1"),
+                ("extensions.partialClone", "origin"),
+                ("remote.origin.promisor", "true"),
+                ("remote.origin.url", "ssh://example.invalid/x"),
+                (
+                    "core.sshCommand",
+                    &format!("/bin/sh '{}'", script.display()),
+                ),
+            ] {
+                git(&["config", key, value]);
+            }
+            assert!(commits(&root).is_err());
+            assert!(!ran.exists());
+        }
     }
 
     #[test]

@@ -22,7 +22,9 @@ export interface Shortcut {
 }
 
 export const SHORTCUTS: Shortcut[] = [
-  { keys: 'Ctrl+K · Ctrl+Shift+P', what: 'Command palette and search', group: 'General' },
+  { keys: 'Ctrl+K · Ctrl+Shift+P', what: 'Search everything and run commands', group: 'General' },
+  { keys: 'Ctrl+P · /', what: 'Search files and folders', group: 'General' },
+  { keys: 'Ctrl+Shift+F', what: 'Search the text of files', group: 'General' },
   { keys: 'Ctrl+/ · ?', what: 'This list of shortcuts', group: 'General', command: 'shortcuts' },
   { keys: 'Ctrl+`', what: 'Show or hide the agent console', group: 'General', command: 'console' },
   { keys: 'Ctrl+Shift+M', what: 'Show or hide Problems', group: 'General', command: 'problems' },
@@ -36,8 +38,7 @@ export const SHORTCUTS: Shortcut[] = [
   },
   { keys: 'F8 · Shift+F8', what: 'Next or previous problem', group: 'General' },
   { keys: 'Alt+1 … Alt+9', what: 'Go to a workspace, in sidebar order (new layout: 1 to 4 its views, 5 Guardian)', group: 'Workspaces' },
-  { keys: 'Ctrl+P · /', what: 'Find a file or folder', group: 'Live Explorer' },
-  { keys: 'Ctrl+Shift+F', what: 'Find in files', group: 'Live Explorer' },
+
   { keys: 'Alt+← · Alt+→', what: 'Back and forward', group: 'Live Explorer' },
   { keys: 'Home', what: 'Overview of the repository', group: 'Live Explorer' },
   { keys: 'Backspace', what: 'Up one folder', group: 'Live Explorer' },
@@ -52,7 +53,7 @@ export const SHORTCUTS: Shortcut[] = [
     group: 'Menus',
     command: 'menu',
   },
-  { keys: 'Right-click', what: 'Context menu: stars, Navigator, Problems, code', group: 'Menus' },
+  { keys: 'Right-click', what: 'Context menu: stars, Navigator, Problems, code, changed files, history', group: 'Menus' },
 ];
 
 interface Keys {

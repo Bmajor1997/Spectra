@@ -18,6 +18,8 @@ export const palette = {
   testing: '#789B83',
   guardian: '#B0B7BC',
   error: '#C9655B',
+  /** What an open incident touched: brighter than a problem, on the dark map. */
+  incident: '#FF6B60',
   warning: '#F4D35E',
   verified: '#6FAE7C',
 } as const;

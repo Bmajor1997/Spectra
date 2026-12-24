@@ -6,7 +6,7 @@ import CssWorker from "monaco-editor/language/css/css.worker?worker";
 import HtmlWorker from "monaco-editor/language/html/html.worker?worker";
 import JsonWorker from "monaco-editor/language/json/json.worker?worker";
 import TsWorker from "monaco-editor/language/typescript/ts.worker?worker";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { bridge, type SourceFile } from "../bridge";
 import { useAgents } from "../state/agents";
 import { useDiagnostics } from "../state/diagnostics";
@@ -38,6 +38,8 @@ import {
 import { useContextMenu } from "./ContextMenu";
 import { codeMenu } from "./menus";
 import { useLsp } from "./lspClient";
+
+const WhatChanged = lazy(() => import("./WhatChanged"));
 
 // Bundle Monaco locally: no CDN loading (CSP: script-src 'self').
 (
@@ -278,8 +280,25 @@ function SourceEditor({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const dirty = draft !== base.text;
+  // What changed in it, in place of its text: another way to read it, so not while editing.
+  const asked = useSpectra((s) => s.comparing === path) && !!repoId;
+  const comparing = asked && mode === "review";
+  /** Leave the text, or what changed in it, for an editor. */
+  const editIn = (next: "edit" | "diff") => {
+    if (asked) useSpectra.getState().compare(null);
+    setMode(next);
+  };
+  // Asked for from a menu while it is being edited: shown when nothing is unsaved, else said why not.
+  useEffect(() => {
+    if (!asked || mode === "review") return;
+    if (dirty) {
+      useSpectra.getState().compare(null);
+      setNote("Save or discard your changes to see what changed.");
+    } else setMode("review");
+  }, [asked, mode, dirty]);
   useEffect(() => keepDraft(key, base, draft), [key, base, draft]);
   const closeNow = () => {
+    if (comparing) useSpectra.getState().compare(null);
     clearDraft(key);
     onClose();
   };
@@ -318,7 +337,7 @@ function SourceEditor({
         );
       setDraft(candidate);
       setCompareDisk(false);
-      setMode("diff");
+      editIn("diff");
       setPlanning(false);
       setObjective("");
       setNote(
@@ -357,7 +376,7 @@ function SourceEditor({
         );
       setDraft(prior);
       setCompareDisk(false);
-      setMode("diff");
+      editIn("diff");
       setNote(
         "Previous local save loaded as an unsaved comparison. Inspect before saving.",
       );
@@ -623,7 +642,9 @@ function SourceEditor({
         <span
           className={`mode-pill${mode !== "review" ? " mode-pill--edit" : ""}`}
         >
-          {mode === "review"
+          {comparing
+            ? "What changed"
+            : mode === "review"
             ? "Review"
             : mode === "edit"
               ? "Editing"
@@ -657,10 +678,22 @@ function SourceEditor({
             disabled={dirty || saving}
           />
         )}
+        {mode === "review" && repoId && !base.binary && (
+          <button
+            className="btn btn--ghost"
+            aria-pressed={comparing}
+            title="Compare this file with the last commit, or see one of its changes"
+            onClick={() =>
+              useSpectra.getState().compare(comparing ? null : path)
+            }
+          >
+            What changed
+          </button>
+        )}
         {mode === "review" ? (
           <button
             className="btn btn--ghost"
-            onClick={() => setMode("edit")}
+            onClick={() => editIn("edit")}
             disabled={!canEdit}
             title={editReason}
           >
@@ -670,7 +703,7 @@ function SourceEditor({
           <>
             <button
               className="btn btn--ghost"
-              onClick={() => setMode(mode === "diff" ? "edit" : "diff")}
+              onClick={() => editIn(mode === "diff" ? "edit" : "diff")}
               disabled={!dirty && mode !== "diff"}
             >
               {mode === "diff" ? "Back to editing" : "Review changes"}
@@ -811,7 +844,11 @@ function SourceEditor({
         </div>
       )}
       <div className="source__body">
-        {base.binary ? (
+        {comparing ? (
+          <Suspense fallback={<div className="source__msg">Loading…</div>}>
+            <WhatChanged repoId={repoId!} path={path} text={base.text} />
+          </Suspense>
+        ) : base.binary ? (
           <div className="source__msg">Binary file — not displayed.</div>
         ) : compareDisk && disk ? (
           <DiffEditor

@@ -80,6 +80,18 @@ const where = (page, id) =>
     (x) => [...document.querySelectorAll('.core-tag')].find((e) => e.textContent.includes(x))?.style.transform,
     id,
   );
+/** Where it is once it no longer moves: how long a flight takes depends on how fast this computer draws. */
+async function settled(page, id) {
+  let was = '';
+  let same = 0;
+  for (let i = 0; i < 100 && same < 5; i++) {
+    const now = await where(page, id);
+    same = now === was ? same + 1 : 0;
+    was = now;
+    await page.waitForTimeout(200);
+  }
+  return was;
+}
 const label = (page, id) => tag(page, id).getAttribute('aria-label');
 
 async function live() {
@@ -103,8 +115,7 @@ async function live() {
     await page.waitForTimeout(180);
   }
   check('it travels to the file it reports', new Set(path).size >= 3, path.join(' '));
-  await page.waitForTimeout(2200);
-  const there = await where(page, 'CL-01');
+  const there = await settled(page, 'CL-01');
   await page.waitForTimeout(400);
   check('and rests there', there !== before && there === (await where(page, 'CL-01')));
 
@@ -114,15 +125,15 @@ async function live() {
       meetings: [{ from: 'CL-01', to: 'CX-01', message: 'm' }],
     }),
   );
-  await page.waitForTimeout(3000);
+  await settled(page, 'CL-01');
   check('agents that exchange a message say so', /communicating \(with CX-01\)/.test(await label(page, 'CL-01')));
   const at = async (id) => (await where(page, id)).match(/-?[\d.]+(?=px)/g).map(Number);
   const [a, b] = [await at('CL-01'), await at('CX-01')];
   check('and meet side by side', Math.abs(a[1] - b[1]) < 12 && Math.abs(a[0] - b[0]) < 140, `${a} ${b}`);
   await page.screenshot({ path: `${out}/meeting.png` });
   await page.evaluate(() => t.useExchanges.setState({ list: [], meetings: [] }));
-  await page.waitForTimeout(3000);
-  check('and return', (await where(page, 'CL-01')) === there, `${there} ${await where(page, 'CL-01')}`);
+  const back = await settled(page, 'CL-01');
+  check('and return', back === there, `${there} ${back}`);
 
   // What can be done with a core, first on the canvas and then from the keyboard.
   const [x, y] = await at('CX-01');
@@ -329,7 +340,49 @@ async function still() {
   await page.close();
 }
 
+/** An incident on the map and in Guardian: what it touched, and the way to its card. */
+async function incident() {
+  const { page, errors } = await open();
+  const touched = await page.evaluate(() => {
+    t.run('CL-01', 3, t.files[4]);
+    t.touch('CL-01', 3, t.files.at(-3));
+    t.guard({
+      paused: true,
+      incidents: [[{ provider: 'claude-code', slot: 1 }, 'It wrote outside its assignment.']],
+      active: [[3, { session: { provider: 'claude-code', slot: 1 }, parent: null }]],
+    });
+    t.useSpectra.getState().overview();
+    return [t.files[4], t.files.at(-3)].map((p) => p.split('/').pop());
+  });
+  await page.getByRole('radio', { name: 'List', exact: true }).click();
+  await page.keyboard.press('/');
+  await page.keyboard.type(touched[0]);
+  await page.waitForSelector('#palette-list li');
+  await page.keyboard.press('Escape');
+  check('the search closes and leaves the list', (await page.locator('.maplist').count()) === 1);
+  await page.getByRole('radio', { name: 'Map', exact: true }).click();
+  await page.waitForTimeout(600);
+  const said = await page.locator('.label__name').allTextContents();
+  check('files a quarantined agent changed are named on the map', touched.every((n) => said.includes(n)), said.join(' '));
+  await page.screenshot({ path: `${out}/incident.png` });
+  await page.locator('.agent-tag', { hasText: 'Guardian' }).click();
+  // A click waits to see whether it is a double one.
+  await page
+    .waitForFunction(() => t.useShell.getState().workspace === 'guardian', null, { timeout: 10_000 })
+    .catch(() => {});
+  // The card itself needs the desktop app's report: here, what the page is asked to show.
+  const at = await page.evaluate(async () => {
+    const { useCenter } = await import(/* @vite-ignore */ '/src/guardian/center.ts');
+    const { section, incident } = useCenter.getState();
+    return `${t.useShell.getState().workspace}, ${section}, ${incident}`;
+  });
+  check('Guardian on the map leads to the incident', at === 'guardian, Threats and Incidents, CL-01', at);
+  check('no errors in an incident', !errors.length, errors.join(' | '));
+  await page.close();
+}
+
 await Promise.all([live(), many(), still()]);
+await incident();
 await browser.close();
 console.log(failed ? `${failed} FAILED` : 'CORES OK');
 process.exit(failed ? 1 : 0);

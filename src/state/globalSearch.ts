@@ -12,7 +12,7 @@ type HitKind = 'agent' | 'conversation' | 'assignment' | 'incident';
 export type HitTarget =
   | { kind: 'session'; agent: AgentKind; slot: number }
   | { kind: 'mission' }
-  | { kind: 'incidents' };
+  | { kind: 'incidents'; incident: string };
 
 export interface Hit {
   kind: HitKind;
@@ -139,7 +139,7 @@ export function globalSearch(src: Sources, query: string, per = PER_KIND): Hit[]
       title: `${a.category}: ${a.outcome}`,
       detail: `${a.actor} · ${a.severity} · ${a.resource}`.slice(0, SNIPPET),
       score: 5,
-      target: { kind: 'incidents' },
+      target: { kind: 'incidents', incident: a.actor },
     });
 
   const messages = src.messages

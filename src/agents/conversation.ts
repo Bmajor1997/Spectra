@@ -58,8 +58,10 @@ export class Conversation {
   private seq = 0;
   /** tool_use id → file it targets, so a failed edit marks that file. */
   private toolFiles = new Map<string, string>();
-  /** run → its most recent tool_use id. */
+  /** tool_use id → its file lines, inside the repository or not. */
+  private toolLines = new Map<string, Pick<Entry, 'ok'>[]>();
   private failedTools = new Map<string, number>();
+  /** run → its most recent tool_use id. */
   private pendingTool = new Map<number, string>();
   /**
    * Ends that arrived before `prompt` registered their run (an agent that
@@ -73,7 +75,8 @@ export class Conversation {
   dropped = 0;
 
   private push(e: Omit<Entry, 'id'>) {
-    this.entries.push({ ...e, id: ++this.seq });
+    // The same object, not a copy: a file line is marked when its tool call turns out to have failed.
+    this.entries.push(Object.assign(e, { id: ++this.seq }));
     while (this.entries.length > MAX_ENTRIES) {
       // The oldest agent output goes first; what the people asked stays, unless the log is nothing else.
       const i = this.entries.findIndex((x) => x.kind !== 'prompt');
@@ -126,13 +129,15 @@ export class Conversation {
         break;
       case 'fileTouched': {
         const shown = relPath ?? k.path;
-        add({ at, speaker, runId, kind: 'file', text: `${k.op} ${shown}`, path: relPath ?? undefined });
+        const line: Omit<Entry, 'id'> = { at, speaker, runId, kind: 'file', text: `${k.op} ${shown}`, path: relPath ?? undefined };
+        add(line);
+        const call = this.pendingTool.get(runId);
+        if (call) this.toolLines.set(call, [...(this.toolLines.get(call) ?? []), line]);
         if (relPath) {
           this.place = relPath;
           fx.push({ path: relPath, activity: 'touch', actor });
           // The file belongs to the run's most recent tool call.
-          const tool = this.pendingTool.get(runId);
-          if (tool) this.toolFiles.set(tool, relPath);
+          if (call) this.toolFiles.set(call, relPath);
         }
         break;
       }
@@ -142,7 +147,14 @@ export class Conversation {
         break;
       case 'toolCompleted': {
         const path = k.toolUseId ? this.toolFiles.get(k.toolUseId) : undefined;
-        if (k.toolUseId) this.toolFiles.delete(k.toolUseId);
+        if (k.toolUseId) {
+          this.toolFiles.delete(k.toolUseId);
+          // Said when the call began: it was refused or failed, so the file is as it was.
+          if (!k.ok) for (const line of this.toolLines.get(k.toolUseId) ?? []) line.ok = false;
+          this.toolLines.delete(k.toolUseId);
+          // A file reported later is not this call's.
+          if (this.pendingTool.get(runId) === k.toolUseId) this.pendingTool.delete(runId);
+        }
         const operation = JSON.stringify([speaker, event.sessionId, path, k.tool]);
         if (!k.ok) {
           if (path) this.failedTools.set(operation, runId);

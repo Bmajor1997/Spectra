@@ -72,9 +72,25 @@ Decisions first: pending approvals (the one that expires first on top), Guardian
 
 It separates what Spectra observed here from what only GitHub can say. A check that has not run is *Unknown*, never *Yes*. Spectra does not merge.
 
+## Agents started outside Spectra
+
+A dashed, hollow chip for each kind ("Codex not controlled"), with a count past one. It opens Connections. Spectra only sees these agents through their hooks: neither Stop nor Guardian controls them. One that was silent for 30 minutes is not shown, because its end may not have been reported.
+
+## Search
+
+One box, in the title bar: files, text, agents, conversations, assignments, incidents and commands. See [COMMAND_PALETTE.md](COMMAND_PALETTE.md).
+
+## What changed
+
+An open file has **What changed**: the file against the last commit, or one of the changes Spectra saw to it, with when and who. Opening the file again, or at a line, shows its text. It reads what File changes keeps, and is also in the menus of files, Review and History.
+
+## Settings
+
+Everything that can be set is in Settings, by section. Notification rules, history, and shortcuts are the same parts as on their own pages. Agents and Guardian leads to Connections and to Guardian's limits, which stay where Guardian asks.
+
 ## Tokens
 
-`src/shell.css` takes every size, weight, colour and layer from a token. `npm run tokens` checks that in CI, and that the raw values left in `src/styles.css` only go down (`scripts/token-limits.json`).
+Both stylesheets take every type size, weight, colour and layer from a token. `npm run tokens` checks that in CI: a raw value is allowed only in `:root` and in the high-contrast theme.
 
 ## Words
 
@@ -84,4 +100,4 @@ Two names meant two things each, in both layouts:
 
 ## Not done yet
 
-- Sessions started outside Spectra and people have no chip.
+- People have no chip.
