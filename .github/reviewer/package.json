@@ -1,0 +1,8 @@
+{
+  "name": "spectra-fallback-reviewer",
+  "private": true,
+  "description": "Claude Code alone, pinned by the lockfile, for the fallback review workflow.",
+  "dependencies": {
+    "@anthropic-ai/claude-code": "2.1.358"
+  }
+}

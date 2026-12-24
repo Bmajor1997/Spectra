@@ -50,7 +50,9 @@ jobs:
           npm run lint
           npm run tokens
           npm run typecheck
-          SPECTRA_REQUIRE_INDEXER=1 npm run test:ci
+          npm run indexed
+          SPECTRA_REQUIRE_INDEXER=1 npm run test:coverage
+          node scripts/coverage-summary.mjs coverage/coverage-summary.json >> "$GITHUB_STEP_SUMMARY"
           npm run deadcode
           npm run build
       - name: Install browser smoke test tools
@@ -291,10 +293,28 @@ jobs:
           docker cp "$container:/usr/local/bin/claude" "$RUNNER_TEMP/claude"
           docker cp "$container:/usr/local/bin/codex" "$RUNNER_TEMP/codex"
           bash scripts/guardian-probe.sh "$RUNNER_TEMP/claude" "$RUNNER_TEMP/codex"
+  coverage:
+    # The two library crates. The desktop shell's own tests run in the native and desktop jobs, unmeasured.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Rust test coverage
+        working-directory: src-tauri
+        run: |
+          set -euo pipefail
+          rustup component add llvm-tools-preview
+          cargo install cargo-llvm-cov --locked --version 0.9.4
+          cargo llvm-cov --locked -p spectra-core -p spectra-agents --summary-only --json --output-path "$RUNNER_TEMP/rust-coverage.json" --fail-under-lines 0
+      - name: Coverage summary
+        if: ${{ !cancelled() }}
+        run: node scripts/coverage-summary.mjs "$RUNNER_TEMP/rust-coverage.json" >> "$GITHUB_STEP_SUMMARY"
   required:
     name: Required assurance
     if: always()
-    needs: [baseline, frontend, native, desktop, security, sandbox]
+    needs: [baseline, frontend, native, desktop, security, sandbox, coverage]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -306,6 +326,7 @@ jobs:
           DESKTOP: ${{ needs.desktop.result }}
           SANDBOX: ${{ needs.sandbox.result }}
           SECURITY: ${{ needs.security.result }}
+          COVERAGE: ${{ needs.coverage.result }}
         run: |
           test "$BASELINE" = success
           test "$FRONTEND" = success
@@ -313,3 +334,4 @@ jobs:
           test "$DESKTOP" = success
           test "$SANDBOX" = success
           test "$SECURITY" = success
+          test "$COVERAGE" = success

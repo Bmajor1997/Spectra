@@ -1,0 +1,225 @@
+name: Claude fallback review
+# Reviews a pull request with Claude Code when Codex, the primary reviewer, says
+# it has reached its usage limit. The Final commit review workflow accepts the
+# result only from a run of this file on the default branch, for the exact commit.
+#
+# Setup (docs/REVIEW_FALLBACK.md): the environment "claude-review", limited to
+# main, holds the secret CLAUDE_CODE_OAUTH_TOKEN.
+#
+# Four jobs, so that no job has both untrusted text and a way to misuse it:
+#   select   reads GitHub and decides whether a fallback review is due
+#   review   runs Claude with read-only file tools, a read-only token and no shell
+#   publish  posts the findings; runs no model and no pull request code
+#   approve  exists only when nothing blocks; its name carries the commit
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: [Assurance]
+    types: [completed]
+  issue_comment: # zizmor: ignore[dangerous-triggers]
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request to review (Codex must have reported its usage limit there)
+        required: true
+        type: string
+permissions: {}
+jobs:
+  select:
+    # 199175422 is the Codex GitHub App's bot account.
+    if: >-
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (
+        github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success') ||
+        (github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.comment.user.id == 199175422 && startsWith(github.event.comment.body, 'You have reached your Codex usage limits for code reviews'))
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      checks: read # whether Required assurance passed
+      issues: read # Codex's comments
+      pull-requests: read # the pull request and its reviews
+    outputs:
+      number: ${{ steps.select.outputs.number }}
+      head: ${{ steps.select.outputs.head }}
+      base: ${{ steps.select.outputs.base }}
+    steps:
+      - id: select
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PR_NUMBER: ${{ inputs.pr_number }}
+        with:
+          script: |
+            const BOT_ID = 199175422;
+
+            function fallback_due({ pr, repository, comments, reviews, assured, manual, now }) {
+              if (pr.state !== "open" || pr.draft) return "the pull request is closed or a draft";
+              // A fork's text must not spend the owner's Claude usage or reach the reviewer.
+              if (pr.head.repo?.full_name !== repository) return "the pull request comes from a fork";
+              if (!assured) return "Required assurance has not passed on this commit";
+              const codex = comments.filter(item => item.user?.id === BOT_ID && item.user?.type === "Bot");
+              const limits = codex.filter(item => item.body?.startsWith("You have reached your Codex usage limits for code reviews"))
+                .map(item => Date.parse(item.created_at));
+              if (!limits.length) return "Codex has not reported a usage limit here";
+              // An old notice does not show that Codex is still unavailable.
+              if (!manual && now - Math.max(...limits) > 24 * 60 * 60 * 1000) return "Codex's usage limit notice is over a day old; comment @codex review";
+              for (const item of codex) {
+                const match = item.body?.match(/<!-- codex-review-state:v1 ([\s\S]*?) -->/);
+                const state = match && JSON.parse(match[1]).code_review;
+                if (state?.commit_sha === pr.head.sha && state?.status === "completed") return "Codex has reviewed this commit";
+              }
+              const reviewed = reviews.some(item => item.user?.login === "github-actions[bot]" && item.commit_id === pr.head.sha && item.body?.startsWith("<!-- claude-fallback-review:v1 "));
+              if (reviewed && !manual) return "Claude has already reviewed this commit";
+              return null;
+            }
+
+            const { owner, repo } = context.repo;
+            const manual = context.eventName === "workflow_dispatch";
+            const open = await github.paginate(github.rest.pulls.list, { owner, repo, state: "open", per_page: 100 });
+            const pr = context.eventName === "workflow_run"
+              ? open.find(item => item.head.sha === context.payload.workflow_run.head_sha)
+              : open.find(item => item.number === (manual ? Number(process.env.PR_NUMBER) : context.payload.issue.number));
+            if (!pr) return core.notice("No fallback review: no open pull request has this commit or number");
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: pr.number, per_page: 100 });
+            const reviews = await github.paginate(github.rest.pulls.listReviews, { owner, repo, pull_number: pr.number, per_page: 100 });
+            const checks = await github.paginate(github.rest.checks.listForRef, { owner, repo, ref: pr.head.sha, check_name: "Required assurance", filter: "latest", per_page: 100 });
+            const assured = checks.length > 0 && checks.every(item => item.app?.slug === "github-actions" && item.conclusion === "success");
+            const reason = fallback_due({ pr, repository: `${owner}/${repo}`, comments, reviews, assured, manual, now: Date.now() });
+            if (reason) return core.notice(`No fallback review for #${pr.number}: ${reason}`);
+            core.setOutput("number", pr.number);
+            core.setOutput("head", pr.head.sha);
+            core.setOutput("base", pr.base.sha);
+  review:
+    needs: select
+    if: needs.select.outputs.head != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: claude-review
+    concurrency:
+      group: claude-review-${{ needs.select.outputs.number }}
+      cancel-in-progress: true
+    permissions:
+      contents: read # check out main's reviewer and the pull request's files
+    outputs:
+      result: ${{ steps.claude.outputs.result }}
+    steps:
+      - name: The reviewer and the project rules, from the default branch
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/reviewer
+            AGENTS.md
+          sparse-checkout-cone-mode: false
+          path: trusted
+      - name: Install Claude Code only
+        working-directory: trusted/.github/reviewer
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: The pull request's files, read but never run
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ needs.select.outputs.head }}
+          fetch-depth: 0
+          path: review/pr
+      - name: Prepare the change
+        env:
+          BASE: ${{ needs.select.outputs.base }}
+          HEAD: ${{ needs.select.outputs.head }}
+        run: |
+          set -euo pipefail
+          git -C review/pr diff --no-ext-diff --no-textconv "$BASE...$HEAD" -- . ':!*package-lock.json' ':!*Cargo.lock' > review/changes.diff
+          test -s review/changes.diff || echo 'Only lockfiles changed.' > review/changes.diff
+          # Links could point the reviewer's file tools outside this folder.
+          find review/pr -type l -delete
+          rm -rf review/pr/.git
+          cp trusted/AGENTS.md review/rules.md
+      - name: Review with Claude
+        id: claude
+        working-directory: review
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1'
+        run: |
+          set -euo pipefail
+          reviewer="$GITHUB_WORKSPACE/trusted/.github/reviewer"
+          if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
+            echo '::error::CLAUDE_CODE_OAUTH_TOKEN is not set in the claude-review environment. See docs/REVIEW_FALLBACK.md.'
+            exit 1
+          fi
+          bash "$reviewer/review.sh" "$reviewer/node_modules/@anthropic-ai/claude-code-linux-x64/claude" "$RUNNER_TEMP/result.json"
+          # The token must never reach a public comment.
+          if grep -qF -- "$CLAUDE_CODE_OAUTH_TOKEN" "$RUNNER_TEMP/result.json" || grep -q 'sk-ant-' "$RUNNER_TEMP/result.json"; then
+            echo '::error::The review contained a credential and was discarded.'
+            exit 1
+          fi
+          printf 'result=%s\n' "$(cat "$RUNNER_TEMP/result.json")" >> "$GITHUB_OUTPUT"
+  publish:
+    needs: [select, review]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write # post the review
+    outputs:
+      approved: ${{ steps.publish.outputs.approved }}
+    steps:
+      # No checkout: this job has a write token and runs only the code below.
+      - id: publish
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          RESULT: ${{ needs.review.outputs.result }}
+          NUMBER: ${{ needs.select.outputs.number }}
+          HEAD: ${{ needs.select.outputs.head }}
+        with:
+          script: |
+            function build_review({ result, head, run_id }) {
+              if (typeof result?.summary !== "string" || !Array.isArray(result.findings)) throw new Error("The review has no summary or findings list");
+              // Model output is plain text here: no mentions, no hidden markers.
+              const plain = (text, length) => String(text).replace(/<!--|-->/g, "").replace(/@(?=[\w-])/g, "@\u200b").slice(0, length);
+              const findings = result.findings.map(item => {
+                if (!/^P[0-3]$/.test(item.severity) || typeof item.path !== "string" || !Number.isInteger(item.line)) throw new Error("A finding is malformed");
+                return { severity: item.severity, path: item.path.replace(/^pr\//, ""), line: item.line, body: `**${item.severity}: ${plain(item.title, 200)}**\n\n${plain(item.detail, 4000)}` };
+              });
+              const blocking = findings.filter(item => item.severity !== "P3");
+              const notes = findings.filter(item => item.severity === "P3");
+              const listed = items => items.map(item => `- \`${plain(item.path, 300).replaceAll("`", "")}:${item.line}\` ${item.body.replace(/\n+/g, " ")}`).join("\n");
+              const head_text = [
+                `<!-- claude-fallback-review:v1 run=${run_id} head=${head} -->`,
+                "## Claude fallback review",
+                "Codex reached its usage limit, so Claude Code reviewed this commit.",
+                `**Reviewed commit:** \`${head}\``,
+                `**Result:** ${blocking.length ? `${blocking.length} finding(s) to fix` : "no blocking findings"}`,
+                plain(result.summary, 2000),
+                ...(notes.length ? ["### Notes that do not block", listed(notes)] : []),
+              ].join("\n\n");
+              return {
+                approved: blocking.length === 0,
+                body: head_text,
+                comments: blocking.map(({ path, line, body }) => ({ path, line, side: "RIGHT", body })),
+                fallback_body: blocking.length ? `${head_text}\n\n### Findings\n\n${listed(blocking)}` : head_text,
+              };
+            }
+
+            const { owner, repo } = context.repo;
+            const pull_number = Number(process.env.NUMBER);
+            const head = process.env.HEAD;
+            const review = build_review({ result: JSON.parse(process.env.RESULT), head, run_id: context.runId });
+            const request = { owner, repo, pull_number, commit_id: head, event: "COMMENT" };
+            try {
+              await github.rest.pulls.createReview({ ...request, body: review.body, comments: review.comments });
+            } catch (error) {
+              // GitHub refuses the whole review if one line is outside the change.
+              if (error.status !== 422 || !review.comments.length) throw error;
+              await github.rest.pulls.createReview({ ...request, body: review.fallback_body });
+            }
+            core.setOutput("approved", String(review.approved));
+  approve:
+    # Final commit review looks for this exact job name in a run on main.
+    name: Claude approval ${{ needs.select.outputs.head }}
+    needs: [select, publish]
+    if: needs.publish.outputs.approved == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: echo 'No blocking findings on this commit.'

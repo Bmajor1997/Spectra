@@ -37,7 +37,7 @@ export function RepoSwitcher({ onOpen }: Props) {
 
   useEffect(() => {
     if (!open) return;
-    refresh();
+    void refresh();
     setQ('');
     input.current?.focus();
     const onDown = (e: PointerEvent) => {
@@ -84,7 +84,7 @@ export function RepoSwitcher({ onOpen }: Props) {
           aria-pressed={i.favorite}
           aria-label={i.favorite ? `Remove ${i.name} from favorites` : `Add ${i.name} to favorites`}
           title={i.favorite ? 'Unfavorite' : 'Favorite'}
-          onClick={() => bridge.setFavorite(i.key, !i.favorite).then(refresh, (e) => setError(String(e)))}
+          onClick={() => void bridge.setFavorite(i.key, !i.favorite).then(refresh, (e) => setError(String(e)))}
         >
           {i.favorite ? '★' : '☆'}
         </button>
@@ -93,7 +93,7 @@ export function RepoSwitcher({ onOpen }: Props) {
             className="icon-btn"
             aria-label={`Remove ${i.name} from Spectra's list (the folder is not deleted)`}
             title="Remove from list (does not delete the folder)"
-            onClick={() => bridge.forget(i.key).then(refresh, (e) => setError(String(e)))}
+            onClick={() => void bridge.forget(i.key).then(refresh, (e) => setError(String(e)))}
           >
             ×
           </button>

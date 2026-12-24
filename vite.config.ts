@@ -27,5 +27,14 @@ export default defineConfig({
   test: {
     include: ['src/**/*.test.ts'],
     environment: 'node',
+    coverage: {
+      provider: 'v8',
+      // Every source file counts, so code with no test shows as uncovered.
+      include: ['src/**/*.{ts,tsx}'],
+      exclude: ['src/**/*.test.ts'],
+      reporter: ['text-summary', 'json-summary'],
+      // A floor, not a goal: raise it when coverage rises, never lower it to pass.
+      thresholds: { statements: 30, branches: 25, functions: 20, lines: 30 },
+    },
   },
 });

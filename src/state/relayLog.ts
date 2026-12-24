@@ -133,5 +133,5 @@ if (typeof window !== 'undefined') {
 /** Save decided Relay requests shortly after they change (no-op outside the desktop app). */
 export function persistRelay() {
   if (!bridge.canSaveRelayLog || timer) return;
-  timer = setTimeout(flushRelay, 300);
+  timer = setTimeout(() => void flushRelay(), 300);
 }

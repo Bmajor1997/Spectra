@@ -219,10 +219,10 @@ function ProblemRow({ p, open }: { p: Problem; open: boolean }) {
             {p.source.kind === 'check' && (
               <button
                 className="btn btn--ghost"
-                onClick={() =>
-                  p.source.kind === 'check' &&
-                  runCheck(p.source.command).catch((e) => setError(String(e?.message ?? e)))
-                }
+                onClick={() => {
+                  if (p.source.kind === 'check')
+                    void runCheck(p.source.command).catch((e) => setError(String(e?.message ?? e)));
+                }}
               >
                 Re-run check
               </button>

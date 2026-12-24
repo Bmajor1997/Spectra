@@ -20,7 +20,7 @@ export function openFile(index: number) {
   if (useShell.getState().workspace !== 'explorer' && surfaces(s.prefs.operating).navigation)
     useShell.getState().go('explorer');
   s.focusNode(index);
-  if (surfaces(s.prefs.operating).source) s.openSource(index, (repoId, path) => bridge.readSource(repoId, path));
+  if (surfaces(s.prefs.operating).source) void s.openSource(index, (repoId, path) => bridge.readSource(repoId, path));
 }
 
 /** The file's source view, showing what changed in it. */

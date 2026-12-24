@@ -7,6 +7,7 @@
  * (path-delimited) are exposed, and the server binds to localhost.
  * Nothing here is included in production builds.
  */
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
 import { execFile } from 'node:child_process';
 import path from 'node:path';
@@ -40,8 +41,7 @@ export function spectraDevBridge(): Plugin {
     name: 'spectra-dev-bridge',
     apply: 'serve',
     configureServer(server) {
-      server.middlewares.use('/__spectra', async (req, res) => {
-        const url = new URL(req.url ?? '/', 'http://localhost');
+      const answer = async (req: IncomingMessage, res: ServerResponse) => {
         const send = (status: number, body: string) => {
           res.statusCode = status;
           res.setHeader('content-type', 'application/json');
@@ -49,6 +49,8 @@ export function spectraDevBridge(): Plugin {
           res.end(body);
         };
         try {
+          // Inside the try: a malformed address is a 400, not an unhandled rejection.
+          const url = new URL(req.url ?? '/', 'http://localhost');
           if (url.pathname === '/repos') {
             return send(200, JSON.stringify(repos.map((r, i) => ({ id: `dev${i}`, name: path.basename(r), path: r }))));
           }
@@ -65,7 +67,8 @@ export function spectraDevBridge(): Plugin {
         } catch (e) {
           send(400, JSON.stringify({ error: (e as Error).message }));
         }
-      });
+      };
+      server.middlewares.use('/__spectra', (req, res) => void answer(req, res));
     },
   };
 }

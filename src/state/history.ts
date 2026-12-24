@@ -290,7 +290,7 @@ export function connectHistory(
     return Promise.allSettled(saves);
   };
   const schedule = () => {
-    if (!timer) timer = setTimeout(flush, 1000);
+    if (!timer) timer = setTimeout(() => void flush(), 1000);
   };
   const stop = subscribe(schedule);
   retryHeld.add(schedule);

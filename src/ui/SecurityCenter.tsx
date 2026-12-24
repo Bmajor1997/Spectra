@@ -51,7 +51,7 @@ function usePoll<T>(command: string, args: Record<string, unknown> | undefined, 
         .then((d) => live && (setData(d), setError(null)))
         .catch((e) => live && (setData(null), setError(describe(e))));
     void read();
-    const t = window.setInterval(read, everyMs);
+    const t = window.setInterval(() => void read(), everyMs);
     return () => {
       live = false;
       window.clearInterval(t);
