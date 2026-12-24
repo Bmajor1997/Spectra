@@ -49,7 +49,11 @@ The star itself turns red. Its place, size and threads stay as they are.
 
 Beside Guardian in every view: how many are unresolved, by severity, always for the whole repository. It opens the list: choose a severity, go to the most serious, the next or the previous, show all places, let everything else recede (security focus), or draw only these files. A filtered map says which risks it leaves out, and folders that are still drawn keep standing for them.
 
-Details, the map as a list, the command palette and search have them as well. Every way leads to the same incident card in Guardian.
+Details, the map as a list, the command palette and search have them as well. Every way leads to the same incident card in Guardian: a notice opens the most serious finding of its scan, or the hold or message it is about, and the line in the Activity Timeline that began an incident has **Open incident** while that is open. After a restart, a hold's line has no such link, because when it began is not known then. If a link's incident is not open any more, the page says so.
+
+The card has the scanner's own explanation, advice and link, if its report brings them. They are marked as the scanner's words: Spectra does not check them, and it does not open the link.
+
+![A finding's card, opened from the timeline](media/incident-advice.png)
 
 ## Replay
 

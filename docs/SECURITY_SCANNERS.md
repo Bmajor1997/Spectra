@@ -46,6 +46,10 @@ npm audit:
 - A direct dependency is placed on `package.json`. A package it pulls in is placed on `package-lock.json`, which the default index rules hide from the map.
 - The message names the affected range, the advisory titles and the fix npm reports. The code names the severity and the first GitHub advisory.
 
+### What the scanner says about it
+
+The incident card also shows what the report has beyond the message: SARIF's `fullDescription` (or `shortDescription`), the result's first `fixes` description or else the rule's `help`, and `helpUri`; for npm audit all advisory titles, if there are several, and the first advisory's page. Each text is cut to 800 characters and withheld if it looks like it holds a credential. A link is kept only if it is a plain `https` address; it is shown to copy, never opened. One report keeps up to 1 MB of this; findings past that have none.
+
 ## Safety
 
 Scanner reports are treated as untrusted input:

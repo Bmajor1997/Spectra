@@ -95,6 +95,40 @@ function Evidence({ of: f }: { of: NonNullable<Incident['finding']> }) {
   );
 }
 
+/** The scanner's own words, marked as such: text to read, never something Spectra checked or follows. */
+function Advice({ of: a }: { of: NonNullable<NonNullable<Incident['finding']>['advice']> }) {
+  const [copied, setCopied] = useState(false);
+  const link = a.link;
+  return (
+    <>
+      {a.about && <p className="incident__said">{a.about}</p>}
+      {a.help && (
+        <>
+          <h4>How it says to fix it</h4>
+          <p className="incident__said">{a.help}</p>
+        </>
+      )}
+      {link && (
+        <p>
+          <code className="incident__link">{link}</code>{' '}
+          <button
+            className="btn btn--ghost"
+            onClick={() =>
+              void navigator.clipboard
+                ?.writeText(link)
+                .then(() => setCopied(true))
+                .catch(() => {})
+            }
+          >
+            {copied ? 'Copied' : 'Copy link'}
+          </button>
+        </p>
+      )}
+      <p className="muted">From the scanner&apos;s report. Spectra has not checked it.</p>
+    </>
+  );
+}
+
 function FindingActions({ incident: i }: { incident: Incident }) {
   const f = i.finding!;
   const [error, setError] = useState('');
@@ -153,7 +187,7 @@ export function IncidentCard({ incident: i, children }: { incident: Incident; ch
   const card = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!pointed) return;
-    card.current?.scrollIntoView({ block: 'nearest' });
+    card.current?.scrollIntoView({ block: 'start' });
     card.current?.focus({ preventScroll: true });
     // Followed once: afterwards the page is the reader's to move.
     useCenter.setState({ incident: null });
@@ -198,6 +232,14 @@ export function IncidentCard({ incident: i, children }: { incident: Incident; ch
             <p>No event from this launch. The audit journal has its receipts.</p>
           )}
         </dd>
+        {i.finding?.advice && (
+          <>
+            <dt>What the scanner says</dt>
+            <dd>
+              <Advice of={i.finding.advice} />
+            </dd>
+          </>
+        )}
         <dt>What you can do</dt>
         <dd className="incident__do">
           {i.finding && <FindingActions incident={i} />}

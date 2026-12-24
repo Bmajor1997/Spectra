@@ -65,6 +65,24 @@ pub struct Diagnostic {
     /// For a security finding: as serious as its scanner says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub risk: Option<Risk>,
+    /// For a security finding: what else its scanner says about it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub advice: Option<Advice>,
+}
+
+/// A scanner's own words on a finding: shown as such, never followed or run.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Advice {
+    /// What the weakness is, beyond the message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
+    /// How it says to deal with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub help: Option<String>,
+    /// Its page about the rule or the advisory (`https` only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
 }
 
 /// Remove ANSI escape sequences (colour codes) from tool output.
@@ -140,6 +158,7 @@ fn tsc(line: &str) -> Option<Diagnostic> {
         code,
         security: false,
         risk: None,
+        advice: None,
     })
 }
 
@@ -184,6 +203,7 @@ fn gnu(line: &str) -> Option<Diagnostic> {
                 code,
                 security: false,
                 risk: None,
+                advice: None,
             });
         }
     }
@@ -197,6 +217,7 @@ fn gnu(line: &str) -> Option<Diagnostic> {
             code: None,
             security: false,
             risk: None,
+            advice: None,
         });
     }
     // eslint -f unix: "message [Error/rule]"
@@ -215,6 +236,7 @@ fn gnu(line: &str) -> Option<Diagnostic> {
                     code,
                     security: false,
                     risk: None,
+                    advice: None,
                 });
             }
         }
@@ -233,6 +255,7 @@ fn gnu(line: &str) -> Option<Diagnostic> {
         code: None,
         security: false,
         risk: None,
+        advice: None,
     })
 }
 
@@ -276,6 +299,7 @@ pub fn parse_output(output: &str, map: &dyn Fn(&str) -> Option<String>) -> Vec<D
                     code: None,
                     security: false,
                     risk: None,
+                    advice: None,
                 },
             );
         }
@@ -315,6 +339,7 @@ pub fn parse_output(output: &str, map: &dyn Fn(&str) -> Option<String>) -> Vec<D
                                 code,
                                 security: false,
                                 risk: None,
+                                advice: None,
                             },
                         );
                     }
@@ -364,6 +389,7 @@ pub fn parse_output(output: &str, map: &dyn Fn(&str) -> Option<String>) -> Vec<D
                         code: None,
                         security: false,
                         risk: None,
+                        advice: None,
                     },
                 );
             }
@@ -404,6 +430,7 @@ pub fn parse_output(output: &str, map: &dyn Fn(&str) -> Option<String>) -> Vec<D
                                 code: None,
                                 security: false,
                                 risk: None,
+                                advice: None,
                             },
                         );
                         py_frame = None;
@@ -447,6 +474,7 @@ pub fn parse_output(output: &str, map: &dyn Fn(&str) -> Option<String>) -> Vec<D
                                         code,
                                         security: false,
                                         risk: None,
+                                        advice: None,
                                     },
                                 );
                                 continue;

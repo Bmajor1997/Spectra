@@ -90,6 +90,11 @@
 .tb-chip--urgent { border-color: var(--error); }
 .tb-count { padding: 0 6px; line-height: 18px; border-radius: 9px; background: var(--champagne); color: var(--obsidian); font-size: var(--type-note); font-weight: var(--weight-strong); }
 .tb-chip--urgent .tb-count { background: var(--error-text); }
+/* The autonomy level of its assignment: words, not a colour. */
+.tb-level { padding: 0 6px; border: 1px solid var(--line-2); border-radius: 9px; color: var(--text-2); font-size: var(--type-note); line-height: 16px; }
+.tb-chip .tb-level__rest { display: none; }
+.tb-group__pop .tb-level__rest { display: inline; }
+@media (min-width: 1600px) { .tb-chip .tb-level__rest { display: inline; } }
 /* Past six sessions: one chip for each assignment. */
 .tb-group > summary { list-style: none; }
 .tb-group > summary::-webkit-details-marker { display: none; }
@@ -277,6 +282,7 @@ li.past__row .past__text { white-space: normal; }
   .shell.shell--views { --rail: 60px; }
   .rail__badge { top: 0; right: 0; }
   .viewbar .crumbs { display: none; }
+  .tb-agents > .tb-chip > .tb-level { display: none; }
 }
 @media (max-width: 900px) {
   /* The rail's Agents says the same. */
@@ -364,6 +370,13 @@ li.past__row .past__text { white-space: normal; }
 .incident__facts { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: var(--sp-3) var(--sp-4); margin: 0; font-size: var(--type-ui); }
 .incident__facts > dt { color: var(--text-2); }
 .incident__facts > dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.incident__facts h4 { margin: var(--sp-2) 0 0; font-size: inherit; font-weight: var(--weight-strong); }
+.incident__said { white-space: pre-line; }
+.incident__link { overflow-wrap: anywhere; }
+.sc-gone { margin: 0; color: var(--text-2); font-size: var(--type-ui); line-height: 1.5; }
+.tl-incident { height: auto; padding: 0 6px; border-color: var(--line-2); font-size: var(--type-note); }
+.console__safer { color: var(--text-2); font-size: var(--type-note); line-height: 1.5; }
+.console__safer p { margin: var(--sp-1) 0 0; }
 .incident__do > p { margin-top: var(--sp-2); }
 @media (max-width: 900px) { .incident__facts { grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); } }
 

@@ -1,12 +1,50 @@
 # Final evidence report (master brief §43)
 
-Written on 2026-12-22 on `feature/assurance` (PR #68), the top of the open pull-request stack.
-**Nothing below is in `main` unless it says so.** `main` holds PRs #1–#13, #19, #20 and #28. Every
-later change is in open, unmerged pull requests, because review and merging were paused at the
-owner's request.
+Updated on 2026-12-24. **Everything built so far is in `main`** (through PR #84), except the changes that come with this update, which are in the pull request that carries it. The first part covers the redesign, by brief. The second part is the report of 2026-12-22 on what was built before; its pull request list is gone, because those pull requests are merged, or closed with their work included.
 
 Each statement here comes from a test, a CI run or a recorded check in the linked documents. Where
 something was not run, the report says so.
+
+## The redesign (2026-12-23 and 24)
+
+| Brief | What is in place | Read more |
+|---|---|---|
+| UX and information architecture | Four views beside a permanent map, Guardian and Stop always on screen, one Attention list, one search, Review in steps, one incident card, Settings by section, design tokens | [VIEWS.md](VIEWS.md) |
+| Agent Core and Guardian Core | Every agent and Guardian as a small point of light with its own states, a comet tail when it moves, and joined lights when many are close | [AGENT_CORES.md](AGENT_CORES.md) |
+| Agent Light, Crimson Pulse, security visibility | Files with an unresolved risk pulse red by severity, at every distance, until a scan or Guardian says that it is over; counts, labels, list, filter and focus | [SECURITY_RISKS.md](SECURITY_RISKS.md) |
+
+Added with this update:
+
+- A security notice opens the exact incident, and so does the line in the Activity Timeline that began it, for as long as it is open.
+- The card of a scan's finding shows the scanner's own explanation, advice and link.
+- **Stage all** in Review. Guardian asks each time and names every file.
+- An agent's chip shows the autonomy level of its open assignment.
+- The two ways to ask that give no access to the repository, the isolated Python task and the cloud review of an excerpt, are offered where a message is written and in the menus.
+- The longer explanations on Notifications, Timeline, Assignments and handoffs, and Connections are folded.
+
+### Not verified for the redesign
+
+- **Windows and macOS on screen.** CI builds, tests and starts the app there; nobody has looked at it.
+- **A real graphics card.** All frame rates are from software rendering.
+- **Signed-in Claude Code and Codex, a real quarantine, and real scanners run through Spectra.** Pictures of those states use test data and say so.
+- **Screen readers in use, touch, and how the colours look to people with colour blindness.** States also differ by shape and word, and axe passes.
+- **The third brief's 24 screenshots and recordings.** Some exist, from Linux or a browser. `agent-core-desktop.png` shows the lights before their last redesign.
+- **An independent review by Codex.** It did not run on PRs #80 to #84, because the account's limit was reached. They were reviewed with Claude Code.
+- **A test with people** who have not seen Spectra before.
+
+### Left out on purpose
+
+| Item | Why |
+|---|---|
+| A light theme | The map's light needs a dark ground. Dark and high contrast exist. Your decision |
+| Removing the classic layout | Planned for one release after the new one. Your decision |
+| People on the map, teams, billing, analytics | They need a service that does not exist |
+
+---
+
+# Report of 2026-12-22
+
+Written on `feature/assurance` (PR #68), and in `main` since 2026-12-23. "Not run" and "not available" below are as they were that day.
 
 ## How evidence is labelled
 
@@ -60,7 +98,7 @@ The work ran in a **Linux cloud container**, not on your Windows PC.
 | Feature | What exists | What is missing, and why |
 |---|---|---|
 | Guardian safeguards (below) | All fourteen have native enforcement or checks | Containment only on Linux, and only offline; see the table |
-| Source Control | Stage, commit, branch, worktree; push, fetch, pull against a controlled remote | Push and create-PR run on GitHub against your disposable repository and checked; a reviewer request reached GitHub but was refused (you authored the PR); a successful one needs a second account. Hunk staging and worktree removal are in the stack (#70) |
+| Source Control | Stage, commit, branch, worktree; push, fetch, pull against a controlled remote | Push and create-PR run on GitHub against your disposable repository and checked; a reviewer request reached GitHub but was refused (you authored the PR); a successful one needs a second account. Hunk staging and worktree removal were added in #70 and are in `main` |
 | Desktop distribution | MSI, NSIS and .deb install/upgrade/uninstall in CI; macOS app built and launched in CI; draft-release workflow | Unsigned; auto-update built and checked against a local signed server, waiting for your release key; no release published (each needs your decision) |
 | Website | Static page in `website/` | Not deployed (hosting and domain need approval) |
 | Subscription architecture | No tiers in code; every safety control works the same for everyone | Entitlements and billing deliberately not built: they need your decisions and must not go live without approval |
@@ -102,34 +140,16 @@ On `feature/assurance` at the time of writing:
   1. On macOS, the LLDB test's temporary folder is reached through a symlink, and LLDB matches breakpoints by the recorded path. Fixed in the test, which now uses the real path as the app does.
   2. On Windows, the canonical (verbatim, `\\?\`) repository root made a debugger's reported source paths fail to map, so the editor lost the frame's file. This was a real product bug, and the debugger now compares paths as Windows resolves them.
 
-## Pull request status
-
-None merged. Codex review not requested (paused at your request).
-
-**The stack** (each builds on the one before; #29 is based on `main`): #29–#40, #42–#55, #57–#68.
-
-**Open PRs based on `main`**, compared with the stack:
-
-| PR | State |
-|---|---|
-| #14, #15, #21, #24, #26, #27 | Contained in the stack; can be closed once the stack lands |
-| #16 OS file watcher | Folded into the stack (PR for `feature/watcher-fold`) |
-| #56 persistent star positions (built on #16) | Folded into the stack (PR for `feature/fold-rest`) |
-| #22 hunk staging | Folded into the stack (PR for `feature/fold-rest`) |
-| #23 worktree removal | Folded into the stack (PR for `feature/fold-rest`) |
-| #41 never overwrite an unreadable repository library | Folded into the stack (PR for `feature/fold-rest`), and the same protection added for saved layouts (`panels.json`) |
-| #17 command palette, #18 onboarding, #25 earlier Editor Genesis | Superseded by the stack's own versions (#47, #46, #66); worth comparing before closing |
-
 ## Remaining blockers
 
-- Independent review and merging (§42): paused by you.
+- Independent review (§42): see "Not verified for the redesign" above. Merging is done.
 - Signing, releases, website hosting: each needs your decision or purchase. Auto-update needs only your release key (DISTRIBUTION.md, Updates).
 - Entitlements and billing: need your decisions; must not go live without approval.
 - Containment on Windows and macOS: no enforceable mechanism found for monitored CLIs.
 
 ## Actions you need to take
 
-1. **Decide when to resume reviews and merging.** Every open PR's work is now in the stack; #16, #22, #23, #41 and #56 can be closed as superseded once the fold PRs are in, after you compare #17, #18 and #25 with their rebuilt versions.
+1. **Decide on a light theme and on the classic layout** (above).
 2. **Choose code signing:** a Windows certificate and an Apple Developer ID (both paid).
 3. **Create the updater key pair:** store the private key as the secret `TAURI_SIGNING_PRIVATE_KEY` and the public key as the variable `SPECTRA_UPDATER_PUBKEY` (DISTRIBUTION.md, Updates). Updates are built; this switches them on.
 4. **Choose website hosting and a domain**, or decide not to publish yet.

@@ -4,6 +4,7 @@
  * the activity feed, not a notice. Pending authorizations are not repeated
  * here; their own Guardian window is already the interruption.
  */
+import { incidentOfEvent } from './incidents';
 import { bridge } from '../bridge';
 import { useNotifications, type Category, type Notice } from '../state/notifications';
 import { useCenter, type Activity, type Section } from './center';
@@ -123,7 +124,7 @@ export function fromActivity(a: Activity): Notice | null {
     category: rule.category,
     title: rule.title(who),
     detail: rule.detail,
-    target: { kind: 'guardian', section: rule.section },
+    target: { kind: 'guardian', section: rule.section, incident: incidentOfEvent(a) },
     // Repeats of the same event by the same agent in the same repository are grouped.
     group: `${a.event}:${a.actor}:${a.repo ?? ''}`,
   };

@@ -13,9 +13,10 @@ Open one by right-clicking, or with Shift+F10 or the Menu key.
 | A star, or a Navigator row | File: View source, What changed, Show in space, Show the containing folder, Copy path. Folder: Explore folder, Show the containing folder, Copy path. Then the agent actions. |
 | A problem in Problems | Go to the location, Copy message, Copy location, Dismiss (not marked resolved). Then the agent actions. |
 | A changed file in Review | View changes, Stage or Unstage (Guardian asks as always), Stage or unstage parts, Locate on the map, View source, What changed, Copy path. Then the agent actions. |
-| An entry in History, or a file in File changes | Open the agent's session, Copy this entry, Copy commit id, and for a file: View source, What changed, Copy path, and the agent actions. |
+| An entry in History, or a file in File changes | Open the incident (if the entry began one that is still open), Open the agent's session, Copy this entry, Copy commit id, and for a file: View source, What changed, Copy path, and the agent actions. |
 | Code in the editor | Monaco's own menu gains **Ask an agent about this…**. It opens Spectra's menu for the selection, or for the cursor's line: Copy location, then the agent actions. |
 
+- **Without access to this repository:** the menus of a file and of code also have *Cloud review of an excerpt…* (nothing runs; a selection of up to 768 plain characters is filled in) and, for a Python file, *Isolated task on this file…*. Both only open the form: Guardian asks before anything is sent. See [EXECUTION.md](EXECUTION.md) and [CONTROLLED.md](CONTROLLED.md).
 - **Keyboard:** the arrow keys, Home and End move through a menu; Enter runs an item; Escape or Tab closes it. Focus returns to where the menu was opened.
 - **Shift+F10 and the Menu key:** these open the focused Navigator row's or problem's menu. With focus elsewhere and a star selected, they open that star's menu in the middle of the 3D view.
 

@@ -51,6 +51,7 @@ pub const OPERATIONS: &[&str] = &[
     "save",
     "check",
     "stage",
+    "stage-all",
     "unstage",
     "hunk-stage",
     "hunk-unstage",
@@ -84,11 +85,11 @@ pub fn classify(operation: &str) -> Decision {
     match operation {
         "status" | "branches" | "trees" | "history" | "summary" | "review" | "diff" | "cached"
         | "hunks" | "fetch-target" | "pull-target" | "push-target" => Decision::Allow,
-        "save" | "check" | "stage" | "unstage" | "hunk-stage" | "hunk-unstage" | "commit"
-        | "create" | "branch" | "switch" | "worktree" | "worktree-remove" | "fetch" | "pull"
-        | "push" | "rules" | "comments" | "protection" | "prs" | "runs" | "pr" | "patch"
-        | "checks" | "create-pr" | "reviewer" | "code" | "prompt" | "relay" | "language-server"
-        | "debugger" | "integration" => Decision::Confirm,
+        "save" | "check" | "stage" | "stage-all" | "unstage" | "hunk-stage" | "hunk-unstage"
+        | "commit" | "create" | "branch" | "switch" | "worktree" | "worktree-remove" | "fetch"
+        | "pull" | "push" | "rules" | "comments" | "protection" | "prs" | "runs" | "pr"
+        | "patch" | "checks" | "create-pr" | "reviewer" | "code" | "prompt" | "relay"
+        | "language-server" | "debugger" | "integration" => Decision::Confirm,
         _ => Decision::Deny,
     }
 }
@@ -97,7 +98,7 @@ pub fn classify(operation: &str) -> Decision {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Scope {
-    /// Every use is asked: remote writes, worktree changes, agent prompts and anything unknown.
+    /// Every use is asked: remote writes, worktree changes, staging everything, agent prompts and anything unknown.
     Once,
     /// Routine local work: any use of the operation in the repository.
     Operation,

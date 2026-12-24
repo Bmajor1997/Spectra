@@ -1,4 +1,4 @@
-import type { AgentKind, Scan } from '../bridge';
+import type { AgentKind, Diagnostic, Scan, TimelineEntry } from '../bridge';
 import type { Conversation } from '../agents/conversation';
 import type { TalkInfo } from '../agents/talks';
 import { sessionId } from '../agents/presence';
@@ -18,7 +18,16 @@ export interface Incident {
   /** When it was first seen; null when that is not known. */
   since: number | null;
   /** Set when a security scan reported it: Guardian holds nothing for it. */
-  finding?: { path: string; line: number | null; tool: string; rule: string | null; command: string; at: number };
+  finding?: {
+    path: string;
+    line: number | null;
+    tool: string;
+    rule: string | null;
+    command: string;
+    at: number;
+    advice?: Diagnostic['advice'];
+    noted?: string;
+  };
   title: string;
   why: string[];
   session: { agent: AgentKind; slot: number } | null;
@@ -70,6 +79,41 @@ export function changedBy(c: Pick<Conversation, 'entries' | 'runs' | 'dropped'>,
 /** An agent held without an event of this launch to say more is held for the most serious reason. */
 const levelOf = (s: string | undefined): Level => LEVELS.find((l) => l === s) ?? 'critical';
 
+/** The id of a finding's incident. `n`: how many before it in its scan say the same. */
+export const findingId = (f: Pick<Diagnostic, 'path' | 'code' | 'message'>, n = 0) =>
+  `scan:${[f.path, f.code ?? '', f.message].join('|')}|${n}`;
+
+/** The id of the incident that a Guardian event began; undefined when it began none that has a card. */
+export function incidentOfEvent(a: Pick<Activity, 'event' | 'actor' | 'resource'>): string | undefined {
+  if (a.event === 'quarantine') return /^(?:CL|CX)-\d+$/.test(a.actor) ? a.actor : undefined;
+  if (a.event !== 'talk-held') return undefined;
+  const talk = /^talk (\d+) /.exec(a.resource)?.[1];
+  return talk && `talk-${talk}`;
+}
+
+/** A clock that is read twice for one event, natively and for its incident, may differ by this. */
+const SLACK_MS = 5000;
+
+/** The open incident that a line of the timeline is the beginning of, if it is still open. */
+export function incidentOfEntry(
+  e: Pick<TimelineEntry, 'event' | 'actor' | 'path' | 'summary' | 'atMs'>,
+  open: readonly Incident[],
+): Incident | undefined {
+  // One that began later is another one, however alike.
+  const then = (i: Incident) => i.since !== null && i.since <= e.atMs + SLACK_MS;
+  if (e.event === 'quarantine')
+    // Its last hold: an agent that was released and held again has a new one, with a later beginning.
+    return open.find((i) => i.kind === 'quarantine' && i.id === e.actor && then(i) && i.since! >= e.atMs - SLACK_MS);
+  if (e.event !== 'risk-found' || !e.path) return undefined;
+  // The timeline keeps the first 240 characters.
+  const says = (text: string) =>
+    e.summary.endsWith('…') ? text.startsWith(e.summary.slice(0, -1)) : text === e.summary;
+  return open.find((i) => {
+    const f = i.finding;
+    return !!f && f.path === e.path && says(f.noted ?? i.title) && then(i);
+  });
+}
+
 /** What security scans reported and no later scan has shown to be gone. The same finding from two scans is one. */
 export function findingsOf(scans: readonly Scan[]): Incident[] {
   const out = new Map<string, Incident>();
@@ -79,7 +123,7 @@ export function findingsOf(scans: readonly Scan[]): Incident[] {
       const what = [f.path, f.code ?? '', f.message].join('|');
       const n = alike.get(what) ?? 0;
       alike.set(what, n + 1);
-      const id = `scan:${what}|${n}`;
+      const id = findingId(f, n);
       const before = out.get(id);
       if (before) {
         before.since = Math.min(before.since ?? f.sinceMs, f.sinceMs);
@@ -99,7 +143,16 @@ export function findingsOf(scans: readonly Scan[]): Incident[] {
         outside: [],
         complete: true,
         events: [],
-        finding: { path: f.path, line: f.line, tool: s.tool, rule: f.code, command: s.command, at: s.atMs },
+        finding: {
+          path: f.path,
+          line: f.line,
+          tool: s.tool,
+          rule: f.code,
+          command: s.command,
+          at: s.atMs,
+          advice: f.advice,
+          noted: f.noted,
+        },
       });
     }
   }
@@ -113,23 +166,23 @@ export const isPast = (i: Incident) => i.id.startsWith('past:');
 export const standingOf = (i: Incident) =>
   isPast(i)
     ? 'Open at this point in the record'
-    :   i.finding
-    ? 'Unresolved'
-    : i.running.length
-      ? 'Not contained: the agent still runs'
-      : i.kind === 'quarantine'
-        ? 'Quarantined, waiting for your review'
-        : 'Held: the message was not delivered';
+    : i.finding
+      ? 'Unresolved'
+      : i.running.length
+        ? 'Not contained: the agent still runs'
+        : i.kind === 'quarantine'
+          ? 'Quarantined, waiting for your review'
+          : 'Held: the message was not delivered';
 export const adviceOf = (i: Incident) =>
   isPast(i)
     ? 'Nothing here: this is the past. Return to Live to act.'
-    :   i.finding
-    ? 'Fix it, then run the scan again: it closes when a whole report no longer has it.'
-    : i.running.length
-      ? 'Stop its run, then review what it changed.'
-      : i.kind === 'quarantine'
-        ? 'Review what it changed, then release it in Guardian.'
-        : 'Review the message in Guardian.';
+    : i.finding
+      ? 'Fix it, then run the scan again: it closes when a whole report no longer has it.'
+      : i.running.length
+        ? 'Stop its run, then review what it changed.'
+        : i.kind === 'quarantine'
+          ? 'Review what it changed, then release it in Guardian.'
+          : 'Review the message in Guardian.';
 
 /** Open incidents of a repository; those whose agent still runs first. */
 export function incidentsOf(x: {
@@ -150,7 +203,9 @@ export function incidentsOf(x: {
     // Session names repeat in other repositories: an event that names a run of theirs is not about this one.
     const mine = (a: Activity) => {
       const run = runOf(a);
-      return a.actor === actor && (a.repo !== null || Number.isNaN(run) || !c || c.runs.has(run) || running.includes(run));
+      return (
+        a.actor === actor && (a.repo !== null || Number.isNaN(run) || !c || c.runs.has(run) || running.includes(run))
+      );
     };
     const events = here.filter((a) => mine(a) && atLeast(a.severity, 'moderate'));
     // Since the last release. A refused prompt to an agent that is held already adds an event without a run.
@@ -187,7 +242,8 @@ export function incidentsOf(x: {
         id: `talk-${t.id}`,
         kind: 'conversation',
         severity: LEVELS[Math.max(0, ...t.held.map((f) => LEVELS.indexOf(f.severity)))],
-        since: here.filter((a) => a.event === 'talk-held' && a.resource.startsWith(`talk ${t.id} `)).at(-1)?.atMs ?? null,
+        since:
+          here.filter((a) => a.event === 'talk-held' && a.resource.startsWith(`talk ${t.id} `)).at(-1)?.atMs ?? null,
         title: `Conversation ${t.id} (${t.members.join(', ')}) is held`,
         why: t.held.map((f) => `${f.rule} (${f.severity}, matched “${f.evidence}”)`),
         session: null,

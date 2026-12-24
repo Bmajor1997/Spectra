@@ -227,10 +227,19 @@ function Threats({
     if (pointed?.startsWith('scan:')) setChosen(pointed);
   }, [pointed]);
   const finding = findings.find((f) => f.id === chosen);
+  // A link from a notice of earlier. Said only once what is open is known.
+  const read = useRiskFeed((s) => s.repo === repo && s.scans !== null && !s.failed && !s.talksFailed);
+  const gone = !!pointed && !!report && read && ![...incidents, ...findings].some((i) => i.id === pointed);
   const { error, release, blocked } = useRelease(report, repo);
   const go = useCenter((s) => s.go);
   return (
     <div className="cards cards--wide">
+      {gone && (
+        <p className="sc-gone" role="status">
+          The incident that you followed is not open under that name: it was resolved or released, or a later scan
+          describes it differently. What is open is listed here; the Activity Timeline has what became of it.
+        </p>
+      )}
       {!report && (
         <Block title="Open incidents">
           <p className="muted">Guardian&apos;s state is not available.</p>

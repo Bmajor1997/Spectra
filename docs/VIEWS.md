@@ -64,6 +64,14 @@ All three only read what the timeline, saved conversations and saved handoffs al
 
 Up to six, every session has its own.
 
+## Autonomy level
+
+A session with an open assignment has that assignment's autonomy level on its chip: *Obs*, *Con*, *Sup*, *Col* or *Del*, whole in a window of 1600 px or more, not at all under 1180 px, and always in the chip's name and tooltip. No level means no open assignment. It is a label: Guardian enforces the level when a run starts.
+
+## Asking without giving access
+
+Under the box for a message: *Ask without giving access to this repository* leads to the isolated Python task and to the cloud review of an excerpt. A normal message goes to the agent's own CLI, which works in the repository.
+
 ## Attention
 
 Decisions first: pending approvals (the one that expires first on top), Guardian's states, held conversations, handoffs, merge conflicts. Unread notices follow. An approval is still decided only in Guardian's own window. If approvals cannot be read, it says so.

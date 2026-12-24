@@ -1,7 +1,8 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { bridge, type AgentKind, type OpenedRepository } from '../bridge';
 import { AGENT_NAME } from '../agents/conversation';
-import { GROUP_PAST, byAssignment } from '../agents/grouping';
+import { LEVEL_LABEL, type Card, type Level } from '../agents/assignments';
+import { GROUP_PAST, assignmentOf, byAssignment } from '../agents/grouping';
 import { participant } from '../agents/participants';
 import { guardianStatus, useGuardianReport } from '../state/guardian';
 import { useFacts } from '../state/lens';
@@ -102,29 +103,37 @@ interface Session {
   unread: boolean;
   state: SessionState;
   note: string;
+  /** What its open assignment lets it do; undefined without one, or when the board could not be read. */
+  level?: Level;
 }
 
 function Chip({ session: s }: { session: Session }) {
   const state = stateText(s);
+  const level = s.level && LEVEL_LABEL[s.level];
   return (
     <button
       className={`tb-chip tb-chip--${s.agent} is-${s.state}`}
       onClick={() => useAgents.getState().openSession(s.agent, s.slot)}
-      title={`${AGENT_NAME[s.agent]} ${participant(s.agent, s.slot)} · ${state}${s.note ? ` · ${s.note}` : ''}`}
-      aria-label={`${AGENT_NAME[s.agent]} ${participant(s.agent, s.slot)}, ${state}${s.unread ? ', unread' : ''}`}
+      title={`${AGENT_NAME[s.agent]} ${participant(s.agent, s.slot)} · ${state}${s.note ? ` · ${s.note}` : ''}${level ? ` · autonomy level of its assignment: ${level}` : ''}`}
+      aria-label={`${AGENT_NAME[s.agent]} ${participant(s.agent, s.slot)}, ${state}${level ? `, ${level}` : ''}${s.unread ? ', unread' : ''}`}
     >
       <span className="tb-orb" aria-hidden="true" />
       {participant(s.agent, s.slot)}
       <span className="tb-long"> {state}</span>
+      {level && (
+        <span className="tb-level">
+          {level.slice(0, 3)}
+          <span className="tb-level__rest">{level.slice(3)}</span>
+        </span>
+      )}
       {s.unread && <span className="tb-unread" aria-hidden="true" />}
     </button>
   );
 }
 
 /** Past six sessions: one chip for each assignment, which opens to its sessions. */
-function GroupedChips({ repoId, sessions }: { repoId: string; sessions: Session[] }) {
-  const { board } = useBoard(repoId);
-  const groups = byAssignment(sessions, board?.items ?? []);
+function GroupedChips({ sessions, items }: { sessions: Session[]; items: readonly Card[] }) {
+  const groups = byAssignment(sessions, items);
   const shown = groups.length > SHOWN ? groups.slice(0, SHOWN - 1) : groups;
   const rest = groups.slice(shown.length).flatMap((g) => g.sessions);
   const chips = [...shown, ...(rest.length ? [{ id: -1, label: 'Others', sessions: rest }] : [])];
@@ -174,11 +183,17 @@ function GroupedChips({ repoId, sessions }: { repoId: string; sessions: Session[
 /** The repository's agent sessions with something to show: working first, then unread, then the most recent. */
 function AgentChips() {
   const repoId = useSpectra((s) => s.repoId);
+  return repoId && <RepoChips key={repoId} repoId={repoId} />;
+}
+
+const NO_CARDS: readonly Card[] = [];
+function RepoChips({ repoId }: { repoId: string }) {
+  const { board } = useBoard(repoId);
+  const items = board?.items ?? NO_CARDS;
   const version = useAgents((s) => s.version);
   const unread = useAgents((s) => s.unread);
   const facts = useFacts();
   void version; // conversations change in place
-  if (!repoId) return null;
   const sessions = [...useAgents.getState().conversations]
     .flatMap(([key, c]): (Session & { at: number })[] => {
       const who = parseSessionKey(key, repoId);
@@ -192,6 +207,7 @@ function AgentChips() {
           at,
           working,
           unread: unread.has(key),
+          level: assignmentOf(items, who)?.level,
           ...sessionView(participant(who.agent, who.slot), c, facts),
         },
       ];
@@ -210,7 +226,7 @@ function AgentChips() {
         Agents
       </button>
     );
-  if (sessions.length > GROUP_PAST) return <GroupedChips key={repoId} repoId={repoId} sessions={sessions} />;
+  if (sessions.length > GROUP_PAST) return <GroupedChips sessions={sessions} items={items} />;
   return (
     <div className="tb-agents" role="group" aria-label="Agents">
       {sessions.slice(0, SHOWN).map((s) => (

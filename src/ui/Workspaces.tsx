@@ -31,10 +31,13 @@ const NO_RUNS: CheckRun[] = [];
 function Page({
   title,
   lead,
+  how,
   children,
 }: {
   title: string;
   lead?: ReactNode;
+  /** The longer explanation, folded. Never what someone must know before acting: that is in `lead`. */
+  how?: ReactNode;
   children: ReactNode;
 }) {
   const name = usePageTitle(title);
@@ -43,6 +46,12 @@ function Page({
       <header className="page__head">
         <h1 className="page__title">{name}</h1>
         {lead && <p className="page__lead">{lead}</p>}
+        {how && (
+          <details className="how page__lead">
+            <summary>How this works</summary>
+            {how}
+          </details>
+        )}
       </header>
       {children}
     </section>
@@ -358,7 +367,8 @@ export function MissionPage() {
   return (
     <Page
       title="Mission Control"
-      lead="Supervision across agents in this repository: assignments, active sessions, Relay handoffs waiting for you, and the Relay history. Supervision covers dispatch only; agent CLIs act under their own settings."
+      lead="Supervision covers dispatch only; agent CLIs act under their own settings."
+      how="This page has the assignments in this repository, the active sessions, the Relay handoffs that wait for you, and the Relay history."
     >
       <article className="card ab-card-host" aria-label="Assignment Board">
         <header className="card__head">
@@ -445,7 +455,8 @@ export function ConnectionsPage() {
   return (
     <Page
       title="Agent Connections"
-      lead="Setup and troubleshooting for Claude Code and Codex. Spectra finds each CLI on PATH without running it and never reads its credentials, so sign-in is not checked here."
+      lead="Setup and troubleshooting for Claude Code and Codex. Sign-in is not checked here."
+      how="Spectra finds each CLI on PATH without running it and never reads its credentials, so it cannot tell whether you are signed in."
     >
       {!bridge.canRunAgents ? (
         <DesktopOnly what="Agent connections" />

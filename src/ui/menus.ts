@@ -5,6 +5,7 @@ import { stateText, type Presence } from '../agents/presence';
 import { useCenter, type Section } from '../guardian/center';
 import { changedBy } from '../guardian/incidents';
 import { useAgents } from '../state/agents';
+import { canIsolate, excerptOf, useAsks } from '../state/asks';
 import { useDiagnostics, type Problem } from '../state/diagnostics';
 import { standing, useGuardian } from '../state/guardian';
 import { parseSessionKey } from '../state/globalSearch';
@@ -21,6 +22,33 @@ export function openFile(index: number) {
     useShell.getState().go('explorer');
   s.focusNode(index);
   if (surfaces(s.prefs.operating).source) s.openSource(index, (repoId, path) => bridge.readSource(repoId, path));
+}
+
+/** Open a file and its isolated task, ready for an objective. */
+export function openIsolatedTask(path: string) {
+  const at = useSpectra.getState().model?.byPath.get(path);
+  if (at === undefined) return;
+  if (useSpectra.getState().source?.path !== path || useShell.getState().workspace !== 'explorer') openFile(at);
+  useAsks.setState({ task: path });
+}
+
+/** Guardian's review of an excerpt, in which nothing runs, with the selection in its box if that fits. */
+export function openExcerptReview(text = '') {
+  openGuardian('Agent Monitoring');
+  useAsks.setState({ excerpt: excerptOf(text) });
+}
+
+/** The ways to ask that keep the agent away from the repository, for a menu. */
+function saferItems(path: string | undefined, text = ''): MenuItem[] {
+  const why = bridge.canRunAgents ? undefined : 'needs the desktop app';
+  return [
+    { separator: true },
+    { heading: 'Without access to this repository' },
+    ...(canIsolate(path)
+      ? [{ label: 'Isolated task on this file…', disabled: !!why, hint: why, run: () => openIsolatedTask(path) }]
+      : []),
+    { label: 'Cloud review of an excerpt…', disabled: !!why, hint: why ?? 'nothing runs', run: () => openExcerptReview(text) },
+  ];
 }
 
 /** The file's source view, showing what changed in it. */
@@ -93,7 +121,7 @@ export function nodeMenu(index: number): MenuItem[] {
       : [{ label: 'Explore folder', run: () => s.focusNode(index), keys: 'Enter' }];
   if (n.parent !== null) items.push({ label: 'Show the containing folder', run: () => s.focusNode(n.parent!) });
   items.push(copyItem('Copy path', n.path || '.'));
-  return [...items, ...agentItems(subject)];
+  return [...items, ...agentItems(subject), ...(n.kind === 'file' ? saferItems(n.path) : [])];
 }
 
 /** A problem in the Problems panel. */
@@ -156,6 +184,7 @@ export function codeMenu(path: string, startLine: number, endLine: number, text:
   return [
     copyItem('Copy location', `${path}:${startLine}`),
     ...agentItems({ kind: 'code', path, startLine, endLine, text }),
+    ...saferItems(path, text),
   ];
 }
 

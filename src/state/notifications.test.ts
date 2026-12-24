@@ -1,3 +1,4 @@
+import { findingId } from '../guardian/incidents';
 import { describe, expect, it, vi } from 'vitest';
 import { bridge, type CheckEnded, type RunEnded } from '../bridge';
 import {
@@ -383,7 +384,8 @@ describe('a security scan', () => {
       tone: 'error',
       title: 'Semgrep reports 2 security risks',
       detail: '1 high, 1 low',
-      target: { kind: 'guardian', section: 'Threats and Incidents' },
+      // The most serious one's card.
+      target: { kind: 'guardian', section: 'Threats and Incidents', incident: findingId(d('high')) },
     });
     expect(fromCheck({ ...e, diagnostics: [] }).category).toBe('check');
     // Stopped or timed out: nothing of it is kept, so it does not send anyone to Guardian.

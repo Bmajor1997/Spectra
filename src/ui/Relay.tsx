@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { decide, refreshRelay, scope, useAgents } from '../state/agents';
 import { relay, endpoints, purposes, summary, type Assignment } from '../agents/relay';
@@ -6,6 +6,7 @@ import { participant } from '../agents/participants';
 import type { Entry } from '../agents/conversation';
 import { BUDGETS, talkSummary, type TalkInfo } from '../agents/talks';
 import { refreshGuardian, type GuardianReport } from '../state/guardian';
+import { MAX_EXCERPT, useAsks } from '../state/asks';
 import { useRelayLog } from '../state/relayLog';
 import { bridge, type RelayLogEntry } from '../bridge';
 
@@ -580,7 +581,7 @@ export function Guardian({ repo, open = false }: { repo: string; open?: boolean 
               Use Controlled task in the editor. Each assignment gets one worktree, 768 MiB, one CPU and six paid calls
               at most. Review the resulting draft before saving.
             </p>
-            <Controlled repo={repo} disabled={busy || report.paused || report.monitored} />
+            <Controlled repo={repo} disabled={busy || report.paused || report.monitored} linked={open} />
             {report.active.map(([id, a]) => (
               <p key={id}>
                 Run #{id} · {a.session.provider} slot {a.session.slot} ·{' '}
@@ -616,8 +617,23 @@ export function Guardian({ repo, open = false }: { repo: string; open?: boolean 
   );
 }
 
-function Controlled({ repo, disabled }: { repo: string; disabled: boolean }) {
+/** `linked`: links to the review lead here. The agent console has a second, folded copy, which must not take them. */
+function Controlled({ repo, disabled, linked }: { repo: string; disabled: boolean; linked: boolean }) {
   const [excerpt, setExcerpt] = useState('');
+  const box = useRef<HTMLDetailsElement>(null);
+  const asked = useAsks((s) => s.excerpt);
+  useEffect(() => {
+    if (!linked || asked === null || !box.current) return;
+    useAsks.setState({ excerpt: null });
+    // What was typed here stays, unless a selection was sent.
+    if (asked) {
+      setExcerpt(asked);
+      setAnswer('');
+    }
+    box.current.open = true;
+    box.current.scrollIntoView({ block: 'nearest' });
+    box.current.querySelector('textarea')?.focus({ preventScroll: true });
+  }, [asked, linked]);
   const [provider, setProvider] = useState('openai');
   const [waiting, setWaiting] = useState(false);
   const [answer, setAnswer] = useState('');
@@ -635,7 +651,7 @@ function Controlled({ repo, disabled }: { repo: string; disabled: boolean }) {
     }
   }
   return (
-    <details>
+    <details ref={box}>
       <summary>Cloud excerpt review · no execution</summary>
       <p>
         Opt-in only. Turn off monitored mode first. One paid request with native confirmation and a separate API key
@@ -658,7 +674,7 @@ function Controlled({ repo, disabled }: { repo: string; disabled: boolean }) {
       <label>
         Cleared excerpt · ASCII only
         <textarea
-          maxLength={768}
+          maxLength={MAX_EXCERPT}
           disabled={waiting}
           value={excerpt}
           onChange={(e) => {
