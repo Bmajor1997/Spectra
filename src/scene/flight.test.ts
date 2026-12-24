@@ -40,14 +40,43 @@ describe('an agent on its way', () => {
     expect(f.at.toArray()).toEqual([10, 0, 0]);
     expect(f.moving).toBe(false);
   });
-  it('visits every stop in order, and leaves out the oldest when there are too many', () => {
+  it('flows through the stops in between: no halt, no sharp turn', () => {
+    const f = flight();
+    const stops = [v(4), v(5, 4), v(1, 6)];
+    stops.forEach((s) => f.go(s));
+    const path = [f.at.clone()];
+    let arrived = 0;
+    for (let i = 0; i < 1000 && !arrived; i++) {
+      if (f.step(1 / 120)) arrived++;
+      path.push(f.at.clone());
+    }
+    expect(arrived).toBe(1);
+    for (const s of stops) expect(Math.min(...path.map((p) => p.distanceTo(s)))).toBeLessThan(0.05);
+    const moves = path.slice(1).map((p, i) => p.clone().sub(path[i]));
+    const top = Math.max(...moves.map((m) => m.length()));
+    moves.slice(1).forEach((m, i) => {
+      const slow = moves[i].length() < top * 0.05 || m.length() < top * 0.05;
+      // Slow only when it sets off and settles.
+      if (slow) expect(Math.min(i, moves.length - i)).toBeLessThan(moves.length * 0.12);
+      else expect(m.angleTo(moves[i])).toBeLessThan(0.25);
+    });
+  });
+  it('visits the stops in order, and leaves out the oldest when there are too many', () => {
     const f = flight();
     f.go(v(3));
     f.go(v(3, 3));
-    expect(fly(f, 6)).toBe(2);
+    expect(fly(f, 6)).toBe(1);
     expect(f.at.toArray()).toEqual([3, 3, 0]);
     for (let i = 0; i < 50; i++) f.go(v(i, -1));
-    expect(fly(f, 20)).toBe(MAX_AHEAD);
+    f.step(1 / 60);
+    // The first of the last few, and not of the fifty.
+    expect(f.goal.x).toBe(49);
+    let least = 99;
+    for (let i = 0; i < 1200; i++) {
+      f.step(1 / 60);
+      if (Math.abs(f.at.y + 1) < 0.01) least = Math.min(least, f.at.x);
+    }
+    expect(least).toBeGreaterThan(49 - MAX_AHEAD - 1);
     expect(f.at.toArray()).toEqual([49, -1, 0]);
   });
   it('is there at once when it jumps, with nothing left ahead', () => {

@@ -4,8 +4,10 @@ import type { Trail } from '../../scene/flight';
 import type { Look } from './look';
 import { REACH, coreFragment, coreVertex, trailFragment, trailVertex } from './shader';
 
+/** Numbers are the shader's. */
+const LIGHT: Record<CoreIdentity['light'], number> = { needles: 0, wisps: 1, beacon: 2 };
 const VEC3 = ['aDeep', 'aBody', 'aEdge', 'aOther', 'aTone'] as const;
-const VEC4 = ['aLook', 'aMark', 'aFx', 'aWind'] as const;
+const VEC4 = ['aLook', 'aMark', 'aFx'] as const;
 
 const cache = new Map<string, THREE.Color>();
 /** Colours are few and used every frame: each is parsed once. */
@@ -20,12 +22,10 @@ export interface CoreSpec {
   /** World radius. */
   r: number;
   who: CoreIdentity;
-  /** The other identity in a group: its second arc has that colour. */
+  /** The other identity in a group: half of the ring around it has that colour. */
   other?: CoreIdentity;
   look: Look;
   energy: number;
-  /** Turns the arcs have made. */
-  turn: number;
   detail: number;
   ripple: number;
   pulse: number;
@@ -33,8 +33,6 @@ export interface CoreSpec {
   /** It stands for several agents. */
   shared?: boolean;
   focus: boolean;
-  /** Where its flames point, on screen; about 1 long. */
-  wind: { x: number; y: number };
 }
 
 /** Cores drawn together: one geometry, one material, one draw call, and no allocation per frame. */
@@ -43,11 +41,9 @@ export class CoreField {
   readonly uniforms = {
     uTime: { value: 0 },
     uGlow: { value: core.glow as number },
-    uFlame: { value: core.flame as number },
+    uRays: { value: core.rays as number },
     uContrast: { value: 1 },
-    uShell: { value: new THREE.Vector4(core.shell, core.shellThickness, core.shellOpacity, 0) },
     uRing: { value: new THREE.Vector4(core.ring, core.ringThickness, core.ringOpacity, 0) },
-    uOrbit: { value: new THREE.Vector4(core.orbit, core.orbitThickness, 0, 0) },
     uGuard: { value: new THREE.Color(identity.guardian.body) },
     uDark: { value: new THREE.Color(palette.obsidian) },
   };
@@ -97,10 +93,9 @@ export class CoreField {
     colour('aEdge', s.who.edge);
     colour('aOther', (s.other ?? s.who).edge);
     colour('aTone', s.look.tone);
-    a.aLook.setXYZW(i, s.energy, s.look.colour, s.look.ringOpacity, s.turn);
-    a.aMark.setXYZW(i, s.who.matter === 'glass' ? 1 : 0, s.look.badge, s.look.ring, s.detail);
+    a.aLook.setXYZW(i, s.energy, s.look.colour, s.look.ringOpacity, s.shared ? 1 : 0);
+    a.aMark.setXYZW(i, LIGHT[s.who.light], s.look.badge, s.look.ring, s.detail);
     a.aFx.setXYZW(i, s.ripple, s.pulse, s.seed, s.focus ? 1 : 0);
-    a.aWind.setXYZW(i, s.wind.x, s.wind.y, s.shared ? 1 : 0, 0);
   }
 
   /** Draw the first `count` cores put since the last frame. */
@@ -169,7 +164,7 @@ export class TrailField {
     this.point = this.quads = 0;
   }
 
-  /** A ribbon through the trail, `width` wide where the agent is and gone where it fades. */
+  /** A ribbon through the trail, about `width` wide; its light narrows and fades behind the agent. */
   put(points: ReturnType<Trail['read']>, who: CoreIdentity, width: number, eye: THREE.Vector3) {
     if (points.length < 2 || this.point + points.length > this.capacity) return;
     const c = rgb(who.body);
@@ -180,7 +175,7 @@ export class TrailField {
       this.a.set(p.x, p.y, p.z);
       this.b.set(after.x - before.x, after.y - before.y, after.z - before.z);
       this.side.crossVectors(this.b, this.view.copy(eye).sub(this.a)).normalize();
-      const half = width * 0.5 * (0.15 + 0.85 * p.strength);
+      const half = width * 0.5 * (1.25 - 0.5 * p.strength);
       for (const s of [-1, 1]) {
         const v = this.point * 2 + (s + 1) / 2;
         this.position.setXYZ(

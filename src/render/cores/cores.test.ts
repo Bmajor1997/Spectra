@@ -14,13 +14,11 @@ const spec = (over: Partial<CoreSpec> = {}): CoreSpec => ({
   who: identity.codex,
   look: AGENT_LOOK.working,
   energy: 1,
-  turn: 0,
   detail: 1,
   ripple: 0,
   pulse: 0,
   seed: 0,
   focus: false,
-  wind: { x: 0, y: 1 },
   ...over,
 });
 const facing = new THREE.Quaternion();
@@ -39,7 +37,6 @@ describe('how states look', () => {
   it('only what works or talks burns brightly, and nothing held or stopped travels', () => {
     for (const s of ['blocked', 'paused', 'stopped', 'quarantined', 'unknown'] as const) {
       expect(AGENT_LOOK[s].moves).toBe(false);
-      expect(AGENT_LOOK[s].turns).toBe(0);
       expect(AGENT_LOOK[s].energy).toBeLessThan(AGENT_LOOK.idle.energy);
     }
   });
@@ -72,8 +69,8 @@ describe('cores drawn together', () => {
     expect(f.mesh.count).toBe(3);
     const bodies = [0, 1, 2].map((i) => value(f, 'aBody', i).join());
     expect(new Set(bodies).size).toBe(3);
-    // Only Guardian is glass.
-    expect([0, 1, 2].map((i) => value(f, 'aMark', i)[0])).toEqual([0, 0, 1]);
+    // And its own kind of light, for those who do not tell the colours apart.
+    expect([0, 1, 2].map((i) => value(f, 'aMark', i)[0])).toEqual([0, 1, 2]);
   });
   it('free what they hold on the graphics card', () => {
     const f = new CoreField(2);

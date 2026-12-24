@@ -2,29 +2,37 @@ import * as THREE from 'three';
 
 /**
  * One agent's way across the map. It only goes where it is told: to the files its session reported, in that
- * order, and to a meeting and back. It sets off and arrives gently, along a curve, and rests in between.
+ * order, and to a meeting and back. It sets off gently on a sweeping curve, passes through the stops in between
+ * without halting or turning sharply, and settles at the last.
  */
-const MIN_S = 0.7;
-const MAX_S = 1.7;
-/** Stops still ahead: past this the older ones are left out, so that the sphere keeps up with its agent. */
+const MIN_S = 0.9;
+const MAX_S = 2.2;
+/** Stops still ahead: past this the older ones are left out, so that the core keeps up with its agent. */
 export const MAX_AHEAD = 4;
-/** How far a curve leaves the straight line, as a share of its length. */
-const BOW = 0.2;
+/** How far a curve swings out as it leaves, and back as it arrives. */
+const SWING = 0.95;
+const SETTLE = 0.4;
 /** Closer than this is the same place. */
 const SAME = 1e-4;
-
-const smooth = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
 
 export class Flight {
   readonly at = new THREE.Vector3();
   private ahead: THREE.Vector3[] = [];
-  private from = new THREE.Vector3();
-  private bend = new THREE.Vector3();
+  /** The leg being flown: a cubic curve. */
+  private p0 = new THREE.Vector3();
+  private p1 = new THREE.Vector3();
+  private p2 = new THREE.Vector3();
   private to: THREE.Vector3 | null = null;
   private t = 0;
   private seconds = 1;
+  /** Speed along the curve at its start and end, as a share of an even pace. */
+  private in = 0;
+  private out = 0;
+  /** World units in a second, and which way, at the end of the last leg; 0 at rest. */
+  private speed = 0;
+  private heading = new THREE.Vector3();
 
-  /** `centre`: curves bend away from the middle of the map, as its threads do. `reach`: a long way on it. */
+  /** `centre`: curves swing away from the middle of the map, as its threads do. `reach`: a long way on it. */
   constructor(
     start: THREE.Vector3,
     private centre: THREE.Vector3,
@@ -54,39 +62,70 @@ export class Flight {
     this.at.copy(place);
     this.ahead = [];
     this.to = null;
+    this.speed = 0;
   }
 
-  /** Move for `dt` seconds. True when it arrived at a stop during this step. */
-  step(dt: number): boolean {
+  private leave(to: THREE.Vector3, view: THREE.Vector3) {
+    const far = this.at.distanceTo(to);
+    const straight = to.clone().sub(this.at).normalize();
+    // Sideways as the viewer sees it, so that the curve is seen as one; outwards from the middle of the map.
+    const side = new THREE.Vector3().crossVectors(straight, view);
+    if (side.lengthSq() < SAME) side.set(-straight.y, straight.x, 0);
+    if (side.lengthSq() < SAME) side.set(1, 0, 0);
+    side.normalize();
+    const middle = this.at.clone().lerp(to, 0.5).sub(this.centre);
+    if (middle.dot(side) < 0) side.negate();
+    const next = this.ahead[0];
+    const start = this.speed > 0 ? this.heading.clone() : straight.clone().addScaledVector(side, SWING).normalize();
+    // Towards the stop after this one, if there is one; else it swings back a little before it settles.
+    const end = next
+      ? next.clone().sub(this.at).normalize()
+      : straight
+          .clone()
+          .addScaledVector(side, this.speed > 0 ? 0 : SETTLE)
+          .normalize();
+    this.p0.copy(this.at);
+    this.p1.copy(this.at).addScaledVector(start, far * 0.4);
+    this.p2.copy(to).addScaledVector(end, -far * 0.4);
+    this.to = to;
+    this.t = 0;
+    // With more stops ahead it hurries, and still visits each.
+    this.seconds = Math.min(MAX_S, MIN_S + (MAX_S - MIN_S) * (far / this.reach)) / (1 + 0.4 * this.ahead.length);
+    // It keeps the speed it came with. An even pace covers 1.2 of `far` at either end of the curve.
+    this.in = Math.min(2, (this.speed * this.seconds) / Math.max(1e-6, far * 1.2));
+    this.out = next ? 0.8 : 0;
+  }
+
+  /** Move for `dt` seconds; `view`: which way the viewer looks. True when it came to rest during this step. */
+  step(dt: number, view: THREE.Vector3 = FORWARD): boolean {
     if (!this.to) {
       const next = this.ahead.shift();
       if (!next) return false;
-      const far = this.at.distanceTo(next);
-      this.from.copy(this.at);
-      this.bend.copy(this.at).lerp(next, 0.5);
-      const out = this.bend.clone().sub(this.centre);
-      // Through the very middle there is no outward: up is as good.
-      if (out.lengthSq() < SAME) out.set(0, 1, 0);
-      this.bend.addScaledVector(out.normalize(), far * BOW);
-      this.to = next;
-      this.t = 0;
-      this.seconds = Math.min(MAX_S, MIN_S + (MAX_S - MIN_S) * (far / this.reach));
+      this.leave(next, view);
     }
-    // With more stops ahead it hurries, and still visits each.
-    this.t = Math.min(1, this.t + (dt / this.seconds) * (1 + 0.5 * this.ahead.length));
-    const e = smooth(this.t);
+    const to = this.to!;
+    const all = this.t + dt / this.seconds;
+    const t = (this.t = Math.min(1, all));
+    const e = this.in * (t * t * t - 2 * t * t + t) + t * t * (3 - 2 * t) + this.out * (t * t * t - t * t);
     const u = 1 - e;
     this.at
       .set(0, 0, 0)
-      .addScaledVector(this.from, u * u)
-      .addScaledVector(this.bend, 2 * u * e)
-      .addScaledVector(this.to, e * e);
-    if (this.t < 1) return false;
-    this.at.copy(this.to);
+      .addScaledVector(this.p0, u * u * u)
+      .addScaledVector(this.p1, 3 * u * u * e)
+      .addScaledVector(this.p2, 3 * u * e * e)
+      .addScaledVector(to, e * e * e);
+    if (t < 1) return false;
+    this.at.copy(to);
     this.to = null;
-    return true;
+    this.heading.copy(to).sub(this.p2);
+    this.speed = (3 * this.heading.length() * this.out) / this.seconds;
+    this.heading.normalize();
+    if (!this.ahead.length) return true;
+    // What is left of the time belongs to the next leg: no hitch at a stop.
+    return this.step((all - 1) * this.seconds, view);
   }
 }
+const FORWARD = new THREE.Vector3(0, 0, -1);
 
 /** The way an agent just came, newest last. Bounded, and it fades by itself: what rests has no trail. */
 export class Trail {

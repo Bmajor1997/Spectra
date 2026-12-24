@@ -1,3 +1,4 @@
+/* global t */
 // Agent Cores and Guardian on the map, against a dev server: node e2e/cores.mjs http://127.0.0.1:1420 out/
 // The states are test data put into the app's own stores: this checks what is drawn and what can be done with it.
 // It says nothing about whether Guardian enforces anything; the Rust tests do that.

@@ -22,6 +22,9 @@ import { CoreField, TrailField } from './field';
 import { AGENT_LOOK, RING, detail } from './look';
 import { CoreTag, forget, place, pointerActions, spots, useCore } from './tags';
 
+/** Seconds between two points of a tail. */
+const STEP = core.trailSeconds / core.trailPoints;
+
 /** Folders whose agents share a core, because from here they are too close together to tell apart. */
 const useJoined = create<{ model: SceneModel | null; folders: ReadonlySet<number> }>(() => ({
   model: null,
@@ -101,17 +104,13 @@ interface Body {
   home: THREE.Vector3;
   shown: THREE.Vector3;
   energy: number;
-  turn: number;
   /** Pushed aside, in pixels, so that cores near each other are all seen. */
   push: { x: number; y: number };
-  /** Where its flames point. */
-  wind: { x: number; y: number };
   /** At a meeting: on its left (-1) or right (1), and how far it got there. */
   side: number;
   beside: number;
   /** Seconds since it arrived somewhere or completed; past the ripple's time there is none. */
   ripple: number;
-  dropped: number;
 }
 
 /**
@@ -167,13 +166,10 @@ export function AgentCores({ model }: { model: SceneModel }) {
           home,
           shown: home.clone(),
           energy: 0,
-          turn: idUnit(m.id),
           push: { x: 0, y: 0 },
-          wind: { x: 0, y: 1 },
           side: 0,
           beside: 0,
           ripple: 0,
-          dropped: 0,
         };
         bodies.set(m.key, b);
       }
@@ -206,12 +202,14 @@ export function AgentCores({ model }: { model: SceneModel }) {
     was.current = new Map(list.map((m) => [m.key, m]));
   }, [list, all, meetings, model, still, past, bodies]);
 
-  const { right, up, eye, last } = useMemo(
+  const { right, up, eye, last, offset, forward } = useMemo(
     () => ({
       right: new THREE.Vector3(),
       up: new THREE.Vector3(),
       eye: new THREE.Vector3(),
       last: new THREE.Vector3(),
+      offset: new THREE.Vector3(),
+      forward: new THREE.Vector3(),
     }),
     [],
   );
@@ -251,6 +249,7 @@ export function AgentCores({ model }: { model: SceneModel }) {
     trails.begin();
     right.setFromMatrixColumn(cam.matrixWorld, 0);
     up.setFromMatrixColumn(cam.matrixWorld, 1);
+    cam.getWorldDirection(forward);
     // How near the view is compared with the whole map at once (CameraRig's overview).
     const whole = model.frame.radius * 2.4;
     const { hovered, focused } = useCore.getState();
@@ -263,7 +262,13 @@ export function AgentCores({ model }: { model: SceneModel }) {
       const node = model.nodes[m.node];
       if (!b || !node || count >= MAX_SPHERES) return;
       const look = AGENT_LOOK[m.state];
-      if (b.flight.step(dt)) b.ripple = 0;
+      // In small steps, so that its tail is the very curve it flew, however slow the frames are.
+      offset.copy(b.shown).sub(b.flight.at);
+      const steps = Math.max(1, Math.ceil(dt / STEP));
+      for (let i = 1; i <= steps; i++) {
+        if (b.flight.step(dt / steps, forward)) b.ripple = 0;
+        if (b.flight.moving) b.trail.add(last.copy(b.flight.at).add(offset), now - dt + (dt * i) / steps);
+      }
       b.ripple += dt;
 
       const distance = Math.max(0.1, cam.position.distanceTo(b.flight.at));
@@ -277,7 +282,6 @@ export function AgentCores({ model }: { model: SceneModel }) {
       const ease = still ? 1 : 1 - Math.exp(-dt * 5);
       b.beside += (b.side - b.beside) * ease;
       const gap = starRadius(node) + r * 1.5;
-      last.copy(b.shown);
       // Beside the star, never over it: up and to the right, clear of the file's own label, level with the star.
       b.shown
         .copy(b.flight.at)
@@ -299,23 +303,9 @@ export function AgentCores({ model }: { model: SceneModel }) {
         b.push.y -= b.push.y * ease;
       }
       b.shown.addScaledVector(right, b.push.x * px).addScaledVector(up, b.push.y * px);
-      // On the way the flames stream behind it.
-      last.sub(b.shown);
-      const speed = b.flight.moving && dt > 0 ? Math.min(1, last.length() / (dt * r * 12)) : 0;
-      if (speed > 0) last.normalize();
-      const toward = still ? 1 : 1 - Math.exp(-dt * 7);
-      b.wind.x += (last.dot(right) * speed - b.wind.x) * toward;
-      b.wind.y += (last.dot(up) * speed + (1 - speed) - b.wind.y) * toward;
-
-      // The trail is where the core was drawn, only while it was on its way.
-      if (b.flight.moving && now - b.dropped > core.trailSeconds / core.trailPoints) {
-        b.trail.add(b.shown, now);
-        b.dropped = now;
-      }
       if (!still) trails.put(b.trail.read(now), identity[m.agent], r * 2 * core.trailWidth, cam.position);
 
       b.energy += ((look.energy + (b.flight.moving ? 0.15 : 0)) * loud - b.energy) * ease;
-      if (!still) b.turn = (b.turn + dt * core.spin * look.turns * loud) % 1;
       const phase = look.pulses === 'together' ? 0 : idUnit(m.id, 3);
       const pulse =
         still || look.pulses === 'no'
@@ -333,13 +323,11 @@ export function AgentCores({ model }: { model: SceneModel }) {
           shared: m.others.length > 0,
           look,
           energy: b.energy,
-          turn: b.turn,
           detail: detail(rpx, core.detailPx),
           ripple: still || b.ripple > core.ripple ? 0 : b.ripple / core.ripple,
           pulse,
           seed: idUnit(m.id, 5),
           focus: focused === m.key,
-          wind: b.wind,
         },
         cam.quaternion,
       );

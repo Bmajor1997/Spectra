@@ -14,7 +14,6 @@ import { GUARDIAN_LOOK, RING, detail } from './look';
 import { CoreTag, place, pointerActions, useCore } from './tags';
 
 const KEY = 'guardian';
-const UP = { x: 0, y: 1 };
 const CALM = new Set(['ready', 'monitoring']);
 
 export function GuardianTag({ model }: { model: SceneModel }) {
@@ -43,8 +42,7 @@ export function GuardianTag({ model }: { model: SceneModel }) {
 }
 
 /**
- * Guardian beside the repository's root star: clear glass with a honeycomb in it, a band of light and a few
- * separate marks that do not turn. It never travels. What it shows is `guardianView`: calm only when its report was read and has nothing to say.
+ * Guardian beside the repository's root star: a white light over flat rings that do not turn. It never travels. What it shows is `guardianView`: calm only when its report was read and has nothing to say.
  */
 export function GuardianCore({ model }: { model: SceneModel }) {
   const view = useGuardianView();
@@ -76,7 +74,7 @@ export function GuardianCore({ model }: { model: SceneModel }) {
     const rpx = THREE.MathUtils.clamp((core.radius * 0.9) / px, least, core.maxPx);
     const r = rpx * px;
     // Below the root star and to its right as seen, clear of its label and of its click target.
-    const away = Math.max(root.reach, 14 * px) + r * 1.9;
+    const away = Math.max(root.reach, 14 * px) + r * 2.1;
     at.copy(root.at)
       .addScaledVector(axis.setFromMatrixColumn(cam.matrixWorld, 0), away * 0.55)
       .addScaledVector(axis.setFromMatrixColumn(cam.matrixWorld, 1), away * -0.835);
@@ -92,7 +90,6 @@ export function GuardianCore({ model }: { model: SceneModel }) {
         who: identity.guardian,
         look,
         energy: energy.current,
-        turn: 0,
         detail: detail(rpx, core.detailPx),
         // One ring leaves when an incident begins or ends; then only the steady signs stay.
         ripple:
@@ -102,7 +99,6 @@ export function GuardianCore({ model }: { model: SceneModel }) {
         pulse: still || look.pulses === 'no' ? 0 : 0.5 + 0.5 * Math.sin((clock.current / core.pulse) * Math.PI),
         seed: 0.2,
         focus: focused === KEY,
-        wind: UP,
       },
       cam.quaternion,
     );
@@ -130,7 +126,7 @@ export function GuardianCore({ model }: { model: SceneModel }) {
       const cam = ray.camera as THREE.PerspectiveCamera;
       const px = (2 * cam.position.distanceTo(at) * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)) / size.height;
       ray.ray.closestPointToPoint(at, near);
-      if (near.distanceTo(at) <= Math.max(core.radius, (core.guardianPx + 5) * px) * core.shell)
+      if (near.distanceTo(at) <= Math.max(core.radius, (core.guardianPx + 5) * px) * 1.3)
         hits.push({ distance: 0.005, point: at.clone(), object: field.mesh, instanceId: 0 });
     };
   }, [field, at, size.height]);
