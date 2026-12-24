@@ -113,6 +113,7 @@ export function CoreTag({
   children: ReactNode;
 }) {
   const el = useRef<HTMLDivElement>(null);
+  const pointer = pointerActions(id, { open: onOpen, locate: onLocate, menu, label });
   const open = useCore((s) => s.hovered === id || s.focused === id);
   useEffect(() => {
     if (el.current) elements.set(id, el.current);
@@ -131,8 +132,9 @@ export function CoreTag({
         aria-label={label}
         aria-describedby={open ? `card ${id}`.replace(/\W/g, '-') : undefined}
         aria-haspopup="menu"
-        onClick={onOpen}
-        onDoubleClick={onLocate}
+        // The keyboard has no double-click: Enter opens at once.
+        onClick={(e) => (e.detail ? pointer.onClick() : onOpen())}
+        onDoubleClick={pointer.onDoubleClick}
         onKeyDown={(e: KeyboardEvent) => {
           if (e.key.toLowerCase() !== 'f' || e.ctrlKey || e.metaKey || e.altKey) return;
           e.preventDefault();

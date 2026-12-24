@@ -123,7 +123,7 @@ describe('the state of a session', () => {
     expect(state(ended(true), facts({ standing: { ...CLEAR, unknown: true } }))).toBe('unknown');
   });
   it('communicates only while a message was just carried, and is blocked while one is held', () => {
-    const x = { ...carried, held: false, talk: true };
+    const x = { ...carried, held: false, talk: true, run: 1 };
     expect(state(ended(true), facts({ exchanges: [x], meetings: [carried] }))).toBe('communicating');
     expect(state(ended(true), facts({ exchanges: [x] }), 'CL-01')).toBe('waiting');
     const both = facts({ exchanges: [{ ...x, held: true }], meetings: [carried] });
@@ -223,6 +223,16 @@ describe('trails', () => {
   });
 });
 
+describe('a recorded moment', () => {
+  it('keeps quarantined agents when there are too many, and gives no room to those without a place', () => {
+    const one = (id: string, state: 'idle' | 'quarantined', path: string | null) => ({ id, path, state, note: '' });
+    const list = Array.from({ length: 40 }, (_, i) => one(`CL-${String(i + 1).padStart(2, '0')}`, 'idle', i < 9 ? null : 'b.ts'));
+    const shown = pastPresences([...list, one('CX-01', 'quarantined', 'b.ts')], 'r', new Map([['b.ts', 3]]));
+    expect(shown).toHaveLength(24);
+    expect(shown[0].id).toBe('CX-01');
+  });
+});
+
 describe('exchanges between agents', () => {
   const talk = (state: 'active' | 'held' | 'ended', from?: string, to?: string) => ({
     id: 3,
@@ -230,7 +240,7 @@ describe('exchanges between agents', () => {
     state,
     log: from ? [{ run: 1, from, to: to!, findings: [], chosen: false }] : [],
   });
-  const turn = { from: 'CX-01', to: 'CL-01', talk: true, message: 'talk 3/1' };
+  const turn = { from: 'CX-01', to: 'CL-01', talk: true, message: 'talk 3/1', run: 1 };
   it('show the latest turn of open conversations only', () => {
     expect(exchanges([talk('active', 'CX-01', 'CL-01')], [], [])).toEqual([{ ...turn, held: false }]);
     expect(exchanges([talk('held', 'CX-01', 'CL-01')], [], [])).toEqual([
@@ -243,6 +253,8 @@ describe('exchanges between agents', () => {
   it('bring two agents together once for each message, and never for a held or an old one', () => {
     const now = [{ ...turn, held: false }];
     expect(newMeetings(null, now)).toEqual([]);
+    // The first message to an agent: looking starts because of it.
+    expect(newMeetings(null, now, (run) => run === 1)).toHaveLength(1);
     expect(newMeetings(new Set(), now)).toEqual([{ from: 'CX-01', to: 'CL-01', message: 'talk 3/1' }]);
     expect(newMeetings(new Set(['talk 3/1']), now)).toEqual([]);
     expect(newMeetings(new Set(), [{ ...turn, held: true }])).toEqual([]);
@@ -262,7 +274,7 @@ describe('exchanges between agents', () => {
     const from = session('claude-code', 7, 'b.ts');
     const active = [[8, { session: { provider: 'codex', slot: 2 }, parent: 7 }]] as const;
     expect(exchanges([], active, [['r/CL-01', from]])).toEqual([
-      { from: 'CL-01', to: 'CX-02', held: false, talk: false, message: 'run 8' },
+      { from: 'CL-01', to: 'CX-02', held: false, talk: false, message: 'run 8', run: 8 },
     ]);
     expect(exchanges([], active, [])).toEqual([]);
   });

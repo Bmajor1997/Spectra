@@ -47,9 +47,9 @@ How agents and Guardian look, move and answer on the map. Code: `src/render/core
 | Recovering | A release or resume waits for your approval |
 | Contained | A quarantine, and none of its runs is left |
 | Investigating | The same, while you have the incidents open |
-| Warning | A held conversation, or a refusal in the last five minutes |
+| Warning | A held conversation, a refusal in the last five minutes, or a run still going after a stop |
 | Approval | An approval waits for you |
-| Halted | Stop all agents, or this worktree is stopped |
+| Halted | Stop all agents, or this worktree is stopped, and no run is left |
 | Recovered | A hold was released or dispatch resumed in the last 20 seconds |
 | Monitoring | Managed runs are going. In monitored mode it says "unsandboxed, not contained" |
 | Ready | None of these |

@@ -60,6 +60,9 @@ describe('Guardian on the map', () => {
     expect(level(ask('Start agent'))).toBe('approval');
     expect(level({ ...ask('Release holds'), incidents: held() })).toBe('recovering');
     expect(level({ paused: true })).toBe('halted');
+    // Not before the last run is gone.
+    expect(level({ stopped: true, active: [run(1)] })).toBe('warning');
+    expect(level({ paused: true, active: [run(1)] })).toBe('warning');
     expect(guardianView({ ...base, stopped: true })).toMatchObject({
       level: 'halted',
       text: 'all agents stopped until you resume dispatch',

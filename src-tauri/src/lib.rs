@@ -346,7 +346,17 @@ async fn pause_agents(app: AppHandle) -> Result<StopReport, CommandError> {
                 .copied(),
         );
         drop(gate);
-        let results = ids.into_iter().map(|id| (id, runs.stop(id))).collect();
+        let results: Vec<_> = ids.into_iter().map(|id| (id, runs.stop(id))).collect();
+        for (id, _) in results.iter().filter(|(_, sent)| !sent) {
+            let repo = runs
+                .gate
+                .lock()
+                .ok()
+                .and_then(|g| g.guardian.repo_of(*id).map(str::to_owned));
+            if let Some(repo) = repo {
+                let _ = guardian::record(&app, "signal-unconfirmed", &format!("{repo}/{id}"));
+            }
+        }
         let _ = guardian::record(&app, "global-pause", "all");
         Ok((epoch, results))
     })

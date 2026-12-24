@@ -230,6 +230,8 @@ export function past(entries: readonly TimelineEntry[], i: number): { agents: Pa
           if (r.state === 'working') Object.assign(r, { state: 'unknown', note: `run #${r.run}, no end in the record` });
       }
       started.add(run);
+      // Nothing starts while a stop is in force: one that ended with Spectra itself has no entry of its own.
+      everywhere = here = false;
     }
     const key = `${e.actor}/${run}`;
     const status = RUN_STATUS[e.event] ?? (e.event === 'agent-message' || e.event === 'file-reported' ? 'running' : null);

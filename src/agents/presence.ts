@@ -127,13 +127,17 @@ export function pastPresences(
   repoId: string | null,
   byPath: ReadonlyMap<string, number>,
 ): Presence[] {
-  return list.slice(0, MAX_SPHERES).flatMap(({ id, path, state, note }) => {
+  const placed = list.flatMap(({ id, path, state, note }) => {
     const who = parseLabel(id);
     const node = path === null ? undefined : nearest(path, byPath);
     if (!who || node === undefined) return [];
     return [{ key: `${repoId}/${id}`, id, ...who, node, working: state === 'working', state, note }];
   });
+  return placed.sort((a, b) => first(b) - first(a)).slice(0, MAX_SPHERES);
 }
+
+/** Which are drawn when there are too many: quarantined ones, then working ones. */
+const first = (p: Presence) => (p.state === 'quarantined' ? 2 : p.working ? 1 : 0);
 
 /**
  * Where each agent session of the repository was last observed. A file that is
@@ -173,8 +177,7 @@ export function presences(
   return out
     .sort(
       (a, b) =>
-        Number(b.presence.state === 'quarantined') - Number(a.presence.state === 'quarantined') ||
-        Number(b.presence.working) - Number(a.presence.working) ||
+        first(b.presence) - first(a.presence) ||
         b.at - a.at ||
         a.presence.key.localeCompare(b.presence.key),
     )
@@ -266,6 +269,8 @@ export interface Exchange {
   talk: boolean;
   /** Names the message, so that each one is noticed once. */
   message: string;
+  /** The run that answers it. */
+  run: number;
 }
 
 /** Two agents between whom a message was just carried. */
@@ -285,10 +290,10 @@ export function exchanges(
   conversations: Iterable<[string, Pick<Conversation, 'runs'>]>,
 ): Exchange[] {
   const out = new Map<string, Exchange>();
-  const add = (from: string | undefined, to: string | undefined, held: boolean, talk: boolean, message: string) => {
+  const add = (from: string | undefined, to: string | undefined, held: boolean, talk: boolean, message: string, run: number) => {
     if (!from || !to || from === to || !parseLabel(from) || !(parseLabel(to) || held)) return;
     const key = [from, to].sort().join();
-    if (!out.has(key) || held) out.set(key, { from, to, held, talk, message });
+    if (!out.has(key) || held) out.set(key, { from, to, held, talk, message, run });
   };
   for (const t of talks) {
     if (t.state === 'ended') continue;
@@ -297,19 +302,27 @@ export function exchanges(
     if (!turn) continue;
     // What Guardian holds is not in the log: it is the answer to the last turn that was carried.
     const held = t.state === 'held';
-    add(held ? turn.to : turn.from, held ? turn.from : turn.to, held, true, `talk ${t.id}/${t.log.length}`);
+    add(held ? turn.to : turn.from, held ? turn.from : turn.to, held, true, `talk ${t.id}/${t.log.length}`, turn.run);
   }
   const owner = new Map<number, string>();
   for (const [key, c] of conversations) for (const run of c.runs.keys()) owner.set(run, key.split('/').at(-1)!);
   for (const [run, { session, parent }] of active)
-    if (parent !== null) add(owner.get(parent), sessionId(session.provider, session.slot), false, false, `run ${run}`);
+    if (parent !== null) add(owner.get(parent), sessionId(session.provider, session.slot), false, false, `run ${run}`, run);
   return [...out.values()];
 }
 
-/** Messages carried since the last look. The first look (`seen` null) only learns what is there: it is not news. */
-export function newMeetings(seen: ReadonlySet<string> | null, now: readonly Exchange[]): Meeting[] {
-  if (!seen) return [];
-  return now.filter((x) => !x.held && !seen.has(x.message)).map(({ from, to, message }) => ({ from, to, message }));
+/**
+ * Messages carried since the last look. On the first look (`seen` null) only one whose run started moments ago is
+ * news (`fresh`): the first message to an agent is what starts the looking.
+ */
+export function newMeetings(
+  seen: ReadonlySet<string> | null,
+  now: readonly Exchange[],
+  fresh: (run: number) => boolean = () => false,
+): Meeting[] {
+  return now
+    .filter((x) => !x.held && (seen ? !seen.has(x.message) : fresh(x.run)))
+   .map(({ from, to, message }) => ({ from, to, message }));
 }
 
 /** "CL-01", as sessions are named everywhere; null for a provider the map does not draw. */

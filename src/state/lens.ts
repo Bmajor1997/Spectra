@@ -168,7 +168,8 @@ export function useExchangeFeed() {
       const active = repo === repoId ? (snapshot?.active ?? []) : [];
       const here = [...useAgents.getState().conversations].filter(([k]) => k.startsWith(repoId + '/'));
       const list = exchanges(talks, active, here);
-      const met = newMeetings(seen, list);
+      const since = Date.now() - MEET_MS;
+      const met = newMeetings(seen, list, (run) => here.some(([, c]) => (c.runs.get(run)?.startedAt ?? 0) > since));
       seen = new Set([...(seen ?? []), ...list.map((x) => x.message)]);
       const before = useExchanges.getState();
       if (JSON.stringify(before.list) === JSON.stringify(list) && !met.length) return;

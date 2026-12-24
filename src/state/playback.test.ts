@@ -155,6 +155,11 @@ describe('agents and Guardian in Replay', () => {
     ];
     expect(r.map((_, i) => past(r, i).guardian.level)).toEqual(['halted', 'ready', 'halted', 'halted', 'ready']);
   });
+  it('take a stop as over once an agent was started again', () => {
+    t = 0;
+    const r = [e({ event: 'global-pause', actor: 'You' }), e({ event: 'launch-approved', summary: 'run #1 · CL-01' })];
+    expect(past(r, 1).guardian.level).toBe('monitoring');
+  });
   it('keep the runs of two launches apart, though their numbers are the same', () => {
     t = 0;
     const r = [

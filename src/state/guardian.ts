@@ -286,6 +286,9 @@ export function guardianView(
   if (here.some((a) => WARNS.has(a.event) && x.now - a.atMs < WARN_MS))
     return say('warning', 'refused or flagged something in the last minutes', 'Live Activity');
   if (s.pending?.length) return say('approval', `${plural(s.pending.length, 'approval')} waiting for you`, 'Authorizations');
+  // A stop was asked for, and it is not over before the last run is gone.
+  if ((s.stopped || s.paused) && s.active.length)
+    return say('warning', `${plural(s.active.length, 'agent run')} still going after the stop`, 'Quarantine and Recovery');
   if (s.stopped) return say('halted', 'all agents stopped until you resume dispatch', 'Quarantine and Recovery');
   if (s.paused) return say('halted', 'this worktree is stopped', 'Quarantine and Recovery');
   if (here.some((a) => isRelease(a) && x.now - a.atMs < RECOVERED_MS))

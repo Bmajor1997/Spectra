@@ -72,7 +72,8 @@ pub struct Journal {
     /// This session's readable feed (memory only; see [`super::activity`]).
     pub feed: super::activity::Feed,
     /// The persistent activity timeline (readable text, per repository); set
-    /// when the journal opens. Events that name no repository are not added.
+    /// when the journal opens. Events that name no repository are not
+    /// added, except a stop of all agents and its end, which concern every one.
     pub timeline: Option<crate::timeline::Timeline>,
 }
 impl Journal {
@@ -335,6 +336,10 @@ impl Journal {
             if let Some(repo) = &a.repo {
                 // Best effort: the sealed receipt above is the authoritative record.
                 let _ = timeline.append(repo, &super::activity::to_entry(a));
+            } else if matches!(event, "global-pause" | "resume-consent") {
+                for repo in timeline.repos() {
+                    let _ = timeline.append(&repo, &super::activity::to_entry(a));
+                }
             }
         }
         Ok(())
@@ -344,6 +349,27 @@ impl Journal {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_stop_of_all_agents_is_in_every_timeline() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut j = Journal::default();
+        j.open(dir.path()).unwrap();
+        let (a, b) = ("r0123456789abcdef", "rfedcba9876543210");
+        j.append("worktree-paused", a).unwrap();
+        j.append("worktree-paused", b).unwrap();
+        j.append("global-pause", "all").unwrap();
+        j.append("resume-consent", "all").unwrap();
+        let t = j.timeline.as_ref().unwrap();
+        for repo in [a, b] {
+            let events: Vec<_> = t.read(repo).entries.into_iter().map(|e| e.event).collect();
+            assert_eq!(
+                events,
+                ["worktree-paused", "global-pause", "resume-consent"]
+            );
+        }
+        assert_eq!(t.repos().len(), 2);
+    }
+
     #[test]
     fn sealed_history_replays_holds_and_cannot_disappear() {
         let dir = tempfile::tempdir().unwrap();

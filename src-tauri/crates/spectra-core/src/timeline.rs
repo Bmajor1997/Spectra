@@ -203,6 +203,20 @@ impl Timeline {
         out
     }
 
+    /// The repositories that have a timeline.
+    pub fn repos(&self) -> Vec<String> {
+        fs::read_dir(&self.dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|f| {
+                let name = f.file_name().into_string().ok()?;
+                let repo = name.strip_suffix(".jsonl")?;
+                valid(repo).then(|| repo.to_owned())
+            })
+            .collect()
+    }
+
     /// Delete one repository's timeline.
     pub fn clear(&self, repo: &str) -> Result<(), String> {
         match fs::remove_file(self.file(repo)?) {
