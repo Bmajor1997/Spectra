@@ -37,11 +37,11 @@ The map is the same map everywhere; only what stands out changes.
 | Agents | The agents at their full light. Two that exchange a message meet halfway and return |
 | Guardian | A silver ring around protected files and folders, sixty at most. `guardian_protects` asks the same rule that refuses a write; the ring does not protect anything by itself |
 
-Agents and Guardian are small points of light with a name. Their states, movement and what you can do with them: [AGENT_CORES.md](AGENT_CORES.md).
+Agents and Guardian are small points of light with a name. Their states, movement and what you can do with them: [AGENT_CORES.md](AGENT_CORES.md). A star with an unresolved security risk is red in every view: [SECURITY_RISKS.md](SECURITY_RISKS.md).
 
 ## Showing only some files
 
-View → *Show*: Everything, Changed or Agents (also in the command palette). It holds for the map and the list. A note on the map says what is shown and leads back to everything. It is not saved, ends when another repository opens, and does not apply in Replay. It only changes what is drawn: checks, commits and Guardian still cover every file.
+View → *Show*: Everything, Changed, Risks (all, or one severity) or Agents (also in the command palette). It holds for the map and the list. A note on the map says what is shown and leads back to everything. It is not saved, ends when another repository opens, and does not apply in Replay. It only changes what is drawn: checks, commits and Guardian still cover every file.
 
 ## The map as a list
 

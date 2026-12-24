@@ -1,4 +1,5 @@
 import type { AgentKind } from '../bridge';
+import type { Incident } from '../guardian/incidents';
 import { fuzzyScore } from '../scene/search';
 
 /**
@@ -61,6 +62,8 @@ export interface Sources {
   messages: MessageInfo[];
   assignments: AssignmentInfo[];
   incidents: IncidentInfo[];
+  /** Open security risks (state/lens `useOpenRisks`), worst first. */
+  risks: readonly Pick<Incident, 'id' | 'title' | 'severity' | 'changed'>[];
 }
 
 /** Hits of each kind shown at most. */
@@ -125,6 +128,17 @@ export function globalSearch(src: Sources, query: string, per = PER_KIND): Hit[]
       detail: allWords(a.objective, ws) && !allWords(a.title, ws) ? snippet(a.objective, q) : a.status,
       score,
       target: { kind: 'mission' },
+    });
+
+  const risks = src.risks.filter((r) => allWords(`${r.title} ${r.severity} risk ${(r.changed ?? []).join(' ')}`, ws));
+  for (const r of risks.slice(0, per))
+    out.push({
+      kind: 'incident',
+      id: `risk-${r.id}`,
+      title: snippet(r.title, q),
+      detail: `${r.severity} security risk${r.changed?.length ? ` · ${r.changed[0]}` : ''}`.slice(0, SNIPPET),
+      score: 6,
+      target: { kind: 'incidents', incident: r.id },
     });
 
   const incidents = src.incidents

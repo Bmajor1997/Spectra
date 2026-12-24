@@ -30,6 +30,7 @@ mod controlled;
 mod dap;
 mod desktop_notify;
 mod execution;
+mod findings;
 mod genesis;
 mod guardian;
 mod history;
@@ -289,6 +290,7 @@ async fn interoperate(
     if let Some((key, target)) = removed {
         // Its saved star positions describe a folder that no longer exists.
         spatial_store::forget(&target);
+        findings::forget(key.key());
         if let Ok(mut registry) = state.registry.lock() {
             registry.forget(&key);
         }
@@ -1227,6 +1229,8 @@ pub fn run() {
                 observe_plan,
                 observe_apply,
                 timeline::timeline_read,
+                findings::findings_read,
+                findings::findings_accept_loss,
                 panels::glue::panel_state,
                 panels::glue::panel_open,
                 panels::glue::panel_close,
@@ -1351,6 +1355,7 @@ pub fn run() {
                 app.state::<genesis::Watchers>()
                     .save_in(dir.join("genesis"));
                 audit_anchor::start(app.handle());
+                findings::init(dir.clone());
                 spatial_store::init(dir);
             }
             if let Ok(dir) = app.path().app_config_dir() {

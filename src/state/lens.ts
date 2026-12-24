@@ -14,12 +14,14 @@ import {
 import type { TalkInfo } from '../agents/talks';
 import { bridge } from '../bridge';
 import { changedFiles, outermost, withFolders, type MapFilter } from '../scene/lens';
+import { byWorst, filesOf, nodeAt, riskMarks, type RiskMark } from '../scene/risks';
 import type { SceneModel } from '../scene/model';
 import { useAgents } from './agents';
-import { useCenter } from '../guardian/center';
-import { incidentsOf, type Incident } from '../guardian/incidents';
-import { guardianView, useGuardian, useStanding, type GuardianReport } from './guardian';
+import { useCenter, type Level } from '../guardian/center';
+import { findingsOf, incidentsOf, type Incident } from '../guardian/incidents';
+import { guardianView, useGuardian, useStanding, type GuardianSnapshot } from './guardian';
 import { usePlaybackMarks } from './playback';
+import { useRiskFeed, type RisksAt } from './risks';
 import { surfaces, type Operating } from '../ui/operating';
 import { useShell, type Workspace } from './shell';
 import { useSpectra } from './store';
@@ -33,16 +35,28 @@ import { viewOf } from './views';
 interface LensState {
   /** Not saved: a map that starts with most of the repository missing would mislead. */
   filter: MapFilter;
-  setFilter(filter: MapFilter): void;
+  /** With `risks`: only those of this severity, and only these. */
+  setFilter(filter: MapFilter, level?: Level | null, only?: RisksAt | null): void;
+  level: Level | null;
+  only: RisksAt | null;
+  /** Security focus: files with open risks stand out and everything else recedes. */
+  focusRisks: boolean;
 }
 export const useLens = create<LensState>((set) => ({
   filter: 'all',
-  setFilter: (filter) => set({ filter }),
+  setFilter: (filter, level = null, only = null) => set({ filter, level, only }),
+  level: null,
+  only: null,
+  focusRisks: false,
 }));
 // Another repository starts whole.
 useSpectra.subscribe((s, p) => {
-  if (s.repoId !== p.repoId) useLens.setState({ filter: 'all' });
+  if (s.repoId !== p.repoId) useLens.setState({ filter: 'all', level: null, only: null, focusRisks: false });
 });
+
+/** The risks the filter `risks` is narrowed to. */
+export const chosen = (risks: readonly Incident[], level: Level | null, only: RisksAt | null): readonly Incident[] =>
+  risks.filter((r) => (!level || r.severity === level) && (!only || only.ids.includes(r.id)));
 
 const shown = (w: Workspace, op: Operating): Workspace => (surfaces(op).navigation ? w : 'explorer');
 /** The workspace on screen: Ambient and Compact show the live map, whichever workspace is open. */
@@ -107,13 +121,13 @@ function useTrails(model: SceneModel): Trail[] {
 
 /**
  * Stars that stay visible however far out the view is, as text so that it only changes when they do: where
- * agents rest, what an open incident touched, and what Guardian protects while its view is open.
+ * agents rest, and what Guardian protects while its view is open. A file with a security risk is not among them: a
+ * folder that is drawn stands for it (`useRiskMarks`).
  */
 export function useMarkedStars(model: SceneModel): string {
   const agents = usePresences(model);
   const guarded = useProtectedNodes(model);
-  const affected = useAffectedNodes(model);
-  return [...new Set([...agents.map((p) => p.node), ...affected, ...guarded])].join();
+  return [...new Set([...agents.map((p) => p.node), ...guarded])].join();
 }
 
 export interface MapFilterState {
@@ -126,6 +140,9 @@ export interface MapFilterState {
 
 export function useMapFilter(model: SceneModel): MapFilterState {
   const filter = useLens((s) => s.filter);
+  const level = useLens((s) => s.level);
+  const only = useLens((s) => s.only);
+  const risks = useMapRisks();
   const replaying = useReplaying();
   const trails = useTrails(model);
   // As text: agents report often, and the map is only rebuilt when the files differ.
@@ -133,18 +150,27 @@ export function useMapFilter(model: SceneModel): MapFilterState {
     filter === 'agents' ? [...new Set(trails.flatMap((t) => [t.presence.node, ...t.nodes]))].join() : '';
   return useMemo(() => {
     if (replaying || filter === 'all') return { filter: 'all', files: null, only: null };
-    const files = filter === 'changed' ? changedFiles(model) : agentFiles ? agentFiles.split(',').map(Number) : [];
+    const files =
+      filter === 'changed'
+        ? changedFiles(model)
+        : filter === 'risks'
+          ? riskNodes(model, chosen(risks, level, only))
+          : agentFiles
+            ? agentFiles.split(',').map(Number)
+            : [];
     return { filter, files, only: withFolders(model, files) };
-  }, [model, filter, replaying, agentFiles]);
+  }, [model, filter, level, only, risks, replaying, agentFiles]);
 }
 
-/** Review is about the changed files: they stand out, unless there are none. */
+/** Security focus is about the files with risks, Review about the changed ones: they stand out, unless there are none. */
 export function useLit(model: SceneModel): ReadonlySet<number> | null {
   const review = viewOf(useShownWorkspace()).id === 'review';
+  const focus = useLens((s) => s.focusRisks);
+  const risks = useMapRisks();
   return useMemo(() => {
-    const files = review ? changedFiles(model) : [];
+    const files = focus ? riskNodes(model, risks) : review ? changedFiles(model) : [];
     return files.length ? withFolders(model, files) : null;
-  }, [model, review]);
+  }, [model, review, focus, risks]);
 }
 
 /** How long two agents are together after a message was carried between them. */
@@ -225,31 +251,94 @@ export function useGuardianView(): ReturnType<typeof guardianView> | null {
 const NONE: readonly number[] = [];
 
 /** The open repository's quarantined sessions, with what Spectra knows about each: from `own`, or the app's own report. */
-export function useIncidents(talks: readonly TalkInfo[], own?: GuardianReport | null): Incident[] {
+export function useIncidents(talks: readonly TalkInfo[], own?: GuardianSnapshot | null): Incident[] {
   const repoId = useSpectra((s) => s.repoId);
   const shared = useGuardian((s) => (s.repo === repoId ? s.snapshot : null));
   const report = own === undefined ? shared : own;
   const feed = useCenter((s) => s.feed);
   const version = useAgents((s) => s.version);
   return useMemo(
-    () => (repoId ? incidentsOf({ repoId, report, talks, feed, conversations: useAgents.getState().conversations }) : []),
+    () =>
+      repoId ? incidentsOf({ repoId, report, talks, feed, conversations: useAgents.getState().conversations }) : [],
     // version: conversations change in place.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [repoId, report, talks, feed, version],
   );
 }
 
-/** Files on the map that quarantined agents reported changing, in every view until they are released. Replay shows the past. */
-export function useAffectedNodes(model: SceneModel): readonly number[] {
-  const incidents = useIncidents(NO_TALKS);
-  const replaying = useReplaying();
-  // As text, so that what depends on it only changes when the files do.
-  const nodes = replaying
-    ? ''
-    : [...new Set(incidents.flatMap((i) => (i.changed ?? []).flatMap((p) => model.byPath.get(p) ?? [])))].join();
-  return useMemo(() => (nodes ? nodes.split(',').map(Number) : NONE), [nodes]);
+/**
+ * Every open security risk of this repository, now: Guardian's incidents and what scans found, worst first. The totals
+ * and lists come from here, whatever the map shows or is filtered to.
+ */
+export function useOpenRisks(): readonly Incident[] {
+  const repoId = useSpectra((s) => s.repoId);
+  const mine = useRiskFeed((s) => s.repo === repoId);
+  const scans = useRiskFeed((s) => s.scans);
+  const talks = useRiskFeed((s) => s.talks);
+  // While Guardian's report cannot be read, a quarantine it had is not taken for released.
+  const last = useGuardian((s) => (s.repo === repoId ? (s.snapshot ?? s.last) : null));
+  const incidents = useIncidents(mine ? talks : NO_TALKS, last);
+  const findings = mine && scans?.length ? found(scans) : NO_RISKS;
+  // By what they say: a new event elsewhere gives new but equal incidents, and must not redraw the map.
+  const said = useMemo(() => JSON.stringify(incidents), [incidents]);
+  return sorted(said, findings);
+}
+
+/** The last answer again for the same question: several components ask it, and all must get the same list. */
+function once<A extends readonly unknown[], R>(work: (...args: A) => R): (...args: A) => R {
+  let last: { args: A; result: R } | null = null;
+  return (...args) => {
+    if (!last || last.args.some((a, i) => a !== args[i])) last = { args, result: work(...args) };
+    return last.result;
+  };
+}
+const found = once(findingsOf);
+const sorted = once((incidents: string, findings: readonly Incident[]): readonly Incident[] =>
+  [...(JSON.parse(incidents) as Incident[]), ...findings].sort(byWorst),
+);
+const marked = once((model: SceneModel, risks: readonly Incident[], drawn: Float32Array) =>
+  riskMarks(model, risks, (i) => drawn[i] > 0),
+);
+
+/** The risks to mark on the map: those open now, or in Replay those open at its cursor, from the record. */
+export function useMapRisks(): readonly Incident[] {
+  const open = useOpenRisks();
+  const past = usePlaybackMarks((s) => s.risks);
+  return useReplaying() ? past : open;
 }
 const NO_TALKS: readonly TalkInfo[] = [];
+const NO_RISKS: readonly Incident[] = [];
+const NO_MARKS: readonly RiskMark[] = [];
+
+const riskNodes = (model: SceneModel, risks: readonly Incident[]) => [
+  ...new Set(risks.flatMap(filesOf).map((p) => nodeAt(model, p))),
+];
+
+/** What the map draws now, from render/SpatialScene. */
+export const useDrawn = create<{ model: SceneModel | null; drawn: Float32Array | null }>(() => ({
+  model: null,
+  drawn: null,
+}));
+
+const carried = once((now: SceneModel, before: SceneModel, drawn: Float32Array) =>
+  Float32Array.from(now.nodes, (n) => drawn[before.byPath.get(n.path) ?? -1] ?? 0),
+);
+
+/**
+ * What is drawn of `model`. After a rescan, until the map says so itself, what it drew before, by path: without that
+ * every mark would go out and start again. Null for a repository that was not drawn yet.
+ */
+export function drawnOf(model: SceneModel, s: { model: SceneModel | null; drawn: Float32Array | null }) {
+  if (!s.model || !s.drawn || s.model.scene.repo.root !== model.scene.repo.root) return null;
+  return s.model === model ? s.drawn : carried(model, s.model, s.drawn);
+}
+
+/** Where the risks are marked, with what is drawn now: files, and folders for the files in them that are not. */
+export function useRiskMarks(model: SceneModel): readonly RiskMark[] {
+  const risks = useMapRisks();
+  const drawn = useDrawn((s) => drawnOf(model, s));
+  return risks.length && drawn ? marked(model, risks, drawn) : NO_MARKS;
+}
 
 const useProtection = create<{ model: SceneModel | null; nodes: readonly number[] }>(() => ({
   model: null,

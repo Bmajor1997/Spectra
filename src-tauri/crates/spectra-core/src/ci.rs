@@ -170,6 +170,7 @@ pub fn annotations(
             message: one_line(&message),
             code: Some(format!("CI: {job}")),
             security: false,
+            risk: None,
         };
         if !out.contains(&d) {
             out.push(d);

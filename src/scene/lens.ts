@@ -4,7 +4,7 @@ import type { SceneModel } from './model';
  * What each view brings out on the map, and what the map is filtered to. Pure: only real changes, real
  * agent activity and Guardian's own answer go in.
  */
-export const FILTERS = ['all', 'changed', 'agents'] as const;
+export const FILTERS = ['all', 'changed', 'agents', 'risks'] as const;
 export type MapFilter = (typeof FILTERS)[number];
 
 /** Files with uncommitted changes. */

@@ -15,6 +15,9 @@ export const SEVERITY: Record<Severity, { label: string; glyph: string }> = {
   high: { label: 'High', glyph: '▲' },
   critical: { label: 'Critical', glyph: '⬢' },
 };
+/** The severities an open risk can have, lowest first. */
+export const LEVELS = ['low', 'moderate', 'high', 'critical'] as const;
+export type Level = (typeof LEVELS)[number];
 export const atLeast = (s: Severity, min: Severity) => SEVERITIES.indexOf(s) >= SEVERITIES.indexOf(min);
 
 export interface Activity {

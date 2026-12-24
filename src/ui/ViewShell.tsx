@@ -18,6 +18,7 @@ import { FilterSwitch } from './MapFilter';
 import { ModeSwitch } from './ModeSwitch';
 import { OperatingSwitch } from './OperatingSwitch';
 import { EmergencyStop } from './Relay';
+import { RiskSummary } from './Risks';
 import { RepoSwitcher } from './RepoSwitcher';
 import { Icon } from './Sidebar';
 import { useBoard } from './useBoard';
@@ -294,6 +295,7 @@ export function TitleBar({ onOpenRepository }: { onOpenRepository: (p: Promise<O
           <span className="guardian-chip__dot" aria-hidden="true" />
           Guardian<span className="tb-long"> · {status.label}</span>
         </button>
+        <RiskSummary />
         {bridge.canRunAgents && <EmergencyStop />}
       </div>
     </header>

@@ -23,6 +23,7 @@ export interface Command {
     | 'Layout'
     | 'Agents'
     | 'Diagnostics'
+  | 'Security'
     | 'Repository'
     | 'File'
     | 'Folder'

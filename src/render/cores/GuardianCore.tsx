@@ -9,7 +9,7 @@ import { core, identity } from '../../theme';
 import { guardianMenu, openGuardian } from '../../ui/menus';
 import { pointerOf } from './AgentCores';
 import { CoreField } from './field';
-import { GUARDIAN_LOOK, RING, detail } from './look';
+import { GUARDIAN_LOOK } from './look';
 import { CoreTag, place, pointerActions, useCore } from './tags';
 
 const KEY = 'guardian';
@@ -41,12 +41,11 @@ export function GuardianTag({ model }: { model: SceneModel }) {
 }
 
 /**
- * Guardian beside the repository's root star: a white light over flat rings that do not turn. It never travels. What it shows is `guardianView`: calm only when its report was read and has nothing to say.
+ * Guardian beside the repository's root star: a platinum light, steadier than any agent's. It never travels and has no trail. What it shows is `guardianView`: calm only when its report was read and has nothing to say.
  */
 export function GuardianCore({ model }: { model: SceneModel }) {
   const view = useGuardianView();
   const still = useSpectra((s) => s.prefs.reducedMotion || s.prefs.pauseAnimation);
-  const contrast = useSpectra((s) => s.prefs.highContrast);
   const front = viewOf(useShownWorkspace()).id === 'guardian';
   const { gl, size } = useThree();
   const field = useMemo(() => new CoreField(1), []);
@@ -69,7 +68,7 @@ export function GuardianCore({ model }: { model: SceneModel }) {
     changed.current.since += dt;
     const cam = camera as THREE.PerspectiveCamera;
     const px = (2 * cam.position.distanceTo(root.at) * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)) / size.height;
-    const least = core.guardianPx + (front || look.ring === RING.alert || look.ring === RING.alarm ? 1.5 : 0);
+    const least = core.guardianPx + (front || look.energy >= 0.8 ? 1.5 : 0);
     const rpx = THREE.MathUtils.clamp((core.radius * 0.9) / px, least, core.maxPx);
     const r = rpx * px;
     // Below the root star and to its right as seen, clear of its label and of its click target.
@@ -79,7 +78,7 @@ export function GuardianCore({ model }: { model: SceneModel }) {
       .addScaledVector(axis.setFromMatrixColumn(cam.matrixWorld, 1), away * -0.835);
     energy.current += (look.energy - energy.current) * (still ? 1 : 1 - Math.exp(-dt * 4));
     field.uniforms.uTime.value = clock.current * 0.4;
-    field.uniforms.uContrast.value = contrast ? 1.6 : 1;
+    field.uniforms.uLife.value = core.guardianLife;
     const { hovered, focused } = useCore.getState();
     field.put(
       0,
@@ -89,15 +88,10 @@ export function GuardianCore({ model }: { model: SceneModel }) {
         who: identity.guardian,
         look,
         energy: energy.current,
-        detail: detail(rpx, core.detailPx),
-        // One ring leaves when an incident begins or ends; then only the steady signs stay.
-        ripple:
-          still || CALM.has(view.level) || changed.current.since > core.ripple
-            ? 0
-            : changed.current.since / core.ripple,
+        // Brighter for a moment when an incident begins or ends; then only the steady signs stay.
+        flash: still || CALM.has(view.level) ? 0 : Math.max(0, 1 - changed.current.since / core.flash),
         pulse: still || look.pulses === 'no' ? 0 : 0.5 + 0.5 * Math.sin((clock.current / core.pulse) * Math.PI),
         seed: 0.2,
-        focus: focused === KEY,
       },
       cam.quaternion,
     );

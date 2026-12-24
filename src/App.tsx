@@ -34,6 +34,8 @@ import { FilterNote } from './ui/MapFilter';
 import { MapList } from './ui/MapList';
 import { useGuardianSnapshot } from './state/guardian';
 import { useExchangeFeed } from './state/lens';
+import { useRiskReader } from './state/risks';
+import { RiskPanel } from './ui/Risks';
 import { DecisionsPage, FileHistoryPage, PastConversationsPage } from './ui/HistoryPages';
 import { ReplayDock } from './ui/ReplayWorkspace';
 import { ConnectionsPage, GuardianPage, MissionPage, Overview, PlannedPage, SourceControlPage } from './ui/Workspaces';
@@ -125,6 +127,7 @@ export default function App() {
   const repoId = useSpectra((s) => s.repoId);
   useGuardianSnapshot();
   useExchangeFeed();
+  useRiskReader();
   const loading = useSpectra((s) => s.loading);
   const error = useSpectra((s) => s.error);
   const source = useSpectra((s) => s.source);
@@ -661,6 +664,7 @@ export default function App() {
             onCommands={() => usePalette.getState().show('all')}
           />
         )}
+        <RiskPanel />
         <GuardianBanner repoId={repoId} />
         {views && (
           <ViewBar

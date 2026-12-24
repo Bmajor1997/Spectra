@@ -78,6 +78,7 @@ jobs:
           curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:1420/__spectra/repos
           npm run e2e
           npm run e2e:cores
+          npm run e2e:risks
           npm run a11y
       - name: Measure indexer and renderer scale
         env:

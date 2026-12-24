@@ -77,6 +77,11 @@ describe('check results', () => {
     ]);
   });
 
+  it('clears an error that became only a security finding: that has its own mark', () => {
+    const list = mergeCheck([], ended('scan', [diag('a.py')])).next;
+    expect(mergeCheck(list, ended('scan', [{ ...diag('a.py'), security: true }])).cleared).toEqual(['a.py']);
+  });
+
   it('keeps known errors when verification fails before locating files', () => {
     const list = mergeCheck([], ended('tsc', [diag('a.ts')])).next;
     expect(mergeCheck(list, ended('tsc', [], 2))).toEqual({ next: list, cleared: [] });

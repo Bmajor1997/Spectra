@@ -8,6 +8,7 @@ pub mod assignments;
 pub mod ci;
 pub mod diagnostics;
 pub mod file_lock;
+pub mod findings;
 pub mod genesis;
 pub mod genesis_store;
 pub mod git;

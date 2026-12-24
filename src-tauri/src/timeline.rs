@@ -188,6 +188,46 @@ pub fn check_ended(
     );
 }
 
+/// Security findings a scan opened or closed, on their files, so that Replay can show them as they were. `more`: those
+/// that are only counted.
+pub fn risks(
+    app: &AppHandle,
+    repo: &str,
+    event: &str,
+    found: &[spectra_core::diagnostics::Diagnostic],
+    more: usize,
+) {
+    let outcome = if event == "risk-found" {
+        "Security risk found"
+    } else {
+        "Security risk resolved"
+    };
+    let entry = |severity: &str, text: &str| {
+        Entry::new(
+            now(),
+            "Security risk",
+            event,
+            outcome,
+            severity,
+            "You",
+            Source::Observed,
+            text,
+        )
+    };
+    for d in found {
+        // That one is gone is no incident.
+        let severity = match event {
+            "risk-found" => d.risk.map_or("moderate", |r| r.name()),
+            _ => "informational",
+        };
+        record(app, repo, entry(severity, &d.message).path(Some(&d.path)));
+    }
+    if more > 0 {
+        let text = format!("and {more} more");
+        record(app, repo, entry("informational", &text));
+    }
+}
+
 /// An approval decision on an operation (a save, a check, …). The journal's
 /// subject for these names the folder rather than the repository key, so the
 /// entry is added here.

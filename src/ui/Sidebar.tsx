@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { bridge } from '../bridge';
 import { useGuardianReport, guardianStatus } from '../state/guardian';
+import { RiskSummary } from './Risks';
 import { PLANNED, useShell, type Workspace } from '../state/shell';
 import { useSpectra } from '../state/store';
 import { useAgents } from '../state/agents';
@@ -198,6 +199,7 @@ export function Sidebar({ onSettings, settingsOpen }: { onSettings: () => void; 
             </span>
           )}
         </button>
+        <RiskSummary compact={collapsed} />
         {!collapsed && (
           <div className="sidebar__runtime muted">
             Runtime · {bridge.kind === 'tauri' ? 'local desktop' : 'browser dev bridge (no agents)'}

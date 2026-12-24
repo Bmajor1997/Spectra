@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 import type { SessionState } from '../agents/presence';
 import type { TimelineEntry, TimelineSource } from '../bridge';
+import { LEVELS } from '../guardian/center';
+import type { Incident } from '../guardian/incidents';
 import { isRelease } from './guardian';
 
 /**
@@ -108,6 +110,9 @@ const RUN_STATUS: Record<string, RunState['status']> = {
   'launch-failed': 'not started',
 };
 
+/** Whether an entry is about something done to its file. A scan that names a file has not touched it. */
+export const touches = (e: TimelineEntry): e is TimelineEntry & { path: string } => !!e.path && !e.event.startsWith('risk-');
+
 /** What the record says up to and including entry `i`. Most recent first in each list. */
 export function reconstruct(entries: readonly TimelineEntry[], i: number): Reconstruction {
   const files = new Map<string, FileState>();
@@ -117,7 +122,7 @@ export function reconstruct(entries: readonly TimelineEntry[], i: number): Recon
   const incidents: TimelineEntry[] = [];
   for (let k = 0; k <= Math.min(i, entries.length - 1); k++) {
     const e = entries[k];
-    if (e.path) files.set(e.path, { path: e.path, outcome: e.outcome, source: e.source, actor: e.actor, atMs: e.atMs });
+    if (touches(e)) files.set(e.path, { path: e.path, outcome: e.outcome, source: e.source, actor: e.actor, atMs: e.atMs });
     const run = runOf(e);
     if (run !== undefined && e.category !== 'Assignment' && e.category !== 'Policy violation') {
       const r = runs.get(run) ?? { run, actor: e.actor, status: 'requested', messages: 0 };
@@ -272,6 +277,36 @@ export function past(entries: readonly TimelineEntry[], i: number): { agents: Pa
   };
 }
 
+/** Security risks open at entry `i`, as the record has them: those found before it begins are not in it. */
+export function pastRisks(entries: readonly TimelineEntry[], i: number): Incident[] {
+  const open: Incident[] = [];
+  for (let k = 0; k <= Math.min(i, entries.length - 1); k++) {
+    const e = entries[k];
+    if (!e.path || !e.event.startsWith('risk-')) continue;
+    // Two alike in one file are two.
+    const at = open.findIndex((r) => r.title === e.summary && r.changed?.[0] === e.path);
+    if (e.event === 'risk-resolved') {
+      if (at >= 0) open.splice(at, 1);
+    } else
+      open.push({
+        id: `past:${k}|${e.path}`,
+        kind: 'finding',
+        severity: LEVELS.find((l) => l === e.severity) ?? 'moderate',
+        since: e.atMs,
+        title: e.summary,
+        why: [e.summary],
+        session: null,
+        running: [],
+        run: null,
+        changed: [e.path],
+        outside: [],
+        complete: true,
+        events: [],
+      });
+  }
+  return open;
+}
+
 /**
  * What Replay marks in the 3D view: the files the record names up to the
  * cursor, and the one at the cursor. Live Explorer reads it only while the
@@ -283,10 +318,12 @@ interface PlaybackMarks {
   agents: readonly PastAgent[];
   /** Null until a record is read. */
   guardian: PastGuardian | null;
+  risks: readonly Incident[];
   set(
     files: ReadonlyMap<string, TimelineSource>,
     current: string | null,
     then?: { agents: readonly PastAgent[]; guardian: PastGuardian },
+    risks?: readonly Incident[],
   ): void;
   clear(): void;
 }
@@ -296,6 +333,8 @@ export const usePlaybackMarks = create<PlaybackMarks>((set) => ({
   current: null,
   agents: [],
   guardian: null,
-  set: (files, current, then) => set({ files, current, agents: then?.agents ?? [], guardian: then?.guardian ?? null }),
-  clear: () => set({ files: new Map(), current: null, agents: [], guardian: null }),
+  risks: [],
+  set: (files, current, then, risks = []) =>
+    set({ files, current, agents: then?.agents ?? [], guardian: then?.guardian ?? null, risks }),
+  clear: () => set({ files: new Map(), current: null, agents: [], guardian: null, risks: [] }),
 }));

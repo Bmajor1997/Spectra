@@ -129,7 +129,7 @@ pub struct Timeline {
 
 /// Repository keys are `r` and 16 hex digits (see `RepoId::for_root`); nothing
 /// else may name a file.
-fn valid(repo: &str) -> bool {
+pub(crate) fn valid(repo: &str) -> bool {
     repo.len() == 17 && repo.starts_with('r') && repo[1..].bytes().all(|b| b.is_ascii_hexdigit())
 }
 

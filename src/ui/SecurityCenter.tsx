@@ -5,7 +5,10 @@
  * audit journal and the policy tables computed from the enforcing code.
  * Controls are the existing native ones; nothing here approves anything.
  */
-import { useIncidents, useProtectedNodes } from '../state/lens';
+import { countsText, tally } from '../scene/risks';
+import { useIncidents, useOpenRisks, useProtectedNodes } from '../state/lens';
+import { useRiskFeed } from '../state/risks';
+import { RiskRows, useKnown } from './Risks';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { TalkInfo } from '../agents/talks';
 import {
@@ -83,6 +86,8 @@ function Overview({
   const go = useCenter((s) => s.go);
   const held = talks.filter((t) => t.state === 'held');
   const active = talks.filter((t) => t.state === 'active');
+  const found = tally(useOpenRisks().filter((r) => r.finding));
+  const known = useKnown();
   const threats = (report?.incidents.length ?? 0) + held.length;
   const recent = filterActivity(feed, '', 'high').slice(0, 5);
   const Item = ({ k, v, to }: { k: string; v: ReactNode; to?: (typeof SECTIONS)[number] }) => (
@@ -124,6 +129,11 @@ function Overview({
           <Item
             k="Active threats"
             v={report ? (threats ? `${threats} need your review` : 'None reported') : 'Unknown'}
+            to="Threats and Incidents"
+          />
+          <Item
+            k="Found by scans"
+            v={found ? `${countsText(found.counts)}, unresolved` : known.sure ? 'None in the last scan' : 'Not known'}
             to="Threats and Incidents"
           />
           <Item
@@ -208,6 +218,15 @@ function Threats({
 }) {
   // From this page's own report, as everything on it: the app's is read apart and may be older.
   const incidents = useIncidents(talks, report);
+  const findings = useOpenRisks().filter((r) => r.finding);
+  const failed = useRiskFeed((s) => s.failed);
+  // A link to a finding opens its card: there can be thousands, so the others are lines in a list.
+  const pointed = useCenter((s) => s.incident);
+  const [chosen, setChosen] = useState<string | null>(null);
+  useEffect(() => {
+    if (pointed?.startsWith('scan:')) setChosen(pointed);
+  }, [pointed]);
+  const finding = findings.find((f) => f.id === chosen);
   const { error, release, blocked } = useRelease(report, repo);
   const go = useCenter((s) => s.go);
   return (
@@ -218,8 +237,8 @@ function Threats({
         </Block>
       )}
       {report && !incidents.length && (
-        <Block title="Open incidents">
-          <p>None reported for this worktree.</p>
+        <Block title="Held by Guardian">
+          <p>No agent session is quarantined in this worktree.</p>
         </Block>
       )}
       {incidents.map((i) => (
@@ -244,6 +263,18 @@ function Threats({
           )}
         </IncidentCard>
       ))}
+      {finding && <IncidentCard key={finding.id} incident={finding} />}
+      <Block title="Found by security scans">
+        {failed && <p role="alert">The saved findings could not be read. There may be more than are listed here.</p>}
+        {findings.length ? (
+          <RiskRows risks={findings} onOpen={(r) => useCenter.setState({ incident: r.id })} />
+        ) : (
+          <p className="muted">
+            None open that Spectra knows of. Only a scan can find them: run one in Problems. No findings is not proof
+            of safety.
+          </p>
+        )}
+      </Block>
       <Block title="High and critical events (this session)">
         <Feed items={filterActivity(feed, '', 'high')} empty="None since Spectra started." />
       </Block>

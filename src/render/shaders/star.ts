@@ -1,3 +1,5 @@
+import { riskFragment, riskVertex } from './risk';
+
 /**
  * Star material: a genuinely spherical, softly self-luminous body.
  *
@@ -8,6 +10,7 @@
  * star; it is zero until real events drive it. aEmphasis (0..1) is contextual
  * prominence (focus trail, Focus mode). aState marks problems: 1 warning,
  * 2 error, 3 resolved — tinting the light, never changing the star's size.
+ * aRisk is an open security risk (see ./risk): the star itself turns red and pulses, above all of these.
  */
 export const starVertex = /* glsl */ `
   attribute float aRadius;
@@ -19,6 +22,7 @@ export const starVertex = /* glsl */ `
   attribute float aEmphasis;
   attribute float aState;
   uniform float uStarScale;
+${riskVertex}
   varying float vEmphasis;
   varying float vState;
   varying vec3 vNormal;
@@ -41,6 +45,7 @@ export const starVertex = /* glsl */ `
     vPhase = aPhase; vPeriod = aPeriod; vReveal = aReveal; vHeat = aHeat; vTier = aTier;
     vEmphasis = aEmphasis; vState = aState;
     vDepth = -mv.z;
+    risk(-centerMv.z);
     gl_Position = projectionMatrix * mv;
     // Hidden stars are culled before rasterisation.
     if (aReveal < 0.005) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -58,6 +63,7 @@ export const starFragment = /* glsl */ `
   vec3 stateColor(float s) {
     return s < 1.5 ? uWarning : s < 2.5 ? uError : uVerified;
   }
+${riskFragment}
   varying float vEmphasis;
   varying float vState;
   varying vec3 vNormal;
@@ -87,7 +93,9 @@ export const starFragment = /* glsl */ `
     col *= body * pulse * mix(0.4, 1.0, vEmphasis);
     // Atmospheric depth: distant stars recede gently.
     float fade = mix(1.0, 0.55, smoothstep(uFar * 0.15, uFar, vDepth));
-    gl_FragColor = vec4(col * fade, vReveal * edge);
+    // No white in it: a pale red would be another colour. What is far away recedes, but not a risk.
+    col = mix(col * fade, vRisk * (0.5 + 0.35 * core + 0.4 * vBeat), vRisky);
+    gl_FragColor = vec4(col, vReveal * edge);
   }
 `;
 
@@ -101,6 +109,7 @@ export const haloVertex = /* glsl */ `
   attribute float aEmphasis;
   attribute float aState;
   uniform float uStarScale;
+${riskVertex}
   varying float vEmphasis;
   varying float vState;
   varying vec2 vUv;
@@ -112,6 +121,8 @@ export const haloVertex = /* glsl */ `
   void main() {
     vec4 center = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
     float size = max(aRadius, -center.z * 0.0016) * uStarScale * (7.0 + 4.0 * aHeat);
+    // Only the light has a least size on screen, never the star.
+    size = max(size, 2.0 * risk(-center.z));
     center.xy += position.xy * size;
     vUv = position.xy;
     vPhase = aPhase; vPeriod = aPeriod; vReveal = aReveal; vHeat = aHeat;
@@ -134,6 +145,7 @@ export const haloFragment = /* glsl */ `
   vec3 stateColor(float s) {
     return s < 1.5 ? uWarning : s < 2.5 ? uError : uVerified;
   }
+${riskFragment}
   varying float vEmphasis;
   varying float vState;
   varying vec2 vUv;
@@ -153,6 +165,8 @@ export const haloFragment = /* glsl */ `
     if (vState > 0.5) col = mix(col, stateColor(vState), 0.8);
     g *= mix(0.3, 1.0, vEmphasis);
     float fade = mix(1.0, 0.35, smoothstep(uFar * 0.15, uFar, vDepth));
-    gl_FragColor = vec4(col * g * pulse * uGlow * vReveal * fade, 1.0);
+    vec3 calm = col * g * pulse * uGlow * fade;
+    vec3 red = vRisk * (exp(-d * d * 16.0) * 1.1 + exp(-d * d * 4.5) * 0.55) * (1.0 - d * d) * vBeat * max(uGlow, 0.7);
+    gl_FragColor = vec4(mix(calm, red, vRisky) * vReveal, 1.0);
   }
 `;

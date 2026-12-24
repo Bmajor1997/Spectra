@@ -341,6 +341,8 @@ interface GuardianState {
   snapshot: GuardianSnapshot | null;
   /** The last read failed: there is no report, and not only not yet. */
   failed: boolean;
+  /** The last report there was. Not for what holds now: only so that what was held is not taken for released. */
+  last: GuardianSnapshot | null;
   set(repo: string, snapshot: GuardianSnapshot | null, failed?: boolean): void;
 }
 
@@ -348,7 +350,9 @@ export const useGuardian = create<GuardianState>((set) => ({
   repo: null,
   snapshot: null,
   failed: false,
-  set: (repo, snapshot, failed = false) => set({ repo, snapshot, failed }),
+  last: null,
+  set: (repo, snapshot, failed = false) =>
+    set((s) => ({ repo, snapshot, failed, last: snapshot ?? (s.repo === repo ? s.last : null) })),
 }));
 
 /** Which sessions Guardian holds, and whether anything can start here. */

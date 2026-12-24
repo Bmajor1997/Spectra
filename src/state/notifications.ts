@@ -4,7 +4,7 @@ import { AGENT_NAME } from '../agents/conversation';
 import { participant } from '../agents/participants';
 import { isSuperseded } from './diagnostics';
 import { beforeClose } from './closing';
-import type { Section } from '../guardian/center';
+import { LEVELS, type Section } from '../guardian/center';
 
 /**
  * In-app notifications built only from events the desktop shell reported:
@@ -74,7 +74,12 @@ export interface Notice {
 
 /** How long repeats of one notice are grouped instead of listed again. */
 export const GROUP_MS = 10 * 60 * 1000;
-const RANK: Record<Notice['tone'], number> = { info: 0, ok: 0, warning: 1, error: 2 };
+const RANK: Record<Notice['tone'], number> = {
+  info: 0,
+  ok: 0,
+  warning: 1,
+  error: 2,
+};
 
 /**
  * Add a notice, folding it into a recent one of the same group. Returns the
@@ -157,7 +162,35 @@ export function fromCheck(e: CheckEnded, at = Date.now(), failedBefore = false):
     .join(' · ');
   const passed = e.exitCode === 0 && !errors && !e.timedOut;
   const category: Category = passed && failedBefore ? 'resolution' : checkKind(e.command);
-  return { id: ++seq, at, repoId: e.repoId, tone, category, title, detail, target: { kind: 'problems' } };
+  // What a security scan found is Guardian's to show: it stays open there until a later scan no longer reports it.
+  const risks = e.diagnostics.filter((d) => d.security);
+  // One that was stopped or timed out is not kept (native `findings::partial`): that is what its notice says.
+  if (e.scanner && risks.length && !e.timedOut && e.exitCode !== null) {
+    const counts = [...LEVELS]
+      .reverse()
+      .map((l) => [risks.filter((d) => (d.risk ?? 'moderate') === l).length, l] as const)
+      .filter(([n]) => n);
+    return {
+      id: ++seq,
+      at,
+      repoId: e.repoId,
+      tone: counts.some(([, l]) => l === 'critical' || l === 'high') ? 'error' : 'warning',
+      category: 'security',
+      title: `${e.scanner.tool} reports ${plural(risks.length, 'security risk')}`,
+      detail: counts.map(([n, l]) => `${n} ${l}`).join(', '),
+      target: { kind: 'guardian', section: 'Threats and Incidents' },
+    };
+  }
+  return {
+    id: ++seq,
+    at,
+    repoId: e.repoId,
+    tone,
+    category,
+    title,
+    detail,
+    target: { kind: 'problems' },
+  };
 }
 
 /** A check that ended in failure (for `failedBefore`). A stopped check says nothing either way. */
@@ -384,9 +417,11 @@ function keepOnDevice(): () => void {
     timer = undefined;
     const s = useNotifications.getState();
     if (!s.restored || s.saveError) return inflight;
-    inflight = bridge
-      .saveNotices(toSaved(s.items))
-      .catch((e: unknown) => useNotifications.setState({ saveError: e instanceof Error ? e.message : String(e) }));
+    inflight = bridge.saveNotices(toSaved(s.items)).catch((e: unknown) =>
+      useNotifications.setState({
+        saveError: e instanceof Error ? e.message : String(e),
+      }),
+    );
     return inflight;
   };
   bridge
@@ -396,7 +431,10 @@ function keepOnDevice(): () => void {
     })
     .catch((e: unknown) => {
       if (!stopped)
-        useNotifications.setState({ saveError: e instanceof Error ? e.message : String(e), restored: false });
+        useNotifications.setState({
+          saveError: e instanceof Error ? e.message : String(e),
+          restored: false,
+        });
     });
   const unsubscribe = useNotifications.subscribe((s, prev) => {
     if (s.items === prev.items || !s.restored || s.saveError) return;
@@ -451,7 +489,11 @@ export interface NoticeFilter {
   /** Only this repository's notices (and those that name none); null for all. */
   repoId: string | null;
 }
-export const ANY: NoticeFilter = { category: '', unreadOnly: false, repoId: null };
+export const ANY: NoticeFilter = {
+  category: '',
+  unreadOnly: false,
+  repoId: null,
+};
 
 export const filterNotices = (items: readonly Notice[], f: NoticeFilter) =>
   items.filter(

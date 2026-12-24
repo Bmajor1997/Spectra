@@ -31,6 +31,7 @@ const src: Sources = {
     { id: 3, title: 'Harden the HTTP parser', objective: 'Reject oversized bodies', status: 'Active' },
     { id: 4, title: 'Docs', objective: 'Explain the parser limits', status: 'Planned' },
   ],
+  risks: [],
   incidents: [
     {
       seq: 9,

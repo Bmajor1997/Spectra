@@ -7,7 +7,8 @@ import { SceneModel, idUnit, pickRadius, starRadius } from '../scene/model';
 import { buildSilk } from '../scene/silk';
 import { useSpectra } from '../state/store';
 import { palette } from '../theme';
-import { useLit, useMapFilter, useMarkedStars } from '../state/lens';
+import { useDrawn, useLit, useMapFilter, useMarkedStars, useRiskMarks } from '../state/lens';
+import { RiskLights, riskUniforms } from './shaders/risk';
 import { haloFragment, haloVertex, starFragment, starVertex } from './shaders/star';
 import { useContextMenu } from '../ui/ContextMenu';
 import { nodeMenu } from '../ui/menus';
@@ -39,6 +40,8 @@ function useNodeState(model: SceneModel) {
       emph: new Float32Array(n).fill(1),
       emphTarget: new Float32Array(n).fill(1),
       status: new Float32Array(n),
+      /** Security: see shaders/risk. */
+      risk: new Float32Array(n * 4),
       /** Stars whose heat/status are currently non-zero. */
       lit: new Set<number>(),
       data,
@@ -57,7 +60,7 @@ export function SpatialScene({ model }: { model: SceneModel }) {
   const focus = useSpectra((s) => s.focus);
   const prefs = useSpectra((s) => s.prefs);
   const state = useNodeState(model);
-  const { camera } = useThree();
+  const { camera, size } = useThree();
   const far = Math.max(60, model.scene.stats.radius * 3.2);
 
   // ---------- Stars ----------
@@ -88,6 +91,9 @@ export function SpatialScene({ model }: { model: SceneModel }) {
       const heat = new THREE.InstancedBufferAttribute(state.heat, 1);
       heat.setUsage(THREE.DynamicDrawUsage);
       geo.setAttribute('aHeat', heat);
+      const risk = new THREE.InstancedBufferAttribute(state.risk, 4);
+      risk.setUsage(THREE.DynamicDrawUsage);
+      geo.setAttribute('aRisk', risk);
       for (const [name, arr] of [
         ['aEmphasis', state.emph],
         ['aState', state.status],
@@ -115,6 +121,7 @@ export function SpatialScene({ model }: { model: SceneModel }) {
       uError: { value: new THREE.Color(palette.error) },
       uVerified: { value: new THREE.Color(palette.verified) },
       uFar: { value: far },
+      ...riskUniforms(),
     }),
     [far],
   );
@@ -218,6 +225,10 @@ export function SpatialScene({ model }: { model: SceneModel }) {
       selected,
     });
     const m = new THREE.Matrix4();
+    // Risks move to the folder that is drawn: told only when what is drawn differs.
+    const shown = useDrawn.getState();
+    if (shown.model !== model || shown.drawn?.some((v, i) => v > 0 !== vis[i] > 0))
+      useDrawn.setState({ model, drawn: Float32Array.from(vis) });
     for (let i = 0; i < model.size; i++) {
       state.target[i] = vis[i];
       // Pick targets only for visible stars.
@@ -239,6 +250,16 @@ export function SpatialScene({ model }: { model: SceneModel }) {
     const e = emphasis(model, { focus, selected, mode, lit });
     state.emphTarget.set(e);
   }, [model, focus, selected, mode, lit, state]);
+
+  // ---------- Security risks ----------
+  const lights = useMemo(() => new RiskLights(), []);
+  const risks = useRiskMarks(model);
+  const now = useRef(0);
+  useEffect(() => {
+    const marks = risks.map((m) => ({ node: m.node, worst: m.worst, path: model.nodes[m.node].path }));
+    lights.set(marks, now.current, state.risk, (path) => model.byPath.get(path));
+    for (const g of [starGeo, haloGeo]) (g.getAttribute('aRisk') as THREE.BufferAttribute).needsUpdate = true;
+  }, [lights, risks, model, state, starGeo, haloGeo]);
 
   // A new event may light a star that is not shown yet.
   useEffect(() => {
@@ -300,6 +321,12 @@ export function SpatialScene({ model }: { model: SceneModel }) {
     uniforms.uPulse.value = prefs.reducedMotion ? 0 : 1;
     uniforms.uGlow.value = prefs.glow * (prefs.highContrast ? 1.25 : 1);
     uniforms.uStarScale.value = prefs.starScale;
+    // Its own clock: a change of severity still passes while the pulse is held steady.
+    now.current += Math.min(dt, 0.1);
+    uniforms.uNow.value = now.current;
+    uniforms.uSteady.value = animate ? 0 : 1;
+    const { fov } = camera as THREE.PerspectiveCamera;
+    uniforms.uPixel.value = (2 * Math.tan(THREE.MathUtils.degToRad(fov) / 2)) / size.height;
 
     // Semantic zoom by camera distance, a few times a second; hysteresis in zoomExpansion.
     tick.current += dt;

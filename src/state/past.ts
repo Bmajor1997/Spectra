@@ -1,4 +1,5 @@
 import type { HistoryRecord, RelayLogEntry, TimelineEntry } from '../bridge';
+import { touches } from './playback';
 
 /** The recorded past, sorted into History's tabs. Everything here is derived; nothing is changed. */
 
@@ -49,7 +50,7 @@ export function filePasts(entries: readonly TimelineEntry[]): FilePast[] {
   const files = new Map<string, FilePast>();
   for (let i = entries.length - 1; i >= 0; i--) {
     const e = entries[i];
-    if (!e.path) continue;
+    if (!touches(e)) continue;
     let f = files.get(e.path);
     if (!f) files.set(e.path, (f = { path: e.path, entries: [], actors: [] }));
     f.entries.push(e);

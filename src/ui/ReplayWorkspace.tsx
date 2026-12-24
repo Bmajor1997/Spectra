@@ -8,6 +8,7 @@ import {
   gaps,
   nextSignificant,
   past,
+  pastRisks,
   reconstruct,
   significant,
   span,
@@ -105,11 +106,12 @@ export function ReplayDock() {
     const { agents, guardian } = past(all, all.indexOf(current));
     return { guardian, agents: actors.size ? agents.filter((a) => actors.has(a.id)) : agents };
   }, [all, current, actors]);
+  const risks = useMemo(() => (current ? pastRisks(all, all.indexOf(current)) : []), [all, current]);
   useEffect(() => {
-    setMarks(new Map(state.files.map((f) => [f.path, f.source])), current?.path ?? null, then);
+    setMarks(new Map(state.files.map((f) => [f.path, f.source])), current?.path ?? null, then, risks);
     const idx = current?.path ? model?.byPath.get(current.path) : undefined;
     if (follow && idx !== undefined) useSpectra.getState().focusNode(idx, { record: false, quiet: true });
-  }, [state, current, follow, model, setMarks, then]);
+  }, [state, current, follow, model, setMarks, then, risks]);
 
   if (!repoId) return null;
   const leave = () => {
@@ -175,7 +177,8 @@ export function ReplayDock() {
             <button className="tl-link" onClick={load}>
               Reload
             </button>{' '}
-            to include newer ones.
+            to include newer ones. Security risks found before it starts are not in it, and
+            of a scan that found or resolved more than 200 only the most serious are.
           </p>
           {people.length > 1 && (
             <div className="tl-cats" aria-label="Agents and people">

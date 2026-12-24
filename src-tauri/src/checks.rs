@@ -304,6 +304,8 @@ impl Checks {
             // The raw report can quote what a secret scanner found: show a
             // summary instead, and the scanner's own messages (stderr) only
             // if they hold nothing that looks sensitive.
+            let mut unplaced = vec![];
+            let mut success = None;
             let scanner = report.map(|r| {
                 let err = spectra_core::diagnostics::strip_ansi(&err);
                 let err = err.trim();
@@ -311,8 +313,8 @@ impl Checks {
                     "{} report: {} finding(s) in the repository{}. The full report is not shown here; run the scanner in a terminal or write its report to a file to read it.{}",
                     r.tool,
                     r.findings.len(),
-                    if r.unplaced > 0 {
-                        format!(", {} elsewhere or without a location", r.unplaced)
+                    if !r.unplaced.is_empty() {
+                        format!(", {} elsewhere or without a location", r.unplaced.len())
                     } else {
                         String::new()
                     },
@@ -325,10 +327,12 @@ impl Checks {
                     }
                 );
                 cut = false;
+                success = r.success;
+                unplaced = r.unplaced;
                 ScannerReport {
                     tool: r.tool,
                     findings: r.findings.len(),
-                    unplaced: r.unplaced,
+                    unplaced: unplaced.len(),
                 }
             });
             // Stop records its intent under the registry lock before killing.
@@ -351,17 +355,36 @@ impl Checks {
                     stopped.remove(&run_id)
                 }
             };
+            let exit = if cancelled || timed_out {
+                None
+            } else {
+                status.and_then(|s| s.code())
+            };
             crate::timeline::check_ended(
                 &app,
                 repo_id.key(),
                 &command,
-                if cancelled || timed_out {
-                    None
-                } else {
-                    status.and_then(|s| s.code())
-                },
+                exit,
                 timed_out,
                 started.elapsed().as_millis() as u64,
+            );
+            crate::findings::check_ended(
+                &app,
+                repo_id.key(),
+                run_id,
+                &crate::findings::Outcome {
+                    stopped: cancelled,
+                    exit,
+                    success,
+                },
+                spectra_core::findings::Ended {
+                    command: &command,
+                    tool: scanner.as_ref().map_or("", |r| &r.tool),
+                    at_ms: crate::timeline::now(),
+                    findings: &diagnostics,
+                    unplaced: &unplaced,
+                    incomplete: diagnostics_incomplete,
+                },
             );
             let _ = app.emit(
                 "check-ended",
@@ -369,11 +392,7 @@ impl Checks {
                     run_id,
                     repo_id,
                     command,
-                    exit_code: if cancelled || timed_out {
-                        None
-                    } else {
-                        status.and_then(|s| s.code())
-                    },
+                    exit_code: exit,
                     timed_out,
                     duration_ms: started.elapsed().as_millis() as u64,
                     diagnostics,

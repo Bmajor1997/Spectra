@@ -13,7 +13,7 @@ A scanner runs the same way as any other check. In **Problems**, type its comman
 When the program prints one of the reports below on standard output, its findings become problems:
 - each is marked **Security**;
 - each is placed on its file and line;
-- each colours that file's star, like a compiler error.
+- each is an unresolved risk until a later whole scan no longer reports it, and its star pulses red: [SECURITY_RISKS.md](SECURITY_RISKS.md).
 
 The header gets a **Security** filter showing the count. The run line names the scanner and says how many findings it reported.
 
@@ -29,6 +29,8 @@ The header gets a **Security** filter showing the count. The run line names the 
 | `error` | `critical`, `high` | Error |
 | `warning` | `moderate` | Warning |
 | `note`, `none` | `low`, `info` | Note |
+
+How serious the risk is comes from the report too. SARIF: the `security-severity` of the result or its rule (9 and over critical, 7 high, 4 moderate, below that low); without one, error is high, warning moderate, note low. npm's own words are taken as they are.
 
 For SARIF, a result without a `level` uses its rule's default level, and if that is missing too, `warning`.
 

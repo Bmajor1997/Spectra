@@ -15,12 +15,12 @@
 //! * pytest summaries: `FAILED path::test - reason`
 //! * Rust panics: `thread 'name' panicked at path:line:col:` then the message
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// Most diagnostics kept from one run.
 pub const MAX_DIAGNOSTICS: usize = 2000;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Severity {
     Error,
@@ -28,7 +28,28 @@ pub enum Severity {
     Note,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// How serious a security finding is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Risk {
+    Low,
+    Moderate,
+    High,
+    Critical,
+}
+
+impl Risk {
+    pub fn name(self) -> &'static str {
+        match self {
+            Risk::Low => "low",
+            Risk::Moderate => "moderate",
+            Risk::High => "high",
+            Risk::Critical => "critical",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Diagnostic {
     /// Repository-relative path, `/`-separated.
@@ -39,8 +60,11 @@ pub struct Diagnostic {
     pub message: String,
     pub code: Option<String>,
     /// From a security scanner's report (see [`crate::scanners`]).
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub security: bool,
+    /// For a security finding: as serious as its scanner says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub risk: Option<Risk>,
 }
 
 /// Remove ANSI escape sequences (colour codes) from tool output.
@@ -115,6 +139,7 @@ fn tsc(line: &str) -> Option<Diagnostic> {
         message: message.trim().to_string(),
         code,
         security: false,
+        risk: None,
     })
 }
 
@@ -158,6 +183,7 @@ fn gnu(line: &str) -> Option<Diagnostic> {
                 message: msg.trim().to_string(),
                 code,
                 security: false,
+                risk: None,
             });
         }
     }
@@ -170,6 +196,7 @@ fn gnu(line: &str) -> Option<Diagnostic> {
             message: String::new(),
             code: None,
             security: false,
+            risk: None,
         });
     }
     // eslint -f unix: "message [Error/rule]"
@@ -187,6 +214,7 @@ fn gnu(line: &str) -> Option<Diagnostic> {
                     message: rest[..open].trim().to_string(),
                     code,
                     security: false,
+                    risk: None,
                 });
             }
         }
@@ -204,6 +232,7 @@ fn gnu(line: &str) -> Option<Diagnostic> {
         message: rest.to_string(),
         code: None,
         security: false,
+        risk: None,
     })
 }
 
@@ -246,6 +275,7 @@ pub fn parse_output(output: &str, map: &dyn Fn(&str) -> Option<String>) -> Vec<D
                     message,
                     code: None,
                     security: false,
+                    risk: None,
                 },
             );
         }
@@ -284,6 +314,7 @@ pub fn parse_output(output: &str, map: &dyn Fn(&str) -> Option<String>) -> Vec<D
                                 message: msg,
                                 code,
                                 security: false,
+                                risk: None,
                             },
                         );
                     }
@@ -332,6 +363,7 @@ pub fn parse_output(output: &str, map: &dyn Fn(&str) -> Option<String>) -> Vec<D
                         message,
                         code: None,
                         security: false,
+                        risk: None,
                     },
                 );
             }
@@ -371,6 +403,7 @@ pub fn parse_output(output: &str, map: &dyn Fn(&str) -> Option<String>) -> Vec<D
                                 message: format!("{exc}: {}", msg.trim()),
                                 code: None,
                                 security: false,
+                                risk: None,
                             },
                         );
                         py_frame = None;
@@ -413,6 +446,7 @@ pub fn parse_output(output: &str, map: &dyn Fn(&str) -> Option<String>) -> Vec<D
                                         message,
                                         code,
                                         security: false,
+                                        risk: None,
                                     },
                                 );
                                 continue;
