@@ -116,6 +116,7 @@ export function fromActivity(a: Activity): Notice | null {
   const rule = RULES[a.event];
   if (!rule || a.actor === 'You') return null;
   const who = a.actor === 'Spectra' ? 'an agent' : a.actor;
+  const incident = incidentOfEvent(a);
   return {
     id: 0,
     at: a.atMs,
@@ -124,9 +125,9 @@ export function fromActivity(a: Activity): Notice | null {
     category: rule.category,
     title: rule.title(who),
     detail: rule.detail,
-    target: { kind: 'guardian', section: rule.section, incident: incidentOfEvent(a) },
-    // Repeats of the same event by the same agent in the same repository are grouped.
-    group: `${a.event}:${a.actor}:${a.repo ?? ''}`,
+    target: { kind: 'guardian', section: rule.section, incident },
+    // Repeats of the same event by the same agent in the same repository are grouped, but not two incidents.
+    group: [a.event, a.actor, a.repo ?? '', ...(incident ? [incident] : [])].join(':'),
   };
 }
 

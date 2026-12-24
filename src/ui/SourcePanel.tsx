@@ -631,9 +631,9 @@ function SourceEditor({
   // Chosen in the composer or a menu; the request is for this file or for none.
   const wanted = useAsks((s) => s.task);
   useEffect(() => {
-    if (wanted === null) return;
-    useAsks.setState({ task: null });
+    // Another file may be on screen beside while this one loads: only its own editor takes the request.
     if (wanted !== path) return;
+    useAsks.setState({ task: null });
     if (!canEdit) setNote("The isolated task needs a file that can be edited here.");
     else setPlanning(true);
   }, [wanted, path, canEdit]);

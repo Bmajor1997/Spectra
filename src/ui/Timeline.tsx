@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { bridge, type TimelineEntry, type TimelineRead, type TimelineSource } from '../bridge';
-import { incidentOfEntry } from '../guardian/incidents';
+import { incidentsOfEntry } from '../guardian/incidents';
 import { useOpenRisks } from '../state/lens';
+import { useRiskList } from '../state/risks';
 import { usePageTitle } from '../state/views';
 import { useShell } from '../state/shell';
 import { useSpectra } from '../state/store';
@@ -27,8 +28,8 @@ export interface TimelineSourceProps {
   clear?: () => Promise<boolean>;
   /** What can be done with an entry (main window only: the detached one is read-only). */
   menu?: (entry: TimelineEntry) => MenuItem[];
-  /** Opens the incident an entry began, while that is open (main window only). */
-  incident?: (entry: TimelineEntry) => (() => void) | undefined;
+  /** The way to the incident an entry began, while that is open (main window only). */
+  incident?: (entry: TimelineEntry) => { label: string; run: () => void } | undefined;
   /** Extra controls in the filter row (e.g. open in its own window). */
   actions?: ReactNode;
 }
@@ -118,10 +119,10 @@ export function TimelineList({
                     {' '}
                     <button
                       className="btn btn--ghost tl-incident"
-                      aria-label={`Open the incident: ${e.summary}`}
-                      onClick={toIncident}
+                      aria-label={`${toIncident.label}: ${e.summary}`}
+                      onClick={toIncident.run}
                     >
-                      Open incident
+                      {toIncident.label}
                     </button>
                   </>
                 )}
@@ -276,8 +277,11 @@ export function TimelinePage() {
   const risks = useOpenRisks();
   if (!repoId) return null;
   const incident = (e: TimelineEntry) => {
-    const i = incidentOfEntry(e, risks);
-    return i && (() => openGuardian('Threats and Incidents', i.id));
+    const all = incidentsOfEntry(e, risks);
+    if (!all.length) return undefined;
+    if (all.length === 1) return { label: 'Open incident', run: () => openGuardian('Threats and Incidents', all[0].id) };
+    const only = { ids: all.map((i) => i.id), name: e.path! };
+    return { label: `Show the ${all.length} alike`, run: () => useRiskList.setState({ open: true, only, level: null }) };
   };
   const open = (path: string) => {
     const i = model?.byPath.get(path);
@@ -309,8 +313,8 @@ export function TimelinePage() {
           onOpen={open}
           openTitle="Show in Live Explorer"
           menu={(e) => {
-            const run = incident(e);
-            return [...(run ? [{ label: 'Open the incident', run }] : []), ...eventMenu(e)];
+            const way = incident(e);
+            return [...(way ? [way] : []), ...eventMenu(e)];
           }}
           incident={incident}
           actions={<DetachButton panel="timeline" repoId={repoId} />}

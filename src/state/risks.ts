@@ -19,6 +19,8 @@ interface RiskFeed {
   repo: string | null;
   /** The last result of each scan command; null until read, and where there is no desktop app. */
   scans: readonly Scan[] | null;
+  /** Being read: a scan has just ended, or the repository was opened. */
+  reading: boolean;
   /** The saved findings could not be read: how many are open is not known. */
   failed: boolean;
   /** Findings were lost with a damaged file, and the scans may not have been run again. */
@@ -27,7 +29,7 @@ interface RiskFeed {
   /** The held conversations could not be read. */
   talksFailed: boolean;
 }
-const EMPTY: Omit<RiskFeed, 'repo'> = { scans: null, failed: false, lost: false, talks: [], talksFailed: false };
+const EMPTY: Omit<RiskFeed, 'repo'> = { scans: null, reading: false, failed: false, lost: false, talks: [], talksFailed: false };
 /** Until findings that could not be read are read again. */
 const RETRY_MS = 10_000;
 export const useRiskFeed = create<RiskFeed>(() => ({ repo: null, ...EMPTY }));
@@ -60,18 +62,19 @@ export function useRiskReader() {
     const read = () => {
       clearTimeout(again);
       const mine = ++latest;
+      useRiskFeed.setState({ reading: true });
       const now = () => live && mine === latest;
       // What was known stays on screen, and it says that it may be old.
       const failed = (scans: readonly Scan[]) => {
         if (!now()) return;
-        useRiskFeed.setState((s) => ({ scans: overlay(s.scans ?? [], scans), failed: true }));
+        useRiskFeed.setState((s) => ({ scans: overlay(s.scans ?? [], scans), reading: false, failed: true }));
         again = setTimeout(read, RETRY_MS);
       };
       bridge.readFindings(repoId).then(
         (known) => {
           if (now()) useRiskFeed.setState({ lost: !!known?.lost });
           if (known?.error) failed(known.scans);
-          else if (now()) useRiskFeed.setState({ scans: known?.scans ?? null, failed: false });
+          else if (now()) useRiskFeed.setState({ scans: known?.scans ?? null, reading: false, failed: false });
         },
         () => failed([]),
       );

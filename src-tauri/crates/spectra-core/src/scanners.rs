@@ -272,6 +272,7 @@ fn sarif_rule<'a>(run: &'a Value, result: &Value) -> Option<&'a Value> {
 
 fn sarif(v: &Value, map: &dyn Fn(&str) -> Option<String>) -> Report {
     let mut budget = ADVICE_BUDGET;
+    let mut told = Vec::new();
     let mut findings: Vec<Diagnostic> = Vec::new();
     let mut tools: Vec<String> = Vec::new();
     let mut unplaced = Vec::new();
@@ -361,14 +362,6 @@ fn sarif(v: &Value, map: &dyn Fn(&str) -> Option<String>) -> Report {
                     .and_then(|n| u32::try_from(n).ok())
                     .filter(|n| *n > 0)
             };
-            let of_rule = |k: &str| rule.and_then(|x| str_at(x, k));
-            let advice = advice(
-                &message,
-                of_rule("/fullDescription/text").or_else(|| of_rule("/shortDescription/text")),
-                str_at(r, "/fixes/0/description/text").or_else(|| of_rule("/help/text")),
-                of_rule("/helpUri"),
-                &mut budget,
-            );
             let d = Diagnostic {
                 path,
                 line: number("startLine"),
@@ -378,12 +371,25 @@ fn sarif(v: &Value, map: &dyn Fn(&str) -> Option<String>) -> Report {
                 code,
                 security: true,
                 risk: Some(risk(r, rule, level)),
-                advice,
+                // Added at the end: once its budget is spent, a repeated result must still be the same one.
+                advice: None,
             };
-            if findings.len() < MAX_DIAGNOSTICS && !findings.contains(&d) {
-                findings.push(d);
+            if findings.len() >= MAX_DIAGNOSTICS || findings.contains(&d) {
+                continue;
             }
+            let of_rule = |k: &str| rule.and_then(|x| str_at(x, k));
+            told.push(advice(
+                &d.message,
+                of_rule("/fullDescription/text").or_else(|| of_rule("/shortDescription/text")),
+                str_at(r, "/fixes/0/description/text").or_else(|| of_rule("/help/text")),
+                of_rule("/helpUri"),
+                &mut budget,
+            ));
+            findings.push(d);
         }
+    }
+    for (d, advice) in findings.iter_mut().zip(told) {
+        d.advice = advice;
     }
     Report {
         tool: if tools.is_empty() {
@@ -782,5 +788,28 @@ mod tests {
         let mut left = 10;
         assert!(advice("m", Some("eight ch"), None, None, &mut left).is_some());
         assert_eq!(advice("m", Some("eight ch"), None, None, &mut left), None);
+    }
+
+    #[test]
+    fn a_repeated_result_is_one_finding_also_when_the_advice_is_spent() {
+        let n = 700;
+        let text = "x".repeat(MAX_ADVICE);
+        let rules: Vec<_> = (0..n)
+            .map(|i| {
+                serde_json::json!({"id": format!("r{i}"),
+                    "fullDescription": {"text": format!("{i} {text}")}, "help": {"text": format!("h{i} {text}")}})
+            })
+            .collect();
+        let results: Vec<_> = (0..n)
+            .map(|i| {
+                serde_json::json!({"ruleId": format!("r{i}"), "message": {"text": "m"},
+                    "locations": [{"physicalLocation": {"artifactLocation": {"uri": "a.js"}}}]})
+            })
+            .collect();
+        let run = serde_json::json!({"tool": {"driver": {"name": "S", "rules": rules}}, "results": results});
+        let report = serde_json::json!({"version": "2.1.0", "runs": [run, run]}).to_string();
+        let r = parse(&report, &map).unwrap();
+        assert_eq!(r.findings.len(), n);
+        assert!(r.findings[0].advice.is_some() && r.findings[n - 1].advice.is_none());
     }
 }

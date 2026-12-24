@@ -205,17 +205,20 @@ function useRelease(report: GuardianReport | null, repo: string) {
   return { error, release, blocked: busy || !!report?.active.length };
 }
 
+const NO_TALKS: TalkInfo[] = [];
 function Threats({
   report,
-  talks,
+  talks: talksRead,
   feed,
   repo,
 }: {
   report: GuardianReport | null;
-  talks: TalkInfo[];
+  /** Null until they are read, and while they cannot be. */
+  talks: TalkInfo[] | null;
   feed: Activity[];
   repo: string;
 }) {
+  const talks = talksRead ?? NO_TALKS;
   // From this page's own report, as everything on it: the app's is read apart and may be older.
   const incidents = useIncidents(talks, report);
   const findings = useOpenRisks().filter((r) => r.finding);
@@ -227,9 +230,12 @@ function Threats({
     if (pointed?.startsWith('scan:')) setChosen(pointed);
   }, [pointed]);
   const finding = findings.find((f) => f.id === chosen);
-  // A link from a notice of earlier. Said only once what is open is known.
-  const read = useRiskFeed((s) => s.repo === repo && s.scans !== null && !s.failed && !s.talksFailed);
-  const gone = !!pointed && !!report && read && ![...incidents, ...findings].some((i) => i.id === pointed);
+  // A link to one that is over. Said only when all three were read since it was followed: a notice can be faster.
+  const [then, setThen] = useState({ pointed, report, talksRead });
+  if (then.pointed !== pointed) setThen({ pointed, report, talksRead });
+  const scansRead = useRiskFeed((s) => s.repo === repo && s.scans !== null && !s.reading && !s.failed);
+  const read = scansRead && !!report && !!talksRead && report !== then.report && talksRead !== then.talksRead;
+  const gone = !!pointed && read && ![...incidents, ...findings].some((i) => i.id === pointed);
   const { error, release, blocked } = useRelease(report, repo);
   const go = useCenter((s) => s.go);
   return (
@@ -647,7 +653,8 @@ export function SecurityCenter({ repo }: { repo: string }) {
   const feed = useCenter((s) => s.feed);
   const feedError = useCenter((s) => s.error);
   const pending = usePoll<PendingInfo[]>('guardian_pending', undefined, 2000).data ?? [];
-  const talks = usePoll<TalkInfo[]>('relay_talks', { repoId: repo }, 3000).data ?? [];
+  const talksRead = usePoll<TalkInfo[]>('relay_talks', { repoId: repo }, 3000).data;
+  const talks = talksRead ?? [];
   const policies = usePoll<Policies>('guardian_policies', undefined, 60000).data;
   // The global emergency stop is separate from the per-worktree report.
   const pause = usePoll<number | null>('agent_pause_state', undefined, 2000);
@@ -726,7 +733,7 @@ export function SecurityCenter({ repo }: { repo: string }) {
                 <LiveActivity feed={feed} error={feedError} actions={<DetachButton panel="security" repoId={repo} />} />
               </Detached>
             )}
-            {part === 'Threats and Incidents' && <Threats report={report} talks={talks} feed={feed} repo={repo} />}
+            {part === 'Threats and Incidents' && <Threats report={report} talks={talksRead} feed={feed} repo={repo} />}
             {part === 'Authorizations' && <Authorizations report={report} pending={pending} feed={feed} repo={repo} />}
             {part === 'Agent Monitoring' && (
               <div className="cards cards--wide">

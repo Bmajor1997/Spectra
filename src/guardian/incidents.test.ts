@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Conversation } from '../agents/conversation';
 import type { TalkInfo } from '../agents/talks';
 import type { Activity } from './center';
-import { changedBy, findingId, findingsOf, incidentOfEntry, incidentOfEvent, incidentsOf } from './incidents';
+import { changedBy, findingId, findingsOf, incidentsOfEntry, incidentOfEvent, incidentsOf } from './incidents';
 
 const file = (runId: number, text: string, path: string | null) => ({ kind: 'file', runId, text, path, at: 1, seq: 1 });
 const talking = (entries: unknown[], runs: number[]) =>
@@ -147,6 +147,17 @@ describe('the way from a notice or a line of the timeline to its incident', () =
     ...over,
   });
 
+  const one = (e: Parameters<typeof incidentsOfEntry>[0], open: Parameters<typeof incidentsOfEntry>[1]) => {
+    const all = incidentsOfEntry(e, open);
+    expect(all.length).toBeLessThan(2);
+    return all[0];
+  };
+
+  it('gives all that a line may mean', () => {
+    const open = findingsOf(scan([found('Bad', 100_000, { line: 10 }), found('Bad', 100_000, { line: 80 })]));
+    expect(incidentsOfEntry(line(), open).map((i) => i.finding!.line)).toEqual([10, 80]);
+  });
+
   it('is the id that the open finding has', () => {
     const f = found('Bad', 100_000);
     expect(findingsOf(scan([f]))[0].id).toBe(findingId(f));
@@ -157,13 +168,13 @@ describe('the way from a notice or a line of the timeline to its incident', () =
     const open = findingsOf(
       scan([found('Bad', 100_000), found(long, 100_000), found('New text', 100_000, { noted: 'Old text' })]),
     );
-    expect(incidentOfEntry(line(), open)?.title).toBe('Bad');
-    expect(incidentOfEntry(line({ summary: `${'x'.repeat(240)}…` }), open)?.title).toBe(long);
-    expect(incidentOfEntry(line({ summary: 'Old text' }), open)?.title).toBe('New text');
-    expect(incidentOfEntry(line({ path: 'b.ts' }), open)).toBeUndefined();
-    expect(incidentOfEntry(line({ event: 'risk-resolved' }), open)).toBeUndefined();
+    expect(one(line(), open)?.title).toBe('Bad');
+    expect(one(line({ summary: `${'x'.repeat(240)}…` }), open)?.title).toBe(long);
+    expect(one(line({ summary: 'Old text' }), open)?.title).toBe('New text');
+    expect(one(line({ path: 'b.ts' }), open)).toBeUndefined();
+    expect(one(line({ event: 'risk-resolved' }), open)).toBeUndefined();
     // Resolved since, and found again: another incident.
-    expect(incidentOfEntry(line({ atMs: 1000 }), open)).toBeUndefined();
+    expect(one(line({ atMs: 1000 }), open)).toBeUndefined();
   });
 
   it('leads to a hold only from the event that began it', () => {
@@ -172,8 +183,7 @@ describe('the way from a notice or a line of the timeline to its incident', () =
       report: { active: [], incidents: [[claude, 'why']] },
       feed: [event(90_000, { event: 'quarantine', severity: 'critical' })],
     });
-    const at = (atMs: number) =>
-      incidentOfEntry(line({ event: 'quarantine', actor: 'CL-01', path: undefined, atMs }), open);
+    const at = (atMs: number) => one(line({ event: 'quarantine', actor: 'CL-01', path: undefined, atMs }), open);
     expect(at(90_010)?.id).toBe('CL-01');
     expect(at(10_000)).toBeUndefined();
     expect(at(200_000)).toBeUndefined();

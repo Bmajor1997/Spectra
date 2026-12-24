@@ -393,3 +393,18 @@ describe('a security scan', () => {
     expect(fromCheck({ ...e, exitCode: null, timedOut: true })).toMatchObject({ category: 'check', target: { kind: 'problems' } });
   });
 });
+
+it('a held conversation is not remembered by its number, which the next launch gives again', () => {
+  const at = (incident: string): Notice => ({
+    id: 1,
+    at: 1,
+    repoId: '',
+    tone: 'warning',
+    category: 'incident',
+    title: 't',
+    target: { kind: 'guardian', section: 'Threats and Incidents', incident },
+  });
+  const [talk, hold] = toSaved([at('talk-1'), at('CL-01')]);
+  expect(talk.target).toEqual({ kind: 'guardian', section: 'Threats and Incidents' });
+  expect(hold.target).toMatchObject({ incident: 'CL-01' });
+});

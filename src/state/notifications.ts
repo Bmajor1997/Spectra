@@ -399,7 +399,12 @@ export const useNotifications = create<NotificationsState>((set, get) => ({
 /** What is written to disk: the notices themselves, without this launch's bookkeeping. */
 export const toSaved = (items: readonly Notice[]): Notice[] =>
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  items.map(({ earlier, ...n }) => n);
+  items.map(({ earlier, ...n }) =>
+    // Conversations are counted from 1 in each launch: a later one would be taken for this one.
+    n.target.kind === 'guardian' && n.target.incident?.startsWith('talk-')
+      ? { ...n, target: { kind: 'guardian', section: n.target.section } }
+      : n,
+  );
 
 const SAVE_DELAY_MS = 1000;
 

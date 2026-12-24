@@ -94,21 +94,24 @@ export function incidentOfEvent(a: Pick<Activity, 'event' | 'actor' | 'resource'
 /** A clock that is read twice for one event, natively and for its incident, may differ by this. */
 const SLACK_MS = 5000;
 
-/** The open incident that a line of the timeline is the beginning of, if it is still open. */
-export function incidentOfEntry(
+/**
+ * The open incidents that a line of the timeline may be the beginning of. More than one when a scan said the same
+ * of several places in a file: the line does not say which it is.
+ */
+export function incidentsOfEntry(
   e: Pick<TimelineEntry, 'event' | 'actor' | 'path' | 'summary' | 'atMs'>,
   open: readonly Incident[],
-): Incident | undefined {
+): Incident[] {
   // One that began later is another one, however alike.
   const then = (i: Incident) => i.since !== null && i.since <= e.atMs + SLACK_MS;
   if (e.event === 'quarantine')
     // Its last hold: an agent that was released and held again has a new one, with a later beginning.
-    return open.find((i) => i.kind === 'quarantine' && i.id === e.actor && then(i) && i.since! >= e.atMs - SLACK_MS);
-  if (e.event !== 'risk-found' || !e.path) return undefined;
+    return open.filter((i) => i.kind === 'quarantine' && i.id === e.actor && then(i) && i.since! >= e.atMs - SLACK_MS);
+  if (e.event !== 'risk-found' || !e.path) return [];
   // The timeline keeps the first 240 characters.
   const says = (text: string) =>
     e.summary.endsWith('…') ? text.startsWith(e.summary.slice(0, -1)) : text === e.summary;
-  return open.find((i) => {
+  return open.filter((i) => {
     const f = i.finding;
     return !!f && f.path === e.path && says(f.noted ?? i.title) && then(i);
   });

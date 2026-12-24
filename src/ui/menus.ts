@@ -5,7 +5,7 @@ import { stateText, type Presence } from '../agents/presence';
 import { useCenter, type Section } from '../guardian/center';
 import { changedBy } from '../guardian/incidents';
 import { useAgents } from '../state/agents';
-import { canIsolate, excerptOf, useAsks } from '../state/asks';
+import { askTask, canIsolate, excerptOf, useAsks } from '../state/asks';
 import { useDiagnostics, type Problem } from '../state/diagnostics';
 import { standing, useGuardian } from '../state/guardian';
 import { parseSessionKey } from '../state/globalSearch';
@@ -28,8 +28,10 @@ export function openFile(index: number) {
 export function openIsolatedTask(path: string) {
   const at = useSpectra.getState().model?.byPath.get(path);
   if (at === undefined) return;
+  // Ambient and Compact show no source.
+  withNavigation();
   if (useSpectra.getState().source?.path !== path || useShell.getState().workspace !== 'explorer') openFile(at);
-  useAsks.setState({ task: path });
+  askTask(path);
 }
 
 /** Guardian's review of an excerpt, in which nothing runs, with the selection in its box if that fits. */

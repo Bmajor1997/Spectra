@@ -103,7 +103,10 @@ interface Session {
   unread: boolean;
   state: SessionState;
   note: string;
-  /** What its open assignment lets it do; undefined without one, or when the board could not be read. */
+  /**
+   * That of its open assignment; undefined without one, or when the board could not be read. It holds for the runs
+   * that start from the board, not for what is typed to the session: say so wherever it is shown.
+   */
   level?: Level;
 }
 
@@ -114,15 +117,15 @@ function Chip({ session: s }: { session: Session }) {
     <button
       className={`tb-chip tb-chip--${s.agent} is-${s.state}`}
       onClick={() => useAgents.getState().openSession(s.agent, s.slot)}
-      title={`${AGENT_NAME[s.agent]} ${participant(s.agent, s.slot)} · ${state}${s.note ? ` · ${s.note}` : ''}${level ? ` · autonomy level of its assignment: ${level}` : ''}`}
-      aria-label={`${AGENT_NAME[s.agent]} ${participant(s.agent, s.slot)}, ${state}${level ? `, ${level}` : ''}${s.unread ? ', unread' : ''}`}
+      title={`${AGENT_NAME[s.agent]} ${participant(s.agent, s.slot)} · ${state}${s.note ? ` · ${s.note}` : ''}${level ? ` · its assignment is ${level}. That holds for runs started from the Assignment Board, not for messages you type here` : ''}`}
+      aria-label={`${AGENT_NAME[s.agent]} ${participant(s.agent, s.slot)}, ${state}${level ? `, assignment level ${level}` : ''}${s.unread ? ', unread' : ''}`}
     >
       <span className="tb-orb" aria-hidden="true" />
       {participant(s.agent, s.slot)}
       <span className="tb-long"> {state}</span>
       {level && (
         <span className="tb-level">
-          {level.slice(0, 3)}
+          Task: {level.slice(0, 3)}
           <span className="tb-level__rest">{level.slice(3)}</span>
         </span>
       )}
