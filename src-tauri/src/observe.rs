@@ -35,6 +35,10 @@ use crate::registry::RepoId;
 
 /// The argument that makes the Spectra executable a hook relay.
 pub const RELAY_FLAG: &str = "--observe-relay";
+/// Set for the agents Spectra starts, and so for their hooks. Their runs are
+/// followed where they are started: the relay does not report them as sessions
+/// that were started outside.
+pub const MANAGED: &str = "SPECTRA_MANAGED";
 /// Spectra's bundle identifier: its local data folder's name.
 const IDENTIFIER: &str = "dev.spectra.desktop";
 const HEADER: &str = "SPECTRA-OBSERVE/1";
@@ -101,7 +105,7 @@ fn agent_from(name: &str) -> Option<AgentKind> {
 /// The hook side: forward stdin to Spectra if it is running, print nothing,
 /// and always succeed, so a hook never blocks or changes the agent's work.
 pub fn relay(agent: &str) -> i32 {
-    if agent_from(agent).is_none() {
+    if agent_from(agent).is_none() || std::env::var_os(MANAGED).is_some() {
         return 0;
     }
     let mut body = Vec::new();

@@ -287,6 +287,7 @@ export function pastRisks(entries: readonly TimelineEntry[], i: number): Inciden
     } else
       open.push({
         id: `past:${k}|${e.path}`,
+        kind: 'finding',
         severity: LEVELS.find((l) => l === e.severity) ?? 'moderate',
         since: e.atMs,
         title: e.summary,
@@ -296,6 +297,7 @@ export function pastRisks(entries: readonly TimelineEntry[], i: number): Inciden
         run: null,
         changed: [e.path],
         outside: [],
+        complete: true,
         events: [],
       });
   }

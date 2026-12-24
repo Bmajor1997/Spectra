@@ -216,7 +216,8 @@ function Threats({
   feed: Activity[];
   repo: string;
 }) {
-  const incidents = useIncidents(talks);
+  // From this page's own report, as everything on it: the app's is read apart and may be older.
+  const incidents = useIncidents(talks, report);
   const findings = useOpenRisks().filter((r) => r.finding);
   const failed = useRiskFeed((s) => s.failed);
   // A link to a finding opens its card: there can be thousands, so the others are lines in a list.
@@ -242,7 +243,7 @@ function Threats({
       )}
       {incidents.map((i) => (
         <IncidentCard key={i.id} incident={i}>
-          {i.session ? (
+          {i.kind === 'quarantine' ? (
             <>
               <button className="btn" disabled={blocked || !report} onClick={release}>
                 Review and release holds…

@@ -69,6 +69,16 @@ describe('unified conversation', () => {
     expect(c.apply(ev({ type: 'toolCompleted', tool: 'Edit', toolUseId: 't2', ok: true }))[0].activity).toBe('resolved');
   });
 
+  it('marks the file of a refused or failed call, also outside the repository and before its prompt is known', () => {
+    const c = new Conversation();
+    c.apply(ev({ type: 'toolStarted', tool: 'Write', toolUseId: 't1' }));
+    c.apply(ev({ type: 'fileTouched', path: '/etc/hosts', op: 'write' }));
+    c.prompt(1, 'r', 'claude-code', 'Go');
+    c.apply(ev({ type: 'toolCompleted', tool: 'Write', toolUseId: 't1', ok: false }));
+    c.apply(ev({ type: 'fileTouched', path: 'src/b.ts', op: 'edit' }, 'src/b.ts'));
+    expect(c.entries.filter((e) => e.kind === 'file').map((e) => e.ok)).toEqual([false, undefined]);
+  });
+
   it('files outside the repository produce no visual effect', () => {
     const c = new Conversation();
     c.prompt(1, 'r', 'codex', 'Look around');

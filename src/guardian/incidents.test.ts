@@ -34,10 +34,14 @@ describe('open incidents', () => {
         file(3, 'edit src/b.ts', 'src/b.ts'),
         file(3, 'write src/b.ts', 'src/b.ts'),
         file(3, 'create /etc/x', null),
+        { ...file(3, 'edit src/refused.ts', 'src/refused.ts'), ok: false },
       ],
       [2, 3],
     );
-    expect(changedBy(c, 3)).toEqual({ inside: ['src/b.ts'], outside: ['/etc/x'] });
+    expect(changedBy(c, 3)).toEqual({ inside: ['src/b.ts'], outside: ['/etc/x'], complete: true });
+    // A run of an earlier launch, or one whose lines were let go: not known, never none.
+    expect(changedBy(c, 99)).toBeNull();
+    expect(changedBy(Object.assign(talking([], [3]), { dropped: 1 }), 3)?.complete).toBe(false);
     const [i] = incidentsOf({
       ...base,
       report: { active: [], incidents: [[claude, 'why']] },
@@ -51,6 +55,31 @@ describe('open incidents', () => {
     const [i] = incidentsOf({ ...base, report: { active: [], incidents: [[claude, 'why']] } });
     expect(i.changed).toBeNull();
     expect(i.run).toBeNull();
+  });
+
+  it('does not blame an earlier run when what was refused never ran', () => {
+    const c = talking([file(3, 'edit src/a.ts', 'src/a.ts')], [3]);
+    const conversations = new Map([['r1/CL-01', c]]);
+    const report = { active: [], incidents: [[claude, 'why']] as [typeof claude, string][] };
+    const held = event(1, { event: 'quarantine', severity: 'critical', resource: 'CL-01 session' });
+    expect(incidentsOf({ ...base, report, conversations, feed: [held] })[0]).toMatchObject({ run: null, changed: [] });
+    // Refused after a run that was quarantined: still about that run, until it was released.
+    const ran = event(0, { event: 'quarantine', severity: 'critical' });
+    expect(incidentsOf({ ...base, report, conversations, feed: [ran, held] })[0]).toMatchObject({ run: 3, changed: ['src/a.ts'] });
+    const freed = { ...event(1, { event: 'release-hold', actor: '' }) };
+    const again = { ...held, seq: 2 };
+    expect(incidentsOf({ ...base, report, conversations, feed: [ran, freed, again] })[0]).toMatchObject({ run: null, changed: [] });
+    expect(incidentsOf({ ...base, report, conversations })[0]).toMatchObject({ run: null, changed: null });
+  });
+
+  it('has a quarantined task as a quarantine, with its events', () => {
+    const [i] = incidentsOf({
+      ...base,
+      report: { active: [], incidents: [[{ provider: 'claude-cell', slot: 1 }, 'why']] },
+      feed: [event(1, { actor: 'Task-01' })],
+    });
+    expect(i).toMatchObject({ kind: 'quarantine', session: null, changed: null });
+    expect(i.events).toHaveLength(1);
   });
 
   it('puts an agent that still runs first and keeps other agents and repositories out', () => {

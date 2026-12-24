@@ -9,7 +9,7 @@ import { useAgents } from '../state/agents';
 import { useSpectra } from '../state/store';
 import { DockPicker } from './DockPicker';
 import { RaiseLimit } from './RaiseLimit';
-import { nextLimit } from '../state/guardian';
+import { nextLimit, useGuardian } from '../state/guardian';
 import { GroupConversation } from './GroupConversation';
 import { sender, toRecords, useHistory } from '../state/history';
 import { Replay } from './Replay';
@@ -72,6 +72,7 @@ export function AgentConsole({
   const refresh = useAgents((s) => s.refreshAvailability);
   useAgents((s) => s.version); // re-render on transcript changes
   const repoId = useSpectra((s) => s.repoId);
+  useGuardian((s) => s.snapshot); // decides what may be handed to another agent
   const model = useSpectra((s) => s.model);
   const focusNode = useSpectra((s) => s.focusNode);
   const select = useSpectra((s) => s.select);

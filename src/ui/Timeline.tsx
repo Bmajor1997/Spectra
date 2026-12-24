@@ -211,6 +211,7 @@ export function TimelineView({
           )}
           {error && <p className="tone-error">The timeline could not be read: {error}</p>}
           {read?.error && <p className="tone-error">{read.error}</p>}
+          {read?.commitsError && <p className="tone-error">The commits could not be read: {read.commitsError}</p>}
           {read && (read.truncated || read.skipped > 0) && (
             <p className="muted">
               {read.truncated ? 'Only the latest 5,000 entries are shown. ' : ''}

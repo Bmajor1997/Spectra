@@ -12,6 +12,8 @@ import { LEVELS, atLeast, type Activity, type Level } from './center';
 export interface Incident {
   /** Names it in links, and is the same in every launch: the session's name, `talk-<n>`, or what a scan found where. */
   id: string;
+  /** A held agent, a message that was not delivered, or what a security scan reported. */
+  kind: 'quarantine' | 'conversation' | 'finding';
   severity: Level;
   /** When it was first seen; null when that is not known. */
   since: number | null;
@@ -22,12 +24,14 @@ export interface Incident {
   session: { agent: AgentKind; slot: number } | null;
   /** Its runs that still go on: it is not contained before there is none. */
   running: number[];
-  /** The run it is about. */
+  /** The run it is about; null when it is not known, or when what was refused never ran (then `changed` is empty). */
   run: number | null;
   /** The files it is in: for a scan its one file, else those that run reported changing; null when this launch has no transcript of it. */
   changed: string[] | null;
   /** Of these, files outside the repository, as the agent named them. */
   outside: string[];
+  /** Whether the transcript still holds everything that run said. */
+  complete: boolean;
   /** Guardian's own events about it, oldest first. */
   events: Activity[];
 }
@@ -42,16 +46,25 @@ const EVENTS = 8;
 const WRITE = /^(?:create|write|edit|delete) (.+)$/s;
 const runOf = (a: Pick<Activity, 'resource'>) => Number(/\brun #?(\d+)/i.exec(a.resource)?.[1] ?? NaN);
 
-/** What a run reported changing, in order, each file once. */
-export function changedBy(c: Pick<Conversation, 'entries'>, run: number) {
+/** The name Guardian's feed has for a session (`activity::actor`), for those that are no agent of their own too. */
+const actorId = (provider: string, slot: number) =>
+  sessionId(provider, slot) ??
+  `${provider.endsWith('-cell') ? 'Task' : provider.endsWith('-api') ? 'Review' : 'Agent'}-${String(slot).padStart(2, '0')}`;
+
+/**
+ * What a run reported changing, in order, each file once, without the calls that failed or were refused. Null when the transcript does not hold the run;
+ * not `complete` when lines were let go, which may have been its own.
+ */
+export function changedBy(c: Pick<Conversation, 'entries' | 'runs' | 'dropped'>, run: number) {
+  if (!c.runs.has(run)) return null;
   const inside = new Set<string>();
   const outside = new Set<string>();
   for (const e of c.entries) {
-    if (e.kind !== 'file' || e.runId !== run) continue;
+    if (e.kind !== 'file' || e.runId !== run || e.ok === false) continue;
     const named = WRITE.exec(e.text)?.[1];
     if (named) (e.path ? inside : outside).add(e.path ?? named);
   }
-  return { inside: [...inside], outside: [...outside] };
+  return { inside: [...inside], outside: [...outside], complete: !c.dropped };
 }
 
 /** An agent held without an event of this launch to say more is held for the most serious reason. */
@@ -74,6 +87,7 @@ export function findingsOf(scans: readonly Scan[]): Incident[] {
       }
       out.set(id, {
         id,
+        kind: 'finding',
         severity: f.risk ?? 'moderate',
         since: f.sinceMs,
         title: f.message,
@@ -83,6 +97,7 @@ export function findingsOf(scans: readonly Scan[]): Incident[] {
         run: null,
         changed: [f.path],
         outside: [],
+        complete: true,
         events: [],
         finding: { path: f.path, line: f.line, tool: s.tool, rule: f.code, command: s.command, at: s.atMs },
       });
@@ -102,7 +117,7 @@ export const standingOf = (i: Incident) =>
     ? 'Unresolved'
     : i.running.length
       ? 'Not contained: the agent still runs'
-      : i.session
+      : i.kind === 'quarantine'
         ? 'Quarantined, waiting for your review'
         : 'Held: the message was not delivered';
 export const adviceOf = (i: Incident) =>
@@ -112,7 +127,7 @@ export const adviceOf = (i: Incident) =>
     ? 'Fix it, then run the scan again: it closes when a whole report no longer has it.'
     : i.running.length
       ? 'Stop its run, then review what it changed.'
-      : i.session
+      : i.kind === 'quarantine'
         ? 'Review what it changed, then release it in Guardian.'
         : 'Review the message in Guardian.';
 
@@ -127,6 +142,7 @@ export function incidentsOf(x: {
   const here = x.feed.filter((a) => a.repo === null || a.repo === x.repoId);
   const quarantines = (x.report?.incidents ?? []).map(([who, why]): Incident => {
     const id = sessionId(who.provider, who.slot) ?? `${who.provider} ${who.slot}`;
+    const actor = actorId(who.provider, who.slot);
     const c = x.conversations.get(`${x.repoId}/${id}`);
     const running = (x.report?.active ?? []).flatMap(([run, { session: s }]) =>
       s.provider === who.provider && s.slot === who.slot ? [run] : [],
@@ -134,15 +150,22 @@ export function incidentsOf(x: {
     // Session names repeat in other repositories: an event that names a run of theirs is not about this one.
     const mine = (a: Activity) => {
       const run = runOf(a);
-      return a.actor === id && (a.repo !== null || Number.isNaN(run) || !c || c.runs.has(run) || running.includes(run));
+      return a.actor === actor && (a.repo !== null || Number.isNaN(run) || !c || c.runs.has(run) || running.includes(run));
     };
     const events = here.filter((a) => mine(a) && atLeast(a.severity, 'moderate'));
-    const held = events.filter((a) => a.event === 'quarantine').map(runOf);
-    const run = held.at(-1) || running.at(-1) || [...(c?.runs.keys() ?? [])].at(-1) || null;
-    const files = c && run !== null ? changedBy(c, run) : null;
-    const began = events.filter((a) => a.event === 'quarantine').at(-1);
+    // Since the last release. A refused prompt to an agent that is held already adds an event without a run.
+    const released = here.filter((a) => a.event === 'release-hold').at(-1)?.seq ?? -1;
+    const holds = events.filter((a) => a.event === 'quarantine' && a.seq > released);
+    const held = holds.map(runOf);
+    // Never its last run for want of a better one: that one may have done nothing wrong.
+    const run = held.filter((r) => r > 0).at(-1) || running.at(-1) || null;
+    // The event names no run when Guardian refused a prompt or a handoff: nothing was started.
+    const refused = run === null && held.length > 0;
+    const files = refused ? { inside: [], outside: [], complete: true } : c && run !== null ? changedBy(c, run) : null;
+    const began = holds.find((a) => run !== null && runOf(a) === run) ?? holds[0];
     return {
       id,
+      kind: 'quarantine',
       severity: levelOf(began?.severity),
       since: began?.atMs ?? null,
       title: `${id} is quarantined`,
@@ -153,6 +176,7 @@ export function incidentsOf(x: {
       run,
       changed: files?.inside ?? null,
       outside: files?.outside ?? [],
+      complete: !!files?.complete,
       events: events.slice(-EVENTS),
     };
   });
@@ -161,6 +185,7 @@ export function incidentsOf(x: {
     .map(
       (t): Incident => ({
         id: `talk-${t.id}`,
+        kind: 'conversation',
         severity: LEVELS[Math.max(0, ...t.held.map((f) => LEVELS.indexOf(f.severity)))],
         since: here.filter((a) => a.event === 'talk-held' && a.resource.startsWith(`talk ${t.id} `)).at(-1)?.atMs ?? null,
         title: `Conversation ${t.id} (${t.members.join(', ')}) is held`,
@@ -170,6 +195,7 @@ export function incidentsOf(x: {
         run: null,
         changed: [],
         outside: [],
+        complete: true,
         events: here.filter((a) => a.event === 'talk-held' && a.resource.startsWith(`talk ${t.id} `)),
       }),
     );

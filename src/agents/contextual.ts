@@ -92,7 +92,8 @@ export interface Unfinished {
   run: number;
   asked: string | null;
   error: string | null;
-  changed: readonly string[];
+  /** Files in the repository, and what it named outside of it. Null: not known. */
+  changed: { inside: readonly string[]; outside: readonly string[]; complete: boolean } | null;
 }
 
 /** The draft that hands a failed run to another agent. What the run said is quoted, not passed on as an instruction. */
@@ -103,8 +104,14 @@ export function handOverDraft(u: Unfinished): string {
     const f = fence(cut);
     return ['', title, `${f}\n${cut}\n${f}`];
   };
-  const files = u.changed.slice(0, 20).map((p) => `- \`${p}\``);
-  if (u.changed.length > 20) files.push(`- and ${u.changed.length - 20} more`);
+  // Outside paths first: they are the ones a look at the repository does not show.
+  const named = [
+    ...(u.changed?.outside ?? []).map((p) => `- \`${p}\` (outside the repository)`),
+    ...(u.changed?.inside ?? []).map((p) => `- \`${p}\``),
+  ];
+  const files = named.slice(0, 20);
+  if (named.length > 20) files.push(`- and ${named.length - 20} more`);
+  if (files.length && !u.changed?.complete) files.push('- there may be others: not all that it said was kept');
   return [
     `${u.who} was working on the task below and its run #${u.run} failed. Look at the repository as it is now, check what was already done, and finish the task. Say exactly what you changed.`,
     ...quote('The task, quoted:', u.asked),
@@ -112,6 +119,10 @@ export function handOverDraft(u: Unfinished): string {
     '',
     ...(files.length
       ? ['Files that run reported changing (not verified):', ...files]
-      : ['That run reported changing no files. This was not verified.']),
+      : [
+          u.changed?.complete
+            ? 'That run reported changing no files. This was not verified.'
+            : 'Which files that run changed is not known.',
+        ]),
   ].join('\n');
 }

@@ -16,8 +16,11 @@ const SHOWN = 12;
 
 function Files({ incident: i }: { incident: Incident }) {
   const model = useSpectra((s) => s.model);
-  if (!i.session) return <p>None: the message was not delivered.</p>;
-  if (!i.changed) return <p>Not known: Spectra has no transcript of that run from this launch. Look in Review.</p>;
+  if (i.kind === 'conversation') return <p>None: the message was not delivered.</p>;
+  if (!i.changed) return <p>Not known: Spectra has no transcript of it from this launch. Look in Review.</p>;
+  if (!i.changed.length && !i.outside.length && !i.complete)
+    return <p>Not known: the transcript no longer holds all that this run said. Look in Review.</p>;
+  if (i.run === null) return <p>None: what Guardian refused did not run.</p>;
   if (!i.changed.length && !i.outside.length)
     return <p>It reported none. Look in Review for changes that it did not report.</p>;
   const show = (path: string) => {
@@ -156,7 +159,7 @@ export function IncidentCard({ incident: i, children }: { incident: Incident; ch
           <RiskWord level={i.severity} /> · {i.title}
         </h3>
         <span className={i.running.length ? 'tone-error' : 'muted'}>
-          {i.finding ? 'Unresolved' : i.running.length ? 'Still running' : i.session ? 'Not running' : 'Not delivered'}
+          {i.finding ? 'Unresolved' : i.running.length ? 'Still running' : i.kind === 'quarantine' ? 'Not running' : 'Not delivered'}
         </span>
       </header>
       <dl className="incident__facts">

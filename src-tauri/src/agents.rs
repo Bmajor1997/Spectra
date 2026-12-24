@@ -360,7 +360,7 @@ impl Runs {
             spectra_core::guardian::isolation::offline(&exe)?
         } else {
             let mut cmd = crate::proc::command(&exe);
-            cmd.current_dir(&root);
+            cmd.current_dir(&root).env(crate::observe::MANAGED, "1");
             cmd
         };
         let mut guard = self.gate.lock().map_err(|_| "Agent lock failed")?;

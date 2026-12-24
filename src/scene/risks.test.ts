@@ -40,6 +40,8 @@ const model = new SceneModel({
 const at = (p: string) => model.byPath.get(p)!;
 const risk = (id: string, severity: Level, ...changed: string[]): Incident => ({
   id,
+  kind: 'finding',
+  complete: true,
   severity,
   since: 1,
   title: id,

@@ -69,9 +69,6 @@ interface GenesisState {
   clear(repoId: string): Promise<string | null>;
   /** The history was cleared: drop this repository's records. */
   cleared(repoId: string): void;
-  /** The file whose source view shows what changed, instead of its text (ui/WhatChanged). */
-  comparing: string | null;
-  compare(path: string | null): void;
   /** Record that Spectra saw `who` write `path` (agent reports, saves in Spectra). */
   touched(repoId: string, path: string, who: string): void;
 }
@@ -84,8 +81,6 @@ export const useGenesis = create<GenesisState>((set, get) => ({
   selected: null,
   version: 0,
   error: null,
-  comparing: null,
-  compare: (comparing) => set({ comparing }),
   async watch(repoId) {
     try {
       const o = await bridge.genesisWatch(repoId);

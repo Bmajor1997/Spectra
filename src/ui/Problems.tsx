@@ -4,10 +4,11 @@ import { AGENT_NAME } from '../agents/conversation';
 import { useAgents } from '../state/agents';
 import { useDiagnostics, type CheckRun, type Problem } from '../state/diagnostics';
 import type { CiReport } from '../bridge';
+import { useGuardian } from '../state/guardian';
 import { useSpectra } from '../state/store';
 import { DockPicker } from './DockPicker';
 import { openFromEvent } from './ContextMenu';
-import { problemMenu } from './menus';
+import { mayHandOn, problemMenu } from './menus';
 
 const NO_RUNS: CheckRun[] = [];
 const SEVERITY_LABEL = { error: 'Error', warning: 'Warning', note: 'Note' } as const;
@@ -141,6 +142,10 @@ function ProblemRow({ p, open }: { p: Problem; open: boolean }) {
   });
   const original = p.source.kind === 'agent' ? p.source.agent : null;
   const agents: AgentKind[] = ['claude-code', 'codex'];
+  // What Guardian holds is not handed on, nor anything while its report is missing.
+  useGuardian((s) => s.snapshot);
+  const repoId = useSpectra((s) => s.repoId);
+  const mayHand = p.source.kind === 'agent' && !!repoId && mayHandOn(repoId, p.source.runId);
   return (
     <li className={`problem problem--${p.severity}${open ? ' is-open' : ''}`}>
       <button
@@ -201,7 +206,7 @@ function ProblemRow({ p, open }: { p: Problem; open: boolean }) {
                 </button>
               ),
             )}
-            {original && (
+            {mayHand && original && (
               <button
                 className="btn btn--ghost"
                 onClick={() => askAgent(other(original), p, false)}

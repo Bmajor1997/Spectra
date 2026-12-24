@@ -19,7 +19,7 @@ import type { SceneModel } from '../scene/model';
 import { useAgents } from './agents';
 import { useCenter, type Level } from '../guardian/center';
 import { findingsOf, incidentsOf, type Incident } from '../guardian/incidents';
-import { guardianView, useGuardian, useStanding } from './guardian';
+import { guardianView, useGuardian, useStanding, type GuardianReport } from './guardian';
 import { usePlaybackMarks } from './playback';
 import { useRiskFeed } from './risks';
 import { surfaces, type Operating } from '../ui/operating';
@@ -243,10 +243,11 @@ export function useGuardianView(): ReturnType<typeof guardianView> | null {
 
 const NONE: readonly number[] = [];
 
-/** The open repository's quarantined sessions, with what Spectra knows about each. */
-export function useIncidents(talks: readonly TalkInfo[]): Incident[] {
+/** The open repository's quarantined sessions, with what Spectra knows about each: from `own`, or the app's own report. */
+export function useIncidents(talks: readonly TalkInfo[], own?: GuardianReport | null): Incident[] {
   const repoId = useSpectra((s) => s.repoId);
-  const report = useGuardian((s) => (s.repo === repoId ? s.snapshot : null));
+  const shared = useGuardian((s) => (s.repo === repoId ? s.snapshot : null));
+  const report = own === undefined ? shared : own;
   const feed = useCenter((s) => s.feed);
   const version = useAgents((s) => s.version);
   return useMemo(
