@@ -52,7 +52,7 @@ Guardian's approval windows are unchanged and are still the only place a request
 **Remembering positions:**
 - Each detached window's position is remembered (`panels.json` in Spectra's config folder).
 - Detached windows that were open when Spectra quit reopen at the next start.
-- A window whose display is no longer connected opens on a connected one instead. This uses the same rules as the main window ([WINDOW_SIZING.md](WINDOW_SIZING.md)).
+- A window whose display is no longer connected opens on a connected one instead. This uses the same rules as the main window (`src-tauri/src/window_geometry.rs`).
 
 **Quitting** from the main window closes the detached windows too. They don't keep Spectra running.
 
