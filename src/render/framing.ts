@@ -13,3 +13,16 @@ export function field_of_view(width: number, height: number): number {
   const half = Math.tan((FOV * Math.PI) / 360) * Math.min(3, FITS / aspect);
   return (Math.atan(half) * 360) / Math.PI;
 }
+
+type Point = [number, number, number];
+const is_point = (v: unknown): v is Point => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
+
+/** Where the camera was, as saved; null when there is nothing usable, since one bad number would blank the map. */
+export function parse_pose(raw: string | null): { pos: Point; target: Point } | null {
+  try {
+    const { pos, target } = JSON.parse(raw ?? '{}') as { pos?: unknown; target?: unknown };
+    return is_point(pos) && is_point(target) ? { pos, target } : null;
+  } catch {
+    return null;
+  }
+}

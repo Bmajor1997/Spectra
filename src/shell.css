@@ -320,6 +320,9 @@ li.past__row .past__text { white-space: normal; }
 }
 /* Over the list it would cover the first lines. */
 .stage__view:has(> .mapfilter) > .maplist { top: 52px; }
+/* Two notes at once: one under the other. */
+.mapfilter + .mapfilter { top: 52px; }
+.stage__view:has(> .mapfilter + .mapfilter) > .maplist { top: 92px; }
 
 /* ---------- Agent Cores and Guardian: names and cards (render/cores/tags.tsx) ---------- */
 .core-tag { position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform; color: var(--who-text); }

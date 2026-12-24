@@ -377,6 +377,15 @@ async function check_incident() {
     return `${t.useShell.getState().workspace}, ${section}, ${incident}`;
   });
   check('Guardian on the map leads to the incident', at === 'guardian, Threats and Incidents, CL-01', at);
+  const note = page.locator('.stage__view > .mapfilter[role=alert]');
+  check('no warning while nothing went wrong', (await note.count()) === 0);
+  await page.evaluate(() =>
+    t.useProtection.setState({ model: t.useSpectra.getState().model, nodes: [], error: 'no answer' }),
+  );
+  check('Guardian view says when protected files are not known', /could not be read/.test(await note.innerText()));
+  await page.screenshot({ path: `${out}/protection.png` });
+  await page.evaluate(() => t.useShell.getState().go('explorer'));
+  check('and only there', (await note.count()) === 0);
   check('no errors in an incident', !errors.length, errors.join(' | '));
   await page.close();
 }

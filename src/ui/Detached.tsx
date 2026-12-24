@@ -44,7 +44,7 @@ export function Detached({ panel, repoId, children }: { panel: PanelKind; repoId
   );
 }
 
-/** A failed window or display action, until dismissed. */
+/** A failed window, display or copy action, until dismissed. */
 export function PanelNotice() {
   const error = usePanels((s) => s.error);
   if (!error) return null;

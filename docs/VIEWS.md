@@ -35,7 +35,7 @@ The map is the same map everywhere; only what stands out changes.
 |---|---|
 | Review | Changed files and the folders they are in keep their light and their names; the rest is dimmer, never hidden |
 | Agents | The agents at their full light. Two that exchange a message meet halfway and return |
-| Guardian | A silver ring around protected files and folders, sixty at most. `guardian_protects` asks the same rule that refuses a write; the ring does not protect anything by itself |
+| Guardian | A silver ring around protected files and folders, sixty at most. `guardian_protects` asks the same rule that refuses a write; the ring does not protect anything by itself. If the answer cannot be read, the map says so and offers to try again |
 
 Agents and Guardian are small points of light with a name. Their states, movement and what you can do with them: [AGENT_CORES.md](AGENT_CORES.md). A star with an unresolved security risk is red in every view: [SECURITY_RISKS.md](SECURITY_RISKS.md).
 

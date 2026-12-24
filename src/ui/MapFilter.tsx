@@ -1,6 +1,6 @@
 import { FILTERS, type MapFilter } from '../scene/lens';
 import type { SceneModel } from '../scene/model';
-import { filter_risks, useLens, useMapFilter, useOpenRisks } from '../state/lens';
+import { filter_risks, read_protection, useLens, useMapFilter, useOpenRisks, useProtectionError } from '../state/lens';
 import { LEVELS } from '../guardian/center';
 import { capitalize, counts_text, files_of, count_risks } from '../scene/risks';
 
@@ -60,6 +60,20 @@ export function FilterSwitch() {
         </div>
       )}
     </>
+  );
+}
+
+/** Said on the map and in Security Policies while Guardian's answer is missing: no marks must not look like no protection. */
+export function ProtectionNote({ model, className }: { model: SceneModel | null; className?: string }) {
+  const error = useProtectionError(model);
+  if (!model || error === null) return null;
+  return (
+    <div className={className} role="alert">
+      Protected files could not be read, so none are marked. Guardian still refuses to save or stage them. ({error})
+      <button className="btn btn--ghost" onClick={() => void read_protection(model)}>
+        Try again
+      </button>
+    </div>
   );
 }
 

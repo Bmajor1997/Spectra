@@ -208,6 +208,18 @@ describe('per-repository view state', () => {
     } as Storage;
   });
 
+  it.each([
+    ['folders that are no list', '{"focus":"","selected":"x.ts","expanded":5}', 1],
+    ['a list with other things in it', '{"focus":3,"selected":"x.ts","expanded":[null,{},"gone"]}', 1],
+    ['nothing', 'null', null],
+    ['no object', '7', null],
+    ['no JSON', '{', null],
+  ])('opens a repository whose saved view holds %s', async (_, saved, selected) => {
+    localStorage.setItem('spectra.view.v1:/damaged', saved);
+    await useSpectra.getState().open_repository(Promise.resolve(repo('damaged', ['x.ts'])));
+    expect(useSpectra.getState()).toMatchObject({ repoId: 'damaged', error: null, focus: 0, selected, mode: 'focus' });
+  });
+
   it('restores the selected file when a repository is reopened', () => {
     useSpectra.getState().set_repository(repo('view1', ['x.ts', 'y.ts']));
     useSpectra.getState().focus_node(2);

@@ -5,7 +5,7 @@ import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 type OrbitControlsImpl = React.ComponentRef<typeof OrbitControls>;
 import type { SceneModel } from '../scene/model';
-import { field_of_view } from './framing';
+import { field_of_view, parse_pose } from './framing';
 import { useSpectra } from '../state/store';
 
 interface Flight {
@@ -73,13 +73,10 @@ export function CameraRig({ model }: { model: SceneModel }) {
     shownRoot.current = root;
     let pose = overview_pose();
     try {
-      const raw = localStorage.getItem(camera_key(model));
-      if (raw) {
-        const s = JSON.parse(raw);
-        pose = { pos: new THREE.Vector3(...s.pos), target: new THREE.Vector3(...s.target) };
-      }
+      const saved = parse_pose(localStorage.getItem(camera_key(model)));
+      if (saved) pose = { pos: new THREE.Vector3(...saved.pos), target: new THREE.Vector3(...saved.target) };
     } catch {
-      /* ignore corrupt preference */
+      /* storage unavailable: start from the overview */
     }
     camera.position.copy(pose.pos);
     controls.current?.target.copy(pose.target);
