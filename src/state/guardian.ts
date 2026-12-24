@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { useEffect, useMemo, useState } from 'react';
 import { bridge } from '../bridge';
 import { CLEAR, sessionId, type Standing } from '../agents/presence';
+import type { Activity, PendingInfo, Section } from '../guardian/center';
 import { useSpectra } from './store';
 
 interface GuardianSession {
@@ -25,6 +26,8 @@ export interface GuardianReport {
   heldTalks?: number;
   /** Stop all agents is in force, in every repository (read with the report). */
   stopped?: boolean;
+  /** Approvals Guardian has open (read with the report). */
+  pending?: PendingInfo[];
 }
 
 export type GuardianTone = 'neutral' | 'ok' | 'warning' | 'error';
@@ -114,12 +117,13 @@ export const refreshGuardian = () => listeners.forEach((f) => f());
 
 async function status(repoId: string) {
   const { invoke } = await import('@tauri-apps/api/core');
-  const [report, stop] = await Promise.all([
+  const [report, stop, pending] = await Promise.all([
     invoke<GuardianReport>('guardian_control', { repoId, action: 'status', epoch: 0, capacity: 1 }),
     // The global stop is not part of the worktree report.
     invoke<number | null>('agent_pause_state'),
+    invoke<PendingInfo[]>('guardian_pending'),
   ]);
-  return { ...report, stopped: stop !== null };
+  return { ...report, stopped: stop !== null, pending };
 }
 
 /** Limits Guardian offers for agents running at once. */
@@ -183,8 +187,8 @@ export function useGuardianReport(repoId: string | null, everyMs = 5000) {
 /**
  * Guardian's real state for the spatial view, from the same native report the
  * Guardian section shows (`guardian_control` with action "status"). Nothing
- * here is simulated: with no report (web build, or the request failed) the
- * sphere is not drawn at all.
+ * here is simulated: the web build has no Guardian and draws none, and a report
+ * that could not be read is shown as unavailable.
  */
 export interface GuardianSnapshot {
   paused: boolean;
@@ -195,65 +199,133 @@ export interface GuardianSnapshot {
   heldTalks?: number;
   /** Stop all agents is in force (read separately from the worktree report). */
   stopped?: boolean;
+  /** Approvals Guardian has open. */
+  pending?: Pick<PendingInfo, 'title' | 'initiator'>[];
 }
+
+/** Guardian's state on the map. Only `ready` and `monitoring` are calm; see `guardianView` for what each rests on. */
+export type GuardianLevel =
+  | 'ready'
+  | 'monitoring'
+  | 'approval'
+  | 'halted'
+  | 'warning'
+  | 'critical'
+  | 'containing'
+  | 'contained'
+  | 'investigating'
+  | 'recovering'
+  | 'recovered'
+  | 'failure'
+  | 'unavailable';
+
+export interface GuardianSignals {
+  /** Guardian's activity feed (guardian/center), oldest first. */
+  feed: readonly Pick<Activity, 'event' | 'atMs' | 'repo' | 'actor'>[];
+  /** The report or the feed could not be read. */
+  unreadable: boolean;
+  /** The developer has the incidents open. */
+  reviewing: boolean;
+  repo: string | null;
+  now: number;
+}
+export const QUIET: GuardianSignals = { feed: [], unreadable: false, reviewing: false, repo: null, now: 0 };
+
+/** Refusals and violations that are a warning for a while; they need no decision. */
+const WARNS = new Set(['blocked', 'sharing-blocked', 'assignment-out-of-scope', 'read-only-write']);
+const WARN_MS = 5 * 60_000;
+const RECOVERED_MS = 20_000;
+/** Titles of the approvals that end a hold (src-tauri/src/guardian.rs, lib.rs). */
+const RECOVERY = new Set(['Release holds', 'Resume agent dispatch']);
+
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 /**
- * idle: Guardian is enforcing policy but no managed agent is running.
- * monitoring: managed agent runs are under Guardian's control right now.
- * attention: a quarantine, worktree stop or held agent conversation needs the developer.
+ * What Guardian's records say, most serious first. It never looks calm on a guess: without a report it is
+ * unavailable, a stop signal that was not confirmed is a failure, and a quarantine is contained only once the
+ * report shows no run of that session.
  */
-export type GuardianLevel = 'idle' | 'monitoring' | 'attention';
-
-export function level(s: GuardianSnapshot): GuardianLevel {
-  if (s.incidents.length > 0 || s.paused || s.stopped || (s.heldTalks ?? 0) > 0) return 'attention';
-  if (s.active.length > 0) return 'monitoring';
-  return 'idle';
-}
-
-export function describeLevel(s: GuardianSnapshot): string {
-  const n = s.active.length;
-  switch (level(s)) {
-    case 'attention':
-      return s.incidents.length > 0
-        ? `Guardian · ${s.incidents.length} quarantined · needs your review`
-        : s.paused
-          ? 'Guardian · this worktree is stopped'
-          : s.stopped
-            ? 'Guardian · all agents stopped until you resume dispatch'
-          : 'Guardian · an agent conversation is held for your review';
-    case 'monitoring':
-      return `Guardian · supervising ${n} agent run${n === 1 ? '' : 's'}${s.monitored ? ' · unsandboxed' : ''}`;
-    default:
-      return 'Guardian · no managed agents running';
+export function guardianView(
+  s: GuardianSnapshot | null,
+  x: GuardianSignals = QUIET,
+): { level: GuardianLevel; text: string; section: Section } {
+  const say = (level: GuardianLevel, text: string, section: Section = 'Overview') => ({ level, text, section });
+  if (!s || x.unreadable) return say('unavailable', 'status cannot be read: treat agents as unsupervised');
+  const here = x.feed.filter((a) => a.repo === null || a.repo === x.repo);
+  const last = (...events: string[]) => here.reduce((at, a, i) => (events.includes(a.event) ? i : at), -1);
+  if (last('signal-unconfirmed') > last('release-hold', 'resume-consent', 'interrupt-exit'))
+    return say('failure', 'a stop could not be confirmed: check the process', 'Quarantine and Recovery');
+  const running = s.incidents.filter(([who]) =>
+    s.active.some(([, { session }]) => session.provider === who.provider && session.slot === who.slot),
+  );
+  if (running.length)
+    return say('containing', `stopping ${plural(running.length, 'quarantined agent')}`, 'Quarantine and Recovery');
+  if (last('audit-anchor-mismatch') > last('audit-anchor-accept'))
+    return say('critical', 'the audit journal does not match its checkpoint', 'Audit History');
+  if (s.pending?.some((p) => RECOVERY.has(p.title)))
+    return say('recovering', 'waiting for you to approve the release', 'Authorizations');
+  if (s.incidents.length) {
+    const n = `${s.incidents.length} quarantined`;
+    return x.reviewing
+      ? say('investigating', `${n} · you are reviewing it`, 'Threats and Incidents')
+      : say('contained', `${n}, none running · needs your review`, 'Threats and Incidents');
   }
+  if ((s.heldTalks ?? 0) > 0)
+    return say('warning', 'an agent conversation is held for your review', 'Threats and Incidents');
+  if (here.some((a) => WARNS.has(a.event) && x.now - a.atMs < WARN_MS))
+    return say('warning', 'refused or flagged something in the last minutes', 'Live Activity');
+  if (s.pending?.length) return say('approval', `${plural(s.pending.length, 'approval')} waiting for you`, 'Authorizations');
+  if (s.stopped) return say('halted', 'all agents stopped until you resume dispatch', 'Quarantine and Recovery');
+  if (s.paused) return say('halted', 'this worktree is stopped', 'Quarantine and Recovery');
+  if (here.some((a) => (a.event === 'release-hold' || a.event === 'resume-consent') && x.now - a.atMs < RECOVERED_MS))
+    return say('recovered', 'released: agents can start again', 'Quarantine and Recovery');
+  if (s.active.length)
+    return say(
+      'monitoring',
+      s.monitored
+        ? `watching ${plural(s.active.length, 'agent run')} · unsandboxed, not contained`
+        : `supervising ${plural(s.active.length, 'agent run')}`,
+    );
+  return say('ready', 'no managed agents running');
 }
 
 interface GuardianState {
   repo: string | null;
   snapshot: GuardianSnapshot | null;
-  set(repo: string, snapshot: GuardianSnapshot | null): void;
+  /** The last read failed: there is no report, and not only not yet. */
+  failed: boolean;
+  set(repo: string, snapshot: GuardianSnapshot | null, failed?: boolean): void;
 }
 
 export const useGuardian = create<GuardianState>((set) => ({
   repo: null,
   snapshot: null,
-  set: (repo, snapshot) => set({ repo, snapshot }),
+  failed: false,
+  set: (repo, snapshot, failed = false) => set({ repo, snapshot, failed }),
 }));
 
 /** Which sessions Guardian holds, and whether anything can start here. */
-export function standing(s: GuardianSnapshot | null): Standing {
-  if (!s) return CLEAR;
+export function standing(s: GuardianSnapshot | null, failed = false): Standing {
+  if (!s) return failed ? { ...CLEAR, unknown: true } : CLEAR;
   return {
-    quarantined: new Set(s.incidents.flatMap(([who]) => sessionId(who.provider, who.slot) ?? [])),
-    stopped: s.paused || !!s.stopped,
+    quarantined: new Map(
+      s.incidents.flatMap(([who, why]) => {
+        const id = sessionId(who.provider, who.slot);
+        return id ? [[id, why] as const] : [];
+      }),
+    ),
+    stopped: !!s.stopped,
+    paused: s.paused,
+    unknown: false,
   };
 }
 
-/** The open repository's `standing`. Without a report nothing is claimed; Guardian's own status says why. */
+/** The open repository's `standing`. */
 export function useStanding(): Standing {
   const repoId = useSpectra((s) => s.repoId);
   const snapshot = useGuardian((s) => (s.repo === repoId ? s.snapshot : null));
-  return useMemo(() => standing(snapshot), [snapshot]);
+  const failed = useGuardian((s) => s.repo === repoId && s.failed);
+  return useMemo(() => standing(snapshot, failed), [snapshot, failed]);
 }
 
 /** Keep `useGuardian` in step with the native report for the open repository (call once, in the app). */
@@ -269,7 +341,7 @@ export function useGuardianSnapshot(everyMs = 5000) {
       const current = () => live && id === latest;
       status(repoId)
         .then((r) => current() && set(repoId, r))
-        .catch(() => current() && set(repoId, null));
+        .catch(() => current() && set(repoId, null, true));
     };
     read();
     listeners.add(read);

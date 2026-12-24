@@ -1,0 +1,173 @@
+import { useEffect, useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { create } from 'zustand';
+import { openFromEvent, type MenuItem } from '../../ui/ContextMenu';
+import { core } from '../../theme';
+import { taken } from '../Labels';
+
+/** Pointed at, on the map or by its name, or focused with the keyboard: its card is open. */
+export const useCore = create<{ hovered: string | null; focused: string | null }>(() => ({
+  hovered: null,
+  focused: null,
+}));
+
+const elements = new Map<string, HTMLElement>();
+type Box = readonly [number, number, number, number];
+/** Names placed this frame, with their place in the order: earlier ones keep theirs. */
+const boxes = new Map<string, { rank: number; box: Box }>();
+/** Where every core is on screen, so that names and other cores keep clear of it. */
+export const spots = new Map<string, { x: number; y: number; r: number }>();
+const meets = (a: Box, b: Box) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+
+export function forget(key: string) {
+  boxes.delete(key);
+  spots.delete(key);
+  taken.delete(key);
+  taken.delete(`${key} name`);
+}
+
+/**
+ * Put a core's name under it, else beside or above it, wherever no core and no more important name is. With no room
+ * anywhere it is left out, unless it `must` be read; the core and its card stay.
+ */
+export function place(
+  key: string,
+  at: { x: number; y: number; r: number; seen: boolean; far: boolean; must: boolean; rank: number },
+  size: { width: number; height: number },
+) {
+  const el = elements.get(key);
+  if (!el) return;
+  const { x, y, r } = at;
+  el.style.visibility = at.seen ? '' : 'hidden';
+  if (!at.seen) return forget(key);
+  const name = el.firstElementChild as HTMLElement;
+  el.classList.toggle('is-far', at.far);
+  el.classList.toggle('is-close', r >= core.closePx);
+  const w = name.offsetWidth || 60;
+  const h = name.offsetHeight || 20;
+  const away = r * 1.6 + 3;
+  const tries: [number, number][] = [
+    [-w / 2, r * 1.45 + 3],
+    [away, -h / 2],
+    [-away - w, -h / 2],
+    [-w / 2, -r * 1.7 - h],
+  ];
+  spots.set(key, { x, y, r });
+  const names = [...boxes].filter(([k, b]) => k !== key && b.rank < at.rank).map(([, b]) => b.box);
+  const cores = [...spots].filter(([k]) => k !== key).map(([, s]): Box => [s.x - s.r, s.y - s.r, s.x + s.r, s.y + s.r]);
+  const at_ = (s: [number, number]): Box => [x + s[0], y + s[1], x + s[0] + w, y + s[1] + h];
+  const free = tries.find((s) => {
+    const b = at_(s);
+    return b[0] > 0 && b[2] < size.width && !names.some((o) => meets(b, o)) && !cores.some((o) => meets(b, o));
+  });
+  const spot = free ?? tries[0];
+  const shown = !!free || at.must;
+  name.style.visibility = at.seen && shown ? '' : 'hidden';
+  const box = at_(spot);
+  if (shown) boxes.set(key, { rank: at.rank, box });
+  else boxes.delete(key);
+  // File labels give way to the core and to its name.
+  const round: Box = [x - r * 1.4, y - r * 1.4, x + r * 1.4, y + r * 1.4];
+  taken.set(key, [...round]);
+  if (shown) taken.set(`${key} name`, [...box]);
+  else taken.delete(`${key} name`);
+  el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+  name.style.transform = `translate(${spot[0].toFixed(1)}px, ${spot[1].toFixed(1)}px)`;
+  el.classList.toggle('is-left', x > size.width - 300);
+  el.classList.toggle('is-up', y > size.height - 190);
+}
+
+/** A core's name: a real button in the layer over the canvas, so that everything on a core works from the keyboard. */
+export function CoreTag({
+  id,
+  className,
+  label,
+  facts,
+  menu,
+  onOpen,
+  onLocate,
+  children,
+}: {
+  id: string;
+  className: string;
+  /** What a screen reader says. */
+  label: string;
+  /** The card: pairs of a word and what it is. */
+  facts: readonly (readonly [string, ReactNode])[];
+  menu: () => MenuItem[];
+  onOpen: () => void;
+  onLocate: () => void;
+  children: ReactNode;
+}) {
+  const el = useRef<HTMLDivElement>(null);
+  const open = useCore((s) => s.hovered === id || s.focused === id);
+  useEffect(() => {
+    if (el.current) elements.set(id, el.current);
+    return () => {
+      elements.delete(id);
+      forget(id);
+      const { hovered, focused } = useCore.getState();
+      if (hovered === id || focused === id)
+        useCore.setState({ hovered: hovered === id ? null : hovered, focused: focused === id ? null : focused });
+    };
+  }, [id]);
+  return (
+    <div ref={el} className={`core-tag ${className}`} style={{ visibility: 'hidden' }}>
+      <button
+        className="agent-tag"
+        aria-label={label}
+        aria-describedby={open ? `card ${id}`.replace(/\W/g, '-') : undefined}
+        aria-haspopup="menu"
+        onClick={onOpen}
+        onDoubleClick={onLocate}
+        onKeyDown={(e: KeyboardEvent) => {
+          if (e.key.toLowerCase() !== 'f' || e.ctrlKey || e.metaKey || e.altKey) return;
+          e.preventDefault();
+          e.stopPropagation();
+          onLocate();
+        }}
+        onContextMenu={(e: MouseEvent<HTMLButtonElement>) => openFromEvent(e, label, menu())}
+        onPointerEnter={() => useCore.setState({ hovered: id })}
+        onPointerLeave={() => useCore.setState({ hovered: null })}
+        onFocus={(e) => e.currentTarget.matches(':focus-visible') && useCore.setState({ focused: id })}
+        onBlur={() => useCore.setState({ focused: null })}
+      >
+        {children}
+      </button>
+      {open && (
+        <div className="core-card" role="tooltip" id={`card ${id}`.replace(/\W/g, '-')}>
+          <dl>
+            {facts.map(([word, what]) => (
+              <div key={word}>
+                <dt>{word}</dt>
+                <dd>{what}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const CLICK_MS = 220;
+let click: ReturnType<typeof setTimeout> | undefined;
+
+/** Click opens, double-click goes there: opening may change the view, so it waits to see whether a second click comes. */
+export const pointerActions = (
+  id: string,
+  on: { open(): void; locate(): void; menu(): MenuItem[]; label: string },
+) => ({
+  onClick() {
+    clearTimeout(click);
+    click = setTimeout(() => on.open(), CLICK_MS);
+  },
+  onDoubleClick() {
+    clearTimeout(click);
+    on.locate();
+  },
+  onContextMenu(e: { clientX: number; clientY: number; preventDefault(): void; currentTarget: Element }) {
+    openFromEvent(e, on.label, on.menu());
+  },
+  onOver: () => useCore.setState({ hovered: id }),
+  onOut: () => useCore.setState({ hovered: null }),
+});

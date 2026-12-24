@@ -239,10 +239,6 @@ button { font: inherit; color: inherit; }
 .label--file .label__name { color: #b9b5ad; font-family: var(--mono); font-size: 10.5px; }
 .label--active .label__name { color: var(--champagne); }
 .label__meta { color: #8d8a84; font-size: 10px; }
-.agent-tag { position: absolute; left: 0; top: 0; padding: 0 4px; border-radius: 3px; background: #101214c4; font: 600 11px/15px var(--mono); white-space: nowrap; will-change: transform; }
-.agent-tag--claude-code { color: var(--claude); }
-.agent-tag--codex { color: var(--codex); }
-.agent-tag.is-idle { font-weight: 400; }
 .label__change { font-size: 9.5px; color: var(--champagne); border: 1px solid #c6a16b55; border-radius: 3px; padding: 0 3px; }
 :root.hc {
   /* High contrast (View → High contrast): brighter text and lines everywhere,

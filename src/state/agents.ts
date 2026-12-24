@@ -5,6 +5,7 @@ import { useGenesis } from './genesis';
 import { create } from 'zustand';
 import { bridge, type AgentAvailability, type AgentKind, type RunEnded, type RunEvent } from '../bridge';
 import { AGENT_NAME, Conversation } from '../agents/conversation';
+import { COMPLETED_MS } from '../agents/presence';
 import type { Actor } from '../scene/activity';
 import { useDiagnostics } from './diagnostics';
 import { persistRelay } from './relayLog';
@@ -216,11 +217,7 @@ export const useAgents = create<AgentsState>((set, get) => ({
       for (const fx of effects) {
         if (fx.activity === 'error' || fx.activity === 'resolved') continue;
         spectra.recordActivity(fx.path, fx.activity, fx.actor);
-        const target = spectra.model.byPath.get(fx.path);
-        if (fx.comet && target !== undefined && !spectra.prefs.reducedMotion) {
-          comets.push({ actor: fx.actor, target, path: fx.path, at: performance.now() / 1000 });
-          if (comets.length > 48) comets.shift();
-        }
+        // The agent's core goes there itself (render/cores); a comet would be a second sphere for the same event.
       }
     }
     set((s) => ({ version: s.version + 1 }));
@@ -231,6 +228,8 @@ export const useAgents = create<AgentsState>((set, get) => ({
     if (!get().shown() || get().key() !== key) set({ unread: new Set(get().unread).add(key) });
     get().conversation(key).end(e, e.stopped === true);
     set((s) => ({ version: s.version + 1 }));
+    // "Completed" is said for a while; then the session is idle.
+    if (e.ok) setTimeout(() => set((s) => ({ version: s.version + 1 })), COMPLETED_MS + 50);
   },
   humanEdited(path) {
     const spectra = useSpectra.getState();

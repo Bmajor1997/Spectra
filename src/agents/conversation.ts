@@ -37,8 +37,6 @@ export interface Effect {
   path: string;
   activity: ActivityKind;
   actor: Actor;
-  /** Fly a comet to the star (file activity only). */
-  comet: boolean;
   /** The tool whose result this reports (errors and resolutions). */
   tool?: string;
   failedRun?: number;
@@ -55,6 +53,8 @@ export class Conversation {
   runs = new Map<number, RunInfo>();
   /** The file the agent was last observed at: where its sphere rests in the 3D view. */
   place: string | null = null;
+  /** What the running agent asked permission for, until it goes on. */
+  asking: string | null = null;
   private seq = 0;
   /** tool_use id → file it targets, so a failed edit marks that file. */
   private toolFiles = new Map<string, string>();
@@ -118,6 +118,8 @@ export class Conversation {
     const fx: Effect[] = [];
     const known = this.runs.has(runId);
     const add = (e: Omit<Entry, 'id'>): void => (known ? this.push(e) : this.wait(runId, e));
+    // Any later report means that it no longer waits.
+    this.asking = k.type === 'permissionRequested' ? k.summary : null;
     switch (k.type) {
       case 'agentMessage':
         add({ at, speaker, runId, kind: 'message', text: k.text });
@@ -127,7 +129,7 @@ export class Conversation {
         add({ at, speaker, runId, kind: 'file', text: `${k.op} ${shown}`, path: relPath ?? undefined });
         if (relPath) {
           this.place = relPath;
-          fx.push({ path: relPath, activity: 'touch', actor, comet: true });
+          fx.push({ path: relPath, activity: 'touch', actor });
           // The file belongs to the run's most recent tool call.
           const tool = this.pendingTool.get(runId);
           if (tool) this.toolFiles.set(tool, relPath);
@@ -145,9 +147,9 @@ export class Conversation {
         if (!k.ok) {
           if (path) this.failedTools.set(operation, runId);
           add({ at, speaker, runId, kind: 'error', text: `${k.tool} failed`, path, ok: false });
-          if (path) fx.push({ path, activity: 'error', actor, comet: false, tool: k.tool });
+          if (path) fx.push({ path, activity: 'error', actor, tool: k.tool });
         } else if (path && this.failedTools.has(operation)) {
-          fx.push({ path, activity: 'resolved', actor, comet: false, tool: k.tool, failedRun: this.failedTools.get(operation) });
+          fx.push({ path, activity: 'resolved', actor, tool: k.tool, failedRun: this.failedTools.get(operation) });
           this.failedTools.delete(operation);
         }
         break;
@@ -200,6 +202,7 @@ export class Conversation {
     }
     if (run.status !== 'running') return;
     run.endedAt = Date.now();
+    this.asking = null;
     run.status = stopped ? 'stopped' : e.ok ? 'done' : 'failed';
     this.push({at:run.endedAt,speaker:e.agent,kind:'system',runId:e.runId,text:`CLI #${e.runId} · ${run.status}. Verify changes separately.`});
     if (!e.ok && e.detail) this.push({ at: Date.now(), speaker: e.agent, runId: e.runId, kind: 'error', text: e.detail, ok: false });

@@ -7,6 +7,7 @@ import {
   delay,
   gaps,
   nextSignificant,
+  past,
   reconstruct,
   significant,
   span,
@@ -98,10 +99,10 @@ export function ReplayDock() {
 
   // Marks in space and, if asked, the camera on the entry's file. Neither is recorded as navigation.
   useEffect(() => {
-    setMarks(new Map(state.files.map((f) => [f.path, f.source])), current?.path ?? null);
+    setMarks(new Map(state.files.map((f) => [f.path, f.source])), current?.path ?? null, current ? past(entries, step) : undefined);
     const idx = current?.path ? model?.byPath.get(current.path) : undefined;
     if (follow && idx !== undefined) useSpectra.getState().focusNode(idx, { record: false, quiet: true });
-  }, [state, current, follow, model, setMarks]);
+  }, [state, current, follow, model, setMarks, entries, step]);
 
   if (!repoId) return null;
   const leave = () => {

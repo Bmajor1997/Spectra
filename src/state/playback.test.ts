@@ -7,6 +7,7 @@ import {
   delay,
   gaps,
   nextSignificant,
+  past,
   reconstruct,
   runOf,
   significant,
@@ -115,6 +116,33 @@ describe('replay reconstruction', () => {
     const r = record();
     expect(conversation(r, 4, 4)).toEqual([]);
     expect(conversation(r, 6, 4).map((m) => m.summary)).toEqual(['Capped the size']);
+  });
+});
+
+describe('agents and Guardian in Replay', () => {
+  it('are as the record has them at the cursor, and not later', () => {
+    const r = record();
+    expect(past(r, 2)).toMatchObject({ agents: [], guardian: { level: 'ready' } });
+    expect(past(r, 4)).toMatchObject({
+      agents: [{ id: 'CL-01', path: 'src/a.ts', state: 'working' }],
+      guardian: { level: 'monitoring' },
+    });
+    expect(past(r, 6).agents[0].state).toBe('completed');
+  });
+  it('show a quarantine until its release', () => {
+    t = 0;
+    const r = [
+      e({ event: 'file-reported', path: 'a.ts' }),
+      e({ event: 'quarantine', category: 'Quarantine', summary: 'wrote outside' }),
+      e({ event: 'global-pause', actor: 'You' }),
+      e({ event: 'release-hold', actor: 'You' }),
+    ];
+    expect(past(r, 1)).toMatchObject({
+      agents: [{ state: 'quarantined', note: 'wrote outside' }],
+      guardian: { level: 'warning' },
+    });
+    expect(past(r, 3)).toMatchObject({ agents: [{ state: 'unknown' }], guardian: { level: 'ready' } });
+    expect(past([r[2]], 0).guardian.level).toBe('halted');
   });
 });
 

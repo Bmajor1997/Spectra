@@ -18,7 +18,7 @@ export interface Group<T> {
 const OPEN = new Set<Card['column']>(['active', 'blocked', 'paused', 'planned', 'completed']);
 
 /** The assignment a session works on: an active one first, then the one that changed last. */
-function assignmentOf(items: readonly Card[], who: Who): Card | undefined {
+export function assignmentOf(items: readonly Card[], who: Who): Card | undefined {
   return items
     .filter((c) => OPEN.has(c.column) && c.participants.some((p) => p.provider === who.agent && p.slot === who.slot))
     .sort((a, b) => +(b.column === 'active') - +(a.column === 'active') || b.updatedMs - a.updatedMs)[0];

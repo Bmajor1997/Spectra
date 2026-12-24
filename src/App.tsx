@@ -33,6 +33,7 @@ import { TimelinePage } from './ui/Timeline';
 import { FilterNote } from './ui/MapFilter';
 import { MapList } from './ui/MapList';
 import { useGuardianSnapshot } from './state/guardian';
+import { useExchangeFeed } from './state/lens';
 import { DecisionsPage, FileHistoryPage, PastConversationsPage } from './ui/HistoryPages';
 import { ReplayDock } from './ui/ReplayWorkspace';
 import { ConnectionsPage, GuardianPage, MissionPage, Overview, PlannedPage, SourceControlPage } from './ui/Workspaces';
@@ -123,6 +124,7 @@ export default function App() {
   const model = useSpectra((s) => s.model);
   const repoId = useSpectra((s) => s.repoId);
   useGuardianSnapshot();
+  useExchangeFeed();
   const loading = useSpectra((s) => s.loading);
   const error = useSpectra((s) => s.error);
   const source = useSpectra((s) => s.source);
@@ -150,7 +152,7 @@ export default function App() {
     ),
   );
 
-  // Agent run events (desktop only) drive the transcript, activity and comets.
+  // Agent run events (desktop only) drive the transcript, activity and the agents' cores.
   useEffect(() => connectAgentEvents(), []);
   // Sessions started outside Spectra, through hooks the developer installed (observation only).
   useEffect(() => connectObserved(), []);
