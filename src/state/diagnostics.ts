@@ -79,7 +79,7 @@ export function mergeCheck(prev: Problem[], result: CheckEnded, at = Date.now())
     const reported = new Set(fresh.map(p => p.id));
     return { next: [...prev.filter(p => !reported.has(p.id)), ...fresh], cleared: [] };
   }
-  const after = new Set(fresh.map((p) => p.path));
+  const after = new Set(fresh.filter((p) => !p.security).map((p) => p.path));
   return { next: [...prev.filter((p) => !mine(p)), ...fresh], cleared: [...before].filter((p) => !after.has(p)) };
 }
 

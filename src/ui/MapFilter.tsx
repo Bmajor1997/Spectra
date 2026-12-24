@@ -1,6 +1,6 @@
 import { FILTERS, type MapFilter } from '../scene/lens';
 import type { SceneModel } from '../scene/model';
-import { useLens, useMapFilter, useOpenRisks } from '../state/lens';
+import { chosen, useLens, useMapFilter, useOpenRisks } from '../state/lens';
 import { LEVELS } from '../guardian/center';
 import { cap, countsText, filesOf, tally } from '../scene/risks';
 
@@ -66,21 +66,22 @@ export function FilterSwitch() {
 /** Said on the map for as long as it is filtered: what is missing is never a surprise. */
 export function FilterNote({ model }: { model: SceneModel }) {
   const { filter, files } = useMapFilter(model);
-  const level = useLens((s) => s.level);
+  const { level, only } = useLens();
   const risks = useOpenRisks();
   if (!files) return null;
   // Of the risks, not of the stars: a file that is ignored or gone has a folder in its place on the map.
-  const risky = new Set(risks.filter((r) => !level || r.severity === level).flatMap(filesOf));
+  const mine = new Set(chosen(risks, level, only));
+  const risky = new Set([...mine].flatMap(filesOf));
   const n = filter === 'risks' ? risky.size : files.filter((i) => model.nodes[i].kind === 'file').length;
   const away = [...risky].filter((p) => !model.byPath.has(p)).length;
   const what = `${n} ${filter === 'changed' ? 'changed ' : ''}${n === 1 ? 'file' : 'files'}`;
-  const others = filter === 'risks' && level ? tally(risks.filter((r) => r.severity !== level)) : null;
+  const others = filter === 'risks' ? tally(risks.filter((r) => !mine.has(r))) : null;
   const text = files.length
     ? filter === 'risks'
-      ? `Showing ${n} ${n === 1 ? 'file' : 'files'} with ${level ? `${level} ` : ''}security risks${away ? `, ${away} not on the map: the nearest folder is marked` : ''}${others ? `. Not in it: ${countsText(others.counts)}` : ''}`
+      ? `Showing ${n} ${n === 1 ? 'file' : 'files'} with ${level ? `${level} ` : ''}security risks${only ? ` of those at ${only.name}` : ''}${away ? `, ${away} not on the map: the nearest folder is marked` : ''}${others ? `. Not in it: ${countsText(others.counts)}` : ''}`
       : `Showing ${what}${filter === 'agents' ? ' agents went to' : ''}`
     : filter === 'risks'
-      ? `No ${level ? `${level} ` : ''}security risk with a file is known${others ? `. Others: ${countsText(others.counts)}` : ''}`
+      ? `No ${level ? `${level} ` : ''}security risk with a file is known${only ? ` at ${only.name}` : ''}${others ? `. Others: ${countsText(others.counts)}` : ''}`
       : filter === 'changed'
         ? 'No changed files to show'
         : 'No agent has been at a file yet';

@@ -305,7 +305,7 @@ impl Checks {
             // summary instead, and the scanner's own messages (stderr) only
             // if they hold nothing that looks sensitive.
             let mut unplaced = vec![];
-            let mut failed = false;
+            let mut success = None;
             let scanner = report.map(|r| {
                 let err = spectra_core::diagnostics::strip_ansi(&err);
                 let err = err.trim();
@@ -327,7 +327,7 @@ impl Checks {
                     }
                 );
                 cut = false;
-                failed = r.failed;
+                success = r.success;
                 unplaced = r.unplaced;
                 ScannerReport {
                     tool: r.tool,
@@ -372,8 +372,11 @@ impl Checks {
                 &app,
                 repo_id.key(),
                 run_id,
-                exit,
-                failed,
+                &crate::findings::Outcome {
+                    stopped: cancelled,
+                    exit,
+                    success,
+                },
                 spectra_core::findings::Ended {
                     command: &command,
                     tool: scanner.as_ref().map_or("", |r| &r.tool),

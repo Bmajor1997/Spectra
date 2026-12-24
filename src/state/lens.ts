@@ -21,7 +21,7 @@ import { useCenter, type Level } from '../guardian/center';
 import { findingsOf, incidentsOf, type Incident } from '../guardian/incidents';
 import { guardianView, useGuardian, useStanding, type GuardianSnapshot } from './guardian';
 import { usePlaybackMarks } from './playback';
-import { useRiskFeed } from './risks';
+import { useRiskFeed, type RisksAt } from './risks';
 import { surfaces, type Operating } from '../ui/operating';
 import { useShell, type Workspace } from './shell';
 import { useSpectra } from './store';
@@ -35,22 +35,28 @@ import { viewOf } from './views';
 interface LensState {
   /** Not saved: a map that starts with most of the repository missing would mislead. */
   filter: MapFilter;
-  /** `level`: with `risks`, only those of this severity. */
-  setFilter(filter: MapFilter, level?: Level | null): void;
+  /** With `risks`: only those of this severity, and only these. */
+  setFilter(filter: MapFilter, level?: Level | null, only?: RisksAt | null): void;
   level: Level | null;
+  only: RisksAt | null;
   /** Security focus: files with open risks stand out and everything else recedes. */
   focusRisks: boolean;
 }
 export const useLens = create<LensState>((set) => ({
   filter: 'all',
-  setFilter: (filter, level = null) => set({ filter, level }),
+  setFilter: (filter, level = null, only = null) => set({ filter, level, only }),
   level: null,
+  only: null,
   focusRisks: false,
 }));
 // Another repository starts whole.
 useSpectra.subscribe((s, p) => {
-  if (s.repoId !== p.repoId) useLens.setState({ filter: 'all', level: null, focusRisks: false });
+  if (s.repoId !== p.repoId) useLens.setState({ filter: 'all', level: null, only: null, focusRisks: false });
 });
+
+/** The risks the filter `risks` is narrowed to. */
+export const chosen = (risks: readonly Incident[], level: Level | null, only: RisksAt | null): readonly Incident[] =>
+  risks.filter((r) => (!level || r.severity === level) && (!only || only.ids.includes(r.id)));
 
 const shown = (w: Workspace, op: Operating): Workspace => (surfaces(op).navigation ? w : 'explorer');
 /** The workspace on screen: Ambient and Compact show the live map, whichever workspace is open. */
@@ -135,6 +141,7 @@ export interface MapFilterState {
 export function useMapFilter(model: SceneModel): MapFilterState {
   const filter = useLens((s) => s.filter);
   const level = useLens((s) => s.level);
+  const only = useLens((s) => s.only);
   const risks = useMapRisks();
   const replaying = useReplaying();
   const trails = useTrails(model);
@@ -147,12 +154,12 @@ export function useMapFilter(model: SceneModel): MapFilterState {
       filter === 'changed'
         ? changedFiles(model)
         : filter === 'risks'
-          ? riskNodes(model, level ? risks.filter((r) => r.severity === level) : risks)
+          ? riskNodes(model, chosen(risks, level, only))
           : agentFiles
             ? agentFiles.split(',').map(Number)
             : [];
     return { filter, files, only: withFolders(model, files) };
-  }, [model, filter, level, risks, replaying, agentFiles]);
+  }, [model, filter, level, only, risks, replaying, agentFiles]);
 }
 
 /** Security focus is about the files with risks, Review about the changed ones: they stand out, unless there are none. */

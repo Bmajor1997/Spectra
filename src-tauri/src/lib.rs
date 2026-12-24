@@ -1230,6 +1230,7 @@ pub fn run() {
                 observe_apply,
                 timeline::timeline_read,
                 findings::findings_read,
+                findings::findings_accept_loss,
                 panels::glue::panel_state,
                 panels::glue::panel_open,
                 panels::glue::panel_close,

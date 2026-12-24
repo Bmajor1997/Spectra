@@ -4,12 +4,13 @@ import type { Scan } from '../bridge';
 import { LEVELS, type Level } from '../guardian/center';
 import { findingsOf, type Incident } from '../guardian/incidents';
 import { RiskLights } from '../render/shaders/risk';
-import { drawnOf } from '../state/lens';
+import { chosen, drawnOf } from '../state/lens';
+import { overlay } from '../state/risks';
 import { pastRisks, reconstruct } from '../state/playback';
 import type { TimelineEntry } from '../bridge';
 import { pulse, security } from '../theme';
 import { SceneModel } from './model';
-import { byWorst, countsText, joinBeacons, labelOf, nodeAt, riskMarks, risksIn, tally } from './risks';
+import { byWorst, countsText, fileAt, joinBeacons, labelOf, nodeAt, riskMarks, risksIn, tally } from './risks';
 
 const node = (path: string, parent: number | null, depth: number, kind = 'file') => ({
   id: path || '.',
@@ -219,4 +220,29 @@ it('a scan in the record is no change of its files', () => {
   const past = reconstruct([e('risk-found', 'high'), e('risk-resolved', 'informational')], 1);
   expect(past.files).toEqual([]);
   expect(past.incidents).toHaveLength(1);
+});
+
+it('a label leads to the file it stands for, not to the first of the risk', () => {
+  const held = risk('q', 'critical', 'srcs.ts', 'src/lib/b.ts');
+  expect(fileAt(model, held, at('src/lib/b.ts'))).toBe('src/lib/b.ts');
+  expect(fileAt(model, held, at('src'))).toBe('src/lib/b.ts');
+  expect(fileAt(model, held, at('src/a.ts'))).toBeUndefined();
+});
+
+it('the map can be narrowed to the risks of one place', () => {
+  const list = [risk('a', 'high'), risk('b', 'low'), risk('c', 'high')];
+  const ids = (r: readonly Incident[]) => r.map((i) => i.id).join('');
+  expect(ids(chosen(list, null, null))).toBe('abc');
+  expect(ids(chosen(list, 'high', { ids: ['a', 'b'], name: 'src' }))).toBe('a');
+});
+
+it('findings on screen stay while the saved ones cannot be read, except what a whole scan no longer has', () => {
+  const f = (path: string) => ({ path, code: 'c', message: 'm' });
+  const scan = (command: string, paths: string[], more: Partial<Scan> = {}) =>
+    ({ command, tool: 'T', atMs: 1, findings: paths.map(f), ...more }) as Scan;
+  const before = [scan('one', ['a', 'b']), scan('two', ['c'])];
+  const paths = (now: Scan[]) => overlay(before, now).map((s) => `${s.command}:${s.findings.map((x) => x.path).join('')}`);
+  expect(paths([])).toEqual(['one:ab', 'two:c']);
+  expect(paths([scan('one', ['b'])])).toEqual(['one:b', 'two:c']);
+  expect(paths([scan('one', ['b', 'd'], { incomplete: true })])).toEqual(['one:bda', 'two:c']);
 });

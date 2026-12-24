@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { create } from 'zustand';
 import { stamp } from '../guardian/center';
 import { adviceOf, isPast, standingOf, type Incident } from '../guardian/incidents';
-import { cap, countsText, joinBeacons, labelOf, risksIn, tally, type RiskMark } from '../scene/risks';
+import { cap, countsText, fileAt, joinBeacons, labelOf, risksIn, tally, type RiskMark } from '../scene/risks';
 import { starRadius, type SceneModel } from '../scene/model';
 import { useMapRisks, useRiskMarks } from '../state/lens';
 import { showRisk, useRiskList } from '../state/risks';
@@ -54,7 +54,7 @@ function open(b: Beacon, risks: readonly Incident[], model: SceneModel) {
   const past = risks.some(isPast);
   // One place: go there, which opens its folder. Several: the list says which.
   if (b.places.length === 1) {
-    if (risks.length === 1) showRisk(risks[0]);
+    if (risks.length === 1) showRisk(risks[0], fileAt(model, risks[0], b.node));
     else st.focusNode(b.node, { quiet: true });
   }
   if (past) return;
@@ -101,7 +101,7 @@ function Card({
   else facts.push([b.direct ? 'File' : 'Folder', node.name], ['Path', node.path || '/']);
   if (risks.length === 1) {
     facts.push(['Risk', first.title]);
-    if (!b.direct) facts.push(['In', first.changed?.[0] ?? 'not known']);
+    if (!b.direct) facts.push(['In', fileAt(model, first, b.node) ?? 'not known']);
     if (first.why[0] !== first.title) facts.push(['Why', first.why[0]]);
     facts.push(
       ['Found', first.since ? stamp(first.since) : 'not known'],

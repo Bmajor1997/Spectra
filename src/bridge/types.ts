@@ -161,6 +161,8 @@ export interface Scan {
 export interface KnownFindings {
   scans: Scan[];
   error: string | null;
+  /** Findings were lost with a damaged file. Said until `acceptLostFindings`. */
+  lost: boolean;
 }
 
 /** Mirrors `ci::CiReport` (the `ci_failures` command): GitHub CI for HEAD. */
@@ -434,6 +436,8 @@ export interface SpectraBridge {
   runCheck(repoId: string, command: string): Promise<number>;
   /** Open security findings, from this launch and earlier ones; null without the desktop app. */
   readFindings(repoId: string): Promise<KnownFindings | null>;
+  /** The scans whose findings were lost have been run again. */
+  acceptLostFindings(repoId: string): Promise<void>;
   stopCheck(runId: number): Promise<boolean>;
   onCheckEnded(onEnded: (e: CheckEnded) => void): () => void;
   /** Whether conversation history can be kept on this device (desktop only). */

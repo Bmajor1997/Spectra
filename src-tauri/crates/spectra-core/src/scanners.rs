@@ -39,8 +39,8 @@ pub struct Report {
     pub findings: Vec<Diagnostic>,
     /// Findings in the report that could not be placed in the repository.
     pub unplaced: Vec<Unplaced>,
-    /// The scanner itself says that it did not get through.
-    pub failed: bool,
+    /// What the scanner itself says about getting through; `None` when it does not, or also tells of an error.
+    pub success: Option<bool>,
 }
 
 /// A finding without a file in the repository, as far as it can be told from others.
@@ -211,7 +211,7 @@ fn sarif(v: &Value, map: &dyn Fn(&str) -> Option<String>) -> Report {
     let mut findings: Vec<Diagnostic> = Vec::new();
     let mut tools: Vec<String> = Vec::new();
     let mut unplaced = Vec::new();
-    let mut failed = false;
+    let mut said: Vec<Option<bool>> = Vec::new();
     for run in v["runs"].as_array().into_iter().flatten() {
         let tool = str_at(run, "/tool/driver/name")
             .unwrap_or("SARIF")
@@ -219,12 +219,27 @@ fn sarif(v: &Value, map: &dyn Fn(&str) -> Option<String>) -> Report {
         if !tools.contains(&tool) {
             tools.push(tool.clone());
         }
-        failed |= run
+        let before = said.len();
+        for i in run
             .get("invocations")
             .and_then(Value::as_array)
             .into_iter()
             .flatten()
-            .any(|i| i.get("executionSuccessful").and_then(Value::as_bool) == Some(false));
+        {
+            let error = [
+                "/toolExecutionNotifications",
+                "/toolConfigurationNotifications",
+            ]
+            .iter()
+            .filter_map(|k| i.pointer(k)?.as_array())
+            .flatten()
+            .any(|n| str_at(n, "/level") == Some("error"));
+            let done = i.get("executionSuccessful").and_then(Value::as_bool);
+            said.push(done.filter(|d| !d || !error));
+        }
+        if said.len() == before {
+            said.push(None);
+        }
         for r in run
             .get("results")
             .and_then(Value::as_array)
@@ -305,7 +320,11 @@ fn sarif(v: &Value, map: &dyn Fn(&str) -> Option<String>) -> Report {
         },
         findings,
         unplaced,
-        failed,
+        success: if said.contains(&Some(false)) {
+            Some(false)
+        } else {
+            (!said.is_empty() && !said.contains(&None)).then_some(true)
+        },
     }
 }
 
@@ -392,7 +411,7 @@ fn npm_audit(v: &Value, map: &dyn Fn(&str) -> Option<String>) -> Report {
         tool: "npm audit".into(),
         findings,
         unplaced,
-        failed: false,
+        success: None,
     }
 }
 
@@ -473,6 +492,29 @@ mod tests {
     }
 
     #[test]
+    fn a_report_says_that_its_scanner_got_through_only_without_errors() {
+        let said = |run: &str| {
+            let report = format!(
+                r#"{{"version": "2.1.0", "runs": [{{"tool": {{"driver": {{"name": "T"}}}}, {run} "results": []}}]}}"#
+            );
+            parse(&report, &map).unwrap().success
+        };
+        let done = r#""executionSuccessful": true"#;
+        assert_eq!(said(""), None);
+        assert_eq!(
+            said(&format!(r#""invocations": [{{{done}}}],"#)),
+            Some(true)
+        );
+        // Semgrep says that it did whatever happened, and tells of its errors beside it.
+        for (level, success) in [("error", None), ("warning", Some(true))] {
+            let run = format!(
+                r#""invocations": [{{{done}, "toolExecutionNotifications": [{{"level": "{level}"}}]}}],"#
+            );
+            assert_eq!(said(&run), success);
+        }
+    }
+
+    #[test]
     fn sarif_rules_of_an_extension_and_a_failed_run_are_read() {
         let result = |rule: &str| {
             format!(
@@ -500,12 +542,12 @@ mod tests {
                       {{"id": "own", "properties": {{"security-severity": "1.0"}}}}]}},
                     "extensions": [{{"name": "pack", "rules": [{{"id": "js/other"}},
                       {{"id": "js/sqli", "properties": {{"security-severity": "9.8"}}}}]}}]}},
-                  "invocations": [{{"executionSuccessful": false}}],
+                  "invocations": [{{"executionSuccessful": true}}, {{"executionSuccessful": false}}],
                   "results": [{}]}}]}}"#,
                 result(rule)
             );
             let r = parse(&report, &map).unwrap();
-            assert!(r.failed);
+            assert_eq!(r.success, Some(false));
             assert_eq!(r.findings[0].risk, Some(risk), "{rule}");
         }
     }

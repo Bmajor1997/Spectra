@@ -215,6 +215,17 @@ fn catch_up(scans: &mut Vec<Scan>, waiting: &[Scan]) -> Change {
     change
 }
 
+/// Why the saved findings are not known.
+#[derive(Debug, PartialEq, Eq)]
+enum Unread {
+    /// Not now: another program may hold the file, or the disk is away.
+    Later,
+    /// It is damaged. These scans in it can still be read.
+    Damaged(Vec<Scan>),
+}
+
+const UNREADABLE: &str = "The saved security findings could not be read";
+
 impl Findings {
     pub fn new(dir: PathBuf) -> Self {
         Findings {
@@ -231,7 +242,7 @@ impl Findings {
         Ok(self.dir.join(format!("{repo}.json")))
     }
 
-    /// The last result of each scan, and why there may be more: a file that cannot be read is not "none".
+    /// The last result of each scan, and why there may be more: a file that cannot be read is not "none". See `lost`.
     pub fn known(&self, repo: &str) -> (Vec<Scan>, Option<String>) {
         let waiting = self.waiting.lock().ok().and_then(|w| w.get(repo).cloned());
         let waiting = waiting.unwrap_or_default();
@@ -240,7 +251,33 @@ impl Findings {
                 catch_up(&mut scans, &waiting);
                 (scans, None)
             }
-            Err(e) => (waiting, Some(e)),
+            Err(Unread::Damaged(mut scans)) => {
+                catch_up(&mut scans, &waiting);
+                (scans, Some(UNREADABLE.into()))
+            }
+            Err(Unread::Later) => (waiting, Some(UNREADABLE.into())),
+        }
+    }
+
+    /// Where a damaged file is put.
+    fn aside(&self, repo: &str) -> Result<PathBuf, String> {
+        Ok(self.file(repo)?.with_extension("json.unreadable"))
+    }
+
+    /// Findings were lost with a damaged file, and nobody has said that the scans were run again. Only they can tell:
+    /// which commands were in it is lost too.
+    pub fn lost(&self, repo: &str) -> bool {
+        // One that cannot be looked for may be there.
+        self.aside(repo)
+            .is_ok_and(|f| f.try_exists().unwrap_or(true))
+    }
+
+    /// The scans whose findings were lost have been run again. The damaged file stays, under another name.
+    pub fn accept_loss(&self, repo: &str) -> Result<(), String> {
+        let from = self.aside(repo)?;
+        match fs::rename(&from, from.with_extension("damaged")) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
         }
     }
 
@@ -254,15 +291,21 @@ impl Findings {
     }
 
     /// What is saved. An error when there is a file that cannot be read: that is not "none".
-    fn read(&self, repo: &str) -> Result<Vec<Scan>, String> {
+    fn read(&self, repo: &str) -> Result<Vec<Scan>, Unread> {
         if let Some(scans) = self.unsaved.lock().ok().and_then(|u| u.get(repo).cloned()) {
             return Ok(scans);
         }
-        let unreadable = || "The saved security findings could not be read".to_owned();
-        match fs::read(self.file(repo)?) {
-            Ok(b) => serde_json::from_slice(&b).map_err(|_| unreadable()),
+        match fs::read(self.file(repo).map_err(|_| Unread::Later)?) {
+            Ok(b) => serde_json::from_slice(&b).map_err(|_| {
+                let each: Vec<serde_json::Value> = serde_json::from_slice(&b).unwrap_or_default();
+                Unread::Damaged(
+                    each.into_iter()
+                        .filter_map(|s| serde_json::from_value(s).ok())
+                        .collect(),
+                )
+            }),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
-            Err(_) => Err(unreadable()),
+            Err(_) => Err(Unread::Later),
         }
     }
 
@@ -270,11 +313,8 @@ impl Findings {
         let file = self.file(repo)?;
         let mut scans = match self.read(repo) {
             Ok(s) => s,
-            // Damaged: kept aside, and what is known now takes its place.
-            Err(_) if fs::read(&file).is_ok() => {
-                let _ = fs::rename(&file, file.with_extension("json.unreadable"));
-                vec![]
-            }
+            // Kept aside, where it says that findings were lost, and what is known now takes its place.
+            Err(Unread::Damaged(rest)) if fs::rename(&file, self.aside(repo)?).is_ok() => rest,
             // It may be read again later, so it is not written over. What it has is not known, so neither is
             // what is new: that is told when it can be read.
             Err(_) => {
@@ -319,8 +359,10 @@ impl Findings {
         if let Ok(mut w) = self.waiting.lock() {
             w.remove(repo);
         }
-        if let Ok(f) = self.file(repo) {
-            let _ = fs::remove_file(f);
+        if let (Ok(f), Ok(a)) = (self.file(repo), self.aside(repo)) {
+            for f in [f, a.with_extension("damaged"), a] {
+                let _ = fs::remove_file(f);
+            }
         }
     }
 }
@@ -405,6 +447,41 @@ mod tests {
         fs::write(dir.path().join(format!("{REPO}.json")), "{").unwrap();
         assert!(store.known(REPO).1.is_some());
         assert!(store.known("../etc").1.is_some());
+    }
+
+    #[test]
+    fn findings_lost_with_a_damaged_file_are_said_until_the_scans_were_run_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Findings::new(dir.path().to_owned());
+        let a = found("a.py", 1, "one");
+        store
+            .record(REPO, &ended(1, std::slice::from_ref(&a), false))
+            .unwrap();
+        // One scan of two has something this version does not know.
+        let file = store.file(REPO).unwrap();
+        let mut saved: Vec<serde_json::Value> =
+            serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        let mut other = saved[0].clone();
+        other["command"] = "other".into();
+        other["findings"][0]["risk"] = "enormous".into();
+        saved.push(other);
+        fs::write(&file, serde_json::to_vec(&saved).unwrap()).unwrap();
+        let (scans, error) = store.known(REPO);
+        assert_eq!((scans.len(), error.is_some()), (1, true));
+        // A clean scan of another command: what can be read stays open, and it is still said, also after a restart.
+        let clean = Ended {
+            command: "third",
+            ..ended(2, &[], false)
+        };
+        store.record(REPO, &clean).unwrap();
+        let store = Findings::new(dir.path().to_owned());
+        let (scans, error) = store.known(REPO);
+        assert_eq!(scans.len(), 2);
+        assert!(scans.iter().any(|s| s.findings.len() == 1));
+        assert_eq!((error, store.lost(REPO)), (None, true));
+        store.accept_loss(REPO).unwrap();
+        assert!(!store.lost(REPO));
+        store.accept_loss(REPO).unwrap();
     }
 
     #[test]

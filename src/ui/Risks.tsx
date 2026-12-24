@@ -1,16 +1,16 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { stamp, LEVELS, type Level } from '../guardian/center';
 import { standingOf, type Incident } from '../guardian/incidents';
 import { cap, filesOf, tally } from '../scene/risks';
 import { guardianStatus, useGuardian, useGuardianReport } from '../state/guardian';
 import { useLens, useOpenRisks } from '../state/lens';
-import { locate, showRisk, toMap, useRiskFeed, useRiskList } from '../state/risks';
+import { acceptLost, locate, showRisk, toMap, useRiskFeed, useRiskList } from '../state/risks';
 import { useSpectra } from '../state/store';
 import { showProblems } from '../state/views';
 import { openGuardian } from './menus';
 
 const WORST_FIRST = [...LEVELS].reverse();
-/** Rows drawn at once; the counts are of all. */
+/** Rows drawn at first, and added each time more are asked for; the counts are of all. */
 const ROWS = 100;
 
 export function RiskWord({ level }: { level: Level }) {
@@ -23,7 +23,7 @@ export function RiskWord({ level }: { level: Level }) {
 
 /** What is known about risks here, so that an empty list is never read as safe. */
 export function useKnown() {
-  const { scans, failed, talksFailed } = useRiskFeed();
+  const { scans, failed, lost, talksFailed } = useRiskFeed();
   const repoId = useSpectra((s) => s.repoId);
   const guardian = useGuardian((s) => s.repo === repoId && !!s.snapshot) && !talksFailed;
   const newest = scans?.length ? scans.reduce((a, b) => (b.atMs > a.atMs ? b : a)) : null;
@@ -36,8 +36,9 @@ export function useKnown() {
   return {
     /** Its report, and the conversations it holds, could be read. */
     guardian,
+    lost,
     /** Something was looked at whole, and the answer and Guardian's report could be read. */
-    sure: !failed && guardian && !!newest && !newest.incomplete && !newest.unplaced,
+    sure: !failed && !lost && guardian && !!newest && !newest.incomplete && !newest.unplaced,
     scans: failed
       ? 'The saved findings could not be read: there may be more than are listed here.'
       : scans === null
@@ -106,9 +107,10 @@ export function RiskSummary({ compact = false }: { compact?: boolean }) {
 
 export function RiskRows({ risks, onOpen }: { risks: readonly Incident[]; onOpen: (i: Incident) => void }) {
   const current = useRiskList((s) => s.current);
+  const [rows, setRows] = useState(ROWS);
   return (
     <ul className="plain risk-rows">
-      {risks.slice(0, ROWS).map((r) => (
+      {risks.slice(0, rows).map((r) => (
         <li key={r.id} className={r.id === current ? 'is-current' : undefined}>
           <button className="risk-row" onClick={() => onOpen(r)} title="Open the incident in Guardian">
             <RiskWord level={r.severity} />
@@ -129,8 +131,12 @@ export function RiskRows({ risks, onOpen }: { risks: readonly Incident[]; onOpen
           )}
         </li>
       ))}
-      {risks.length > ROWS && (
-        <li className="muted">and {risks.length - ROWS} more, less serious. Choose a severity to see them.</li>
+      {risks.length > rows && (
+        <li>
+          <button className="btn" onClick={() => setRows(rows + ROWS)}>
+            Show {Math.min(ROWS, risks.length - rows)} more of {risks.length - rows}
+          </button>
+        </li>
       )}
     </ul>
   );
@@ -144,7 +150,8 @@ export function RiskPanel() {
   const guardian = useGuardianReport(open ? repoId : null);
   const status = guardianStatus(guardian.report, guardian.available, guardian.error);
   const known = useKnown();
-  const { filter, level: mapLevel, focusRisks, setFilter } = useLens();
+  const { filter, level: mapLevel, only: mapOnly, focusRisks, setFilter } = useLens();
+  const [error, setError] = useState('');
   const box = useRef<HTMLElement>(null);
   const before = useRef<Element | null>(null);
   useEffect(() => {
@@ -160,7 +167,7 @@ export function RiskPanel() {
   const here = ids ? risks.filter((r) => ids.has(r.id)) : risks;
   const shown = level ? here.filter((r) => r.severity === level) : here;
   const placed = shown.some((r) => filesOf(r).length);
-  const filtered = filter === 'risks' && mapLevel === level;
+  const filtered = filter === 'risks' && mapLevel === level && mapOnly?.ids.join() === only?.ids.join();
   return (
     <section
       className="risk-panel"
@@ -184,6 +191,21 @@ export function RiskPanel() {
         Guardian: {status.label}. {!known.guardian && 'What it holds may have changed since it could last be read. '}
         {known.scans}
       </p>
+      {known.lost && (
+        <p>
+          Some saved findings were lost with a damaged file, and which scans they were from is not known.{' '}
+          <button
+            className="tl-link"
+            onClick={() => {
+              setError('');
+              acceptLost(repoId).catch((e: unknown) => setError(String(e)));
+            }}
+          >
+            I have run my scans again
+          </button>
+        </p>
+      )}
+      {error && <p role="alert">{error}</p>}
       <div className="risk-panel__counts" role="group" aria-label="In the whole repository">
         <button
           className="btn"
@@ -238,7 +260,7 @@ export function RiskPanel() {
           onClick={() => {
             toMap();
             if (filtered) setFilter('all');
-            else setFilter('risks', level);
+            else setFilter('risks', level, only);
           }}
         >
           Only these on the map

@@ -68,12 +68,17 @@ export function riskMarks(model: SceneModel, risks: readonly Incident[], shown: 
     .sort((a, b) => rank(b.worst) - rank(a.worst) || b.ids.length - a.ids.length || a.node - b.node);
 }
 
+const within = (folder: string) => (p: string) => folder === '' || p === folder || p.startsWith(`${folder}/`);
+
 /** Every risk in a file or anywhere inside a folder, whatever is drawn. */
 export function risksIn(model: SceneModel, risks: readonly Incident[], node: number): Incident[] {
-  const n = model.nodes[node];
-  const inside = (p: string) => n.path === '' || p === n.path || p.startsWith(`${n.path}/`);
+  const inside = within(model.nodes[node].path);
   return risks.filter((r) => filesOf(r).some(inside));
 }
+
+/** The file of a risk that a label at `node` stands for: a quarantine has one label for each of its files. */
+export const fileAt = (model: SceneModel, risk: Incident, node: number): string | undefined =>
+  filesOf(risk).find(within(model.nodes[node].path));
 
 /**
  * Beacons too close together on screen are one, at the place of the worst. `spots`: worst first. The gap between

@@ -179,6 +179,16 @@ async function use() {
   await worst.evaluate((e) => e.click());
   const panel = page.getByRole('dialog', { name: 'Security risks' });
   check('several risks open their list', /2 at .* of 5 in the repository/s.test(await panel.innerText()));
+  const only = panel.getByRole('button', { name: 'Only these on the map' });
+  await only.click();
+  const place = await page.locator('.mapfilter').innerText();
+  check(
+    'the map can be narrowed to the risks of that place',
+    /Showing 1 file .*Not in it: 1 high, 1 moderate, 1 low/s.test(place) &&
+      (await only.getAttribute('aria-pressed')) === 'true',
+    place,
+  );
+  await only.click();
 
   await panel.getByRole('button', { name: /^All/ }).click();
   check('all are listed', (await panel.locator('.risk-row').count()) === 5);
@@ -231,6 +241,19 @@ async function use() {
   );
   check('a line opens its incident in Guardian', /^guardian Threats and Incidents scan:/.test(where), where);
   check('leaving the list or the view resolves nothing', /5 unresolved/.test(await summary.getAttribute('title')));
+
+  // More than are drawn at once can all be reached.
+  await page.evaluate(() => {
+    t.find(Array.from({ length: 230 }, () => [t.files[0], 'high']));
+    t.useShell.getState().go('explorer');
+    t.useRiskList.setState({ open: true, only: null, level: null });
+  });
+  for (const n of [100, 30]) await panel.getByRole('button', { name: new RegExp(`^Show ${n} more`) }).click();
+  check('every one of a long list can be reached', (await panel.locator('.risk-row').count()) === 230);
+  await page.evaluate(() => {
+    t.find([[t.files[0], 'high']]);
+    t.useRiskList.setState({ open: false });
+  });
 
   // The same facts without the map.
   await page.evaluate(() => t.useShell.getState().go('explorer'));

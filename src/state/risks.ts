@@ -21,12 +21,31 @@ interface RiskFeed {
   scans: readonly Scan[] | null;
   /** The saved findings could not be read: how many are open is not known. */
   failed: boolean;
+  /** Findings were lost with a damaged file, and the scans may not have been run again. */
+  lost: boolean;
   talks: readonly TalkInfo[];
   /** The held conversations could not be read. */
   talksFailed: boolean;
 }
-const EMPTY: Omit<RiskFeed, 'repo'> = { scans: null, failed: false, talks: [], talksFailed: false };
+const EMPTY: Omit<RiskFeed, 'repo'> = { scans: null, failed: false, lost: false, talks: [], talksFailed: false };
+/** Until findings that could not be read are read again. */
+const RETRY_MS = 10_000;
 export const useRiskFeed = create<RiskFeed>(() => ({ repo: null, ...EMPTY }));
+
+/**
+ * What was on screen, with `now` in it, while the saved findings cannot be read: only the scans that ended since are
+ * known then. One that did not get through closes nothing here either.
+ */
+export function overlay(before: readonly Scan[], now: readonly Scan[]): Scan[] {
+  const at = (f: Scan['findings'][number]) => JSON.stringify([f.path, f.code, f.message]);
+  const fresh = now.map((s) => {
+    const old = before.find((b) => b.command === s.command);
+    if (!old || !(s.incomplete || s.unplaced)) return s;
+    const named = new Set(s.findings.map(at));
+    return { ...s, findings: [...s.findings, ...old.findings.filter((f) => !named.has(at(f)))] };
+  });
+  return [...fresh, ...before.filter((b) => !now.some((s) => s.command === b.command))];
+}
 
 /** Keep `useRiskFeed` in step with the native records (call once, in the app). */
 export function useRiskReader() {
@@ -37,20 +56,34 @@ export function useRiskReader() {
     if (!repoId) return;
     let live = true;
     let latest = 0;
+    let again: ReturnType<typeof setTimeout> | undefined;
     const read = () => {
+      clearTimeout(again);
       const mine = ++latest;
       const now = () => live && mine === latest;
+      // What was known stays on screen, and it says that it may be old.
+      const failed = (scans: readonly Scan[]) => {
+        if (!now()) return;
+        useRiskFeed.setState((s) => ({ scans: overlay(s.scans ?? [], scans), failed: true }));
+        again = setTimeout(read, RETRY_MS);
+      };
       bridge.readFindings(repoId).then(
-        (known) => now() && useRiskFeed.setState({ scans: known?.scans ?? null, failed: !!known?.error }),
-        // What was known stays on screen, and it says that it may be old.
-        () => now() && useRiskFeed.setState({ failed: true }),
+        (known) => {
+          if (now()) useRiskFeed.setState({ lost: !!known?.lost });
+          if (known?.error) failed(known.scans);
+          else if (now()) useRiskFeed.setState({ scans: known?.scans ?? null, failed: false });
+        },
+        () => failed([]),
       );
     };
+    reread = read;
     read();
     // The native side has recorded the scan before it says that the check ended. One that failed may have no report.
     const off = bridge.onCheckEnded((e) => e.repoId === repoId && read());
     return () => {
       live = false;
+      reread = null;
+      clearTimeout(again);
       off();
     };
   }, [repoId]);
@@ -70,11 +103,24 @@ export function useRiskReader() {
   }, [repoId, guardian]);
 }
 
+let reread: (() => void) | null = null;
+/** The person says that the scans whose findings were lost have been run again. */
+export async function acceptLost(repoId: string) {
+  await bridge.acceptLostFindings(repoId);
+  reread?.();
+}
+
+/** The risks at a place on the map, and what it is called. */
+export interface RisksAt {
+  ids: readonly string[];
+  name: string;
+}
+
 /** The list of risks beside the map (ui/Risks.tsx), and where locating them has got to. */
 interface RiskList {
   open: boolean;
-  /** Only these, chosen on the map: their ids and what they are called. */
-  only: { ids: readonly string[]; name: string } | null;
+  /** Only these, chosen on the map. */
+  only: RisksAt | null;
   level: Level | null;
   current: string | null;
 }
@@ -90,9 +136,8 @@ export function toMap() {
 }
 
 /** Bring the map to the file a risk is in, opening the folders on the way. False when no file is known. */
-export function showRisk(i: Incident): boolean {
+export function showRisk(i: Incident, path = filesOf(i)[0]): boolean {
   const s = useSpectra.getState();
-  const path = filesOf(i)[0];
   useRiskList.setState({ current: i.id });
   if (path === undefined || !s.model) return false;
   toMap();
