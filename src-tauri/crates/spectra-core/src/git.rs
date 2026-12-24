@@ -57,6 +57,8 @@ pub(crate) fn git(root: &Path) -> Command {
             "--no-pager",
         ])
         .env("GIT_OPTIONAL_LOCKS", "0")
+        // A partial clone fetches what it lacks, through the transport the repository names.
+        .env("GIT_NO_LAZY_FETCH", "1")
         .env("GIT_TERMINAL_PROMPT", "0")
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE");

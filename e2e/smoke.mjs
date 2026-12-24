@@ -126,6 +126,15 @@ await page.keyboard.press('Home');
 await page.waitForTimeout(1800);
 const home = await page.$$eval('.crumb', (b) => b.length);
 check('Home returns to overview', home === 1, String(home));
+await page.locator('.tree__name', { hasText: /^README\.md$/ }).first().click({ button: 'right' });
+await page.getByRole('menuitem', { name: 'What changed' }).click();
+await page.waitForSelector('.source__path');
+await page.waitForTimeout(1500); // the camera's arrival must not turn it back into the text
+const pill = await page.textContent('.source .mode-pill');
+check('What changed in a menu shows the changes of a file that was not open', pill === 'What changed', pill ?? '');
+await page.keyboard.press('Escape');
+await page.keyboard.press('Home');
+await page.waitForTimeout(1500);
 
 const fps = await page.textContent('.statusbar');
 check('frame rate is measured', /\d+ fps/.test(fps ?? ''), (fps ?? '').match(/\d+ fps/)?.[0] ?? '');

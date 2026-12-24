@@ -7,6 +7,9 @@ use std::{
     process::{Command, Stdio},
 };
 
+/// The first option of the Git reads that run without being asked for.
+const UNASKED: &str = "--no-optional-locks";
+
 pub(crate) fn execute(root: &Path, program: &str, args: &[&str]) -> Result<String, String> {
     execute_with(root, program, args, None)
 }
@@ -29,6 +32,10 @@ fn output_of(
     cmd.env("GIT_PAGER", "cat")
         .env("GIT_NO_REPLACE_OBJECTS", "1")
         .env("GH_NO_UPDATE_NOTIFIER", "1");
+    if args.first() == Some(&UNASKED) {
+        // A partial clone fetches what it lacks, through the transport the repository names.
+        cmd.env("GIT_NO_LAZY_FETCH", "1");
+    }
     cmd.current_dir(root)
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -453,12 +460,7 @@ fn removal_blocker(sibling: &str, status: &str) -> Option<String> {
 /// Like the scan's own status, it starts no program the repository configures (fsmonitor) and
 /// never takes the index lock, which would fail a commit an agent is making at that moment.
 fn status(root: &Path, options: &[&str]) -> Result<String, String> {
-    let mut args = vec![
-        "--no-optional-locks",
-        "-c",
-        "core.fsmonitor=false",
-        "status",
-    ];
+    let mut args = vec![UNASKED, "-c", "core.fsmonitor=false", "status"];
     args.extend(options);
     execute(root, "git", &args)
 }
@@ -472,7 +474,7 @@ pub fn commits(root: &Path) -> Result<Vec<Entry>, String> {
     }
     // When it was committed, not written: that is when this branch got it.
     let args = [
-        "--no-optional-locks",
+        UNASKED,
         "-c",
         "log.showSignature=false",
         "log",
@@ -1114,6 +1116,27 @@ mod tests {
             .join(git(&["symbolic-ref", "HEAD"]).trim());
         std::fs::write(tip, "1".repeat(40)).unwrap();
         assert!(commits(&root).is_err());
+        // In a partial clone it is not fetched either: that starts the program the repository names.
+        #[cfg(unix)]
+        {
+            let ran = root.join("ran");
+            let script = root.join("ssh.sh");
+            std::fs::write(&script, format!("#!/bin/sh\ntouch '{}'\n", ran.display())).unwrap();
+            for (key, value) in [
+                ("core.repositoryformatversion", "1"),
+                ("extensions.partialClone", "origin"),
+                ("remote.origin.promisor", "true"),
+                ("remote.origin.url", "ssh://example.invalid/x"),
+                (
+                    "core.sshCommand",
+                    &format!("/bin/sh '{}'", script.display()),
+                ),
+            ] {
+                git(&["config", key, value]);
+            }
+            assert!(commits(&root).is_err());
+            assert!(!ran.exists());
+        }
     }
 
     #[test]

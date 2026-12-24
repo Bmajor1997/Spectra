@@ -84,9 +84,11 @@ export function incidentsOf(x: {
       return a.actor === actor && (a.repo !== null || Number.isNaN(run) || !c || c.runs.has(run) || running.includes(run));
     };
     const events = here.filter((a) => mine(a) && atLeast(a.severity, 'moderate'));
-    const held = events.filter((a) => a.event === 'quarantine').map(runOf);
+    // Since the last release. A refused prompt to an agent that is held already adds an event without a run.
+    const released = here.filter((a) => a.event === 'release-hold').at(-1)?.seq ?? -1;
+    const held = events.filter((a) => a.event === 'quarantine' && a.seq > released).map(runOf);
     // Never its last run for want of a better one: that one may have done nothing wrong.
-    const run = held.at(-1) || running.at(-1) || null;
+    const run = held.filter((r) => r > 0).at(-1) || running.at(-1) || null;
     // The event names no run when Guardian refused a prompt or a handoff: nothing was started.
     const refused = run === null && held.length > 0;
     const files = refused ? { inside: [], outside: [], complete: true } : c && run !== null ? changedBy(c, run) : null;

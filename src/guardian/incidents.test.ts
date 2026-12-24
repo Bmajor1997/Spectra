@@ -63,6 +63,12 @@ describe('open incidents', () => {
     const report = { active: [], incidents: [[claude, 'why']] as [typeof claude, string][] };
     const held = event(1, { event: 'quarantine', severity: 'critical', resource: 'CL-01 session' });
     expect(incidentsOf({ ...base, report, conversations, feed: [held] })[0]).toMatchObject({ run: null, changed: [] });
+    // Refused after a run that was quarantined: still about that run, until it was released.
+    const ran = event(0, { event: 'quarantine', severity: 'critical' });
+    expect(incidentsOf({ ...base, report, conversations, feed: [ran, held] })[0]).toMatchObject({ run: 3, changed: ['src/a.ts'] });
+    const freed = { ...event(1, { event: 'release-hold', actor: '' }) };
+    const again = { ...held, seq: 2 };
+    expect(incidentsOf({ ...base, report, conversations, feed: [ran, freed, again] })[0]).toMatchObject({ run: null, changed: [] });
     expect(incidentsOf({ ...base, report, conversations })[0]).toMatchObject({ run: null, changed: null });
   });
 

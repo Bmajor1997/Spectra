@@ -328,7 +328,9 @@ export default function App() {
     if (!model || selected === null || camera?.kind !== 'focus' || camera.quiet) return;
     // Ambient and Compact hide source panels: a file is only shown in space there.
     if (!surfaces(st().prefs.operating).source) return;
-    if (model.nodes[selected].kind === 'file' && camera.index === selected) openSource(selected);
+    const { kind, path } = model.nodes[selected];
+    // One that is on screen stays as it is: whoever moved the camera may have opened it to show what changed.
+    if (kind === 'file' && camera.index === selected && st().source?.path !== path) openSource(selected);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [camera?.seq]);
 
