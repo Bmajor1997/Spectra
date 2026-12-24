@@ -19,7 +19,7 @@ pub fn init(local_data: PathBuf) {
 
 /// A scan ran to its end: what it opened and closed goes to the timeline too.
 pub fn ended(app: &AppHandle, repo: &str, scan: &Ended) {
-    // What it found is on screen either way; unsaved, it is only not there after a restart.
+    // What it found is on the map either way; unsaved, it is only not there after a restart.
     let change = STORE
         .lock()
         .ok()

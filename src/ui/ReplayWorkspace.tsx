@@ -176,7 +176,8 @@ export function ReplayDock() {
             <button className="tl-link" onClick={load}>
               Reload
             </button>{' '}
-            to include newer ones. Security risks found before it starts are not in it.
+            to include newer ones. Security risks found before it starts are not in it, and
+            of a scan that found or resolved more than 200 only the most serious are.
           </p>
           {people.length > 1 && (
             <div className="tl-cats" aria-label="Agents and people">

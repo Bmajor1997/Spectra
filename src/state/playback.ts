@@ -276,15 +276,17 @@ export function past(entries: readonly TimelineEntry[], i: number): { agents: Pa
 
 /** Security risks open at entry `i`, as the record has them: those found before it begins are not in it. */
 export function pastRisks(entries: readonly TimelineEntry[], i: number): Incident[] {
-  const open = new Map<string, Incident>();
+  const open: Incident[] = [];
   for (let k = 0; k <= Math.min(i, entries.length - 1); k++) {
     const e = entries[k];
     if (!e.path || !e.event.startsWith('risk-')) continue;
-    const id = `past:${e.path}|${e.summary}`;
-    if (e.event === 'risk-resolved') open.delete(id);
-    else
-      open.set(id, {
-        id,
+    // Two alike in one file are two.
+    const at = open.findIndex((r) => r.title === e.summary && r.changed?.[0] === e.path);
+    if (e.event === 'risk-resolved') {
+      if (at >= 0) open.splice(at, 1);
+    } else
+      open.push({
+        id: `past:${k}|${e.path}`,
         severity: LEVELS.find((l) => l === e.severity) ?? 'moderate',
         since: e.atMs,
         title: e.summary,
@@ -297,7 +299,7 @@ export function pastRisks(entries: readonly TimelineEntry[], i: number): Inciden
         events: [],
       });
   }
-  return [...open.values()];
+  return open;
 }
 
 /**

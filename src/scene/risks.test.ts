@@ -187,5 +187,7 @@ describe('risks in the past', () => {
     const list = [entry('risk-found', 'a', 1), entry('risk-found', 'b', 2), entry('risk-resolved', 'a', 3)];
     const open = (i: number) => pastRisks(list, i).map((r) => r.changed![0]);
     expect([open(0), open(1), open(2)]).toEqual([['a'], ['a', 'b'], ['b']]);
+    const twice = [entry('risk-found', 'a', 1), entry('risk-found', 'a', 2), entry('risk-resolved', 'a', 3)];
+    expect(pastRisks(twice, 2)).toHaveLength(1);
   });
 });

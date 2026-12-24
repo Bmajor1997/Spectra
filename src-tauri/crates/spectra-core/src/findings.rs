@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::PathBuf;
+use std::sync::Mutex;
 
 use crate::diagnostics::{Diagnostic, MAX_DIAGNOSTICS};
 
@@ -111,11 +112,16 @@ pub fn merge(scans: &mut Vec<Scan>, e: &Ended) -> Change {
 
 pub struct Findings {
     dir: PathBuf,
+    /// Those the disk did not take: open in this launch all the same.
+    unsaved: Mutex<HashMap<String, Vec<Scan>>>,
 }
 
 impl Findings {
     pub fn new(dir: PathBuf) -> Self {
-        Findings { dir }
+        Findings {
+            dir,
+            unsaved: Mutex::default(),
+        }
     }
 
     fn file(&self, repo: &str) -> Result<PathBuf, String> {
@@ -127,6 +133,9 @@ impl Findings {
 
     /// The last result of each scan. An error when there is a file that cannot be read: that is not "none".
     pub fn read(&self, repo: &str) -> Result<Vec<Scan>, String> {
+        if let Some(scans) = self.unsaved.lock().ok().and_then(|u| u.get(repo).cloned()) {
+            return Ok(scans);
+        }
         let unreadable = || "The saved security findings could not be read".to_owned();
         match fs::read(self.file(repo)?) {
             Ok(b) => serde_json::from_slice(&b).map_err(|_| unreadable()),
@@ -137,13 +146,31 @@ impl Findings {
 
     pub fn record(&self, repo: &str, e: &Ended) -> Result<Change, String> {
         let file = self.file(repo)?;
-        // One that cannot be read is replaced by what is known now.
-        let mut scans = self.read(repo).unwrap_or_default();
+        let mut scans = match self.read(repo) {
+            Ok(s) => s,
+            // Damaged: kept aside, and what is known now takes its place.
+            Err(_) if fs::read(&file).is_ok() => {
+                let _ = fs::rename(&file, file.with_extension("json.unreadable"));
+                vec![]
+            }
+            // It may be read again later, so it is not written over.
+            Err(e) => return Err(e),
+        };
         let change = merge(&mut scans, e);
-        let failed = |_| "The security findings could not be saved".to_owned();
-        fs::create_dir_all(&self.dir).map_err(failed)?;
-        let text = serde_json::to_vec(&scans)
-            .map_err(|_| "The security findings could not be saved".to_owned())?;
+        let saved = self.save(&file, &scans).is_ok();
+        if let Ok(mut u) = self.unsaved.lock() {
+            if saved {
+                u.remove(repo);
+            } else {
+                u.insert(repo.to_owned(), scans);
+            }
+        }
+        Ok(change)
+    }
+
+    fn save(&self, file: &std::path::Path, scans: &[Scan]) -> std::io::Result<()> {
+        fs::create_dir_all(&self.dir)?;
+        let text = serde_json::to_vec(scans)?;
         let tmp = file.with_extension("json.tmp");
         let mut options = OpenOptions::new();
         options.create(true).write(true).truncate(true);
@@ -152,13 +179,14 @@ impl Findings {
         options
             .open(&tmp)
             .and_then(|mut f| f.write_all(&text))
-            .and_then(|()| fs::rename(&tmp, &file))
-            .map_err(failed)?;
-        Ok(change)
+            .and_then(|()| fs::rename(&tmp, file))
     }
 
     /// For a worktree that no longer exists.
     pub fn forget(&self, repo: &str) {
+        if let Ok(mut u) = self.unsaved.lock() {
+            u.remove(repo);
+        }
         if let Ok(f) = self.file(repo) {
             let _ = fs::remove_file(f);
         }
@@ -244,6 +272,37 @@ mod tests {
         fs::write(dir.path().join(format!("{REPO}.json")), "{").unwrap();
         assert!(store.read(REPO).is_err());
         assert!(store.read("../etc").is_err());
+    }
+
+    #[test]
+    fn findings_the_disk_does_not_take_are_open_all_the_same() {
+        let dir = tempfile::tempdir().unwrap();
+        // A file where the folder should be.
+        let store = Findings::new(dir.path().join("findings"));
+        fs::write(dir.path().join("findings"), "").unwrap();
+        let a = found("a.py", 1, "one");
+        store.save(&store.file(REPO).unwrap(), &[]).unwrap_err();
+        store.unsaved.lock().unwrap().insert(REPO.into(), vec![]);
+        let c = store
+            .record(REPO, &ended(1, std::slice::from_ref(&a), false))
+            .unwrap();
+        assert_eq!(c.opened, vec![a]);
+        assert_eq!(store.read(REPO).unwrap()[0].findings.len(), 1);
+        // The disk is back: the next scan saves them.
+        fs::remove_file(dir.path().join("findings")).unwrap();
+        store.record(REPO, &ended(2, &[], true)).unwrap();
+        let again = Findings::new(dir.path().join("findings"));
+        assert_eq!(again.read(REPO).unwrap()[0].findings.len(), 1);
+    }
+
+    #[test]
+    fn a_damaged_file_is_kept_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Findings::new(dir.path().to_owned());
+        fs::write(dir.path().join(format!("{REPO}.json")), "{").unwrap();
+        store.record(REPO, &ended(1, &[], false)).unwrap();
+        assert_eq!(store.read(REPO).unwrap().len(), 1);
+        assert!(dir.path().join(format!("{REPO}.json.unreadable")).exists());
     }
 
     #[test]
