@@ -77,8 +77,8 @@ export function openAgent(p: Presence) {
   useAgents.getState().openSession(p.agent, p.slot);
 }
 
-/** Bring the view to the file the agent is at. */
-export const showAgent = (p: Presence) => useSpectra.getState().focusNode(p.node);
+/** Bring the view to the file the agent is at. Only the view: what is open stays open. */
+export const showAgent = (p: Presence) => useSpectra.getState().focusNode(p.node, { quiet: true });
 
 export function openGuardian(section: Section = 'Overview') {
   withNavigation();

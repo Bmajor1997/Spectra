@@ -155,6 +155,23 @@ describe('agents and Guardian in Replay', () => {
     ];
     expect(r.map((_, i) => past(r, i).guardian.level)).toEqual(['halted', 'ready', 'halted', 'halted', 'ready']);
   });
+  it('close a run that was approved and could not start, and no other', () => {
+    t = 0;
+    const r = [
+      e({ event: 'launch-approved', summary: 'run #3 · CL-01' }),
+      e({ event: 'launch-failed', outcome: 'Not started', summary: 'No such program' }),
+      e({ event: 'launch-approved', summary: 'run #4 · CL-01' }),
+      e({ event: 'agent-message', run: 4 }),
+      e({ event: 'launch-failed', outcome: 'Not started', summary: 'Session busy' }),
+    ];
+    expect(past(r, 1)).toMatchObject({ agents: [{ state: 'failed' }], guardian: { level: 'ready' } });
+    expect(past(r, 4)).toMatchObject({ agents: [{ state: 'working' }], guardian: { level: 'monitoring' } });
+  });
+  it('know a worktree that Guardian held without a quarantined session', () => {
+    t = 0;
+    const r = [e({ event: 'hold-high', actor: 'Spectra' }), e({ event: 'release-hold', actor: 'You' })];
+    expect([past(r, 0), past(r, 1)].map((x) => x.guardian.level)).toEqual(['halted', 'ready']);
+  });
   it('take a stop as over once an agent was started again', () => {
     t = 0;
     const r = [e({ event: 'global-pause', actor: 'You' }), e({ event: 'launch-approved', summary: 'run #1 · CL-01' })];

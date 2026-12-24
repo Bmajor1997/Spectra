@@ -320,6 +320,8 @@ li.past__row .past__text { white-space: normal; }
 
 /* ---------- Agent Cores and Guardian: names and cards (render/cores/tags.tsx) ---------- */
 .core-tag { position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform; color: var(--who-text); }
+/* Its card over the other names. */
+.core-tag:has(> .core-card) { z-index: var(--layer-tools); }
 .core-tag--claude-code { --who-text: var(--core-claude); }
 .core-tag--codex { --who-text: var(--core-codex); }
 .core-tag--guardian { --who-text: var(--core-guardian); }

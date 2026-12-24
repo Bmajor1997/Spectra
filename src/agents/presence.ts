@@ -97,6 +97,9 @@ export const stateText = (p: { state: SessionState; working: boolean }) =>
 /** States a shared sphere never hides: each such session keeps its own. */
 const SOLO: ReadonlySet<SessionState> = new Set(['quarantined', 'failed', 'blocked', 'unknown', 'communicating']);
 
+/** Whether an agent can share its core with others near it. */
+export const shares = (p: Pick<Presence, 'state'>) => !SOLO.has(p.state);
+
 /** One agent session's place in the 3D view. */
 export interface Presence {
   key: string;
@@ -198,8 +201,10 @@ export interface Mark extends Presence {
 export function marks(list: readonly Presence[], drawn: (node: number) => number = (n) => n): Mark[] {
   if (list.length <= GROUP_PAST) return list.map((p) => ({ ...p, others: [] }));
   const at = new Map<string, Mark>();
+  // One that nobody joined stays at its own file.
+  const own = new Map<Mark, number>();
   for (const p of list) {
-    if (SOLO.has(p.state)) {
+    if (!shares(p)) {
       at.set(p.key, { ...p, others: [] });
       continue;
     }
@@ -207,8 +212,13 @@ export function marks(list: readonly Presence[], drawn: (node: number) => number
     const key = `${node}|${p.state === 'stopped' || p.state === 'paused' ? p.state : ''}`;
     const mark = at.get(key);
     if (mark) mark.others.push(p);
-    else at.set(key, { ...p, node, others: [] });
+    else {
+      const alone: Mark = { ...p, node, others: [] };
+      at.set(key, alone);
+      own.set(alone, p.node);
+    }
   }
+  for (const [m, node] of own) if (!m.others.length) m.node = node;
   return [...at.values()];
 }
 
@@ -223,7 +233,7 @@ export function crew(m: Mark): string {
     .join(' · ');
 }
 
-/** Files a session went to after entry `after`, in order, for its sphere to follow. */
+/** Files a session went to after entry `after`, in order, for its core to follow. Your own saves are in its transcript too. */
 export function visits(
   entries: readonly Entry[],
   byPath: ReadonlyMap<string, number>,
@@ -233,7 +243,8 @@ export function visits(
   let i = entries.length;
   while (i > 0 && entries[i - 1].id > after) i--;
   for (; i < entries.length; i++) {
-    const node = entries[i].kind === 'file' && entries[i].path ? byPath.get(entries[i].path!) : undefined;
+    const { kind, path, speaker } = entries[i];
+    const node = kind === 'file' && path && speaker !== 'human' ? byPath.get(path) : undefined;
     if (node !== undefined && nodes.at(-1) !== node) nodes.push(node);
   }
   return { nodes, last: entries.at(-1)?.id ?? after };

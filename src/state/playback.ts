@@ -206,13 +206,14 @@ export function past(entries: readonly TimelineEntry[], i: number): { agents: Pa
   const runs = new Map<string, { run: number; state: SessionState; note: string }>();
   const latest = new Map<string, string>();
   const started = new Set<number>();
+  const launching = new Map<string, number>();
   let everywhere = false;
   let here = false;
   for (let k = 0; k <= Math.min(i, entries.length - 1); k++) {
     const e = entries[k];
     if (e.event === 'global-pause') everywhere = true;
     else if (e.event === 'resume-consent') everywhere = false;
-    else if (e.event === 'worktree-paused') here = true;
+    else if (e.event === 'worktree-paused' || e.event === 'hold-high') here = true;
     else if (isRelease(e)) {
       here = false;
       held.clear();
@@ -220,7 +221,10 @@ export function past(entries: readonly TimelineEntry[], i: number): { agents: Pa
     if (!/^(CL|CX)-\d{2,3}$/.test(e.actor)) continue;
     if (e.event === 'quarantine') held.set(e.actor, e.summary);
     if (e.path) path.set(e.actor, e.path);
-    const run = runOf(e);
+    // A start that failed after it was approved names no run: it is the one approved just before.
+    const approved = launching.get(e.actor);
+    launching.delete(e.actor);
+    const run = runOf(e) ?? (e.event === 'launch-failed' ? approved : undefined);
     if (run === undefined || e.category === 'Assignment' || e.category === 'Policy violation') continue;
     if (e.event === 'launch-approved' || e.event === 'relay-approved') {
       // The same number again: Spectra was started anew, and nothing of the launch before still runs.
@@ -230,6 +234,7 @@ export function past(entries: readonly TimelineEntry[], i: number): { agents: Pa
           if (r.state === 'working') Object.assign(r, { state: 'unknown', note: `run #${r.run}, no end in the record` });
       }
       started.add(run);
+      launching.set(e.actor, run);
       // Nothing starts while a stop is in force: one that ended with Spectra itself has no entry of its own.
       everywhere = here = false;
     }

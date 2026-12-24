@@ -220,6 +220,22 @@ describe('trails', () => {
     const next = visits(c.entries, byPath, last);
     expect(next.nodes).toEqual([3, 2]);
     expect(visits(c.entries, byPath, next.last).nodes).toEqual([]);
+    // What you saved yourself is not where the agent went.
+    c.note('human', 'file', 'saved b.ts', 'b.ts');
+    expect(visits(c.entries, byPath, next.last).nodes).toEqual([]);
+  });
+});
+
+describe('a shared core', () => {
+  it('leaves an agent that nobody joined at its own file', () => {
+    const at = (id: string, state: 'idle' | 'failed', path: string) =>
+      pastPresences([{ id, path, state, note: '' }], 'r', new Map([['b.ts', 3], ['c.ts', 4], ['d.ts', 5]]))[0];
+    const others = [1, 2, 3, 4, 5].map((n) => at(`CX-0${n}`, 'failed', 'b.ts'));
+    const folder = () => 9;
+    const alone = marks([...others, at('CL-01', 'idle', 'c.ts')].concat(at('CX-06', 'failed', 'b.ts')), folder);
+    expect(alone.find((m) => m.id === 'CL-01')).toMatchObject({ node: 4, others: [] });
+    const two = marks([...others, at('CL-01', 'idle', 'c.ts'), at('CL-02', 'idle', 'd.ts')], folder);
+    expect(two.find((m) => m.id === 'CL-01')).toMatchObject({ node: 9, others: [{ id: 'CL-02' }] });
   });
 });
 

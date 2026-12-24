@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { create } from 'zustand';
 import { AGENT_NAME } from '../../agents/conversation';
 import { GROUP_PAST, assignmentOf } from '../../agents/grouping';
-import { MAX_SPHERES, crew, marks, stateText, visits, type Mark, type Presence } from '../../agents/presence';
+import { MAX_SPHERES, crew, marks, shares, stateText, visits, type Mark, type Presence } from '../../agents/presence';
 import { bridge } from '../../bridge';
 import { Flight, Trail } from '../../scene/flight';
 import { drawnAt, joinedFolders } from '../../scene/lens';
@@ -231,7 +231,7 @@ export function AgentCores({ model }: { model: SceneModel }) {
         all.length > GROUP_PAST
           ? joinedFolders(
               model,
-              all.map((p) => p.node),
+              all.filter(shares).map((p) => p.node),
               (i) => Math.max(0.1, eye.fromArray(model.nodes[i].pos).distanceTo(cam.position)) * perPixel,
               before,
             )
