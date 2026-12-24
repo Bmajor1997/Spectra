@@ -42,12 +42,12 @@ export const identity = {
 /** Shared measures of every core, in core radii unless a unit is named. */
 export const core = {
   /** World size, kept between these sizes on screen. `farPx`: seen from well outside the map. */
-  radius: 0.3,
-  farPx: 8,
-  minPx: 14,
-  maxPx: 34,
+  radius: 0.16,
+  farPx: 5,
+  minPx: 8.5,
+  maxPx: 20,
   /** Guardian's, no larger than an agent at work: it watches, the agents are the news. */
-  guardianPx: 14,
+  guardianPx: 7.5,
   shell: 1.06,
   shellThickness: 0.045,
   shellOpacity: 1,
@@ -65,12 +65,12 @@ export const core = {
   /** Seconds. */
   pulse: 3.2,
   ripple: 0.9,
-  trailSeconds: 0.95,
-  trailPoints: 48,
-  trailWidth: 0.8,
-  trailOpacity: 0.75,
-  /** The finest currents and the cells of the glass appear between these sizes on screen, in pixels. */
-  detailPx: [9, 20],
+  trailSeconds: 1.7,
+  trailPoints: 72,
+  trailWidth: 1.9,
+  trailOpacity: 0.95,
+  /** A plain bright orb up to the first of these sizes on screen, in pixels; from the second on, flames, currents and glass. */
+  detailPx: [10, 17],
   /** From here the agent's name is written out under its number. */
-  closePx: 26,
+  closePx: 16,
 } as const;

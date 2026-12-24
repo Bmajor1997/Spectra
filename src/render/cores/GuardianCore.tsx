@@ -35,7 +35,7 @@ export function GuardianTag({ model }: { model: SceneModel }) {
         onOpen={() => openGuardian(view.section)}
         onLocate={() => useSpectra.getState().focusNode(Math.max(0, root))}
       >
-        GUARDIAN
+        Guardian
         {!CALM.has(view.level) && <span className="core-tag__state"> · {view.level}</span>}
       </CoreTag>
     </div>
@@ -72,11 +72,11 @@ export function GuardianCore({ model }: { model: SceneModel }) {
     changed.current.since += dt;
     const cam = camera as THREE.PerspectiveCamera;
     const px = (2 * cam.position.distanceTo(root.at) * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)) / size.height;
-    const least = core.guardianPx + (front || look.ring === RING.alert || look.ring === RING.alarm ? 2 : 0);
-    const rpx = THREE.MathUtils.clamp((core.radius * 0.85) / px, least, core.maxPx);
+    const least = core.guardianPx + (front || look.ring === RING.alert || look.ring === RING.alarm ? 1.5 : 0);
+    const rpx = THREE.MathUtils.clamp((core.radius * 0.9) / px, least, core.maxPx);
     const r = rpx * px;
     // Below the root star and to its right as seen, clear of its label and of its click target.
-    const away = Math.max(root.reach, 14 * px) + r * core.ring;
+    const away = Math.max(root.reach, 14 * px) + r * 1.9;
     at.copy(root.at)
       .addScaledVector(axis.setFromMatrixColumn(cam.matrixWorld, 0), away * 0.55)
       .addScaledVector(axis.setFromMatrixColumn(cam.matrixWorld, 1), away * -0.835);
@@ -130,7 +130,7 @@ export function GuardianCore({ model }: { model: SceneModel }) {
       const cam = ray.camera as THREE.PerspectiveCamera;
       const px = (2 * cam.position.distanceTo(at) * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)) / size.height;
       ray.ray.closestPointToPoint(at, near);
-      if (near.distanceTo(at) <= Math.max(core.radius, (core.guardianPx + 4) * px) * core.shell)
+      if (near.distanceTo(at) <= Math.max(core.radius, (core.guardianPx + 5) * px) * core.shell)
         hits.push({ distance: 0.005, point: at.clone(), object: field.mesh, instanceId: 0 });
     };
   }, [field, at, size.height]);

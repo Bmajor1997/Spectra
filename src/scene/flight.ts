@@ -90,14 +90,17 @@ export class Flight {
 
 /** The way an agent just came, newest last. Bounded, and it fades by itself: what rests has no trail. */
 export class Trail {
-  private points: { x: number; y: number; z: number; at: number }[] = [];
+  private points: { x: number; y: number; z: number; at: number; along: number; strength: number }[] = [];
   constructor(
     readonly size: number,
     readonly seconds: number,
   ) {}
 
   add(p: THREE.Vector3, now: number) {
-    this.points.push({ x: p.x, y: p.y, z: p.z, at: now });
+    const last = this.points.at(-1);
+    // How far it has come, so that what it shed stays where it was.
+    const along = last ? last.along + Math.hypot(p.x - last.x, p.y - last.y, p.z - last.z) : 0;
+    this.points.push({ x: p.x, y: p.y, z: p.z, at: now, along, strength: 1 });
     if (this.points.length > this.size) this.points.shift();
   }
 
@@ -105,11 +108,12 @@ export class Trail {
     this.points = [];
   }
 
-  /** What is left of it now, each point with its strength from 0 to 1. */
-  read(now: number): readonly { x: number; y: number; z: number; strength: number }[] {
+  /** What is left of it now, each point with its strength from 0 to 1. Good until the next call: nothing is copied. */
+  read(now: number): readonly { x: number; y: number; z: number; along: number; strength: number }[] {
     while (this.points.length && now - this.points[0].at >= this.seconds) this.points.shift();
     // One point is no trail.
     if (this.points.length < 2) return [];
-    return this.points.map(({ x, y, z, at }) => ({ x, y, z, strength: 1 - (now - at) / this.seconds }));
+    for (const p of this.points) p.strength = 1 - (now - p.at) / this.seconds;
+    return this.points;
   }
 }

@@ -312,7 +312,7 @@ export function AgentCores({ model }: { model: SceneModel }) {
         b.trail.add(b.shown, now);
         b.dropped = now;
       }
-      if (!still) trails.put(b.trail.read(now), identity[m.agent].body, r * 2 * core.trailWidth, cam.position);
+      if (!still) trails.put(b.trail.read(now), identity[m.agent], r * 2 * core.trailWidth, cam.position);
 
       b.energy += ((look.energy + (b.flight.moving ? 0.15 : 0)) * loud - b.energy) * ease;
       if (!still) b.turn = (b.turn + dt * core.spin * look.turns * loud) % 1;
@@ -330,6 +330,7 @@ export function AgentCores({ model }: { model: SceneModel }) {
           r,
           who: mine,
           other: mixed ? identity[mixed.agent] : undefined,
+          shared: m.others.length > 0,
           look,
           energy: b.energy,
           turn: b.turn,
@@ -377,7 +378,7 @@ export function AgentCores({ model }: { model: SceneModel }) {
         const cam = ray.camera as THREE.PerspectiveCamera;
         const distance = cam.position.distanceTo(b.shown);
         const px = (2 * distance * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)) / size.height;
-        const r = THREE.MathUtils.clamp(core.radius, core.minPx * px, core.maxPx * px) * core.shell;
+        const r = THREE.MathUtils.clamp(core.radius, core.minPx * px, core.maxPx * px) * 1.3;
         ray.ray.closestPointToPoint(b.shown, at);
         // Drawn over the stars, so chosen before them.
         if (at.distanceTo(b.shown) <= r)

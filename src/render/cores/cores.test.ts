@@ -100,8 +100,8 @@ describe('the ribbons of trails', () => {
   it('are drawn while there is a trail and never beyond their room', () => {
     const f = new TrailField(10);
     f.begin();
-    f.put(trail(6), identity.codex.body, 1, eye);
-    f.put(trail(6), identity.codex.body, 1, eye);
+    f.put(trail(6), identity.codex, 1, eye);
+    f.put(trail(6), identity.codex, 1, eye);
     f.commit();
     expect(f.mesh.visible).toBe(true);
     expect(f.mesh.geometry.drawRange.count).toBe(5 * 6);

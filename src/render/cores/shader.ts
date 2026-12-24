@@ -13,14 +13,14 @@ export const coreVertex = /* glsl */ `
   attribute vec4 aLook; // energy, colour, ring opacity, turn
   attribute vec4 aMark; // glass, badge, ring, detail
   attribute vec4 aFx;   // ripple, pulse, seed, focus
-  attribute vec4 aWind; // where its flames point: up at rest, behind it on the way
+  attribute vec4 aWind; // where its flames point: up at rest, behind it on the way; and whether several share it
   varying vec2 vP;
   varying vec3 vDeep; varying vec3 vBody; varying vec3 vEdge; varying vec3 vOther; varying vec3 vTone;
-  varying vec4 vLook; varying vec4 vMark; varying vec4 vFx; varying vec2 vWind;
+  varying vec4 vLook; varying vec4 vMark; varying vec4 vFx; varying vec3 vWind;
   void main() {
     vP = position.xy * ${REACH.toFixed(2)};
     vDeep = aDeep; vBody = aBody; vEdge = aEdge; vOther = aOther; vTone = aTone;
-    vLook = aLook; vMark = aMark; vFx = aFx; vWind = aWind.xy;
+    vLook = aLook; vMark = aMark; vFx = aFx; vWind = aWind.xyz;
     gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
   }
 `;
@@ -37,7 +37,7 @@ export const coreFragment = /* glsl */ `
   uniform vec3 uDark;
   varying vec2 vP;
   varying vec3 vDeep; varying vec3 vBody; varying vec3 vEdge; varying vec3 vOther; varying vec3 vTone;
-  varying vec4 vLook; varying vec4 vMark; varying vec4 vFx; varying vec2 vWind;
+  varying vec4 vLook; varying vec4 vMark; varying vec4 vFx; varying vec3 vWind;
 
   const float TAU = 6.2831853;
 
@@ -145,6 +145,8 @@ export const coreFragment = /* glsl */ `
       round1 += glint(p - vec2(0.52, -0.3)) + 0.6 * glint(p - vec2(1.32, 0.0));
     }
     vec3 light1 = mix(edge, vec3(1.0), 0.35), light2 = mix(vOther, edge, glass);
+    round1 *= fine;
+    round2 *= fine;
     float strong = (0.25 + 0.75 * vLook.z) * step(0.01, vLook.z) * uRing.z * uContrast;
     float hidden = 1.0 - step(d, 1.0);
     add(o, light1, round1 * strong * mix(hidden * 0.7, 0.0, a1.z));
@@ -156,17 +158,17 @@ export const coreFragment = /* glsl */ `
     // Flames: the same energy, torn off by the wind it makes. None without energy, and none on glass.
     if (glass < 0.5 && energy > 0.02) {
       vec2 dir = p / max(d, 1e-3);
-      float lee = 0.5 + 0.5 * dot(dir, vWind);
+      float lee = 0.5 + 0.5 * dot(dir, vWind.xy);
       float t = uTime * 0.9;
       // Thinner the further out, and drawn along the wind.
-      vec3 w = vec3(p * 2.2 - vWind * t, t * 0.35) + seed;
+      vec3 w = vec3(p * 2.2 - vWind.xy * t, t * 0.35) + seed;
       vec2 bend = vec2(noise(w), noise(w + 7.3)) - 0.5;
       vec2 at = p + bend * (0.25 + 0.7 * out_);
       vec2 cross_ = vec2(-vWind.y, vWind.x);
-      vec3 q = vec3(dot(at, cross_) * 4.4, dot(at, vWind) * 2.0 - t * 1.6, t * 0.4) + seed;
+      vec3 q = vec3(dot(at, cross_) * 4.4, dot(at, vWind.xy) * 2.0 - t * 1.6, t * 0.4) + seed;
       float tear = 0.6 * crest(q) + 0.4 * crest(q * 2.3 + 3.1);
       float tongues = noise(vec3(dir * 2.1 + vec2(0.0, -t * 0.12), t * 0.25) + seed);
-      float height = uFlame * energy * (0.34 + 0.2 * lee + 1.7 * lee * lee * tongues * tongues);
+      float height = mix(0.3, 1.0, fine) * uFlame * energy * (0.34 + 0.2 * lee + 1.7 * lee * lee * tongues * tongues);
       float f = clamp((tear * 1.25 - out_ / max(height, 0.02)) * 1.3, 0.0, 1.0) * step(0.94, d) * (1.0 - smoothstep(1.7, 2.2, d));
       f = f * f * (3.0 - 2.0 * f);
       add(o, mix(body, edge, f * f * 0.7), f * (0.3 + 0.8 * f * f));
@@ -210,7 +212,11 @@ export const coreFragment = /* glsl */ `
         c += edge * exp(-dot(p - vec2(0.1, -0.74), p - vec2(0.1, -0.74)) * 9.0) * 0.8 * energy;
         c += edge * exp(-dot(p - vec2(-0.12, 0.78), p - vec2(-0.12, 0.78)) * 14.0) * 0.7 * (0.3 + 0.7 * energy);
       }
-      over(o, c, disc);
+      // From the map's own distance it is an orb: clear light, brightest at its lit side and its edge.
+      vec3 orb = mix(deep, body, 0.35 + 0.5 * z) * (0.45 + 0.55 * energy) + body * rim * (0.5 + energy);
+      orb = mix(orb, edge, (0.25 + 0.6 * energy) * exp(-dot(p - vec2(-0.22, 0.26), p - vec2(-0.22, 0.26)) * 2.6));
+      orb += vec3(1.0) * exp(-dot(p - vec2(-0.3, 0.36), p - vec2(-0.3, 0.36)) * 9.0) * (0.12 + 0.6 * energy);
+      over(o, mix(orb, c, fine), disc);
     }
     // The skin: a hard line of light where the ball ends.
     float skin = (line(d - uShell.x + uShell.y, uShell.y * 0.5) + 0.35 * exp(-abs(d - 1.0) * 18.0)) * (0.45 + 0.9 * noise(vec3(p * 1.7, 4.0) + seed));
@@ -230,8 +236,9 @@ export const coreFragment = /* glsl */ `
         over(o, uGuard, (0.07 + 0.3 * (1.0 - smoothstep(0.0, 0.08, cell.x)) * step(1.02, d)) * inside);
         over(o, vec3(0.95), clamp(line(d - r, w * 1.5) * joint + 0.6 * line(d - r - 0.2, w * 0.5), 0.0, 1.0));
       } else if (ringK < 3.5) {
-        // Watch: a few separate marks further out.
-        add(o, edge, line(d - r * 1.12, w * 0.6) * strong * (arc(turn, 0.25, 0.2) + arc(turn, 0.42, 0.12) + arc(turn, 0.88, 0.1) + arc(turn, 0.66, 0.1)));
+        // Watch: a fine dotted circle, and close up a few separate marks.
+        add(o, edge, (1.0 - fine) * line(d - 1.95, 0.02) * strong * (0.35 + 0.65 * step(0.22, abs(fract(turn * 30.0) - 0.5))) * (0.5 + 0.5 * noise(vec3(p * 2.0, 1.0))));
+        add(o, edge, fine * line(d - r * 1.12, w * 0.6) * strong * (arc(turn, 0.25, 0.2) + arc(turn, 0.42, 0.12) + arc(turn, 0.88, 0.1) + arc(turn, 0.66, 0.1)));
       } else if (ringK < 4.5) {
         // Alarm: the marks close in and thicken, in the colour of its weight.
         over(o, vTone, clamp(line(d - r, w * 1.5) * step(0.07, abs(fract(turn * 4.0 + 0.5) - 0.5)), 0.0, 1.0));
@@ -244,12 +251,15 @@ export const coreFragment = /* glsl */ `
         over(o, mix(edge, vTone, step(6.0, vMark.y) * (1.0 - step(6.5, vMark.y))), line(d - r, w) * step(0.36, abs(fract(turn * 9.0) - 0.5)) * strong);
       }
     }
+    // Several agents in one: a second skin, half in each one's colour.
+    if (vWind.z > 0.5) over(o, mix(vEdge, vOther, step(0.0, p.x)), line(d - 1.38, 0.07) * step(0.06, abs(p.x)));
     // Keyboard focus.
     if (vFx.w > 0.5) over(o, vec3(1.0), line(d - 1.95, 0.045));
 
     // State sign, low on the right.
     if (vMark.y > 0.5) {
-      vec2 q = (p - vec2(0.86, -0.86)) / 0.52;
+      float size = mix(0.74, 0.52, fine);
+      vec2 q = (p - vec2(0.9, -0.9)) / size;
       float r = length(q);
       over(o, uDark, ink(r - 1.18));
       over(o, vTone, line(r - 1.05, 0.05) * 0.8);
@@ -265,11 +275,14 @@ export const coreFragment = /* glsl */ `
 
 export const trailVertex = /* glsl */ `
   attribute vec3 aColor;
-  attribute vec2 aInk; // strength, side
+  attribute vec3 aHot;
+  attribute vec3 aInk; // strength, side, and how far along, in widths
   varying vec3 vColor;
-  varying vec2 vInk;
+  varying vec3 vHot;
+  varying vec3 vInk;
   void main() {
     vColor = aColor;
+    vHot = aHot;
     vInk = aInk;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
@@ -277,12 +290,23 @@ export const trailVertex = /* glsl */ `
 export const trailFragment = /* glsl */ `
   uniform float uOpacity;
   varying vec3 vColor;
-  varying vec2 vInk;
+  varying vec3 vHot;
+  varying vec3 vInk;
   void main() {
-    float across = 1.0 - vInk.y * vInk.y;
-    float a = uOpacity * pow(vInk.x, 1.5) * across;
-    if (a < 0.004) discard;
-    gl_FragColor = vec4(mix(vColor, vec3(1.0), 0.35 * vInk.x * across * across), a);
+    float s = vInk.x, y = abs(vInk.y);
+    // A white-hot thread, the light around it, and sparks that stay where they were shed.
+    float thread = exp(-y * y * 70.0) * pow(s, 1.1);
+    // Widest and brightest just behind the core.
+    float light = exp(-y * y * mix(16.0, 5.0, s)) * (1.0 - y * y) * (0.18 * s + 0.75 * pow(s, 5.0));
+    vec2 at = vec2(vInk.z * 5.0, vInk.y * 5.0);
+    vec2 cell = floor(at);
+    vec2 h = fract(sin(vec2(dot(cell, vec2(127.1, 311.7)), dot(cell, vec2(269.5, 183.3)))) * 43758.5453);
+    vec2 q = at - cell - 0.25 - 0.5 * h;
+    float spark = step(0.62, h.x) * smoothstep(0.2, 0.0, length(q * vec2(0.6, 1.0))) * (1.0 - y) * smoothstep(0.05, 0.5, s) * (0.5 + 0.5 * h.y);
+    vec3 c = vColor * light + mix(vColor, vHot, s) * thread + vHot * (pow(thread, 1.5) * pow(s, 3.0) * 0.7 + spark * 0.9);
+    float a = clamp(light + thread, 0.0, 1.0) * 0.35;
+    if (thread + light + spark < 0.004) discard;
+    gl_FragColor = vec4(c, a) * uOpacity;
     #include <colorspace_fragment>
   }
 `;

@@ -30,6 +30,8 @@ export interface CoreSpec {
   ripple: number;
   pulse: number;
   seed: number;
+  /** It stands for several agents. */
+  shared?: boolean;
   focus: boolean;
   /** Where its flames point, on screen; about 1 long. */
   wind: { x: number; y: number };
@@ -98,7 +100,7 @@ export class CoreField {
     a.aLook.setXYZW(i, s.energy, s.look.colour, s.look.ringOpacity, s.turn);
     a.aMark.setXYZW(i, s.who.matter === 'glass' ? 1 : 0, s.look.badge, s.look.ring, s.detail);
     a.aFx.setXYZW(i, s.ripple, s.pulse, s.seed, s.focus ? 1 : 0);
-    a.aWind.setXYZW(i, s.wind.x, s.wind.y, 0, 0);
+    a.aWind.setXYZW(i, s.wind.x, s.wind.y, s.shared ? 1 : 0, 0);
   }
 
   /** Draw the first `count` cores put since the last frame. */
@@ -120,6 +122,7 @@ export class TrailField {
   readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private position: THREE.BufferAttribute;
   private colour: THREE.BufferAttribute;
+  private hot: THREE.BufferAttribute;
   private inkOf: THREE.BufferAttribute;
   private index: THREE.BufferAttribute;
   private point = 0;
@@ -133,11 +136,13 @@ export class TrailField {
     const dynamic = <T extends THREE.BufferAttribute>(x: T) => (x.setUsage(THREE.DynamicDrawUsage), x);
     this.position = dynamic(new THREE.BufferAttribute(new Float32Array(capacity * 6), 3));
     this.colour = dynamic(new THREE.BufferAttribute(new Float32Array(capacity * 6), 3));
-    this.inkOf = dynamic(new THREE.BufferAttribute(new Float32Array(capacity * 4), 2));
+    this.hot = dynamic(new THREE.BufferAttribute(new Float32Array(capacity * 6), 3));
+    this.inkOf = dynamic(new THREE.BufferAttribute(new Float32Array(capacity * 6), 3));
     this.index = dynamic(new THREE.BufferAttribute(new Uint16Array(capacity * 6), 1));
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', this.position);
     geometry.setAttribute('aColor', this.colour);
+    geometry.setAttribute('aHot', this.hot);
     geometry.setAttribute('aInk', this.inkOf);
     geometry.setIndex(this.index);
     geometry.setDrawRange(0, 0);
@@ -150,6 +155,9 @@ export class TrailField {
         transparent: true,
         depthWrite: false,
         side: THREE.DoubleSide,
+        blending: THREE.CustomBlending,
+        blendSrc: THREE.OneFactor,
+        blendDst: THREE.OneMinusSrcAlphaFactor,
       }),
     );
     this.mesh.frustumCulled = false;
@@ -162,16 +170,17 @@ export class TrailField {
   }
 
   /** A ribbon through the trail, `width` wide where the agent is and gone where it fades. */
-  put(points: ReturnType<Trail['read']>, hex: string, width: number, eye: THREE.Vector3) {
+  put(points: ReturnType<Trail['read']>, who: CoreIdentity, width: number, eye: THREE.Vector3) {
     if (points.length < 2 || this.point + points.length > this.capacity) return;
-    const c = rgb(hex);
+    const c = rgb(who.body);
+    const hot = rgb(who.edge);
     points.forEach((p, i) => {
       const before = points[Math.max(0, i - 1)];
       const after = points[Math.min(points.length - 1, i + 1)];
       this.a.set(p.x, p.y, p.z);
       this.b.set(after.x - before.x, after.y - before.y, after.z - before.z);
       this.side.crossVectors(this.b, this.view.copy(eye).sub(this.a)).normalize();
-      const half = width * 0.5 * p.strength;
+      const half = width * 0.5 * (0.15 + 0.85 * p.strength);
       for (const s of [-1, 1]) {
         const v = this.point * 2 + (s + 1) / 2;
         this.position.setXYZ(
@@ -181,12 +190,17 @@ export class TrailField {
           p.z + this.side.z * half * s,
         );
         this.colour.setXYZ(v, c.r, c.g, c.b);
-        this.inkOf.setXY(v, p.strength, s);
+        this.hot.setXYZ(v, hot.r, hot.g, hot.b);
+        this.inkOf.setXYZ(v, p.strength, s, p.along / width);
       }
       if (i > 0) {
         const v = this.point * 2;
-        [v - 2, v - 1, v, v, v - 1, v + 1].forEach((x, k) => this.index.setX(this.quads * 6 + k, x));
-        this.quads++;
+        const k = this.quads++ * 6;
+        const to = this.index.array;
+        to[k] = v - 2;
+        to[k + 1] = to[k + 4] = v - 1;
+        to[k + 2] = to[k + 3] = v;
+        to[k + 5] = v + 1;
       }
       this.point++;
     });
@@ -196,7 +210,7 @@ export class TrailField {
     this.mesh.geometry.setDrawRange(0, this.quads * 6);
     this.mesh.visible = this.quads > 0;
     if (!this.quads) return;
-    for (const x of [this.position, this.colour, this.inkOf, this.index]) x.needsUpdate = true;
+    for (const x of [this.position, this.colour, this.hot, this.inkOf, this.index]) x.needsUpdate = true;
   }
 
   dispose() {

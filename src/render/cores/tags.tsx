@@ -16,6 +16,15 @@ type Box = readonly [number, number, number, number];
 const boxes = new Map<string, { rank: number; box: Box }>();
 /** Where every core is on screen, so that names and other cores keep clear of it. */
 export const spots = new Map<string, { x: number; y: number; r: number }>();
+/** A name's size, measured again only when it says something else: measuring makes the browser lay out the page. */
+const sizes = new WeakMap<HTMLElement, { says: string; w: number; h: number }>();
+function sizeOf(el: HTMLElement, far: boolean) {
+  const says = `${far}${el.textContent}`;
+  let s = sizes.get(el);
+  // Zero: not laid out yet.
+  if (s?.says !== says || !s.w) sizes.set(el, (s = { says, w: el.offsetWidth, h: el.offsetHeight }));
+  return s;
+}
 const meets = (a: Box, b: Box) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
 
 export function forget(key: string) {
@@ -42,19 +51,23 @@ export function place(
   const name = el.firstElementChild as HTMLElement;
   el.classList.toggle('is-far', at.far);
   el.classList.toggle('is-close', r >= core.closePx);
-  const w = name.offsetWidth || 60;
-  const h = name.offsetHeight || 20;
-  const away = r * 1.6 + 3;
-  const tries: [number, number][] = [
-    [-w / 2, r * 1.45 + 3],
-    [away, -h / 2],
-    [-away - w, -h / 2],
-    [-w / 2, -r * 1.7 - h],
+  const known = sizeOf(name, at.far);
+  const w = known.w || 60;
+  const h = known.h || 20;
+  // Clear of what surrounds the core, and joined to it by a short pointer.
+  const away = r * 1.5 + 9;
+  const tries: [number, number, string][] = [
+    [away, -h * 0.85, 'right'],
+    [away, -h * 0.15, 'right'],
+    [-away - w, -h * 0.85, 'left'],
+    [-away - w, -h * 0.15, 'left'],
+    [-w / 2, r * 1.6 + 6, ''],
+    [-w / 2, -r * 2.2 - h, ''],
   ];
   spots.set(key, { x, y, r });
   const names = [...boxes].filter(([k, b]) => k !== key && b.rank < at.rank).map(([, b]) => b.box);
   const cores = [...spots].filter(([k]) => k !== key).map(([, s]): Box => [s.x - s.r, s.y - s.r, s.x + s.r, s.y + s.r]);
-  const at_ = (s: [number, number]): Box => [x + s[0], y + s[1], x + s[0] + w, y + s[1] + h];
+  const at_ = (s: readonly [number, number, string]): Box => [x + s[0], y + s[1], x + s[0] + w, y + s[1] + h];
   const free = tries.find((s) => {
     const b = at_(s);
     return b[0] > 0 && b[2] < size.width && !names.some((o) => meets(b, o)) && !cores.some((o) => meets(b, o));
@@ -62,6 +75,7 @@ export function place(
   const spot = free ?? tries[0];
   const shown = !!free || at.must;
   name.style.visibility = at.seen && shown ? '' : 'hidden';
+  name.dataset.side = spot[2];
   const box = at_(spot);
   if (shown) boxes.set(key, { rank: at.rank, box });
   else boxes.delete(key);
