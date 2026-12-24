@@ -52,7 +52,7 @@ jobs:
           npm run typecheck
           npm run indexed
           SPECTRA_REQUIRE_INDEXER=1 npm run test:coverage
-          node scripts/coverage-summary.mjs coverage/coverage-summary.json >> "$GITHUB_STEP_SUMMARY"
+          node scripts/coverage-summary.mjs coverage/coverage-summary.json | tee -a "$GITHUB_STEP_SUMMARY"
           npm run deadcode
           npm run build
       - name: Install browser smoke test tools
@@ -310,7 +310,7 @@ jobs:
           cargo llvm-cov --locked -p spectra-core -p spectra-agents --summary-only --json --output-path "$RUNNER_TEMP/rust-coverage.json" --fail-under-lines 0
       - name: Coverage summary
         if: ${{ !cancelled() }}
-        run: node scripts/coverage-summary.mjs "$RUNNER_TEMP/rust-coverage.json" >> "$GITHUB_STEP_SUMMARY"
+        run: node scripts/coverage-summary.mjs "$RUNNER_TEMP/rust-coverage.json" | tee -a "$GITHUB_STEP_SUMMARY"
   required:
     name: Required assurance
     if: always()

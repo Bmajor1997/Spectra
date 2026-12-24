@@ -188,6 +188,7 @@ assert.throws(() => build_review({result: {summary: 'x'}, head, run_id: 7}));
         workflow = (ROOT / ".github/workflows/claude-review.yml").read_text()
         review = workflow[workflow.index("\n  review:\n") : workflow.index("\n  publish:\n")]
         self.assertNotIn(": write", review)
+        self.assertNotIn("needs.select.outputs.head }}\n          fetch-depth", review)
         self.assertNotIn("CLAUDE_CODE_OAUTH_TOKEN", workflow.replace(review, "").split("\non:\n")[1])
         script = (ROOT / ".github/reviewer/review.sh").read_text()
         for flag in ("--restricted", "--safe-mode", "--strict-mcp-config", "--permission-mode dontAsk", "--tools 'Read,Grep,Glob'"):
