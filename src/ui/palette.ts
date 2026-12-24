@@ -1,4 +1,12 @@
+import { create } from 'zustand';
 import { fuzzyScore } from '../scene/search';
+
+/** What the open palette searches: everything, or files and folders only. Null: closed. */
+type Scope = 'all' | 'files';
+export const usePalette = create<{ scope: Scope | null; show(scope: Scope | null): void }>((set) => ({
+  scope: null,
+  show: (scope) => set({ scope }),
+}));
 
 /**
  * Command palette model. Commands are plain data built from the current
@@ -18,6 +26,7 @@ export interface Command {
     | 'Repository'
     | 'File'
     | 'Folder'
+    | 'Text'
     | 'Agent'
     | 'Conversation'
     | 'Assignment'
@@ -55,11 +64,17 @@ export function rank(commands: Command[], query: string, limit = 50): Ranked[] {
   return out.slice(0, limit);
 }
 
-/** Ctrl+K, Ctrl+Shift+P (Cmd on macOS) open the palette. */
-export function isPaletteShortcut(
+/**
+ * Ctrl+K and Ctrl+Shift+P (Cmd on macOS) search everything; Ctrl+P, and "/" outside text fields,
+ * search files and folders.
+ */
+export function paletteShortcut(
   e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>,
-): boolean {
-  if (e.altKey || !(e.ctrlKey || e.metaKey)) return false;
+  typing: boolean,
+): Scope | null {
+  if (e.altKey) return null;
+  if (!(e.ctrlKey || e.metaKey)) return e.key === '/' && !typing ? 'files' : null;
   const k = e.key.toLowerCase();
-  return (k === 'k' && !e.shiftKey) || (k === 'p' && e.shiftKey);
+  if (k === 'k' && !e.shiftKey) return 'all';
+  return k === 'p' ? (e.shiftKey ? 'all' : 'files') : null;
 }

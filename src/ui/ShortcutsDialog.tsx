@@ -10,6 +10,29 @@ export const useShortcutsDialog = create<{ open: boolean; set(open: boolean): vo
 const GROUPS: Shortcut['group'][] = ['General', 'Workspaces', 'Live Explorer', 'Editor', 'Menus'];
 const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform);
 
+/** Every shortcut under its group. In this dialog and in Settings. */
+export function ShortcutList() {
+  return (
+    <>
+      {GROUPS.map((g) => (
+        <section key={g}>
+          <h3 className="kbd-ref__group">{g}</h3>
+          <dl className="kbd-ref__list">
+            {SHORTCUTS.filter((s) => s.group === g).map((s) => (
+              <div key={s.keys} className="kbd-ref__row">
+                <dt>
+                  <kbd className="palette__keys">{s.keys}</kbd>
+                </dt>
+                <dd>{s.what}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      ))}
+    </>
+  );
+}
+
 /** Ctrl+/ or ?: every keyboard shortcut, from the same list the handler uses. */
 export function ShortcutsDialog() {
   const open = useShortcutsDialog((s) => s.open);
@@ -56,21 +79,7 @@ export function ShortcutsDialog() {
           </button>
         </div>
         <div className="kbd-ref__body">
-          {GROUPS.map((g) => (
-            <section key={g}>
-              <h3 className="kbd-ref__group">{g}</h3>
-              <dl className="kbd-ref__list">
-                {SHORTCUTS.filter((s) => s.group === g).map((s) => (
-                  <div key={s.keys} className="kbd-ref__row">
-                    <dt>
-                      <kbd className="palette__keys">{s.keys}</kbd>
-                    </dt>
-                    <dd>{s.what}</dd>
-                  </div>
-                ))}
-              </dl>
-            </section>
-          ))}
+          <ShortcutList />
         </div>
       </div>
     </div>

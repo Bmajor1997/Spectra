@@ -14,6 +14,8 @@ import { day } from '../state/timeline';
 import { usePageTitle } from '../state/views';
 import { HistoryControls } from './HistoryControls';
 import { Replay } from './Replay';
+import { openFromEvent } from './ContextMenu';
+import { eventMenu, fileChangeMenu } from './menus';
 import { SHOWN, TimelineList, useTimelineRead } from './Timeline';
 
 const when = (at: number) =>
@@ -294,7 +296,13 @@ function FileRow({
   const here = known(f.path);
   return (
     <>
-      <button className="past__row" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button
+        className="past__row"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        data-ctx
+        onContextMenu={(e) => openFromEvent(e, f.path, fileChangeMenu(f.path))}
+      >
         <span className="past__name mono">{f.path}</span>
         <span className="past__when">{when(f.entries[0].atMs)}</span>
         <span className="past__text">
@@ -310,7 +318,7 @@ function FileRow({
               Open in Explorer
             </button>
           )}
-          <TimelineList entries={f.entries} canOpen={() => false} onOpen={show} openTitle="" />
+          <TimelineList entries={f.entries} canOpen={() => false} onOpen={show} openTitle="" menu={eventMenu} />
         </div>
       )}
     </>
@@ -367,7 +375,7 @@ export function DecisionsPage() {
           )}
           {read?.truncated && <p className="muted">From the latest 5,000 timeline entries.</p>}
           {read && !read.error && !answers.length && <p className="muted">Nothing was approved or refused yet.</p>}
-          <TimelineList entries={answers} canOpen={places.known} onOpen={places.show} openTitle="Show in Explorer" />
+          <TimelineList entries={answers} canOpen={places.known} onOpen={places.show} openTitle="Show in Explorer" menu={eventMenu} />
           {answers.length > SHOWN && (
             <p className="muted">
               Showing the latest {SHOWN} of {answers.length}. The Timeline can filter all of them.

@@ -20,7 +20,7 @@ const LEAD: Record<Decision['to'], string> = {
   review: 'Open Review',
 };
 
-function follow(to: Decision['to']) {
+function follow({ to, incident }: Decision) {
   useNotifications.getState().setOpen(false);
   if (to === 'review') {
     useViews.getState().setStep('changes');
@@ -29,7 +29,7 @@ function follow(to: Decision['to']) {
   if (to === 'handoffs') return useShell.getState().go('mission');
   useCenter
     .getState()
-    .go(to === 'approvals' ? 'Authorizations' : to === 'incidents' ? 'Threats and Incidents' : 'Overview');
+    .go(to === 'approvals' ? 'Authorizations' : to === 'incidents' ? 'Threats and Incidents' : 'Overview', incident);
   useShell.getState().go('guardian');
 }
 
@@ -106,7 +106,7 @@ export function Attention({ guardian }: { guardian: ReturnType<typeof useGuardia
                 <li key={d.id} className={`tray__item tray__item--${d.tone}`}>
                   <strong>{d.title}</strong>
                   <span className="muted">{d.detail}</span>
-                  <button className="btn" onClick={() => follow(d.to)}>
+                  <button className="btn" onClick={() => follow(d)}>
                     {LEAD[d.to]}
                   </button>
                 </li>

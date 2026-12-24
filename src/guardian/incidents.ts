@@ -1,0 +1,105 @@
+import type { AgentKind } from '../bridge';
+import type { Conversation } from '../agents/conversation';
+import type { TalkInfo } from '../agents/talks';
+import { sessionId } from '../agents/presence';
+import { atLeast, type Activity } from './center';
+
+/**
+ * An open incident with everything Spectra knows about it, for its one card (ui/IncidentCard), the
+ * banner and the map. It only joins what Guardian's report and feed, the agents' own transcripts and
+ * the conversations already say; what is not known is null, and never "none".
+ */
+export interface Incident {
+  /** Names it in links: the session's name, or `talk-<n>`. */
+  id: string;
+  title: string;
+  why: string[];
+  session: { agent: AgentKind; slot: number } | null;
+  /** Its runs that still go on: it is not contained before there is none. */
+  running: number[];
+  /** The run it is about. */
+  run: number | null;
+  /** Files that run reported changing; null when this launch has no transcript of it. */
+  changed: string[] | null;
+  /** Of these, files outside the repository, as the agent named them. */
+  outside: string[];
+  /** Guardian's own events about it, oldest first. */
+  events: Activity[];
+}
+
+/** The parts of Guardian's report an incident comes from. */
+interface Held {
+  active: [number, { session: { provider: string; slot: number } }][];
+  incidents: [{ provider: string; slot: number }, string][];
+}
+
+const EVENTS = 8;
+const WRITE = /^(?:create|write|edit|delete) (.+)$/s;
+const runOf = (a: Pick<Activity, 'resource'>) => Number(/\brun #?(\d+)/i.exec(a.resource)?.[1] ?? NaN);
+
+/** What a run reported changing, in order, each file once. */
+export function changedBy(c: Pick<Conversation, 'entries'>, run: number) {
+  const inside = new Set<string>();
+  const outside = new Set<string>();
+  for (const e of c.entries) {
+    if (e.kind !== 'file' || e.runId !== run) continue;
+    const named = WRITE.exec(e.text)?.[1];
+    if (named) (e.path ? inside : outside).add(e.path ?? named);
+  }
+  return { inside: [...inside], outside: [...outside] };
+}
+
+/** Open incidents of a repository; those whose agent still runs first. */
+export function incidentsOf(x: {
+  repoId: string;
+  report: Held | null;
+  talks: readonly TalkInfo[];
+  feed: readonly Activity[];
+  conversations: ReadonlyMap<string, Conversation>;
+}): Incident[] {
+  const here = x.feed.filter((a) => a.repo === null || a.repo === x.repoId);
+  const quarantines = (x.report?.incidents ?? []).map(([who, why]): Incident => {
+    const id = sessionId(who.provider, who.slot) ?? `${who.provider} ${who.slot}`;
+    const c = x.conversations.get(`${x.repoId}/${id}`);
+    const running = (x.report?.active ?? []).flatMap(([run, { session: s }]) =>
+      s.provider === who.provider && s.slot === who.slot ? [run] : [],
+    );
+    // Session names repeat in other repositories: an event that names a run of theirs is not about this one.
+    const mine = (a: Activity) => {
+      const run = runOf(a);
+      return a.actor === id && (a.repo !== null || Number.isNaN(run) || !c || c.runs.has(run) || running.includes(run));
+    };
+    const events = here.filter((a) => mine(a) && atLeast(a.severity, 'moderate'));
+    const held = events.filter((a) => a.event === 'quarantine').map(runOf);
+    const run = held.at(-1) || running.at(-1) || [...(c?.runs.keys() ?? [])].at(-1) || null;
+    const files = c && run !== null ? changedBy(c, run) : null;
+    return {
+      id,
+      title: `${id} is quarantined`,
+      why: [why],
+      session:
+        who.provider === 'codex' || who.provider === 'claude-code' ? { agent: who.provider, slot: who.slot } : null,
+      running,
+      run,
+      changed: files?.inside ?? null,
+      outside: files?.outside ?? [],
+      events: events.slice(-EVENTS),
+    };
+  });
+  const talks = x.talks
+    .filter((t) => t.state === 'held')
+    .map(
+      (t): Incident => ({
+        id: `talk-${t.id}`,
+        title: `Conversation ${t.id} (${t.members.join(', ')}) is held`,
+        why: t.held.map((f) => `${f.rule} (${f.severity}, matched “${f.evidence}”)`),
+        session: null,
+        running: [],
+        run: null,
+        changed: [],
+        outside: [],
+        events: here.filter((a) => a.event === 'talk-held' && a.resource.startsWith(`talk ${t.id} `)),
+      }),
+    );
+  return [...quarantines.sort((a, b) => b.running.length - a.running.length), ...talks];
+}

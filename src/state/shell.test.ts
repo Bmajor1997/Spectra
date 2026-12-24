@@ -59,6 +59,21 @@ describe('Guardian status label', () => {
     expect(guardianAlerts(null, false)).toEqual([]);
   });
 
+  it('leads to the incident that still runs, and offers to stop only that run', () => {
+    const held = (provider: string, slot: number) => [{ provider, slot }, 'why'];
+    const [alert] = guardianAlerts(
+      report({
+        incidents: [held('claude-code', 1), held('codex', 2)],
+        active: [
+          [4, { session: { provider: 'codex', slot: 2 } }],
+          [5, { session: { provider: 'codex', slot: 1 } }],
+        ],
+      } as Partial<GuardianReport>),
+      true,
+    );
+    expect(alert).toMatchObject({ incident: 'CX-02', running: [{ run: 4, id: 'CX-02' }] });
+  });
+
   it('offers the next limit only for a launch refused at the ceiling', () => {
     expect(nextLimit('Launch ceiling reached: 1 of 1 agent runs are active')).toBe(2);
     expect(nextLimit('Launch ceiling reached: 3 of 3 agent runs are active')).toBe(6);

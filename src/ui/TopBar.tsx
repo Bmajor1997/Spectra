@@ -1,13 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { search } from '../scene/search';
 import type { OpenedRepository } from '../bridge';
 import { useSpectra } from '../state/store';
+import { usePalette } from './palette';
 import { RepoSwitcher } from './RepoSwitcher';
-
-function Highlight({ text, matches }: { text: string; matches: number[] }) {
-  const set = new Set(matches);
-  return <>{Array.from(text).map((ch, i) => (set.has(i) ? <mark key={i}>{ch}</mark> : <span key={i}>{ch}</span>))}</>;
-}
 
 export function Breadcrumbs() {
   const model = useSpectra((s) => s.model)!;
@@ -36,108 +30,19 @@ export function Breadcrumbs() {
   );
 }
 
+/** The one way in to search: files, text, agents, conversations, assignments, incidents and commands. */
 export function SearchBox() {
-  const model = useSpectra((s) => s.model)!;
-  const focusNode = useSpectra((s) => s.focusNode);
-  const [q, setQ] = useState('');
-  const [active, setActive] = useState(0);
-  const input = useRef<HTMLInputElement>(null);
-  const hits = useMemo(() => search(model.nodes, q, 12), [model, q]);
-  // The top bar clips what overflows it, so the results are placed in the window, under the box.
-  const box = useRef<HTMLDivElement>(null);
-  const [at, setAt] = useState<{ top: number; left: number; width: number } | null>(null);
-  const open = hits.length > 0;
-  useLayoutEffect(() => {
-    if (!open) return;
-    const place = () => {
-      const r = box.current?.getBoundingClientRect();
-      if (r) setAt({ top: r.bottom + 6, left: r.left, width: r.width });
-    };
-    place();
-    window.addEventListener('resize', place);
-    return () => window.removeEventListener('resize', place);
-  }, [open]);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const typing = (e.target as HTMLElement)?.closest('input, textarea, .monaco-editor');
-      // Plain "/" only: Ctrl+/ is the shortcuts list.
-      const slash = e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !typing;
-      const ctrlP = (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'p';
-      if (!e.defaultPrevented && (slash || ctrlP)) {
-        e.preventDefault();
-        input.current?.focus();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
-
-  const go = (i: number) => {
-    focusNode(i);
-    setQ('');
-    input.current?.blur();
-  };
-
+  const open = usePalette((s) => s.scope !== null);
   return (
-    <div
-      ref={box}
-      className="search"
-      role="combobox"
-      aria-expanded={hits.length > 0}
-      aria-haspopup="listbox"
-      aria-owns={hits.length > 0 ? 'search-results' : undefined}
+    <button
+      className="search search__input"
+      aria-haspopup="dialog"
+      aria-expanded={open}
+      title="Search files, text, agents and commands (/ or Ctrl+K)"
+      onClick={() => usePalette.getState().show('all')}
     >
-      <input
-        ref={input}
-        className="search__input"
-        placeholder="Search files and folders  /"
-        aria-label="Search repository by file name or path"
-        aria-controls={hits.length > 0 ? 'search-results' : undefined}
-        aria-activedescendant={hits[active] ? `hit-${hits[active].index}` : undefined}
-        value={q}
-        onChange={(e) => {
-          setQ(e.target.value);
-          setActive(0);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'ArrowDown') {
-            e.preventDefault();
-            setActive((a) => Math.min(a + 1, hits.length - 1));
-          } else if (e.key === 'ArrowUp') {
-            e.preventDefault();
-            setActive((a) => Math.max(a - 1, 0));
-          } else if (e.key === 'Enter' && hits[active]) {
-            go(hits[active].index);
-          } else if (e.key === 'Escape') {
-            setQ('');
-            input.current?.blur();
-          }
-        }}
-      />
-      {hits.length > 0 && (
-        <ul id="search-results" className="search__results" role="listbox" style={at ?? undefined}>
-          {hits.map((h, k) => (
-            <li
-              key={h.index}
-              id={`hit-${h.index}`}
-              role="option"
-              aria-selected={k === active}
-              className={k === active ? 'is-active' : ''}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                go(h.index);
-              }}
-            >
-              <span className={`dot dot--${model.nodes[h.index].kind}`} aria-hidden="true" />
-              <span className="search__path">
-                <Highlight text={model.nodes[h.index].path} matches={h.matches} />
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+      <span className="search__hint">Search files, text, agents, commands</span> <kbd aria-hidden="true">/</kbd>
+    </button>
   );
 }
 

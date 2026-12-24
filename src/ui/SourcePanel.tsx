@@ -6,7 +6,7 @@ import CssWorker from "monaco-editor/language/css/css.worker?worker";
 import HtmlWorker from "monaco-editor/language/html/html.worker?worker";
 import JsonWorker from "monaco-editor/language/json/json.worker?worker";
 import TsWorker from "monaco-editor/language/typescript/ts.worker?worker";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { bridge, type SourceFile } from "../bridge";
 import { useAgents } from "../state/agents";
 import { useDiagnostics } from "../state/diagnostics";
@@ -17,6 +17,7 @@ import {
   keepDraft,
   useDraftsVersion,
 } from "../state/drafts";
+import { useGenesis } from "../state/genesis";
 import { useSpectra } from "../state/store";
 import { palette } from "../theme";
 import {
@@ -38,6 +39,8 @@ import {
 import { useContextMenu } from "./ContextMenu";
 import { codeMenu } from "./menus";
 import { useLsp } from "./lspClient";
+
+const WhatChanged = lazy(() => import("./WhatChanged"));
 
 // Bundle Monaco locally: no CDN loading (CSP: script-src 'self').
 (
@@ -278,8 +281,12 @@ function SourceEditor({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const dirty = draft !== base.text;
+  // What changed in it, in place of its text: another way to read it, so not while editing.
+  const comparing =
+    useGenesis((s) => s.comparing === path) && mode === "review" && !!repoId;
   useEffect(() => keepDraft(key, base, draft), [key, base, draft]);
   const closeNow = () => {
+    if (comparing) useGenesis.getState().compare(null);
     clearDraft(key);
     onClose();
   };
@@ -623,7 +630,9 @@ function SourceEditor({
         <span
           className={`mode-pill${mode !== "review" ? " mode-pill--edit" : ""}`}
         >
-          {mode === "review"
+          {comparing
+            ? "What changed"
+            : mode === "review"
             ? "Review"
             : mode === "edit"
               ? "Editing"
@@ -656,6 +665,18 @@ function SourceEditor({
             path={path}
             disabled={dirty || saving}
           />
+        )}
+        {mode === "review" && repoId && !base.binary && (
+          <button
+            className="btn btn--ghost"
+            aria-pressed={comparing}
+            title="Compare this file with the last commit, or see one of its changes"
+            onClick={() =>
+              useGenesis.getState().compare(comparing ? null : path)
+            }
+          >
+            What changed
+          </button>
         )}
         {mode === "review" ? (
           <button
@@ -811,7 +832,11 @@ function SourceEditor({
         </div>
       )}
       <div className="source__body">
-        {base.binary ? (
+        {comparing ? (
+          <Suspense fallback={<div className="source__msg">Loading…</div>}>
+            <WhatChanged repoId={repoId!} path={path} text={base.text} />
+          </Suspense>
+        ) : base.binary ? (
           <div className="source__msg">Binary file — not displayed.</div>
         ) : compareDisk && disk ? (
           <DiffEditor

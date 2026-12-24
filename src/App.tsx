@@ -41,7 +41,7 @@ import { PLANNED, hidesConsole, isPage, useShell, type Workspace } from './state
 import { Notifications } from './ui/Notifications';
 import { Onboarding, SetupGuideButton } from './ui/Onboarding';
 import { CommandPalette } from './ui/CommandPalette';
-import { isPaletteShortcut } from './ui/palette';
+import { paletteShortcut, usePalette } from './ui/palette';
 import { ContextMenu, useContextMenu } from './ui/ContextMenu';
 import { nodeMenu } from './ui/menus';
 import { commandFor } from './ui/shortcuts';
@@ -332,25 +332,29 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [camera?.seq]);
 
-  // Ctrl+Shift+P opens the command palette everywhere; Ctrl+K too, except inside the code editor,
+  // The search box's keys (ui/palette.ts) work everywhere, except Ctrl+K inside the code editor,
   // where it starts the editor's own chords.
-  const [palette, setPalette] = useState(false);
+  const palette = usePalette((s) => s.scope !== null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const typing = !!target?.closest?.('input, textarea, select, [contenteditable="true"], .monaco-editor');
+      const scope = paletteShortcut(e, typing);
       // Without an open repository there is nothing to run (and it must not open later on its own).
-      if (!isPaletteShortcut(e) || !st().model) return;
-      if (!e.shiftKey && (e.target as HTMLElement)?.closest?.('.monaco-editor')) return;
-      // The setup guide is modal: the palette waits until it is closed.
-      if (document.querySelector('.ob')) return;
+      if (!scope || !st().model) return;
+      if (e.key.toLowerCase() === 'k' && target?.closest?.('.monaco-editor')) return;
+      // The setup guide is modal: the search waits until it is closed. An open menu keeps "/".
+      if (document.querySelector('.ob') || (e.key === '/' && document.querySelector('.ctx'))) return;
       e.preventDefault();
       e.stopPropagation();
-      setPalette((open) => !open);
+      const { scope: open, show } = usePalette.getState();
+      show(open === scope ? null : scope);
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [st]);
   useEffect(() => {
-    if (!model) setPalette(false);
+    if (!model) usePalette.getState().show(null);
   }, [model]);
 
   // Keyboard shortcuts (ui/shortcuts.ts lists them all; ? or Ctrl+/ shows the list).
@@ -442,13 +446,14 @@ export default function App() {
         useDiagnostics.getState().setPanel(true);
         return useDiagnostics.getState().step(e.shiftKey ? -1 : 1);
       }
+      // Its panel opens over any view.
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'f')
+        return (e.preventDefault(), useFind.getState().setOpen(true));
       // Scene keys only act on Live Explorer, never on a workspace drawn over it.
       if (away) return;
       const typing = (e.target as HTMLElement)?.closest('input, textarea, select, .monaco-editor');
       if (e.altKey && e.key === 'ArrowLeft') return (e.preventDefault(), s.back());
       if (e.altKey && e.key === 'ArrowRight') return (e.preventDefault(), s.forward());
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'f')
-        return (e.preventDefault(), useFind.getState().setOpen(true));
       if (typing) return;
       const m = s.model;
       const cur = s.selected ?? s.focus;
@@ -651,13 +656,13 @@ export default function App() {
             onOpenRepository={run}
             inspectorOpen={!inspectorHidden || inspectorOverlay}
             onToggleInspector={toggleInspector}
-            onCommands={() => setPalette(true)}
+            onCommands={() => usePalette.getState().show('all')}
           />
         )}
         <GuardianBanner repoId={repoId} />
         {views && (
           <ViewBar
-            onCommands={() => setPalette(true)}
+            onCommands={() => usePalette.getState().show('all')}
             inspectorOpen={!inspectorHidden || inspectorOverlay}
             onToggleInspector={toggleInspector}
             sizable={workspaceWidth >= ONE_AT_A_TIME}
@@ -841,7 +846,8 @@ export default function App() {
             <span className="problems-toggle__w">▲ {problemCounts.split('/')[1]}</span>
             {checking ? ' · checking' : ''}
           </button>
-          {repoId && <FindInFiles />}
+          {/* In the new layout the search box leads here. */}
+          {repoId && <FindInFiles button={!views} />}
           {bridge.kind === 'tauri' && repoId && !surf.navigation && (
             <button
               className="btn btn--ghost"
@@ -876,7 +882,7 @@ export default function App() {
           )}
         </footer>
         {settingsOpen && <Settings sheet={views} onClose={() => setSettingsOpen(false)} />}
-        {palette && <CommandPalette onClose={() => setPalette(false)} openFile={openSource} />}
+        {palette && <CommandPalette openFile={openSource} />}
         <ContextMenu />
         <PanelNotice />
         <ShortcutsDialog />

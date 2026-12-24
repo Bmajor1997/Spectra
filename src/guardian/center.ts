@@ -140,18 +140,21 @@ export function filterActivity(feed: Activity[], category: string, min: Severity
 
 interface CenterState {
   section: Section;
+  /** The incident a link pointed at (guardian/incidents), so that its card comes into view. */
+  incident: string | null;
   feed: Activity[];
   /** Set while the native feed cannot be read. */
   error: string | null;
-  go(section: Section): void;
+  go(section: Section, incident?: string | null): void;
   add(incoming: Activity[]): void;
 }
 
 export const useCenter = create<CenterState>((set) => ({
   section: 'Overview',
+  incident: null,
   feed: [],
   error: null,
-  go: (section) => set({ section }),
+  go: (section, incident = null) => set({ section, incident }),
   add: (incoming) => set((s) => ({ feed: mergeActivity(s.feed, incoming), error: null })),
 }));
 

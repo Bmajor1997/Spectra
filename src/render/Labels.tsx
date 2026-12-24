@@ -3,7 +3,7 @@ import { useMemo } from 'react';
 import * as THREE from 'three';
 import { labelPriority } from '../scene/labels';
 import type { SceneModel } from '../scene/model';
-import { useLit, useMapFilter, useProtectedNodes } from '../state/lens';
+import { useAffectedNodes, useLit, useMapFilter, useProtectedNodes } from '../state/lens';
 import { useSpectra } from '../state/store';
 
 
@@ -22,10 +22,11 @@ function useLabelIndices(model: SceneModel): number[] {
   const { only } = useMapFilter(model);
   const guarded = useProtectedNodes(model);
   const lit = useLit(model);
+  const affected = useAffectedNodes(model);
   // The files the open view is about, by name.
   const marked = useMemo(
-    () => (guarded.length ? guarded : [...(lit ?? [])].filter((i) => model.nodes[i].kind === 'file')),
-    [guarded, lit, model],
+    () => [...affected, ...(guarded.length ? guarded : [...(lit ?? [])].filter((i) => model.nodes[i].kind === 'file'))],
+    [affected, guarded, lit, model],
   );
   const focus = useSpectra((s) => s.focus);
   const hovered = useSpectra((s) => s.hovered);

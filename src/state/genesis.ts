@@ -65,20 +65,27 @@ interface GenesisState {
   pause(repoId: string): void;
   live(repoId: string): void;
   select(seq: number | null): void;
+  /** Delete the saved history after a native confirmation; resolves to why it was not deleted, or null. */
+  clear(repoId: string): Promise<string | null>;
   /** The history was cleared: drop this repository's records. */
   cleared(repoId: string): void;
+  /** The file whose source view shows what changed, instead of its text (ui/WhatChanged). */
+  comparing: string | null;
+  compare(path: string | null): void;
   /** Record that Spectra saw `who` write `path` (agent reports, saves in Spectra). */
   touched(repoId: string, path: string, who: string): void;
 }
 
 const empty = (): RepoGenesis => ({ records: [], overview: null, pausedAt: null });
 
-export const useGenesis = create<GenesisState>((set) => ({
+export const useGenesis = create<GenesisState>((set, get) => ({
   repos: {},
   touches: {},
   selected: null,
   version: 0,
   error: null,
+  comparing: null,
+  compare: (comparing) => set({ comparing }),
   async watch(repoId) {
     try {
       const o = await bridge.genesisWatch(repoId);
@@ -130,6 +137,16 @@ export const useGenesis = create<GenesisState>((set) => ({
     });
   },
   select: (seq) => set({ selected: seq }),
+  async clear(repoId) {
+    try {
+      await bridge.genesisClear(repoId);
+    } catch (e) {
+      const m = e instanceof Error ? e.message : String(e);
+      return m === 'Cancelled' ? null : `Not cleared: ${m}`;
+    }
+    get().cleared(repoId);
+    return null;
+  },
   cleared(repoId) {
     set((s) => {
       const cur = s.repos[repoId] ?? empty();

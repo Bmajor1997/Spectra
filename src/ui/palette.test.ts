@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isPaletteShortcut, rank, type Command } from './palette';
+import { paletteShortcut, rank, type Command } from './palette';
 
 const cmd = (id: string, group: Command['group'], title: string, terms?: string): Command => ({
   id,
@@ -38,11 +38,15 @@ describe('command palette', () => {
 
   it('recognises the shortcuts', () => {
     const k = { key: 'k', ctrlKey: true, metaKey: false, shiftKey: false, altKey: false };
-    expect(isPaletteShortcut(k)).toBe(true);
-    expect(isPaletteShortcut({ ...k, ctrlKey: false, metaKey: true })).toBe(true);
-    expect(isPaletteShortcut({ ...k, key: 'P', shiftKey: true })).toBe(true);
-    expect(isPaletteShortcut({ ...k, key: 'p' })).toBe(false);
-    expect(isPaletteShortcut({ ...k, altKey: true })).toBe(false);
-    expect(isPaletteShortcut({ ...k, ctrlKey: false })).toBe(false);
+    expect(paletteShortcut(k, true)).toBe('all');
+    expect(paletteShortcut({ ...k, ctrlKey: false, metaKey: true }, false)).toBe('all');
+    expect(paletteShortcut({ ...k, key: 'P', shiftKey: true }, true)).toBe('all');
+    expect(paletteShortcut({ ...k, altKey: true }, false)).toBeNull();
+    expect(paletteShortcut({ ...k, ctrlKey: false }, false)).toBeNull();
+    // Files and folders only: "/" is a letter while typing, and Ctrl+/ is the shortcuts list.
+    expect(paletteShortcut({ ...k, key: 'p' }, true)).toBe('files');
+    expect(paletteShortcut({ ...k, key: '/', ctrlKey: false }, false)).toBe('files');
+    expect(paletteShortcut({ ...k, key: '/', ctrlKey: false }, true)).toBeNull();
+    expect(paletteShortcut({ ...k, key: '/' }, false)).toBeNull();
   });
 });

@@ -6,6 +6,8 @@ import { hasDrafts, hasOtherDrafts } from '../state/drafts';
 import { useAgents } from '../state/agents';
 import { useShell } from '../state/shell';
 import { mapBeside, type ReviewStep } from '../state/views';
+import { openFromEvent, type MenuItem } from './ContextMenu';
+import { fileChangeMenu } from './menus';
 import { ReadyToMerge, ReviewChecks } from './ReviewParts';
 import { parseStatus, type Change, type GitStatus } from './gitStatus';
 
@@ -272,6 +274,15 @@ export function SourceControl({ repoId, page = false, step }: { repoId: string; 
         {label}
       </button>
     );
+    const menu = (path: string): MenuItem[] => {
+      const does = (label: string, op: string): MenuItem => ({ label, disabled: busy, run: () => void act(op, path) });
+      return fileChangeMenu(path, [
+        does('View changes', side === 'staged' ? 'cached' : 'diff'),
+        side === 'staged' ? does('Unstage', 'unstage') : does('Stage', 'stage'),
+        { label: 'Stage or unstage parts', disabled: busy, run: () => void loadParts(path) },
+        { label: 'Locate on the map', run: () => locate(path) },
+      ]);
+    };
     return (
       <section className={`git-group git-group--${side}`} aria-label={title}>
         <h3>
@@ -280,7 +291,7 @@ export function SourceControl({ repoId, page = false, step }: { repoId: string; 
         <p className="muted">{changes.length ? hint : 'None.'}</p>
         <ul>
           {changes.map(({ path, what }) => (
-            <li key={path}>
+            <li key={path} data-ctx onContextMenu={(e) => openFromEvent(e, path, menu(path))}>
               <code>{path}</code> <span className="git-group__what">{what}</span>
               <span className="git-group__actions">
                 {side === 'staged' ? row('cached', 'View', path) : row('diff', 'View', path)}

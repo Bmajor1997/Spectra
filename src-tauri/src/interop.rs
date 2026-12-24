@@ -1,5 +1,6 @@
 //! Only called with a root resolved by the session registry. Git uses local
 //! configuration (including hooks), so require a trusted repository.
+use spectra_core::timeline::{clean, Entry, Source};
 use std::{
     io::Write,
     path::{Component, Path, PathBuf},
@@ -451,6 +452,45 @@ fn status(root: &Path, options: &[&str]) -> Result<String, String> {
     ];
     args.extend(options);
     execute(root, "git", &args)
+}
+
+/// The latest commits of the open branch as timeline entries, oldest first. Reads only, and starts
+/// no program the repository configures (signature checks). None without a repository or a commit.
+pub fn commits(root: &Path) -> Vec<Entry> {
+    if !root.join(".git").exists() {
+        return vec![];
+    }
+    // When it was committed, not written: that is when this branch got it.
+    let args = [
+        "--no-optional-locks",
+        "-c",
+        "log.showSignature=false",
+        "log",
+        "-200",
+        "--no-color",
+        "--format=%ct%x1f%h%x1f%an%x1f%s",
+    ];
+    let mut out: Vec<Entry> = execute(root, "git", &args)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| {
+            let mut part = line.splitn(4, '\u{1f}');
+            let at: u64 = part.next()?.parse().ok()?;
+            let (id, who, subject) = (part.next()?, part.next()?, part.next()?);
+            Some(Entry::new(
+                at.saturating_mul(1000),
+                "Commit",
+                "commit",
+                "Committed",
+                "informational",
+                &clean(who),
+                Source::Observed,
+                &format!("{id} {subject}"),
+            ))
+        })
+        .collect();
+    out.sort_by_key(|e| e.at_ms);
+    out
 }
 
 pub fn run(root: &Path, op: &str, value: &str, proof: &str) -> Result<String, String> {
@@ -980,6 +1020,50 @@ mod tests {
         let r = reason("fatal: could not read from https://user:hunter2@github.com/x/y\n");
         assert!(r.contains("withheld") && !r.contains("hunter2"));
         assert!(reason(&"x".repeat(2000)).ends_with('…'));
+    }
+
+    #[test]
+    fn commits_are_read_in_order_and_run_no_configured_program() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        assert!(commits(&root).is_empty());
+        let git = |args: &[&str]| execute(&root, "git", args).unwrap();
+        git(&["init", "-q"]);
+        assert!(commits(&root).is_empty());
+        git(&["config", "log.showSignature", "true"]);
+        git(&["config", "gpg.program", "./ran.sh"]);
+        for (at, text) in [("1700000000", "first"), ("1700000100", "token=hunter2")] {
+            execute(
+                &root,
+                "git",
+                &[
+                    "-c",
+                    "user.name=Ada",
+                    "-c",
+                    "user.email=ada@example.com",
+                    "-c",
+                    "commit.gpgsign=false",
+                    "commit",
+                    "-q",
+                    "--allow-empty",
+                    "--date",
+                    at,
+                    "-m",
+                    text,
+                ],
+            )
+            .unwrap();
+        }
+        let got = commits(&root);
+        assert_eq!(got.len(), 2);
+        assert!(got[0].at_ms <= got[1].at_ms);
+        let first = got.iter().find(|e| e.summary.ends_with(" first")).unwrap();
+        assert_eq!(
+            (first.actor.as_str(), first.category.as_str()),
+            ("Ada", "Commit")
+        );
+        // A message that looks like a credential is withheld, as everywhere in the timeline.
+        assert!(got.iter().all(|e| !e.summary.contains("hunter2")));
     }
 
     #[test]

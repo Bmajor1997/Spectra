@@ -27,10 +27,10 @@ export function GuardianTag({ model }: { model: SceneModel }) {
         label={`Guardian, ${view.level}: ${view.text}`}
         facts={[
           ['Guardian', view.text],
-          ['Click', `opens ${view.section}`],
+          ['Click', view.incident ? 'opens the incident' : `opens ${view.section}`],
         ]}
-        menu={() => guardianMenu(view.section)}
-        onOpen={() => openGuardian(view.section)}
+        menu={() => guardianMenu(view.section, view.incident)}
+        onOpen={() => openGuardian(view.section, view.incident)}
         onLocate={() => useSpectra.getState().focusNode(Math.max(0, root))}
       >
         Guardian
@@ -132,9 +132,9 @@ export function GuardianCore({ model }: { model: SceneModel }) {
 
   if (!view) return null;
   const act = pointerActions(KEY, {
-    open: () => openGuardian(view.section),
+    open: () => openGuardian(view.section, view.incident),
     locate: () => useSpectra.getState().overview(),
-    menu: () => guardianMenu(view.section),
+    menu: () => guardianMenu(view.section, view.incident),
     label: 'Guardian',
   });
   const stop = (e: ThreeEvent<MouseEvent>, run: () => void) => {

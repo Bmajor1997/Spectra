@@ -17,6 +17,7 @@ import { changedFiles, outermost, withFolders, type MapFilter } from '../scene/l
 import type { SceneModel } from '../scene/model';
 import { useAgents } from './agents';
 import { useCenter } from '../guardian/center';
+import { incidentsOf, type Incident } from '../guardian/incidents';
 import { guardianView, useGuardian, useStanding } from './guardian';
 import { usePlaybackMarks } from './playback';
 import { surfaces, type Operating } from '../ui/operating';
@@ -106,12 +107,13 @@ function useTrails(model: SceneModel): Trail[] {
 
 /**
  * Stars that stay visible however far out the view is, as text so that it only changes when they do: where
- * agents rest, and what Guardian protects while its view is open.
+ * agents rest, what an open incident touched, and what Guardian protects while its view is open.
  */
 export function useMarkedStars(model: SceneModel): string {
   const agents = usePresences(model);
   const guarded = useProtectedNodes(model);
-  return [...new Set([...agents.map((p) => p.node), ...guarded])].join();
+  const affected = useAffectedNodes(model);
+  return [...new Set([...agents.map((p) => p.node), ...affected, ...guarded])].join();
 }
 
 export interface MapFilterState {
@@ -195,7 +197,7 @@ export function useExchangeFeed() {
 }
 
 /** Guardian on the map: from its report and feed, or in Replay from the record. Null where there is no Guardian. */
-export function useGuardianView(): Pick<ReturnType<typeof guardianView>, 'level' | 'text' | 'section'> | null {
+export function useGuardianView(): ReturnType<typeof guardianView> | null {
   const repoId = useSpectra((s) => s.repoId);
   const replaying = useReplaying();
   const past = usePlaybackMarks((s) => s.guardian);
@@ -221,6 +223,33 @@ export function useGuardianView(): Pick<ReturnType<typeof guardianView>, 'level'
 }
 
 const NONE: readonly number[] = [];
+
+/** The open repository's quarantined sessions, with what Spectra knows about each. */
+export function useIncidents(talks: readonly TalkInfo[]): Incident[] {
+  const repoId = useSpectra((s) => s.repoId);
+  const report = useGuardian((s) => (s.repo === repoId ? s.snapshot : null));
+  const feed = useCenter((s) => s.feed);
+  const version = useAgents((s) => s.version);
+  return useMemo(
+    () => (repoId ? incidentsOf({ repoId, report, talks, feed, conversations: useAgents.getState().conversations }) : []),
+    // version: conversations change in place.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [repoId, report, talks, feed, version],
+  );
+}
+
+/** Files on the map that quarantined agents reported changing, in every view until they are released. Replay shows the past. */
+export function useAffectedNodes(model: SceneModel): readonly number[] {
+  const incidents = useIncidents(NO_TALKS);
+  const replaying = useReplaying();
+  // As text, so that what depends on it only changes when the files do.
+  const nodes = replaying
+    ? ''
+    : [...new Set(incidents.flatMap((i) => (i.changed ?? []).flatMap((p) => model.byPath.get(p) ?? [])))].join();
+  return useMemo(() => (nodes ? nodes.split(',').map(Number) : NONE), [nodes]);
+}
+const NO_TALKS: readonly TalkInfo[] = [];
+
 const useProtection = create<{ model: SceneModel | null; nodes: readonly number[] }>(() => ({
   model: null,
   nodes: NONE,

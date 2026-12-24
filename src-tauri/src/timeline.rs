@@ -299,16 +299,27 @@ pub fn seen(app: &AppHandle, repo: &str, branch: Option<&str>, head: Option<&str
 }
 
 #[tauri::command]
-pub async fn timeline_read(
-    app: AppHandle,
-    runs: State<'_, Runs>,
-    repo_id: RepoId,
-) -> Result<Read, CommandError> {
-    read(&app, &runs, &repo_id)
+pub async fn timeline_read(app: AppHandle, repo_id: RepoId) -> Result<Read, CommandError> {
+    with_commits(&app, repo_id).await
 }
 
-/// One repository's timeline (also read by the detached timeline panel).
-pub fn read(app: &AppHandle, runs: &Runs, repo_id: &RepoId) -> Result<Read, CommandError> {
+/// One repository's timeline with its commits, in order (also read by the detached timeline panel).
+/// Commits stay Git's: they are read each time and never written to the timeline.
+pub async fn with_commits(app: &AppHandle, repo_id: RepoId) -> Result<Read, CommandError> {
+    let root = crate::root_of(&app.state(), &repo_id)?;
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let commits = crate::interop::commits(&root);
+        let mut got = read(&app, &app.state::<Runs>(), &repo_id)?;
+        got.entries.extend(commits);
+        got.entries.sort_by_key(|e| e.at_ms);
+        Ok(got)
+    })
+    .await
+    .map_err(|_| CommandError::Internal)?
+}
+
+fn read(app: &AppHandle, runs: &Runs, repo_id: &RepoId) -> Result<Read, CommandError> {
     let mut gate = runs.gate.lock().map_err(|_| CommandError::Internal)?;
     Ok(match opened(app, &mut gate.guardian.journal.timeline) {
         Some(t) => t.read(repo_id.key()),

@@ -127,6 +127,8 @@ function askAgent(agent: AgentKind, p: Problem, review: boolean) {
   useAgents.getState().askAbout(agent, text);
 }
 
+const other = (a: AgentKind): AgentKind => (a === 'codex' ? 'claude-code' : 'codex');
+
 function ProblemRow({ p, open }: { p: Problem; open: boolean }) {
   const goTo = useDiagnostics((s) => s.goTo);
   const dismiss = useDiagnostics((s) => s.dismiss);
@@ -198,6 +200,16 @@ function ProblemRow({ p, open }: { p: Problem; open: boolean }) {
                   <span className="agent-dot" /> Independent review ({AGENT_NAME[a]})
                 </button>
               ),
+            )}
+            {original && (
+              <button
+                className="btn btn--ghost"
+                onClick={() => askAgent(other(original), p, false)}
+                disabled={!bridge.canRunAgents}
+                title="Writes a draft for it. Nothing is sent."
+              >
+                Hand to {AGENT_NAME[other(original)]}…
+              </button>
             )}
             {p.source.kind === 'check' && (
               <button

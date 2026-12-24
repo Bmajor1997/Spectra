@@ -9,6 +9,7 @@ import { sessionView, stateText, type SessionState } from '../agents/presence';
 import { parseSessionKey } from '../state/globalSearch';
 import { useAgents } from '../state/agents';
 import { useShell } from '../state/shell';
+import { useOutside } from '../state/observed';
 import { useSpectra } from '../state/store';
 import { RAIL, REVIEW_STEPS, VIEWS, WIDTHS, useViews, viewOf, type PanelWidth } from '../state/views';
 import { Attention } from './Attention';
@@ -223,6 +224,33 @@ function AgentChips() {
   );
 }
 
+/** Agents that Spectra did not start: seen, never controlled, so a hollow chip that says so. */
+function OutsideChips() {
+  const outside = useOutside(useSpectra((s) => s.repoId));
+  if (!outside.length) return null;
+  return (
+    <div className="tb-agents" role="group" aria-label="Agents started outside Spectra">
+      {outside.map((o) => {
+        const name = `${AGENT_NAME[o.agent]}${o.sessions > 1 ? ` ×${o.sessions}` : ''}`;
+        const does = o.working ? 'working' : 'idle';
+        return (
+          <button
+            key={o.agent}
+            className={`tb-chip tb-chip--outside tb-chip--${o.agent}`}
+            onClick={() => useShell.getState().go('agents')}
+            title={`${name} was started outside Spectra · ${does}. Spectra only sees it: neither Stop nor Guardian controls it.`}
+            aria-label={`${name}, not controlled, started outside Spectra, ${does}`}
+          >
+            <span className="tb-orb" aria-hidden="true" />
+            {name}
+            <span className="tb-long"> not controlled</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /** Which branch, and which of the worktrees, everything on screen is about. */
 function Branch() {
   const repo = useSpectra((s) => s.model?.scene.repo);
@@ -253,6 +281,7 @@ export function TitleBar({ onOpenRepository }: { onOpenRepository: (p: Promise<O
       <Branch />
       <SearchBox />
       <AgentChips />
+      <OutsideChips />
       <Attention guardian={guardian} />
       <div className={`tb-guardian tb-guardian--${status.tone}`} role="group" aria-label="Guardian and stop">
         <button

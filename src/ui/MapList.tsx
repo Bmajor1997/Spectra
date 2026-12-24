@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { AGENT_NAME } from '../agents/conversation';
 import { stateText } from '../agents/presence';
-import { useMapFilter, usePresences } from '../state/lens';
+import { useAffectedNodes, useMapFilter, usePresences } from '../state/lens';
 import { lineFor, listRows, type SceneModel } from '../scene/model';
 import { useAgents } from '../state/agents';
 import { useDiagnostics } from '../state/diagnostics';
@@ -23,6 +23,7 @@ export function MapList({ model }: { model: SceneModel }) {
   const repoId = useSpectra((s) => s.repoId);
   const problems = useDiagnostics((s) => s.forRepo(repoId));
   const agents = usePresences(model);
+  const affected = useAffectedNodes(model);
   const active = selected ?? focus;
   const activePath = model.nodes[active]?.path ?? '';
   // By path: a rescan gives nodes new numbers.
@@ -188,6 +189,7 @@ export function MapList({ model }: { model: SceneModel }) {
                     {a.id} {stateText(a)}
                   </button>
                 ))}
+                {affected.includes(r.node) && <span className="tone-error">◆ changed by a quarantined agent</span>}
                 {bad && <span className="tone-error">{bad === 1 ? '1 error' : `${bad} errors`}</span>}
                 {n.kind !== 'file' && n.changedBelow > 0 && <span>{n.changedBelow} changed</span>}
                 {n.kind !== 'file' && <span>{n.files === 1 ? '1 file' : `${n.files} files`}</span>}

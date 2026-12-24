@@ -1,9 +1,14 @@
 import { useState } from 'react';
 import { bridge } from '../bridge';
 import type { Density } from '../scene/detail';
-import { useShell } from '../state/shell';
+import { useGenesis } from '../state/genesis';
+import { useShell, type Workspace } from '../state/shell';
 import { useSpectra } from '../state/store';
+import { HistoryControls } from './HistoryControls';
+import { openGuardian } from './menus';
+import { NotificationPrefs } from './NotificationPrefs';
 import { SetupGuideButton } from './Onboarding';
+import { ShortcutList } from './ShortcutsDialog';
 import { WindowBehaviorSettings } from './WindowBehavior';
 import { DisplaySettings } from './DisplaySettings';
 import { LayoutSettings } from './LayoutSettings';
@@ -15,15 +20,71 @@ const DENSITIES: { id: Density; label: string }[] = [
   { id: 'dense', label: 'Dense' },
 ];
 
-type Section = 'general' | 'map' | 'motion' | 'layout' | 'windows' | 'updates';
+type Section =
+  | 'general'
+  | 'map'
+  | 'motion'
+  | 'layout'
+  | 'notifications'
+  | 'history'
+  | 'agents'
+  | 'shortcuts'
+  | 'windows'
+  | 'updates';
 const SECTIONS: { id: Section; label: string }[] = [
   { id: 'general', label: 'General' },
   { id: 'map', label: 'Map' },
   { id: 'motion', label: 'Motion and contrast' },
   { id: 'layout', label: 'Layout' },
+  { id: 'notifications', label: 'Notifications' },
+  { id: 'history', label: 'History' },
+  { id: 'agents', label: 'Agents and Guardian' },
+  { id: 'shortcuts', label: 'Keyboard shortcuts' },
   { id: 'windows', label: 'Windows and displays' },
   { id: 'updates', label: 'Updates' },
 ];
+
+/** What is kept on this device about the open repository, and deleting it. */
+function HistorySettings({ repoId }: { repoId: string }) {
+  const [said, say] = useState<string | null>(null);
+  const saving = useGenesis((s) => s.repos[repoId]?.overview?.saving);
+  return (
+    <>
+      <h3 className="settings__h">Conversations</h3>
+      <HistoryControls repoId={repoId} />
+      <h3 className="settings__h">File changes</h3>
+      <p className="muted">
+        {saving
+          ? 'Changes and file versions are saved on this device, readable by your account only.'
+          : 'Kept in memory for this launch only.'}
+      </p>
+      <button
+        className="btn"
+        disabled={!saving}
+        onClick={() => void useGenesis.getState().clear(repoId).then(say)}
+      >
+        Clear file change history…
+      </button>
+      <h3 className="settings__h">Timeline</h3>
+      <p className="muted">
+        What happened in this repository, kept on this device. Deleting it leaves Guardian&apos;s sealed audit journal and
+        the repository&apos;s commits as they are.
+      </p>
+      <button
+        className="btn"
+        onClick={() =>
+          void bridge.clearTimeline(repoId).then(
+            (done) => say(done ? 'The timeline was deleted.' : null),
+            (e: unknown) => say(`Not deleted: ${String(e)}`),
+          )
+        }
+      >
+        Delete timeline…
+      </button>
+      {said && <p role="status">{said}</p>}
+    </>
+  );
+}
 
 /** View settings: a popover, or (`sheet`, the new layout) the same settings one section at a time. */
 export function Settings({ onClose, sheet = false }: { onClose: () => void; sheet?: boolean }) {
@@ -32,6 +93,11 @@ export function Settings({ onClose, sheet = false }: { onClose: () => void; shee
   const views = useShell((s) => s.views);
   const setViews = useShell((s) => s.setViews);
   const [section, setSection] = useState<Section>('general');
+  const repoId = useSpectra((s) => s.repoId);
+  const leave = (go: () => void) => {
+    onClose();
+    go();
+  };
   const shows = (s: Section) => !sheet || s === section;
   // This build cannot update itself, or has no window of its own: say so rather than show an empty section.
   const native = bridge.kind === 'tauri';
@@ -147,6 +213,34 @@ export function Settings({ onClose, sheet = false }: { onClose: () => void; shee
           </>
         )}
         {shows('layout') && <LayoutSettings />}
+        {/* The classic layout has these on their own pages; here they are in one place too. */}
+        {sheet && section === 'notifications' && <NotificationPrefs />}
+        {sheet &&
+          section === 'history' &&
+          (!native ? (
+            <p className="muted">History is kept by the Spectra desktop app.</p>
+          ) : repoId ? (
+            <HistorySettings repoId={repoId} />
+          ) : (
+            <p className="muted">Open a repository to see what is kept about it.</p>
+          ))}
+        {sheet && section === 'agents' && (
+          <>
+            <p>Which agents are found and signed in, and agents started outside Spectra.</p>
+            <button className="btn" onClick={() => leave(() => useShell.getState().go('agents' satisfies Workspace))}>
+              Open Connections
+            </button>
+            <p>What agents may do, and the limit on how many run at once.</p>
+            <button className="btn" onClick={() => leave(() => openGuardian('Agent Monitoring'))}>
+              Open Guardian&apos;s permissions
+            </button>
+          </>
+        )}
+        {sheet && section === 'shortcuts' && (
+          <div className="settings__keys">
+            <ShortcutList />
+          </div>
+        )}
         {shows('windows') && (
           <>
             <WindowBehaviorSettings />

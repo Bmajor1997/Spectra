@@ -145,20 +145,11 @@ button { font: inherit; color: inherit; }
 
 .search { position: relative; margin-left: auto; width: min(380px, 32vw); min-width: 140px; flex: 0 1 auto; }
 .search__input {
-  width: 100%; height: 30px; padding: 0 12px; border-radius: 8px;
-  border: 1px solid var(--line-2); background: #0e1014; color: var(--text); font: inherit;
+  display: flex; align-items: center; gap: var(--sp-2); height: 30px; padding: 0 12px; border-radius: 8px; text-align: left;
+  border: 1px solid var(--line-2); background: var(--obsidian); color: var(--text-3); font: inherit; cursor: pointer;
 }
-.search__input::placeholder { color: var(--text-3); }
-.search__input:focus { outline: none; border-color: #ba854b88; box-shadow: 0 0 0 3px #ba854b1c; }
-.search__results {
-  position: fixed; z-index: 65; list-style: none; margin: 0; padding: 4px;
-  background: #17191cf2; border: 1px solid var(--line-2); border-radius: var(--radius);
-  box-shadow: 0 18px 40px #000a; backdrop-filter: blur(8px);
-}
-.search__results li { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
-.search__results li.is-active, .search__results li:hover { background: #ffffff0a; }
-.search__path { font-family: var(--mono); font-size: 12px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.search__path mark { background: none; color: var(--champagne); }
+.search__input:hover { color: var(--text); }
+.search__hint { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .repo-meta { display: flex; gap: 8px; align-items: center; min-width: 0; flex: 0 0 auto; } /* chips have their own max-width */
 .repo-meta .chip { min-width: 0; overflow: hidden; text-overflow: ellipsis; max-width: 240px; }

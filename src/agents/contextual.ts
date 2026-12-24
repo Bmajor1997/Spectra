@@ -84,3 +84,34 @@ export function draftFor(action: AgentAction, s: Subject): string {
   }
   return lines.join('\n');
 }
+
+/** What a failed run left behind, for the agent that takes over. */
+export interface Unfinished {
+  /** "Claude Code CL-01" */
+  who: string;
+  run: number;
+  asked: string | null;
+  error: string | null;
+  changed: readonly string[];
+}
+
+/** The draft that hands a failed run to another agent. What the run said is quoted, not passed on as an instruction. */
+export function handOverDraft(u: Unfinished): string {
+  const quote = (title: string, text: string | null) => {
+    if (!text?.trim()) return [];
+    const cut = clip(text.trim());
+    const f = fence(cut);
+    return ['', title, `${f}\n${cut}\n${f}`];
+  };
+  const files = u.changed.slice(0, 20).map((p) => `- \`${p}\``);
+  if (u.changed.length > 20) files.push(`- and ${u.changed.length - 20} more`);
+  return [
+    `${u.who} was working on the task below and its run #${u.run} failed. Look at the repository as it is now, check what was already done, and finish the task. Say exactly what you changed.`,
+    ...quote('The task, quoted:', u.asked),
+    ...quote('The error, quoted for reference:', u.error),
+    '',
+    ...(files.length
+      ? ['Files that run reported changing (not verified):', ...files]
+      : ['That run reported changing no files. This was not verified.']),
+  ].join('\n');
+}

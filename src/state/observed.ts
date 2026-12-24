@@ -1,5 +1,6 @@
+import { useEffect, useState } from 'react';
 import { create } from 'zustand';
-import { bridge, type ObservedEvent } from '../bridge';
+import { bridge, type AgentKind, type ObservedEvent, type ObserveStatus } from '../bridge';
 import { actorOf, AGENT_NAME } from '../agents/conversation';
 import { useGenesis } from './genesis';
 import { comets } from './agents';
@@ -50,4 +51,46 @@ function ingestObserved(e: ObservedEvent) {
 /** Connect observed hook events to the scene (call once). */
 export function connectObserved(): () => void {
   return bridge.onObserved(ingestObserved);
+}
+
+/** A session that said nothing for this long is not shown as here any more: its end may not have been reported. */
+const QUIET_MS = 30 * 60_000;
+
+export interface Outside {
+  agent: AgentKind;
+  sessions: number;
+  working: number;
+}
+
+/** Agents at work in a repository that Spectra did not start, one line for each kind. */
+export function outsideOf(sessions: ObserveStatus['sessions'], repoId: string, now: number): Outside[] {
+  const out = new Map<AgentKind, Outside>();
+  for (const s of sessions) {
+    if (s.repoId !== repoId || s.state === 'ended' || now - s.lastAt > QUIET_MS) continue;
+    const o = out.get(s.agent) ?? { agent: s.agent, sessions: 0, working: 0 };
+    out.set(s.agent, { ...o, sessions: o.sessions + 1, working: o.working + (s.state === 'working' ? 1 : 0) });
+  }
+  return [...out.values()];
+}
+
+/** The same, kept up to date for the open repository. */
+export function useOutside(repoId: string | null): Outside[] {
+  const version = useObserved((s) => s.version);
+  const [seen, setSeen] = useState<{ repoId: string; list: Outside[] } | null>(null);
+  useEffect(() => {
+    if (!repoId) return;
+    let live = true;
+    const read = () =>
+      bridge.observeStatus().then(
+        (s) => live && setSeen({ repoId, list: outsideOf(s?.sessions ?? [], repoId, Date.now()) }),
+        () => live && setSeen(null),
+      );
+    void read();
+    const t = setInterval(() => void read(), 60_000);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
+  }, [repoId, version]);
+  return seen && seen.repoId === repoId ? seen.list : [];
 }

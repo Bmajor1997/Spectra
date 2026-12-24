@@ -360,3 +360,24 @@ li.past__row .past__text { white-space: normal; }
 .core-card dl > div { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: var(--sp-2); }
 .core-card dt { color: var(--text-2); }
 .core-card dd { margin: 0; overflow-wrap: anywhere; }
+
+/* ---------- One incident, whole ---------- */
+.incident { border-left: 3px solid var(--error); }
+.incident:focus { outline: var(--focus); outline-offset: 2px; }
+.incident__facts { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: var(--sp-3) var(--sp-4); margin: 0; font-size: var(--type-ui); }
+.incident__facts > dt { color: var(--text-2); }
+.incident__facts > dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.incident__do > p { margin-top: var(--sp-2); }
+@media (max-width: 900px) { .incident__facts { grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); } }
+
+/* ---------- Agents started outside Spectra: seen, not controlled ---------- */
+.tb-chip--outside { border-style: dashed; color: var(--text-2); }
+
+/* ---------- Settings: headings and the shortcut list ---------- */
+.settings__h { margin: var(--sp-4) 0 var(--sp-1); font-size: var(--type-ui); font-weight: var(--weight-strong); }
+.settings__h:first-child { margin-top: 0; }
+
+/* ---------- What changed in the open file ---------- */
+.changed { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.changed__bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--line-2); font-size: var(--type-note); }
+.changed__diff { flex: 1; min-height: 0; }

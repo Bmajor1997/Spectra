@@ -1,4 +1,5 @@
 import { HistoryControls } from './HistoryControls';
+import { handOver } from './menus';
 import { Forward, MissionControl } from './Relay';
 import { address, participant, matchesParticipant } from '../agents/participants';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -440,6 +441,17 @@ export function AgentConsole({
                     {e.kind === 'message' && e.runId !== null && conversation?.runs.get(e.runId)?.status === 'done' && (
                       <Forward entry={e} onError={setError} />
                     )}
+                    {/* A failure is where another agent is wanted. What Guardian holds is not passed on. */}
+                    {e.runId !== null &&
+                      e.kind === 'system' &&
+                      handOver(key, e.runId).map(
+                        (i) =>
+                          'run' in i && (
+                            <button key={i.label} className="btn" title="Writes a draft for it. Nothing is sent." onClick={i.run}>
+                              {i.label}
+                            </button>
+                          ),
+                      )}
                   </li>
                 ))}
               </ol>
