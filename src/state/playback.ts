@@ -3,7 +3,7 @@ import type { SessionState } from '../agents/presence';
 import type { TimelineEntry, TimelineSource } from '../bridge';
 import { LEVELS } from '../guardian/center';
 import type { Incident } from '../guardian/incidents';
-import { isRelease } from './guardian';
+import { is_release } from './guardian';
 
 /**
  * Replay over the activity timeline (brief §30). Everything here is derived
@@ -18,7 +18,7 @@ const MAX_MS = 1500;
 export const GAP_MS = 30 * 60 * 1000;
 
 /** Delay before showing entry `i + 1`: the recorded gap, clamped so long pauses stay watchable, then sped up. */
-export function delay(entries: readonly TimelineEntry[], i: number, speed: number): number {
+export function step_delay(entries: readonly TimelineEntry[], i: number, speed: number): number {
   const gap = (entries[i + 1]?.atMs ?? 0) - (entries[i]?.atMs ?? 0);
   return Math.round(Math.min(MAX_MS, Math.max(MIN_MS, gap)) / Math.max(1, speed));
 }
@@ -36,26 +36,26 @@ const KEY_EVENTS = new Set([
 ]);
 
 /** Entries worth jumping to: incidents, run outcomes, failed checks, verifications, git moves. */
-export function significant(e: TimelineEntry): boolean {
+export function is_significant(e: TimelineEntry): boolean {
   if (SEVERE.has(e.severity) || KEY_CATEGORIES.has(e.category) || KEY_EVENTS.has(e.event)) return true;
   return e.event === 'check-ended' && e.outcome !== 'Passed';
 }
 
 /** The next (dir 1) or previous (dir -1) significant entry from `i`, or -1. */
-export function nextSignificant(entries: readonly TimelineEntry[], i: number, dir: 1 | -1): number {
-  for (let k = i + dir; k >= 0 && k < entries.length; k += dir) if (significant(entries[k])) return k;
+export function next_significant(entries: readonly TimelineEntry[], i: number, dir: 1 | -1): number {
+  for (let k = i + dir; k >= 0 && k < entries.length; k += dir) if (is_significant(entries[k])) return k;
   return -1;
 }
 
 /** The agent run an entry belongs to: its own field, or "run #N" in a journal summary. */
-export function runOf(e: TimelineEntry): number | undefined {
+export function run_of(e: TimelineEntry): number | undefined {
   if (e.run !== undefined) return e.run;
   const m = /\brun #(\d+)/.exec(e.summary);
   return m ? Number(m[1]) : undefined;
 }
 
 /** Entries by the chosen actors only (all when none is chosen), oldest first. */
-export function byActors(entries: readonly TimelineEntry[], actors: ReadonlySet<string>): TimelineEntry[] {
+export function by_actors(entries: readonly TimelineEntry[], actors: ReadonlySet<string>): TimelineEntry[] {
   return actors.size ? entries.filter((e) => actors.has(e.actor)) : [...entries];
 }
 
@@ -111,10 +111,10 @@ const RUN_STATUS: Record<string, RunState['status']> = {
 };
 
 /** Whether an entry is about something done to its file. A scan that names a file has not touched it. */
-export const touches = (e: TimelineEntry): e is TimelineEntry & { path: string } => !!e.path && !e.event.startsWith('risk-');
+export const changes_file = (e: TimelineEntry): e is TimelineEntry & { path: string } => !!e.path && !e.event.startsWith('risk-');
 
 /** What the record says up to and including entry `i`. Most recent first in each list. */
-export function reconstruct(entries: readonly TimelineEntry[], i: number): Reconstruction {
+export function state_at(entries: readonly TimelineEntry[], i: number): Reconstruction {
   const files = new Map<string, FileState>();
   const runs = new Map<number, RunState>();
   const assignments = new Map<number, AssignmentState>();
@@ -122,8 +122,8 @@ export function reconstruct(entries: readonly TimelineEntry[], i: number): Recon
   const incidents: TimelineEntry[] = [];
   for (let k = 0; k <= Math.min(i, entries.length - 1); k++) {
     const e = entries[k];
-    if (touches(e)) files.set(e.path, { path: e.path, outcome: e.outcome, source: e.source, actor: e.actor, atMs: e.atMs });
-    const run = runOf(e);
+    if (changes_file(e)) files.set(e.path, { path: e.path, outcome: e.outcome, source: e.source, actor: e.actor, atMs: e.atMs });
+    const run = run_of(e);
     if (run !== undefined && e.category !== 'Assignment' && e.category !== 'Policy violation') {
       const r = runs.get(run) ?? { run, actor: e.actor, status: 'requested', messages: 0 };
       if (RUN_STATUS[e.event]) r.status = RUN_STATUS[e.event];
@@ -158,8 +158,8 @@ export function reconstruct(entries: readonly TimelineEntry[], i: number): Recon
 }
 
 /** Messages a run's agent wrote up to entry `i`, oldest first. */
-export function conversation(entries: readonly TimelineEntry[], i: number, run: number): TimelineEntry[] {
-  return entries.slice(0, i + 1).filter((e) => e.event === 'agent-message' && runOf(e) === run);
+export function messages_at(entries: readonly TimelineEntry[], i: number, run: number): TimelineEntry[] {
+  return entries.slice(0, i + 1).filter((e) => e.event === 'agent-message' && run_of(e) === run);
 }
 
 /** Pauses in the record longer than `GAP_MS`, as [index after the gap, length in ms]. */
@@ -172,7 +172,7 @@ export function gaps(entries: readonly TimelineEntry[]): Map<number, number> {
   return out;
 }
 
-export const span = (ms: number) =>
+export const format_span = (ms: number) =>
   ms >= 86_400_000
     ? `${Math.round(ms / 86_400_000)} d`
     : ms >= 3_600_000
@@ -204,7 +204,7 @@ const RUN_TO_STATE: Record<RunState['status'], SessionState> = {
 };
 
 /** The agents and Guardian up to and including entry `i`, from the record alone and never from what runs now. */
-export function past(entries: readonly TimelineEntry[], i: number): { agents: PastAgent[]; guardian: PastGuardian } {
+export function agents_at(entries: readonly TimelineEntry[], i: number): { agents: PastAgent[]; guardian: PastGuardian } {
   const path = new Map<string, string>();
   const held = new Map<string, string>();
   // By agent and run: numbers start again at 1 with each launch of Spectra.
@@ -219,7 +219,7 @@ export function past(entries: readonly TimelineEntry[], i: number): { agents: Pa
     if (e.event === 'global-pause') everywhere = true;
     else if (e.event === 'resume-consent') everywhere = false;
     else if (e.event === 'worktree-paused' || e.event === 'hold-high') here = true;
-    else if (isRelease(e)) {
+    else if (is_release(e)) {
       here = false;
       held.clear();
     }
@@ -229,7 +229,7 @@ export function past(entries: readonly TimelineEntry[], i: number): { agents: Pa
     // A start that failed after it was approved names no run: it is the one approved just before.
     const approved = launching.get(e.actor);
     launching.delete(e.actor);
-    const run = runOf(e) ?? (e.event === 'launch-failed' ? approved : undefined);
+    const run = run_of(e) ?? (e.event === 'launch-failed' ? approved : undefined);
     if (run === undefined || e.category === 'Assignment' || e.category === 'Policy violation') continue;
     if (e.event === 'launch-approved' || e.event === 'relay-approved') {
       // The same number again: Spectra was started anew, and nothing of the launch before still runs.
@@ -278,7 +278,7 @@ export function past(entries: readonly TimelineEntry[], i: number): { agents: Pa
 }
 
 /** Security risks open at entry `i`, as the record has them: those found before it begins are not in it. */
-export function pastRisks(entries: readonly TimelineEntry[], i: number): Incident[] {
+export function risks_at(entries: readonly TimelineEntry[], i: number): Incident[] {
   const open: Incident[] = [];
   for (let k = 0; k <= Math.min(i, entries.length - 1); k++) {
     const e = entries[k];

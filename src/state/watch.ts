@@ -96,13 +96,13 @@ async function rescan(repoId: string, paths: string[]) {
   // Another load started, or even finished (for example after a Git action), meanwhile: this
   // result may be older than what is shown, so scan again instead of applying it.
   if (now.loading || now.model !== before) throw new Busy('busy');
-  now.setRepository({ repoId, scene }, true);
+  now.set_repository({ repoId, scene }, true);
   const after = useSpectra.getState();
-  for (const p of paths) if (after.model?.byPath.has(p)) after.recordActivity(p, 'touch', 'system');
+  for (const p of paths) if (after.model?.byPath.has(p)) after.record_activity(p, 'touch', 'system');
 }
 
 /** Watch the open repository and rescan it when files change. Call once. */
-export function connectWatcher(): () => void {
+export function connect_watcher(): () => void {
   if (!bridge.canWatch) return () => {};
   let coalescer: Coalescer | null = null;
   let watched: string | null = null;
@@ -114,7 +114,7 @@ export function connectWatcher(): () => void {
     coalescer = repoId ? new Coalescer((paths) => rescan(repoId, paths)) : null;
     // Requests go to the desktop shell one after another, so the last one
     // sent is the one in effect (a stop and a start never swap places).
-    requests = requests.catch(() => false).then(() => bridge.watchRepository(repoId));
+    requests = requests.catch(() => false).then(() => bridge.watch_repository(repoId));
     requests
       .then((ok) => {
         if (watched !== repoId) return;
@@ -128,7 +128,7 @@ export function connectWatcher(): () => void {
   };
   follow(useSpectra.getState().repoId);
   const unsubscribe = useSpectra.subscribe((s) => follow(s.repoId));
-  const unlisten = bridge.onRepositoryChanged((e: RepositoryChanged) => {
+  const unlisten = bridge.on_repository_changed((e: RepositoryChanged) => {
     if (e.stopped) {
       if (e.repoId === watched) useWatch.setState({ state: 'failed' });
       return;
@@ -139,6 +139,6 @@ export function connectWatcher(): () => void {
     unsubscribe();
     unlisten();
     coalescer?.stop();
-    void requests.catch(() => false).then(() => bridge.watchRepository(null).catch(() => {}));
+    void requests.catch(() => false).then(() => bridge.watch_repository(null).catch(() => {}));
   };
 }

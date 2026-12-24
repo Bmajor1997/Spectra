@@ -1,5 +1,5 @@
 import type { AgentKind } from '../bridge';
-import { parseLabel, type TalkInfo } from './talks';
+import { parse_label, type TalkInfo } from './talks';
 import type { Conversation, Entry } from './conversation';
 import { GROUP_PAST } from './grouping';
 
@@ -8,7 +8,7 @@ export const MAX_SPHERES = 24;
 
 /**
  * What a session is doing, for the map and the title bar. Each comes from a record Spectra holds: the run's own
- * events and exit, Guardian's report, or a conversation Spectra carries (see `sessionView`).
+ * events and exit, Guardian's report, or a conversation Spectra carries (see `session_view`).
  */
 export type SessionState =
   | 'working'
@@ -58,7 +58,7 @@ const partner = (x: { from: string; to: string }, id: string) => (x.from === id 
  * The state of one session and, where there is more to say, why. What Guardian enforces comes first; a run that is
  * still going is never called stopped, whatever was asked for.
  */
-export function sessionView(
+export function session_view(
   id: string,
   c: SessionRecord,
   facts: Facts = NO_FACTS,
@@ -69,7 +69,7 @@ export function sessionView(
   if (incident !== undefined) return { state: 'quarantined', note: working ? `still running · ${incident}` : incident };
   const open = facts.exchanges.filter((x) => partner(x, id));
   const held = open.find((x) => x.held);
-  if (held) return { state: 'blocked', note: `Guardian holds the reply of ${held.from} to ${parseLabel(held.to) ? held.to : 'you'}` };
+  if (held) return { state: 'blocked', note: `Guardian holds the reply of ${held.from} to ${parse_label(held.to) ? held.to : 'you'}` };
   const met = facts.meetings.find((m) => partner(m, id));
   if (met) return { state: 'communicating', note: `with ${partner(met, id)}` };
   if (working)
@@ -91,14 +91,14 @@ export function sessionView(
 }
 
 /** In words, for names and tooltips. */
-export const stateText = (p: { state: SessionState; working: boolean }) =>
+export const state_text = (p: { state: SessionState; working: boolean }) =>
   p.state === 'quarantined' && p.working ? 'quarantined, still running' : p.state;
 
 /** States a shared sphere never hides: each such session keeps its own. */
 const SOLO: ReadonlySet<SessionState> = new Set(['quarantined', 'failed', 'blocked', 'unknown', 'communicating']);
 
 /** Whether an agent can share its core with others near it. */
-export const shares = (p: Pick<Presence, 'state'>) => !SOLO.has(p.state);
+export const can_share = (p: Pick<Presence, 'state'>) => !SOLO.has(p.state);
 
 /** One agent session's place in the 3D view. */
 export interface Presence {
@@ -115,7 +115,7 @@ export interface Presence {
 }
 
 /** A path's star, or that of the nearest folder that has one. */
-function nearest(path: string, byPath: ReadonlyMap<string, number>): number | undefined {
+function nearest_node(path: string, byPath: ReadonlyMap<string, number>): number | undefined {
   let node = byPath.get(path);
   while (node === undefined && path) {
     path = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
@@ -124,23 +124,23 @@ function nearest(path: string, byPath: ReadonlyMap<string, number>): number | un
   return node;
 }
 
-/** The agents of a recorded moment (state/playback `past`), placed on today's map. */
-export function pastPresences(
+/** The agents of a recorded moment (state/playback `agents_at`), placed on today's map. */
+export function past_presences(
   list: readonly { id: string; path: string | null; state: SessionState; note: string }[],
   repoId: string | null,
   byPath: ReadonlyMap<string, number>,
 ): Presence[] {
   const placed = list.flatMap(({ id, path, state, note }) => {
-    const who = parseLabel(id);
-    const node = path === null ? undefined : nearest(path, byPath);
+    const who = parse_label(id);
+    const node = path === null ? undefined : nearest_node(path, byPath);
     if (!who || node === undefined) return [];
     return [{ key: `${repoId}/${id}`, id, ...who, node, working: state === 'working', state, note }];
   });
-  return placed.sort((a, b) => first(b) - first(a)).slice(0, MAX_SPHERES);
+  return placed.sort((a, b) => draw_priority(b) - draw_priority(a)).slice(0, MAX_SPHERES);
 }
 
 /** Which are drawn when there are too many: quarantined ones, then working ones. */
-const first = (p: Presence) => (p.state === 'quarantined' ? 2 : p.working ? 1 : 0);
+const draw_priority = (p: Presence) => (p.state === 'quarantined' ? 2 : p.working ? 1 : 0);
 
 /**
  * Where each agent session of the repository was last observed. A file that is
@@ -161,7 +161,7 @@ export function presences(
     const run = [...c.runs.values()].at(-1);
     const id = key.slice(repoId.length + 1);
     if (!run || !/^[A-Z]+-\d+$/.test(id)) continue;
-    const node = nearest(c.place, byPath);
+    const node = nearest_node(c.place, byPath);
     if (node === undefined) continue;
     const working = c.running().length > 0;
     out.push({
@@ -173,14 +173,14 @@ export function presences(
         slot: Number(id.split('-')[1]),
         node,
         working,
-        ...sessionView(id, c, facts),
+        ...session_view(id, c, facts),
       },
     });
   }
   return out
     .sort(
       (a, b) =>
-        first(b.presence) - first(a.presence) ||
+        draw_priority(b.presence) - draw_priority(a.presence) ||
         b.at - a.at ||
         a.presence.key.localeCompare(b.presence.key),
     )
@@ -198,13 +198,13 @@ export interface Mark extends Presence {
  * Each session has its own sphere up to six. Past that, sessions drawn at the same star share one, but only with
  * others that are as well as they are: stopped ones are together, and a held or failed one stands alone.
  */
-export function marks(list: readonly Presence[], drawn: (node: number) => number = (n) => n): Mark[] {
+export function group_presences(list: readonly Presence[], drawn: (node: number) => number = (n) => n): Mark[] {
   if (list.length <= GROUP_PAST) return list.map((p) => ({ ...p, others: [] }));
   const at = new Map<string, Mark>();
   // One that nobody joined stays at its own file.
   const own = new Map<Mark, number>();
   for (const p of list) {
-    if (!shares(p)) {
+    if (!can_share(p)) {
       at.set(p.key, { ...p, others: [] });
       continue;
     }
@@ -223,7 +223,7 @@ export function marks(list: readonly Presence[], drawn: (node: number) => number
 }
 
 /** Who a shared sphere stands for: "CL ×3 · CX ×2". */
-export function crew(m: Mark): string {
+export function group_summary(m: Mark): string {
   const n = (agent: AgentKind) => [m, ...m.others].filter((p) => p.agent === agent).length;
   return [
     ['CL', n('claude-code')],
@@ -234,7 +234,7 @@ export function crew(m: Mark): string {
 }
 
 /** Files a session went to after entry `after`, in order, for its core to follow. Your own saves are in its transcript too. */
-export function visits(
+export function visited_files(
   entries: readonly Entry[],
   byPath: ReadonlyMap<string, number>,
   after: number,
@@ -254,7 +254,7 @@ export function visits(
 const TRAIL = 8;
 
 /** The files a session's latest run went to, oldest first, each at its last visit. Files not on the map are left out. */
-export function trailOf(
+export function recent_files(
   c: Pick<Conversation, 'entries' | 'runs'>,
   byPath: ReadonlyMap<string, number>,
   max = TRAIL,
@@ -302,7 +302,7 @@ export function exchanges(
 ): Exchange[] {
   const out = new Map<string, Exchange>();
   const add = (from: string | undefined, to: string | undefined, held: boolean, talk: boolean, message: string, run: number) => {
-    if (!from || !to || from === to || !parseLabel(from) || !(parseLabel(to) || held)) return;
+    if (!from || !to || from === to || !parse_label(from) || !(parse_label(to) || held)) return;
     const key = [from, to].sort().join();
     if (!out.has(key) || held) out.set(key, { from, to, held, talk, message, run });
   };
@@ -318,7 +318,7 @@ export function exchanges(
   const owner = new Map<number, string>();
   for (const [key, c] of conversations) for (const run of c.runs.keys()) owner.set(run, key.split('/').at(-1)!);
   for (const [run, { session, parent }] of active)
-    if (parent !== null) add(owner.get(parent), sessionId(session.provider, session.slot), false, false, `run ${run}`, run);
+    if (parent !== null) add(owner.get(parent), session_id(session.provider, session.slot), false, false, `run ${run}`, run);
   return [...out.values()];
 }
 
@@ -326,7 +326,7 @@ export function exchanges(
  * Messages carried since the last look. On the first look (`seen` null) only one whose run started moments ago is
  * news (`fresh`): the first message to an agent is what starts the looking.
  */
-export function newMeetings(
+export function new_meetings(
   seen: ReadonlySet<string> | null,
   now: readonly Exchange[],
   fresh: (run: number) => boolean = () => false,
@@ -337,7 +337,7 @@ export function newMeetings(
 }
 
 /** "CL-01", as sessions are named everywhere; null for a provider the map does not draw. */
-export function sessionId(provider: string, slot: number): string | undefined {
+export function session_id(provider: string, slot: number): string | undefined {
   const symbol = provider === 'claude-code' ? 'CL' : provider === 'codex' ? 'CX' : null;
   return symbol ? `${symbol}-${String(slot).padStart(2, '0')}` : undefined;
 }

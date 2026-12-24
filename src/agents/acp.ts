@@ -1,7 +1,7 @@
 import { client, methods, PROTOCOL_VERSION, type AgentApp, type Stream } from '@agentclientprotocol/sdk';
 
 /** One authenticated, caller-owned channel per session. No filesystem or terminal grants. */
-export async function withAcp<T>(
+export async function with_acp<T>(
   target: Stream | AgentApp,
   cwd: string,
   receive: (text: string) => void,

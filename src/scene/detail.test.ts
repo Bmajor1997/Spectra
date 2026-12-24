@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { Scene, SceneNode } from '../bridge/types';
 import { ActivityField, HALF_LIFE, STATE } from './activity';
-import { DENSITY_BUDGET, ZOOM, emphasis, visibleSet, zoomExpansion } from './detail';
-import { labelPriority } from './labels';
-import { JOIN_PX, changedFiles, drawnAt, joinedFolders, outermost, withFolders } from './lens';
-import { SceneModel, listRows } from './model';
+import { DENSITY_BUDGET, ZOOM, node_emphasis, visible_set, zoom_expansion } from './detail';
+import { label_priority } from './labels';
+import { JOIN_PX, changed_files, drawn_at, joined_folders, outermost, with_folders } from './lens';
+import { SceneModel, list_rows } from './model';
 
 /**
  * Synthetic unit-test tree (not a real repository): root → 3 folders, each
@@ -57,21 +57,21 @@ describe('semantic zoom with hysteresis', () => {
   it('opens a folder as the camera approaches and keeps it open inside the hysteresis band', () => {
     const m = tree();
     const sub = at(m, 'd0/s0');
-    const r = m.localRadiusCached(sub);
-    const shown = visibleSet(m, { focus: 0, mode: 'focus', density: 'sparse', budget: 20 });
+    const r = m.local_radius_cached(sub);
+    const shown = visible_set(m, { focus: 0, mode: 'focus', density: 'sparse', budget: 20 });
     expect(shown[sub]).toBe(1);
     const [x, y, z] = m.nodes[sub].pos;
     const cam = (k: number) => [x, y, z + k * r] as const;
-    const far = zoomExpansion(m, cam(ZOOM.exit + 1), new Set(), shown);
+    const far = zoom_expansion(m, cam(ZOOM.exit + 1), new Set(), shown);
     expect(far.has(sub)).toBe(false);
-    const near = zoomExpansion(m, cam(ZOOM.enter - 0.2), new Set(), shown);
+    const near = zoom_expansion(m, cam(ZOOM.enter - 0.2), new Set(), shown);
     expect(near.has(sub)).toBe(true);
     // Between enter and exit: stays open if open, stays closed if closed.
     const mid = (ZOOM.enter + ZOOM.exit) / 2;
-    expect(zoomExpansion(m, cam(mid), near, shown).has(sub)).toBe(true);
-    expect(zoomExpansion(m, cam(mid), new Set(), shown).has(sub)).toBe(false);
+    expect(zoom_expansion(m, cam(mid), near, shown).has(sub)).toBe(true);
+    expect(zoom_expansion(m, cam(mid), new Set(), shown).has(sub)).toBe(false);
     // Past exit it closes.
-    expect(zoomExpansion(m, cam(ZOOM.exit + 0.2), near, shown).has(sub)).toBe(false);
+    expect(zoom_expansion(m, cam(ZOOM.exit + 0.2), near, shown).has(sub)).toBe(false);
   });
 
   it('reveals the children of camera-opened folders, but not in Universe mode', () => {
@@ -79,16 +79,16 @@ describe('semantic zoom with hysteresis', () => {
     const sub = at(m, 'd1/s2');
     const file = at(m, 'd1/s2/f3.ts');
     const zoomOpen = new Set([sub]);
-    expect(visibleSet(m, { focus: 0, mode: 'focus', density: 'sparse', budget: 20 })[file]).toBe(0);
-    expect(visibleSet(m, { focus: 0, mode: 'focus', density: 'sparse', budget: 20, zoomOpen })[file]).toBe(1);
-    expect(visibleSet(m, { focus: 0, mode: 'universe', density: 'sparse', budget: 20, zoomOpen })[file]).toBe(0);
+    expect(visible_set(m, { focus: 0, mode: 'focus', density: 'sparse', budget: 20 })[file]).toBe(0);
+    expect(visible_set(m, { focus: 0, mode: 'focus', density: 'sparse', budget: 20, zoomOpen })[file]).toBe(1);
+    expect(visible_set(m, { focus: 0, mode: 'universe', density: 'sparse', budget: 20, zoomOpen })[file]).toBe(0);
   });
 });
 
 describe('visualization modes and density', () => {
   it('Full Detail shows every star', () => {
     const m = tree();
-    expect(visibleSet(m, { focus: 0, mode: 'detail', density: 'sparse', budget: 20 }).every((v) => v === 1)).toBe(true);
+    expect(visible_set(m, { focus: 0, mode: 'detail', density: 'sparse', budget: 20 }).every((v) => v === 1)).toBe(true);
   });
 
   it('density raises the overview budget', () => {
@@ -99,7 +99,7 @@ describe('visualization modes and density', () => {
   it('keeps the overview bounded in a large repository and reveals the active file trail', () => {
     const m = tree(1000);
     const active = at(m, 'd2/s3/f999.ts');
-    const mask = visibleSet(m, { focus: 0, mode: 'focus', density: 'sparse', active: [active] });
+    const mask = visible_set(m, { focus: 0, mode: 'focus', density: 'sparse', active: [active] });
     expect(m.size).toBeGreaterThan(12000);
     expect(mask.reduce((count, visible) => count + visible, 0)).toBeLessThanOrEqual(
       DENSITY_BUDGET.sparse + m.trail(active).length,
@@ -110,28 +110,28 @@ describe('visualization modes and density', () => {
   it('user-expanded folders and active stars are shown with their trail', () => {
     const m = tree();
     const file = at(m, 'd2/s3/f4.ts');
-    const v = visibleSet(m, { focus: 0, mode: 'universe', density: 'sparse', budget: 20, expanded: new Set([at(m, 'd2/s3')]) });
+    const v = visible_set(m, { focus: 0, mode: 'universe', density: 'sparse', budget: 20, expanded: new Set([at(m, 'd2/s3')]) });
     expect(v[file]).toBe(1);
-    const w = visibleSet(m, { focus: 0, mode: 'universe', density: 'sparse', budget: 20, active: [at(m, 'd0/s1/f0.ts')] });
+    const w = visible_set(m, { focus: 0, mode: 'universe', density: 'sparse', budget: 20, active: [at(m, 'd0/s1/f0.ts')] });
     for (const i of m.trail(at(m, 'd0/s1/f0.ts'))) expect(w[i]).toBe(1);
   });
 
   it('a filtered map still shows the file the user went to', () => {
     const m = tree();
     const file = at(m, 'd2/s3/f4.ts');
-    const v = visibleSet(m, { focus: 0, mode: 'focus', density: 'sparse', only: new Set([0]), selected: file });
+    const v = visible_set(m, { focus: 0, mode: 'focus', density: 'sparse', only: new Set([0]), selected: file });
     for (const i of m.trail(file)) expect(v[i]).toBe(1);
   });
 
   it('Focus mode makes everything outside the focused subtree recede', () => {
     const m = tree();
     const focus = at(m, 'd1');
-    const e = emphasis(m, { focus, selected: null, mode: 'focus' });
+    const e = node_emphasis(m, { focus, selected: null, mode: 'focus' });
     expect(e[focus]).toBe(1);
     expect(e[0]).toBe(1); // on the trail
     expect(e[at(m, 'd1/s0/f0.ts')]).toBeGreaterThan(0.7);
     expect(e[at(m, 'd0/s0/f0.ts')]).toBeLessThan(0.3);
-    const calm = emphasis(m, { focus, selected: null, mode: 'detail' });
+    const calm = node_emphasis(m, { focus, selected: null, mode: 'detail' });
     expect(calm[at(m, 'd0/s0/f0.ts')]).toBeGreaterThan(e[at(m, 'd0/s0/f0.ts')]);
   });
 });
@@ -175,7 +175,7 @@ describe('label priority', () => {
   it('orders interaction, problems, activity, trail, then children by size, within a cap', () => {
     const m = tree();
     const d1 = at(m, 'd1');
-    const out = labelPriority(m, {
+    const out = label_priority(m, {
       focus: d1,
       selected: at(m, 'd1/s0/f1.ts'),
       hovered: at(m, 'd2'),
@@ -189,13 +189,13 @@ describe('label priority', () => {
 
   it('keeps interaction and problem labels when labels are turned off', () => {
     const m = tree();
-    const out = labelPriority(m, { focus: 0, selected: 5, hovered: null, showLabels: false, problems: [9] });
+    const out = label_priority(m, { focus: 0, selected: 5, hovered: null, showLabels: false, problems: [9] });
     expect(out).toEqual([5, 9]);
   });
 
   it('labels only folders at the overview', () => {
     const m = tree();
-    const out = labelPriority(m, { focus: 0, selected: null, hovered: null, showLabels: true });
+    const out = label_priority(m, { focus: 0, selected: null, hovered: null, showLabels: true });
     expect(out.every((i) => m.nodes[i].kind !== 'file')).toBe(true);
   });
 });
@@ -207,24 +207,24 @@ describe('what a view brings out on the map', () => {
   const other = m.nodes.findIndex((n) => n.kind === 'file' && n.parent !== folder);
 
   it('a filter shows its files, their folders, and where the user is, in every mode', () => {
-    const only = withFolders(m, [file]);
+    const only = with_folders(m, [file]);
     for (const mode of ['universe', 'focus', 'detail'] as const) {
-      const vis = visibleSet(m, { focus: 0, mode, density: 'dense', only });
+      const vis = visible_set(m, { focus: 0, mode, density: 'dense', only });
       expect([...vis.keys()].filter((i) => vis[i])).toEqual([...only].sort((a, b) => a - b));
     }
-    expect(visibleSet(m, { focus: m.nodes[other].parent!, mode: 'detail', density: 'dense', only })[m.nodes[other].parent!]).toBe(1);
+    expect(visible_set(m, { focus: m.nodes[other].parent!, mode: 'detail', density: 'dense', only })[m.nodes[other].parent!]).toBe(1);
   });
   it('a filtered map names only what it draws, and its list has the same lines', () => {
-    const only = withFolders(m, [file]);
-    const named = labelPriority(m, { focus: 0, selected: null, hovered: null, showLabels: true, only });
+    const only = with_folders(m, [file]);
+    const named = label_priority(m, { focus: 0, selected: null, hovered: null, showLabels: true, only });
     expect(named).toContain(file);
     expect(named.every((i) => only.has(i))).toBe(true);
-    const rows = listRows(m.nodes, new Set(m.nodes.map((n) => n.path)), only);
+    const rows = list_rows(m.nodes, new Set(m.nodes.map((n) => n.path)), only);
     expect(new Set(rows.map((r) => r.node))).toEqual(only);
     expect(rows.every((r) => r.of === 1)).toBe(true);
   });
   it('lit files stand out from the rest, and the selection still shows', () => {
-    const e = emphasis(m, { focus: 0, selected: other, mode: 'focus', lit: withFolders(m, [file]) });
+    const e = node_emphasis(m, { focus: 0, selected: other, mode: 'focus', lit: with_folders(m, [file]) });
     expect(e[file]).toBe(1);
     expect(e[other]).toBe(1);
     expect(Math.min(...e)).toBeLessThan(0.3);
@@ -233,10 +233,10 @@ describe('what a view brings out on the map', () => {
     expect(outermost(m, [file, folder, other])).toEqual([folder, other]);
   });
   it('only files with a change count as changed', () => {
-    expect(changedFiles(m)).toEqual([]);
+    expect(changed_files(m)).toEqual([]);
     const t = tree();
     t.nodes[file].change = 'modified';
-    expect(changedFiles(t)).toEqual([file]);
+    expect(changed_files(t)).toEqual([file]);
   });
 });
 
@@ -250,16 +250,16 @@ describe('agents that are close together on screen', () => {
   const at = (px: number) => () => spread / px;
 
   it('share their folder, and part only when clearly apart', () => {
-    expect(joinedFolders(m, pair, at(JOIN_PX.near - 1), new Set()).has(folder)).toBe(true);
-    expect(joinedFolders(m, pair, at(JOIN_PX.near + 1), new Set()).has(folder)).toBe(false);
-    expect(joinedFolders(m, pair, at(JOIN_PX.near + 1), new Set([folder])).has(folder)).toBe(true);
-    expect(joinedFolders(m, pair, at(JOIN_PX.far + 1), new Set([folder])).has(folder)).toBe(false);
+    expect(joined_folders(m, pair, at(JOIN_PX.near - 1), new Set()).has(folder)).toBe(true);
+    expect(joined_folders(m, pair, at(JOIN_PX.near + 1), new Set()).has(folder)).toBe(false);
+    expect(joined_folders(m, pair, at(JOIN_PX.near + 1), new Set([folder])).has(folder)).toBe(true);
+    expect(joined_folders(m, pair, at(JOIN_PX.far + 1), new Set([folder])).has(folder)).toBe(false);
   });
   it('are drawn at the outermost joined folder; one alone keeps its file, and none is drawn at the root', () => {
-    const joined = joinedFolders(m, pair, () => 1e9, new Set());
+    const joined = joined_folders(m, pair, () => 1e9, new Set());
     expect(joined.has(0)).toBe(false);
-    expect(drawnAt(m, joined, pair[0])).toBe(m.trail(pair[0])[1]);
-    expect(joinedFolders(m, [pair[0]], () => 1e9, new Set()).size).toBe(0);
-    expect(drawnAt(m, new Set(), pair[0])).toBe(pair[0]);
+    expect(drawn_at(m, joined, pair[0])).toBe(m.trail(pair[0])[1]);
+    expect(joined_folders(m, [pair[0]], () => 1e9, new Set()).size).toBe(0);
+    expect(drawn_at(m, new Set(), pair[0])).toBe(pair[0]);
   });
 });

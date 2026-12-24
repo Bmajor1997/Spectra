@@ -2,21 +2,21 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { bridge, type TimelineEntry, type TimelineRead } from '../bridge';
 import {
   SPEEDS,
-  byActors,
-  conversation,
-  delay,
+  by_actors,
+  messages_at,
+  step_delay,
   gaps,
-  nextSignificant,
-  past,
-  pastRisks,
-  reconstruct,
-  significant,
-  span,
+  next_significant,
+  agents_at,
+  risks_at,
+  state_at,
+  is_significant,
+  format_span,
   usePlaybackMarks,
 } from '../state/playback';
 import { useShell } from '../state/shell';
 import { useSpectra } from '../state/store';
-import { SOURCE_LABEL, values } from '../state/timeline';
+import { SOURCE_LABEL, distinct_values } from '../state/timeline';
 
 type Tab = 'files' | 'runs' | 'checks' | 'incidents' | 'assignments';
 const TABS: { id: Tab; label: string }[] = [
@@ -27,7 +27,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'assignments', label: 'Assignments' },
 ];
 
-const when = (at: number) =>
+const format_when = (at: number) =>
   new Date(at).toLocaleString([], {
     month: 'short',
     day: 'numeric',
@@ -36,7 +36,7 @@ const when = (at: number) =>
     second: '2-digit',
   });
 
-const Tag = ({ e }: { e: Pick<TimelineEntry, 'source'> }) => (
+const SourceTag = ({ e }: { e: Pick<TimelineEntry, 'source'> }) => (
   <span className={`tl-source tl-source--${e.source}`} title={SOURCE_LABEL[e.source]}>
     {e.source}
   </span>
@@ -52,50 +52,50 @@ export function ReplayDock() {
   const repoId = useSpectra((s) => s.repoId);
   const model = useSpectra((s) => s.model);
   const go = useShell((s) => s.go);
-  const setMarks = usePlaybackMarks((s) => s.set);
-  const clearMarks = usePlaybackMarks((s) => s.clear);
-  const [read, setRead] = useState<TimelineRead | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [actors, setActors] = useState<ReadonlySet<string>>(new Set());
-  const [i, setI] = useState(0);
-  const [playing, setPlaying] = useState(false);
-  const [speed, setSpeed] = useState<number>(SPEEDS[1]);
-  const [follow, setFollow] = useState(true);
-  const [tab, setTab] = useState<Tab>('files');
-  const [run, setRun] = useState<number | null>(null);
+  const set_marks = usePlaybackMarks((s) => s.set);
+  const clear_marks = usePlaybackMarks((s) => s.clear);
+  const [read, set_read] = useState<TimelineRead | null>(null);
+  const [error, set_error] = useState<string | null>(null);
+  const [actors, set_actors] = useState<ReadonlySet<string>>(new Set());
+  const [i, set_i] = useState(0);
+  const [playing, set_playing] = useState(false);
+  const [speed, set_speed] = useState<number>(SPEEDS[1]);
+  const [follow, set_follow] = useState(true);
+  const [tab, set_tab] = useState<Tab>('files');
+  const [run, set_run] = useState<number | null>(null);
 
   const load = useCallback(() => {
     if (!repoId || !bridge.canRunAgents) return;
-    setPlaying(false);
+    set_playing(false);
     bridge
       .timeline(repoId)
       .then((r) => {
-        setRead(r);
-        setError(null);
-        setI(Number.MAX_SAFE_INTEGER);
+        set_read(r);
+        set_error(null);
+        set_i(Number.MAX_SAFE_INTEGER);
       })
-      .catch((e: unknown) => setError(String(e)));
+      .catch((e: unknown) => set_error(String(e)));
   }, [repoId]);
   useEffect(load, [load]);
-  useEffect(() => clearMarks, [clearMarks]);
+  useEffect(() => clear_marks, [clear_marks]);
 
   // Commits are Git's: they are no step of what Spectra saw, and the record does not hold them.
   const all = useMemo(() => read?.entries.filter((e) => e.event !== 'commit') ?? [], [read]);
-  const entries = useMemo(() => byActors(all, actors), [all, actors]);
+  const entries = useMemo(() => by_actors(all, actors), [all, actors]);
   const last = entries.length - 1;
   const step = Math.max(0, Math.min(i, last));
   const current = entries[step];
-  const state = useMemo(() => reconstruct(entries, step), [entries, step]);
+  const state = useMemo(() => state_at(entries, step), [entries, step]);
   const holes = useMemo(() => gaps(entries), [entries]);
-  const people = useMemo(() => values(all, 'actor'), [all]);
+  const people = useMemo(() => distinct_values(all, 'actor'), [all]);
 
   useEffect(() => {
     if (!playing) return;
     if (step >= last) {
-      setPlaying(false);
+      set_playing(false);
       return;
     }
-    const t = setTimeout(() => setI(step + 1), delay(entries, step, speed));
+    const t = setTimeout(() => set_i(step + 1), step_delay(entries, step, speed));
     return () => clearTimeout(t);
   }, [playing, step, last, entries, speed]);
 
@@ -103,45 +103,45 @@ export function ReplayDock() {
   // Guardian and each agent as the whole record has them: choosing actors only chooses which agents are drawn.
   const then = useMemo(() => {
     if (!current) return undefined;
-    const { agents, guardian } = past(all, all.indexOf(current));
+    const { agents, guardian } = agents_at(all, all.indexOf(current));
     return { guardian, agents: actors.size ? agents.filter((a) => actors.has(a.id)) : agents };
   }, [all, current, actors]);
-  const risks = useMemo(() => (current ? pastRisks(all, all.indexOf(current)) : []), [all, current]);
+  const risks = useMemo(() => (current ? risks_at(all, all.indexOf(current)) : []), [all, current]);
   useEffect(() => {
-    setMarks(new Map(state.files.map((f) => [f.path, f.source])), current?.path ?? null, then, risks);
+    set_marks(new Map(state.files.map((f) => [f.path, f.source])), current?.path ?? null, then, risks);
     const idx = current?.path ? model?.byPath.get(current.path) : undefined;
-    if (follow && idx !== undefined) useSpectra.getState().focusNode(idx, { record: false, quiet: true });
-  }, [state, current, follow, model, setMarks, then, risks]);
+    if (follow && idx !== undefined) useSpectra.getState().focus_node(idx, { record: false, quiet: true });
+  }, [state, current, follow, model, set_marks, then, risks]);
 
   if (!repoId) return null;
   const leave = () => {
-    setPlaying(false);
-    clearMarks();
+    set_playing(false);
+    clear_marks();
     go('explorer');
   };
   const jump = (dir: 1 | -1) => {
-    const k = nextSignificant(entries, step, dir);
+    const k = next_significant(entries, step, dir);
     if (k < 0) return;
-    setPlaying(false);
-    setI(k);
+    set_playing(false);
+    set_i(k);
   };
-  const inTree = (path: string) => !!model?.byPath.has(path);
+  const in_tree = (path: string) => !!model?.byPath.has(path);
   const show = (path: string) => {
     const idx = model?.byPath.get(path);
     if (idx === undefined) return;
     useSpectra.getState().select(idx);
-    useSpectra.getState().focusNode(idx, { record: false, quiet: true });
+    useSpectra.getState().focus_node(idx, { record: false, quiet: true });
   };
-  const toggleActor = (a: string) => {
+  const toggle_actor = (a: string) => {
     const next = new Set(actors);
     if (next.has(a)) next.delete(a);
     else next.add(a);
-    setActors(next);
-    setI(Number.MAX_SAFE_INTEGER);
+    set_actors(next);
+    set_i(Number.MAX_SAFE_INTEGER);
   };
   const gapBefore = holes.get(step);
   const selected = run ?? state.runs[0]?.run ?? null;
-  const talk = selected === null ? [] : conversation(entries, step, selected);
+  const talk = selected === null ? [] : messages_at(entries, step, selected);
 
   return (
     <aside className="rp-dock" aria-label="Replay">
@@ -173,7 +173,7 @@ export function ReplayDock() {
       {all.length > 0 && (
         <>
           <p className="rp-note">
-            Record starts {when(all[0].atMs)} · {all.length} entries.{' '}
+            Record starts {format_when(all[0].atMs)} · {all.length} entries.{' '}
             <button className="tl-link" onClick={load}>
               Reload
             </button>{' '}
@@ -187,7 +187,7 @@ export function ReplayDock() {
                   key={a}
                   className={`chip tl-chip${actors.has(a) ? ' tl-chip--on' : ''}`}
                   aria-pressed={actors.has(a)}
-                  onClick={() => toggleActor(a)}
+                  onClick={() => toggle_actor(a)}
                 >
                   {a}
                 </button>
@@ -209,21 +209,21 @@ export function ReplayDock() {
                 </button>
                 <button
                   className="btn"
-                  onClick={() => (setPlaying(false), setI(Math.max(0, step - 1)))}
+                  onClick={() => (set_playing(false), set_i(Math.max(0, step - 1)))}
                   aria-label="Step back"
                 >
                   ◀
                 </button>
                 <button
                   className="btn btn--primary"
-                  onClick={() => (step >= last && !playing ? (setI(0), setPlaying(true)) : setPlaying(!playing))}
+                  onClick={() => (step >= last && !playing ? (set_i(0), set_playing(true)) : set_playing(!playing))}
                   aria-label={playing ? 'Pause' : 'Play'}
                 >
                   {playing ? 'Pause' : 'Play'}
                 </button>
                 <button
                   className="btn"
-                  onClick={() => (setPlaying(false), setI(Math.min(last, step + 1)))}
+                  onClick={() => (set_playing(false), set_i(Math.min(last, step + 1)))}
                   aria-label="Step forward"
                 >
                   ▶
@@ -240,7 +240,7 @@ export function ReplayDock() {
                   className="tl-input"
                   aria-label="Playback speed"
                   value={speed}
-                  onChange={(e) => setSpeed(Number(e.target.value))}
+                  onChange={(e) => set_speed(Number(e.target.value))}
                 >
                   {SPEEDS.map((s) => (
                     <option key={s} value={s}>
@@ -256,26 +256,26 @@ export function ReplayDock() {
                 max={last}
                 value={step}
                 aria-label="Seek"
-                aria-valuetext={current ? `${step + 1} of ${last + 1}, ${when(current.atMs)}` : undefined}
-                onChange={(e) => (setPlaying(false), setI(Number(e.target.value)))}
+                aria-valuetext={current ? `${step + 1} of ${last + 1}, ${format_when(current.atMs)}` : undefined}
+                onChange={(e) => (set_playing(false), set_i(Number(e.target.value)))}
               />
               <p className="rp-pos">
-                {step + 1} / {last + 1} · {current && when(current.atMs)}
+                {step + 1} / {last + 1} · {current && format_when(current.atMs)}
                 <label className="rp-follow">
-                  <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} /> Follow in
+                  <input type="checkbox" checked={follow} onChange={(e) => set_follow(e.target.checked)} /> Follow in
                   space
                 </label>
               </p>
               {gapBefore !== undefined && (
-                <p className="rp-note tone-warning">Nothing was recorded for {span(gapBefore)} before this entry.</p>
+                <p className="rp-note tone-warning">Nothing was recorded for {format_span(gapBefore)} before this entry.</p>
               )}
               {current && (
-                <article className={`rp-current${significant(current) ? ' rp-current--key' : ''}`} aria-live="polite">
+                <article className={`rp-current${is_significant(current) ? ' rp-current--key' : ''}`} aria-live="polite">
                   <p className="rp-current__line">
-                    <Tag e={current} /> <b>{current.category}</b> · {current.actor} · <span>{current.outcome}</span>
+                    <SourceTag e={current} /> <b>{current.category}</b> · {current.actor} · <span>{current.outcome}</span>
                   </p>
                   <p className="rp-current__text">{current.summary || '—'}</p>
-                  {current.path && !inTree(current.path) && (
+                  {current.path && !in_tree(current.path) && (
                     <p className="muted">This file is not in the repository now.</p>
                   )}
                 </article>
@@ -287,7 +287,7 @@ export function ReplayDock() {
                     role="tab"
                     aria-selected={tab === t.id}
                     className={`rp-tab${tab === t.id ? ' rp-tab--on' : ''}`}
-                    onClick={() => setTab(t.id)}
+                    onClick={() => set_tab(t.id)}
                   >
                     {t.label}
                     <span className="muted">
@@ -311,7 +311,7 @@ export function ReplayDock() {
                     <ul className="rp-list">
                       {state.files.map((f) => (
                         <li key={f.path}>
-                          {inTree(f.path) ? (
+                          {in_tree(f.path) ? (
                             <button className="tl-link mono" onClick={() => show(f.path)}>
                               {f.path}
                             </button>
@@ -320,7 +320,7 @@ export function ReplayDock() {
                               {f.path} (gone)
                             </span>
                           )}{' '}
-                          <Tag e={f} />{' '}
+                          <SourceTag e={f} />{' '}
                           <span className="muted">
                             {f.outcome} · {f.actor}
                           </span>
@@ -338,7 +338,7 @@ export function ReplayDock() {
                           <li key={r.run}>
                             <button
                               className={`tl-link${r.run === selected ? ' rp-on' : ''}`}
-                              onClick={() => setRun(r.run)}
+                              onClick={() => set_run(r.run)}
                             >
                               run #{r.run}
                             </button>{' '}
@@ -362,7 +362,7 @@ export function ReplayDock() {
                         <ol className="rp-talk">
                           {talk.map((m, k) => (
                             <li key={k}>
-                              <span className="muted mono">{when(m.atMs)}</span> <Tag e={m} /> {m.summary}
+                              <span className="muted mono">{format_when(m.atMs)}</span> <SourceTag e={m} /> {m.summary}
                             </li>
                           ))}
                         </ol>
@@ -383,7 +383,7 @@ export function ReplayDock() {
                       {state.checks.map((c, k) => (
                         <li key={k}>
                           <span className={c.outcome === 'Passed' ? 'tone-ok' : 'tone-error'}>{c.outcome}</span>{' '}
-                          <span className="mono">{c.summary}</span> <span className="muted">{when(c.atMs)}</span>
+                          <span className="mono">{c.summary}</span> <span className="muted">{format_when(c.atMs)}</span>
                         </li>
                       ))}
                     </ul>
@@ -401,7 +401,7 @@ export function ReplayDock() {
                           </span>{' '}
                           · {c.actor}{' '}
                           <span className="muted">
-                            · {c.summary} · {when(c.atMs)}
+                            · {c.summary} · {format_when(c.atMs)}
                           </span>
                         </li>
                       ))}
@@ -419,7 +419,7 @@ export function ReplayDock() {
                           <ol className="rp-talk">
                             {a.history.map((h, k) => (
                               <li key={k} className="muted">
-                                {when(h.atMs)} · {h.outcome}
+                                {format_when(h.atMs)} · {h.outcome}
                                 {h.detail ? ` · ${h.detail}` : ''}
                               </li>
                             ))}

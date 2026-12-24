@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { Conversation } from '../agents/conversation';
 import { useAgents } from '../state/agents';
 import { useGuardian, type GuardianSnapshot } from '../state/guardian';
-import { mayHandOn } from './menus';
+import { may_share_run } from './menus';
 
 const report = (incidents: unknown[] = []) =>
   ({ incidents, active: [], stopped: false, paused: false }) as unknown as GuardianSnapshot;
@@ -17,15 +17,15 @@ describe('handing on what an agent said', () => {
   it('needs a report of Guardian that does not hold the session', () => {
     const { set } = useGuardian.getState();
     set('r1', report());
-    expect(mayHandOn('r1', 7)).toBe(true);
-    expect(mayHandOn('r1', 8)).toBe(false); // no session known for that run
+    expect(may_share_run('r1', 7)).toBe(true);
+    expect(may_share_run('r1', 8)).toBe(false); // no session known for that run
     set('r1', report([[{ provider: 'claude-code', slot: 1 }, 'why']]));
-    expect(mayHandOn('r1', 7)).toBe(false);
+    expect(may_share_run('r1', 7)).toBe(false);
     set('r1', null, true);
-    expect(mayHandOn('r1', 7)).toBe(false);
+    expect(may_share_run('r1', 7)).toBe(false);
     set('r1', null); // not read yet
-    expect(mayHandOn('r1', 7)).toBe(false);
+    expect(may_share_run('r1', 7)).toBe(false);
     set('r2', report()); // another repository's
-    expect(mayHandOn('r1', 7)).toBe(false);
+    expect(may_share_run('r1', 7)).toBe(false);
   });
 });

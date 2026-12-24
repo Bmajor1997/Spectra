@@ -29,7 +29,7 @@ const SESSION_STATE: Record<string, string> = {
 };
 
 /** A line diff for reviewing a settings change (small files only). */
-export function lineDiff(before: string, after: string): { sign: ' ' | '+' | '-'; text: string }[] {
+export function line_diff(before: string, after: string): { sign: ' ' | '+' | '-'; text: string }[] {
   const a = before === '' ? [] : before.replace(/\n$/, '').split('\n');
   const b = after === '' ? [] : after.replace(/\n$/, '').split('\n');
   const n = a.length;
@@ -51,7 +51,7 @@ export function lineDiff(before: string, after: string): { sign: ' ' | '+' | '-'
   return out;
 }
 
-function ago(ms: number) {
+function format_age(ms: number) {
   const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
   if (s < 60) return `${s}s ago`;
   if (s < 3600) return `${Math.round(s / 60)} min ago`;
@@ -62,38 +62,38 @@ function ago(ms: number) {
 export function ExternalSessions({ repoId }: { repoId: string }) {
   const version = useObserved((s) => s.version);
   const activeRepo = useSpectra((s) => s.repoId);
-  const [targets, setTargets] = useState<ObserveTargetState[]>([]);
-  const [status, setStatus] = useState<ObserveStatus | null>(null);
-  const [plan, setPlan] = useState<ObservePlan | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ tone: string; text: string } | null>(null);
+  const [targets, set_targets] = useState<ObserveTargetState[]>([]);
+  const [status, set_status] = useState<ObserveStatus | null>(null);
+  const [plan, set_plan] = useState<ObservePlan | null>(null);
+  const [busy, set_busy] = useState(false);
+  const [message, set_message] = useState<{ tone: string; text: string } | null>(null);
 
   const reload = useCallback(() => {
     bridge
-      .observeTargets(repoId)
-      .then(setTargets)
-      .catch((e: unknown) => setMessage({ tone: 'tone-error', text: String(e) }));
+      .observe_targets(repoId)
+      .then(set_targets)
+      .catch((e: unknown) => set_message({ tone: 'tone-error', text: String(e) }));
   }, [repoId]);
   useEffect(reload, [reload]);
   useEffect(() => {
-    void bridge.observeStatus().then(setStatus);
+    void bridge.observe_status().then(set_status);
   }, [version]);
 
   const review = (target: ObserveTarget, install: boolean) => {
-    setMessage(null);
+    set_message(null);
     bridge
-      .observePlan(repoId, target, install)
-      .then(setPlan)
-      .catch((e: unknown) => setMessage({ tone: 'tone-error', text: String(e) }));
+      .observe_plan(repoId, target, install)
+      .then(set_plan)
+      .catch((e: unknown) => set_message({ tone: 'tone-error', text: String(e) }));
   };
   const write = () => {
     if (!plan) return;
-    setBusy(true);
+    set_busy(true);
     bridge
-      .observeApply(repoId, plan.target, plan.install, plan.fingerprint)
+      .observe_apply(repoId, plan.target, plan.install, plan.fingerprint)
       .then((s) => {
-        setPlan(null);
-        setMessage({
+        set_plan(null);
+        set_message({
           tone: 'tone-ok',
           text: plan.install
             ? `Hooks written to ${s.path}. ${
@@ -107,9 +107,9 @@ export function ExternalSessions({ repoId }: { repoId: string }) {
       })
       .catch((e: unknown) => {
         // A stale or refused review is closed, so any retry starts from a fresh one.
-        setPlan(null);
+        set_plan(null);
         const reason = String(e);
-        setMessage({
+        set_message({
           tone: 'tone-warning',
           text:
             reason === 'Cancelled'
@@ -118,7 +118,7 @@ export function ExternalSessions({ repoId }: { repoId: string }) {
         });
         reload();
       })
-      .finally(() => setBusy(false));
+      .finally(() => set_busy(false));
   };
 
   const sessions = status?.sessions ?? [];
@@ -205,7 +205,7 @@ export function ExternalSessions({ repoId }: { repoId: string }) {
           )}
           {plan.changes ? (
             <pre className="ext__diff" tabIndex={0}>
-              {lineDiff(plan.before, plan.after).map((l, i) => (
+              {line_diff(plan.before, plan.after).map((l, i) => (
                 <div key={i} className={l.sign === '+' ? 'ext__add' : l.sign === '-' ? 'ext__del' : undefined}>
                   {l.sign} {l.text}
                 </div>
@@ -224,7 +224,7 @@ export function ExternalSessions({ repoId }: { repoId: string }) {
                 {busy ? 'Waiting for Guardian…' : 'Write this change…'}
               </button>
             )}
-            <button className="btn" onClick={() => setPlan(null)} disabled={busy}>
+            <button className="btn" onClick={() => set_plan(null)} disabled={busy}>
               Cancel
             </button>
           </p>
@@ -252,7 +252,7 @@ export function ExternalSessions({ repoId }: { repoId: string }) {
                   : s.repoId === activeRepo
                     ? 'This repository'
                     : 'Another open repository'}{' '}
-                · {s.tools} tools · {s.files} files · {ago(s.lastAt)}
+                · {s.tools} tools · {s.files} files · {format_age(s.lastAt)}
               </span>
             </li>
           ))}

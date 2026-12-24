@@ -65,7 +65,7 @@ export class ActivityField {
 
   /** Carry activity over to a rescanned scene; stars that no longer exist are dropped. */
   remap(to: (node: number) => number | undefined) {
-    const move = <T>(m: Map<number, T>) => {
+    const move_entries = <T>(m: Map<number, T>) => {
       const out = new Map<number, T>();
       for (const [i, v] of m) {
         const j = to(i);
@@ -73,9 +73,9 @@ export class ActivityField {
       }
       return out;
     };
-    this.touches = move(this.touches);
-    this.status = move(this.status);
-    this.below = move(this.below);
+    this.touches = move_entries(this.touches);
+    this.status = move_entries(this.status);
+    this.below = move_entries(this.below);
     this.version++;
   }
 
@@ -85,7 +85,7 @@ export class ActivityField {
   }
 
   /** Mark folders that contain problems, so they can be found from above. */
-  setBelow(below: Map<number, 'warning' | 'error'>) {
+  set_below(below: Map<number, 'warning' | 'error'>) {
     this.below = below;
     this.version++;
   }

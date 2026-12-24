@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { globalSearch, isIncident, parseSessionKey, snippet, type Sources } from './globalSearch';
+import { global_search, is_incident, parse_session_key, snippet, type Sources } from './globalSearch';
 
 const src: Sources = {
   sessions: [
@@ -58,11 +58,11 @@ const src: Sources = {
 
 describe('global search', () => {
   it('finds nothing for an empty query', () => {
-    expect(globalSearch(src, '  ')).toEqual([]);
+    expect(global_search(src, '  ')).toEqual([]);
   });
 
   it('finds conversations by every word, newest first, opening the session', () => {
-    const hits = globalSearch(src, 'parser cap').filter((h) => h.kind === 'conversation');
+    const hits = global_search(src, 'parser cap').filter((h) => h.kind === 'conversation');
     expect(hits.map((h) => h.id)).toEqual(['message-claude-code-1-2', 'message-claude-code-1-1']);
     expect(hits[0]).toMatchObject({
       detail: 'Claude Code · Claude Code CL-01',
@@ -71,7 +71,7 @@ describe('global search', () => {
   });
 
   it('ranks an assignment title match above an objective match', () => {
-    const hits = globalSearch(src, 'parser').filter((h) => h.kind === 'assignment');
+    const hits = global_search(src, 'parser').filter((h) => h.kind === 'assignment');
     expect(hits.map((h) => h.title)).toEqual(['Assignment 3: Harden the HTTP parser', 'Assignment 4: Docs']);
     expect(hits[1].detail).toBe('Explain the parser limits');
     expect(hits[0].target).toEqual({ kind: 'mission' });
@@ -79,24 +79,24 @@ describe('global search', () => {
 
   it('finds agent sessions by name', () => {
     expect(
-      globalSearch(src, 'cx-02')
+      global_search(src, 'cx-02')
         .filter((h) => h.kind === 'agent')
         .map((h) => h.title),
     ).toEqual(['Codex CX-02 session']);
   });
 
   it('lists only incidents, not routine Guardian activity', () => {
-    const hits = globalSearch(src, 'cx-02').filter((h) => h.kind === 'incident');
+    const hits = global_search(src, 'cx-02').filter((h) => h.kind === 'incident');
     expect(hits.map((h) => h.id)).toEqual(['incident-9']);
     // To the incident as it was then. One that is about none opens the list alone.
     expect(hits[0].target).toEqual({ kind: 'incidents', incident: 'CX-02', at: 50 });
     const held = { ...src.incidents[0], event: 'talk-held', actor: 'CX-01', resource: 'talk 3 · CX-01 → CL-02' };
     const blocked = { ...src.incidents[0], event: 'other', actor: 'CX-01' };
-    const to = (i: typeof held) => globalSearch({ ...src, incidents: [i] }, 'cx-01').find((h) => h.kind === 'incident')!.target;
+    const to = (i: typeof held) => global_search({ ...src, incidents: [i] }, 'cx-01').find((h) => h.kind === 'incident')!.target;
     expect(to(held)).toMatchObject({ incident: 'talk-3' });
     expect(to(blocked)).toMatchObject({ incident: undefined });
-    expect(isIncident({ severity: 'low', category: 'Emergency stop' })).toBe(true);
-    expect(isIncident({ severity: 'moderate', category: 'Policy' })).toBe(false);
+    expect(is_incident({ severity: 'low', category: 'Emergency stop' })).toBe(true);
+    expect(is_incident({ severity: 'moderate', category: 'Policy' })).toBe(false);
   });
 
   it('caps hits per kind', () => {
@@ -104,7 +104,7 @@ describe('global search', () => {
       ...src,
       messages: Array.from({ length: 9 }, (_, i) => ({ ...src.messages[1], id: i, at: i })),
     };
-    expect(globalSearch(many, 'parser', 3).filter((h) => h.kind === 'conversation')).toHaveLength(3);
+    expect(global_search(many, 'parser', 3).filter((h) => h.kind === 'conversation')).toHaveLength(3);
   });
 
   it('makes a one-line snippet around the match', () => {
@@ -116,9 +116,9 @@ describe('global search', () => {
   });
 
   it('reads the console conversation keys of the open repository only', () => {
-    expect(parseSessionKey('r1/CL-02', 'r1')).toEqual({ agent: 'claude-code', slot: 2 });
-    expect(parseSessionKey('r1/CX-10', 'r1')).toEqual({ agent: 'codex', slot: 10 });
-    expect(parseSessionKey('r2/CL-02', 'r1')).toBeNull();
-    expect(parseSessionKey('r1/XX-01', 'r1')).toBeNull();
+    expect(parse_session_key('r1/CL-02', 'r1')).toEqual({ agent: 'claude-code', slot: 2 });
+    expect(parse_session_key('r1/CX-10', 'r1')).toEqual({ agent: 'codex', slot: 10 });
+    expect(parse_session_key('r2/CL-02', 'r1')).toBeNull();
+    expect(parse_session_key('r1/XX-01', 'r1')).toBeNull();
   });
 });

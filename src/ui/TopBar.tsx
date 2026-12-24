@@ -7,7 +7,7 @@ export function Breadcrumbs() {
   const model = useSpectra((s) => s.model)!;
   const focus = useSpectra((s) => s.focus);
   const selected = useSpectra((s) => s.selected);
-  const focusNode = useSpectra((s) => s.focusNode);
+  const focus_node = useSpectra((s) => s.focus_node);
   const leaf = selected !== null && model.nodes[selected].kind === 'file' ? selected : focus;
   const trail = model.trail(leaf);
   return (
@@ -19,7 +19,7 @@ export function Breadcrumbs() {
               className="crumb"
               aria-current={k === trail.length - 1 ? 'location' : undefined}
               title={model.nodes[i].name}
-              onClick={() => focusNode(i)}
+              onClick={() => focus_node(i)}
             >
               <span className="crumb__name">{model.nodes[i].name}</span>
             </button>
@@ -47,7 +47,7 @@ export function SearchBox() {
 }
 
 /** Back, forward, the whole repository, and commands. */
-export function NavButtons({ onCommands }: { onCommands: () => void }) {
+export function NavButtons({ on_commands }: { on_commands: () => void }) {
   const history = useSpectra((s) => s.history);
   useSpectra((s) => s.historyVersion);
   const back = useSpectra((s) => s.back);
@@ -78,7 +78,7 @@ export function NavButtons({ onCommands }: { onCommands: () => void }) {
       </button>
       <button
         className="icon-btn"
-        onClick={onCommands}
+        onClick={on_commands}
         aria-label="Command palette and search (Ctrl+K)"
         title="Commands and search (Ctrl+K)"
       >
@@ -91,19 +91,19 @@ export function NavButtons({ onCommands }: { onCommands: () => void }) {
 interface TopBarProps {
   /** Search, branch chips and the inspector toggle (hidden in Ambient and Compact). */
   tools: boolean;
-  onOpenRepository: (p: Promise<OpenedRepository | null>) => void;
+  on_open_repository: (p: Promise<OpenedRepository | null>) => void;
   inspectorOpen: boolean;
-  onToggleInspector: () => void;
-  onCommands: () => void;
+  on_toggle_inspector: () => void;
+  on_commands: () => void;
 }
 
-export function TopBar({ tools, onOpenRepository, inspectorOpen, onToggleInspector, onCommands }: TopBarProps) {
+export function TopBar({ tools, on_open_repository, inspectorOpen, on_toggle_inspector, on_commands }: TopBarProps) {
   const model = useSpectra((s) => s.model)!;
   const { repo } = model.scene;
   return (
     <header className="topbar">
-      <RepoSwitcher onOpen={onOpenRepository} />
-      <NavButtons onCommands={onCommands} />
+      <RepoSwitcher on_open={on_open_repository} />
+      <NavButtons on_commands={on_commands} />
       <Breadcrumbs />
       {tools && <SearchBox />}
       {tools && (
@@ -126,7 +126,7 @@ export function TopBar({ tools, onOpenRepository, inspectorOpen, onToggleInspect
           )}
           <button
             className={`icon-btn${inspectorOpen ? ' is-on' : ''}`}
-            onClick={onToggleInspector}
+            onClick={on_toggle_inspector}
             aria-pressed={inspectorOpen}
             aria-label={inspectorOpen ? 'Hide inspector panel' : 'Show inspector panel'}
             title={inspectorOpen ? 'Hide inspector' : 'Show inspector'}

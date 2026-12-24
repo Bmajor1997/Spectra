@@ -10,7 +10,7 @@ const MODES: { id: VizMode; label: string; hint: string }[] = [
 /** Visualization mode (remembered per repository). */
 export function ModeSwitch() {
   const mode = useSpectra((s) => s.mode);
-  const setMode = useSpectra((s) => s.setMode);
+  const set_mode = useSpectra((s) => s.set_mode);
   return (
     <div className="segmented" role="radiogroup" aria-label="Visualization mode">
       <span className="segmented__caption" aria-hidden="true">
@@ -23,7 +23,7 @@ export function ModeSwitch() {
           aria-checked={mode === m.id}
           className={`segmented__btn${mode === m.id ? ' is-on' : ''}`}
           title={m.hint}
-          onClick={() => setMode(m.id)}
+          onClick={() => set_mode(m.id)}
         >
           {m.label}
         </button>

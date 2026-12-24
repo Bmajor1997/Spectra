@@ -1,5 +1,5 @@
 import type { HistoryRecord, RelayLogEntry, TimelineEntry } from '../bridge';
-import { touches } from './playback';
+import { changes_file } from './playback';
 
 /** The recorded past, sorted into History's tabs. Everything here is derived; nothing is changed. */
 
@@ -13,7 +13,7 @@ export interface PastConversation {
 }
 
 /** Every conversation with a recorded line, the most recent first. */
-export function pastConversations(
+export function past_conversations(
   repoId: string,
   saved: ReadonlyMap<string, readonly HistoryRecord[]> | undefined,
   live: Iterable<[string, readonly HistoryRecord[]]>,
@@ -30,7 +30,7 @@ export function pastConversations(
 }
 
 /** The newest line that has the text, or null. */
-export function lastMatch(records: readonly HistoryRecord[], query: string): HistoryRecord | null {
+export function last_match(records: readonly HistoryRecord[], query: string): HistoryRecord | null {
   const q = query.trim().toLowerCase();
   for (let i = records.length - 1; i >= 0; i--)
     if (records[i].text.toLowerCase().includes(q) || records[i].path?.toLowerCase().includes(q)) return records[i];
@@ -46,11 +46,11 @@ export interface FilePast {
 }
 
 /** What is recorded about each file, the one that changed last first. */
-export function filePasts(entries: readonly TimelineEntry[]): FilePast[] {
+export function file_histories(entries: readonly TimelineEntry[]): FilePast[] {
   const files = new Map<string, FilePast>();
   for (let i = entries.length - 1; i >= 0; i--) {
     const e = entries[i];
-    if (!touches(e)) continue;
+    if (!changes_file(e)) continue;
     let f = files.get(e.path);
     if (!f) files.set(e.path, (f = { path: e.path, entries: [], actors: [] }));
     f.entries.push(e);
@@ -98,7 +98,7 @@ const DECIDED = new Set([
 ]);
 
 /** Approvals, denials and refusals, newest first. */
-export const decided = (entries: readonly TimelineEntry[]) => entries.filter((e) => DECIDED.has(e.event)).reverse();
+export const past_decisions = (entries: readonly TimelineEntry[]) => entries.filter((e) => DECIDED.has(e.event)).reverse();
 
 /** Handoff decisions of this launch and of earlier ones, each once, newest first. */
 export function handoffs(now: readonly RelayLogEntry[], saved: readonly RelayLogEntry[]): RelayLogEntry[] {

@@ -55,7 +55,7 @@ These do not clear anything:
   - path mapping for each runner layout, step folders, ambiguous tails and outside paths;
   - a trimmed real log from Spectra's own Windows CI (job 156725592330), where the panic is placed at `src-tauri/src/watcher.rs:385:9` and the failing step is found.
 - A `diagnostics` test covers the new Rust panic matcher, which also applies to local `cargo test` checks.
-- A frontend `mergeCi` test covers: nothing cleared while checks run or when there are none; clearing what completed CI stops reporting; and local check problems left alone.
+- A frontend `merge_ci` test covers: nothing cleared while checks run or when there are none; clearing what completed CI stops reporting; and local check problems left alone.
 - Linux desktop, against real GitHub: a scratch worktree of this repository was opened at `c5c9e08`, whose CI failed. Guardian asked (from Problems, naming the commit) and the request was approved once. The result:
   - 9 checks: 3 failed and 6 passed;
   - the Windows test panic was placed on `src-tauri/src/watcher.rs:385:9` for both Windows jobs, and clicking it opened the failing `assert_eq!`;

@@ -4,11 +4,11 @@ import { bridge, type HistoryRecord } from "../bridge";
 import {
   MAX_SAVED,
   appended,
-  connectHistory,
-  noConversationsNote,
-  repoOf,
+  connect_history,
+  no_conversations_note,
+  repo_of,
   sender,
-  toRecords,
+  to_records,
   useHistory,
 } from "./history";
 
@@ -21,7 +21,7 @@ describe("conversation history", () => {
     const c = new Conversation();
     c.prompt(7, "r1", "codex", "Explain", 10);
     c.note("codex", "file", "edit src/a.ts", "src/a.ts", 11);
-    expect(toRecords(c.entries)).toEqual([
+    expect(to_records(c.entries)).toEqual([
       { at: 10, speaker: "human", kind: "prompt", text: "Explain", runId: 7 },
       {
         at: 11,
@@ -48,11 +48,11 @@ describe("conversation history", () => {
     const c = new Conversation();
     c.prompt(1, "r", "codex", "typed", 1);
     c.prompt(2, "r", "codex", "relayed", 2, undefined, "Relay · conversation 3");
-    expect(toRecords(c.entries).map(sender)).toEqual(["You", "Relay · conversation 3"]);
+    expect(to_records(c.entries).map(sender)).toEqual(["You", "Relay · conversation 3"]);
   });
 
   it("derives the repository from an address", () => {
-    expect(repoOf("r0123456789abcdef/CL-01")).toBe("r0123456789abcdef");
+    expect(repo_of("r0123456789abcdef/CL-01")).toBe("r0123456789abcdef");
   });
 });
 
@@ -66,8 +66,8 @@ describe("saving switched off", () => {
       value: true,
       configurable: true,
     });
-    const load = vi.spyOn(bridge, "loadHistory").mockResolvedValue({});
-    const write = vi.spyOn(bridge, "saveHistory").mockResolvedValue();
+    const load = vi.spyOn(bridge, "load_history").mockResolvedValue({});
+    const write = vi.spyOn(bridge, "save_history").mockResolvedValue();
     useHistory.setState({
       enabled: true,
       off: [],
@@ -90,10 +90,10 @@ describe("saving switched off", () => {
     const { write } = setup();
     const c = new Conversation();
     at(1000);
-    useHistory.getState().setEnabled(false);
+    useHistory.getState().set_enabled(false);
     c.prompt(1, repo, "codex", "secret while off", at(1500));
     at(2000);
-    useHistory.getState().setEnabled(true); // No save ran in between.
+    useHistory.getState().set_enabled(true); // No save ran in between.
     c.prompt(2, repo, "codex", "after", at(2500));
     expect(await useHistory.getState().save(key, c)).toBe(true);
     expect(texts(write)).toEqual(["after"]);
@@ -107,11 +107,11 @@ describe("saving switched off", () => {
     c.prompt(1, repo, "codex", "A", at(1000));
     expect(await useHistory.getState().save(key, c)).toBe(true);
     at(2000);
-    useHistory.getState().setEnabled(false);
+    useHistory.getState().set_enabled(false);
     c.prompt(2, repo, "codex", "B", at(2500));
     expect(await useHistory.getState().save(key, c)).toBe(true);
     at(3000);
-    useHistory.getState().setEnabled(true);
+    useHistory.getState().set_enabled(true);
     c.prompt(3, repo, "codex", "C", at(3500));
     expect(await useHistory.getState().save(key, c)).toBe(true);
     expect(texts(write)).toEqual(["A", "C"]);
@@ -121,17 +121,17 @@ describe("saving switched off", () => {
     const { write } = setup();
     const c = new Conversation();
     const listeners = new Set<() => void>();
-    const stop = connectHistory(
+    const stop = connect_history(
       (l) => (listeners.add(l), () => listeners.delete(l)),
       () => new Map([[key, c]]),
     );
     c.prompt(1, repo, "codex", "final words", at(1000));
     listeners.forEach((l) => l());
     at(1500);
-    useHistory.getState().setEnabled(false); // before the one-second flush
+    useHistory.getState().set_enabled(false); // before the one-second flush
     await vi.advanceTimersByTimeAsync(1000);
     expect(write).not.toHaveBeenCalled();
-    useHistory.getState().setEnabled(true); // no further change to the conversation
+    useHistory.getState().set_enabled(true); // no further change to the conversation
     await vi.advanceTimersByTimeAsync(1000);
     expect(texts(write)).toEqual(["final words"]);
     stop();
@@ -163,11 +163,11 @@ describe("saving switched off", () => {
     c.note("codex", "message", "reply A", undefined, at(1100));
     expect(await useHistory.getState().save(key, c)).toBe(true);
     at(2000);
-    useHistory.getState().setEnabled(false);
+    useHistory.getState().set_enabled(false);
     for (let i = 0; i < 700; i++)
       c.note("codex", "message", `off ${i}`, undefined, at(2100 + i));
     at(3000);
-    useHistory.getState().setEnabled(true);
+    useHistory.getState().set_enabled(true);
     c.prompt(2, repo, "codex", "C", at(3500));
     expect(c.entries.some((e) => e.text === "reply A")).toBe(false);
     expect(await useHistory.getState().save(key, c)).toBe(true);
@@ -176,7 +176,7 @@ describe("saving switched off", () => {
 
   it("a cancelled delete keeps the loaded lines, so nothing is written twice", async () => {
     const { load, write } = setup();
-    vi.spyOn(bridge, "clearHistory").mockRejectedValueOnce(
+    vi.spyOn(bridge, "clear_history").mockRejectedValueOnce(
       new Error("Cancelled"),
     );
     const c = new Conversation();
@@ -213,7 +213,7 @@ describe("saving switched off", () => {
   it("saves lines held back by the delete confirmation once it is cancelled", async () => {
     const { write } = setup();
     let answer: (ok: boolean) => void = () => {};
-    vi.spyOn(bridge, "clearHistory").mockImplementationOnce(
+    vi.spyOn(bridge, "clear_history").mockImplementationOnce(
       () =>
         new Promise(
           (resolve, reject) =>
@@ -223,7 +223,7 @@ describe("saving switched off", () => {
     );
     const c = new Conversation();
     const listeners = new Set<() => void>();
-    const stop = connectHistory(
+    const stop = connect_history(
       (l) => (listeners.add(l), () => listeners.delete(l)),
       () => new Map([[key, c]]),
     );
@@ -243,7 +243,7 @@ describe("saving switched off", () => {
     const { load, write } = setup();
     let finish: (v: Record<string, HistoryRecord[]>) => void = () => {};
     load.mockImplementationOnce(() => new Promise((r) => (finish = r)));
-    const clearDisk = vi.spyOn(bridge, "clearHistory").mockResolvedValue();
+    const clear_disk = vi.spyOn(bridge, "clear_history").mockResolvedValue();
     const c = new Conversation();
     c.prompt(1, repo, "codex", "live", at(1000));
     const pendingSave = useHistory.getState().save(key, c);
@@ -251,18 +251,18 @@ describe("saving switched off", () => {
     finish({ [key]: saved });
     expect(await pendingSave).toBe(false);
     expect(write).not.toHaveBeenCalled();
-    expect(clearDisk).toHaveBeenCalled();
+    expect(clear_disk).toHaveBeenCalled();
     expect(useHistory.getState().saved.get(repo)?.size).toBe(0);
   });
 });
 
 describe("Overview note with no conversations", () => {
   it("says conversations are saved on this device only while saving is on", () => {
-    expect(noConversationsNote(true)).toContain("saved on this device");
-    expect(noConversationsNote(true)).not.toContain("until Spectra closes");
-    expect(noConversationsNote(false)).toContain(
+    expect(no_conversations_note(true)).toContain("saved on this device");
+    expect(no_conversations_note(true)).not.toContain("until Spectra closes");
+    expect(no_conversations_note(false)).toContain(
       "kept only until Spectra closes",
     );
-    expect(noConversationsNote(false)).not.toContain("saved on this device");
+    expect(no_conversations_note(false)).not.toContain("saved on this device");
   });
 });

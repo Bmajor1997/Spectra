@@ -3,11 +3,11 @@ import { useAgents } from '../state/agents';
 import { useHistory } from '../state/history';
 
 /** Whether conversations are saved, what that means, and deleting them. In Agents and in History. */
-export function HistoryControls({ repoId, onError }: { repoId: string; onError?: (error: string | null) => void }) {
+export function HistoryControls({ repoId, on_error }: { repoId: string; on_error?: (error: string | null) => void }) {
   const keep = useHistory((s) => s.enabled);
   const error = useHistory((s) => s.error);
-  const [failed, setFailed] = useState<string | null>(null);
-  const report = onError ?? setFailed;
+  const [failed, set_failed] = useState<string | null>(null);
+  const report = on_error ?? set_failed;
   return (
     <details className="console__integrations">
       <summary>
@@ -24,7 +24,7 @@ export function HistoryControls({ repoId, onError }: { repoId: string; onError?:
         </li>
       </ul>
       <label className="field">
-        <input type="checkbox" checked={keep} onChange={(e) => useHistory.getState().setEnabled(e.target.checked)} />{' '}
+        <input type="checkbox" checked={keep} onChange={(e) => useHistory.getState().set_enabled(e.target.checked)} />{' '}
         Save conversations on this device
       </label>{' '}
       <button

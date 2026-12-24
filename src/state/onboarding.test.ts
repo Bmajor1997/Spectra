@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FRESH, STEPS, completed, initial, opensOnStart, parseProgress, resumeAt, useOnboarding } from './onboarding';
+import { FRESH, STEPS, completed, initial, opens_on_start, parse_progress, resume_at, useOnboarding } from './onboarding';
 
 describe('onboarding progress', () => {
   it('has the seven steps of the brief, in order', () => {
@@ -7,9 +7,9 @@ describe('onboarding progress', () => {
   });
 
   it('parses stored progress and starts again when it is malformed', () => {
-    expect(parseProgress(null)).toEqual(FRESH);
-    expect(parseProgress('{bad')).toEqual(FRESH);
-    const p = parseProgress(
+    expect(parse_progress(null)).toEqual(FRESH);
+    expect(parse_progress('{bad')).toEqual(FRESH);
+    const p = parse_progress(
       JSON.stringify({
         at: 'guardian',
         marks: { welcome: 'done', agents: 'skipped', x: 'done', guardian: 1 },
@@ -17,26 +17,26 @@ describe('onboarding progress', () => {
       }),
     );
     expect(p).toEqual({ at: 'guardian', marks: { welcome: 'done', agents: 'skipped' }, finished: false, paused: true });
-    expect(parseProgress(JSON.stringify({ at: 'nowhere' })).at).toBe('welcome');
+    expect(parse_progress(JSON.stringify({ at: 'nowhere' })).at).toBe('welcome');
   });
 
   it('resumes at the first step neither done nor skipped', () => {
-    expect(resumeAt(FRESH)).toBe('welcome');
-    expect(resumeAt({ ...FRESH, marks: { welcome: 'done', agents: 'skipped', repository: 'done' } })).toBe('guardian');
-    expect(resumeAt({ ...FRESH, marks: Object.fromEntries(STEPS.map((s) => [s, 'done'])) })).toBe('enter');
+    expect(resume_at(FRESH)).toBe('welcome');
+    expect(resume_at({ ...FRESH, marks: { welcome: 'done', agents: 'skipped', repository: 'done' } })).toBe('guardian');
+    expect(resume_at({ ...FRESH, marks: Object.fromEntries(STEPS.map((s) => [s, 'done'])) })).toBe('enter');
     expect(completed({ ...FRESH, marks: { welcome: 'done', agents: 'skipped' } })).toBe(2);
   });
 
   it('does not interrupt someone who used Spectra before the guide existed', () => {
-    expect(opensOnStart(initial(null, false))).toBe(true);
+    expect(opens_on_start(initial(null, false))).toBe(true);
     expect(initial(null, true)).toEqual({ ...FRESH, paused: true });
     expect(initial(JSON.stringify({ at: 'agents' }), true).paused).toBe(false);
   });
 
   it('opens by itself only on a first or unfinished, unpaused start', () => {
-    expect(opensOnStart(FRESH)).toBe(true);
-    expect(opensOnStart({ ...FRESH, paused: true })).toBe(false);
-    expect(opensOnStart({ ...FRESH, finished: true })).toBe(false);
+    expect(opens_on_start(FRESH)).toBe(true);
+    expect(opens_on_start({ ...FRESH, paused: true })).toBe(false);
+    expect(opens_on_start({ ...FRESH, finished: true })).toBe(false);
   });
 
   it('keeps a real done, pauses and resumes where it left off', () => {

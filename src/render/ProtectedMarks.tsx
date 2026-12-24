@@ -1,7 +1,7 @@
 import { useFrame, useThree } from '@react-three/fiber';
 import { useRef } from 'react';
 import * as THREE from 'three';
-import { starRadius, type SceneModel } from '../scene/model';
+import { node_radius, type SceneModel } from '../scene/model';
 import { useProtectedNodes } from '../state/lens';
 import { palette } from '../theme';
 
@@ -10,7 +10,7 @@ const MAX_RINGS = 60;
 const MIN_PX = 6;
 
 /** In the Guardian view: a silver ring around each file and folder Guardian refuses to save or stage. */
-export function ProtectedRings({ model }: { model: SceneModel }) {
+export function ProtectedMarks({ model }: { model: SceneModel }) {
   const nodes = useProtectedNodes(model);
   const group = useRef<THREE.Group>(null);
   const { size } = useThree();
@@ -28,7 +28,7 @@ export function ProtectedRings({ model }: { model: SceneModel }) {
       {nodes.slice(0, MAX_RINGS).map((i) => {
         const n = model.nodes[i];
         return (
-          <mesh key={n.id} position={n.pos} userData={{ r: starRadius(n) * 2.2 }} renderOrder={5} raycast={() => null}>
+          <mesh key={n.id} position={n.pos} userData={{ r: node_radius(n) * 2.2 }} renderOrder={5} raycast={() => null}>
             <ringGeometry args={[1, 1.22, 40]} />
             <meshBasicMaterial
               color={palette.guardian}

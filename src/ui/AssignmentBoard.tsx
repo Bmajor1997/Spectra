@@ -11,17 +11,17 @@ import { useEffect, useState } from 'react';
 import {
   COLUMNS,
   LEVEL_LABEL,
-  levelFacts,
+  level_facts,
   PRIORITY,
   actions,
-  inColumn,
-  label,
-  parseParticipants,
-  parseScope,
+  in_column,
+  session_label,
+  parse_participants,
+  parse_scope,
   progress,
   runnable,
   verification,
-  didWork,
+  did_work,
   type Action,
   type Card,
   type Draft,
@@ -30,22 +30,22 @@ import {
   type Priority,
   type Role,
 } from '../agents/assignments';
-import { runStarted, scope as currentScope, useAgents } from '../state/agents';
+import { run_started, current_scope as currentScope, useAgents } from '../state/agents';
 
 async function invoke<T>(command: string, args?: Record<string, unknown>) {
   const api = await import('@tauri-apps/api/core');
   return api.invoke<T>(command, args);
 }
-const describe = (e: unknown) => (e instanceof Error ? e.message : typeof e === 'string' ? e : 'Native request failed');
-const time = (ms: number) => new Date(ms).toLocaleString();
+const error_text = (e: unknown) => (e instanceof Error ? e.message : typeof e === 'string' ? e : 'Native request failed');
+const format_time = (ms: number) => new Date(ms).toLocaleString();
 
 /** The levels and their rules, from the native side (they do not change while Spectra runs). */
 function useLevels() {
-  const [levels, setLevels] = useState<LevelInfo[]>([]);
+  const [levels, set_levels] = useState<LevelInfo[]>([]);
   useEffect(() => {
     let live = true;
     void invoke<LevelInfo[]>('assignment_levels')
-      .then((l) => live && setLevels(l))
+      .then((l) => live && set_levels(l))
       .catch(() => undefined);
     return () => {
       live = false;
@@ -55,7 +55,7 @@ function useLevels() {
 }
 
 function LevelRules({ info }: { info: LevelInfo }) {
-  const f = levelFacts(info);
+  const f = level_facts(info);
   return (
     <>
       <span className="ab-level__rule">
@@ -86,10 +86,10 @@ const blank: FormState = {
   dependsOn: [],
   priority: 'normal',
 };
-const fromCard = (c: Card): FormState => ({
+const from_card = (c: Card): FormState => ({
   title: c.title,
   objective: c.objective,
-  participants: c.participants.map(label).join(', '),
+  participants: c.participants.map(session_label).join(', '),
   scope: c.scope.join('\n'),
   level: c.level,
   dependsOn: c.dependsOn,
@@ -107,27 +107,27 @@ function AssignmentForm({
   editing?: Card;
   done: () => void;
 }) {
-  const [f, setF] = useState<FormState>(editing ? fromCard(editing) : blank);
+  const [f, set_f] = useState<FormState>(editing ? from_card(editing) : blank);
   const levels = useLevels();
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const set = <K extends keyof FormState>(k: K, v: FormState[K]) => setF((o) => ({ ...o, [k]: v }));
+  const [error, set_error] = useState('');
+  const [busy, set_busy] = useState(false);
+  const set = <K extends keyof FormState>(k: K, v: FormState[K]) => set_f((o) => ({ ...o, [k]: v }));
   const submit = () => {
-    const participants = parseParticipants(f.participants);
-    const scope = parseScope(f.scope);
-    if (typeof participants === 'string') return setError(participants);
-    if (typeof scope === 'string') return setError(scope);
-    if (!f.title.trim() || !f.objective.trim()) return setError('A title and an objective are required.');
+    const participants = parse_participants(f.participants);
+    const scope = parse_scope(f.scope);
+    if (typeof participants === 'string') return set_error(participants);
+    if (typeof scope === 'string') return set_error(scope);
+    if (!f.title.trim() || !f.objective.trim()) return set_error('A title and an objective are required.');
     const draft: Draft = { ...f, participants, scope };
-    setBusy(true);
-    setError('');
+    set_busy(true);
+    set_error('');
     const call = editing
       ? invoke('assignment_update', { repoId: repo, id: editing.id, draft })
       : invoke('assignment_create', { repoId: repo, draft });
     void call
       .then(done)
-      .catch((e) => setError(describe(e)))
-      .finally(() => setBusy(false));
+      .catch((e) => set_error(error_text(e)))
+      .finally(() => set_busy(false));
   };
   const others = items.filter((c) => c.id !== editing?.id && c.status !== 'cancelled');
   return (
@@ -233,26 +233,26 @@ function AssignmentForm({
 
 function RunForm({ repo, card, role, done }: { repo: string; card: Card; role: Role; done: () => void }) {
   const choices = role === 'work' ? card.participants : [];
-  const [who, setWho] = useState(choices[0] ? label(choices[0]) : '');
-  const [instructions, setInstructions] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [who, set_who] = useState(choices[0] ? session_label(choices[0]) : '');
+  const [instructions, set_instructions] = useState('');
+  const [error, set_error] = useState('');
+  const [busy, set_busy] = useState(false);
   const why = runnable(card, role);
   const start = () => {
-    const parsed = parseParticipants(who);
-    if (typeof parsed === 'string') return setError(parsed);
+    const parsed = parse_participants(who);
+    if (typeof parsed === 'string') return set_error(parsed);
     const [p] = parsed;
-    if (role === 'verify' && didWork(card, p))
-      return setError('Independent verification needs a session that did not do the work.');
+    if (role === 'verify' && did_work(card, p))
+      return set_error('Independent verification needs a session that did not do the work.');
     let revision: [string | null, string | null];
     try {
       const s = currentScope();
       revision = [s.branch, s.head];
     } catch (e) {
-      return setError(describe(e));
+      return set_error(error_text(e));
     }
-    setBusy(true);
-    setError('');
+    set_busy(true);
+    set_error('');
     void invoke<{ runId: number; prompt: string }>('assignment_run', {
       repoId: repo,
       request: {
@@ -265,7 +265,7 @@ function RunForm({ repo, card, role, done }: { repo: string; card: Card; role: R
       },
     })
       .then(({ runId, prompt }) => {
-        runStarted(
+        run_started(
           repo,
           p.provider,
           p.slot,
@@ -275,8 +275,8 @@ function RunForm({ repo, card, role, done }: { repo: string; card: Card; role: R
         );
         done();
       })
-      .catch((e) => setError(describe(e)))
-      .finally(() => setBusy(false));
+      .catch((e) => set_error(error_text(e)))
+      .finally(() => set_busy(false));
   };
   if (why) return <p className="muted">{why}</p>;
   return (
@@ -288,22 +288,22 @@ function RunForm({ repo, card, role, done }: { repo: string; card: Card; role: R
       <label>
         Session
         {role === 'work' ? (
-          <select value={who} onChange={(e) => setWho(e.target.value)}>
+          <select value={who} onChange={(e) => set_who(e.target.value)}>
             {choices.map((p) => (
-              <option key={label(p)}>{label(p)}</option>
+              <option key={session_label(p)}>{session_label(p)}</option>
             ))}
           </select>
         ) : (
           <input
             value={who}
-            onChange={(e) => setWho(e.target.value)}
+            onChange={(e) => set_who(e.target.value)}
             placeholder="A session that did not do the work, e.g. CL-02"
           />
         )}
       </label>
       <label>
         Instructions <span className="muted">(optional; added after the objective)</span>
-        <textarea value={instructions} rows={3} onChange={(e) => setInstructions(e.target.value)} />
+        <textarea value={instructions} rows={3} onChange={(e) => set_instructions(e.target.value)} />
       </label>
       <p className="muted">
         {role === 'work'
@@ -312,7 +312,7 @@ function RunForm({ repo, card, role, done }: { repo: string; card: Card; role: R
       </p>
       {error && (
         <p role="alert">
-          {error} <RaiseLimit repo={repo} message={error} onRaised={() => setError('')} onError={setError} />
+          {error} <RaiseLimit repo={repo} message={error} on_raised={() => set_error('')} on_error={set_error} />
         </p>
       )}
       <div className="ab-actions">
@@ -327,11 +327,11 @@ function RunForm({ repo, card, role, done }: { repo: string; card: Card; role: R
   );
 }
 
-function Details({ repo, card, items, launch }: { repo: string; card: Card; items: Card[]; launch: number }) {
-  const [panel, setPanel] = useState<'' | 'edit' | Role>('');
-  const [confirmCancel, setConfirmCancel] = useState(false);
-  const [error, setError] = useState('');
-  const open = useAgents((s) => s.openSession);
+function AssignmentDetails({ repo, card, items, launch }: { repo: string; card: Card; items: Card[]; launch: number }) {
+  const [panel, set_panel] = useState<'' | 'edit' | Role>('');
+  const [confirmCancel, set_confirm_cancel] = useState(false);
+  const [error, set_error] = useState('');
+  const open = useAgents((s) => s.open_session);
   const info = useLevels().find((l) => l.level === card.level);
   const p = progress(card);
   const act = (action: Action) =>
@@ -339,7 +339,7 @@ function Details({ repo, card, items, launch }: { repo: string; card: Card; item
       repoId: repo,
       id: card.id,
       action,
-    }).catch((e) => setError(describe(e)));
+    }).catch((e) => set_error(error_text(e)));
   const v = verification(card);
   return (
     <section className="ab-details" aria-label={`Assignment ${card.id} details`}>
@@ -348,7 +348,7 @@ function Details({ repo, card, items, launch }: { repo: string; card: Card; item
           #{card.id} {card.title}
         </h3>
         <span className="muted">
-          {COLUMNS.find((c) => c.id === card.column)?.label} · created by {card.owner} {time(card.createdMs)}
+          {COLUMNS.find((c) => c.id === card.column)?.label} · created by {card.owner} {format_time(card.createdMs)}
         </span>
       </header>
       <dl className="sc-facts">
@@ -358,7 +358,7 @@ function Details({ repo, card, items, launch }: { repo: string; card: Card; item
         </div>
         <div className="sc-fact">
           <dt>Participants</dt>
-          <dd>{card.participants.map(label).join(', ')}</dd>
+          <dd>{card.participants.map(session_label).join(', ')}</dd>
         </div>
         <div className="sc-fact">
           <dt>Paths in scope</dt>
@@ -394,7 +394,7 @@ function Details({ repo, card, items, launch }: { repo: string; card: Card; item
             {card.status === 'verified'
               ? `Accepted by you, from run #${card.verifiedBy ?? '?'} by a session that did not do the work.`
               : v
-                ? `Run #${v.run} by ${label(v.who)} finished successfully. Read its report, then accept or reopen.`
+                ? `Run #${v.run} by ${session_label(v.who)} finished successfully. Read its report, then accept or reopen.`
                 : 'Not verified. A participant’s report of success does not count.'}
           </dd>
         </div>
@@ -407,12 +407,12 @@ function Details({ repo, card, items, launch }: { repo: string; card: Card; item
       )}
       <div className="ab-actions">
         {card.status === 'active' && (
-          <button className="btn btn--primary" onClick={() => setPanel(panel === 'work' ? '' : 'work')}>
+          <button className="btn btn--primary" onClick={() => set_panel(panel === 'work' ? '' : 'work')}>
             Start work…
           </button>
         )}
         {card.status === 'completed' && (
-          <button className="btn btn--primary" onClick={() => setPanel(panel === 'verify' ? '' : 'verify')}>
+          <button className="btn btn--primary" onClick={() => set_panel(panel === 'verify' ? '' : 'verify')}>
             Request verification…
           </button>
         )}
@@ -420,10 +420,10 @@ function Details({ repo, card, items, launch }: { repo: string; card: Card; item
           a.action === 'cancel' && confirmCancel ? (
             <span key="cancel" role="group" aria-label="Confirm cancelling">
               <span className="muted">Cancel for good? It cannot be reopened. </span>
-              <button className="btn" onClick={() => (setConfirmCancel(false), act('cancel'))}>
+              <button className="btn" onClick={() => (set_confirm_cancel(false), act('cancel'))}>
                 Yes, cancel it
               </button>
-              <button className="btn" onClick={() => setConfirmCancel(false)}>
+              <button className="btn" onClick={() => set_confirm_cancel(false)}>
                 Keep it
               </button>
             </span>
@@ -431,22 +431,22 @@ function Details({ repo, card, items, launch }: { repo: string; card: Card; item
             <button
               key={a.action}
               className="btn"
-              onClick={() => (a.action === 'cancel' ? setConfirmCancel(true) : act(a.action))}
+              onClick={() => (a.action === 'cancel' ? set_confirm_cancel(true) : act(a.action))}
             >
               {a.action === 'cancel' ? 'Cancel assignment…' : a.label}
             </button>
           ),
         )}
         {card.status !== 'cancelled' && card.status !== 'verified' && (
-          <button className="btn" onClick={() => setPanel(panel === 'edit' ? '' : 'edit')}>
+          <button className="btn" onClick={() => set_panel(panel === 'edit' ? '' : 'edit')}>
             Edit…
           </button>
         )}
       </div>
       {error && <p role="alert">{error}</p>}
-      {panel === 'edit' && <AssignmentForm repo={repo} items={items} editing={card} done={() => setPanel('')} />}
+      {panel === 'edit' && <AssignmentForm repo={repo} items={items} editing={card} done={() => set_panel('')} />}
       {(panel === 'work' || panel === 'verify') && (
-        <RunForm repo={repo} card={card} role={panel} done={() => setPanel('')} />
+        <RunForm repo={repo} card={card} role={panel} done={() => set_panel('')} />
       )}
       <details open={card.runs.length > 0}>
         <summary>Runs ({card.runs.length})</summary>
@@ -466,9 +466,9 @@ function Details({ repo, card, items, launch }: { repo: string; card: Card; item
               {[...card.runs].reverse().map((r) => (
                 <tr key={`${r.launch}/${r.run}`}>
                   <td>#{r.run}</td>
-                  <td>{label(r.who)}</td>
+                  <td>{session_label(r.who)}</td>
                   <td>{r.role === 'verify' ? 'Verification' : 'Work'}</td>
-                  <td>{time(r.startedMs)}</td>
+                  <td>{format_time(r.startedMs)}</td>
                   <td>
                     {r.outcome === null
                       ? 'Running'
@@ -501,7 +501,7 @@ function Details({ repo, card, items, launch }: { repo: string; card: Card; item
         <ol className="plain">
           {[...card.history].reverse().map((h, i) => (
             <li key={i}>
-              {time(h.atMs)}: {h.what}
+              {format_time(h.atMs)}: {h.what}
             </li>
           ))}
         </ol>
@@ -510,7 +510,7 @@ function Details({ repo, card, items, launch }: { repo: string; card: Card; item
   );
 }
 
-function Tile({ card, selected, pick }: { card: Card; selected: boolean; pick: () => void }) {
+function AssignmentCard({ card, selected, pick }: { card: Card; selected: boolean; pick: () => void }) {
   const p = progress(card);
   return (
     <li>
@@ -528,7 +528,7 @@ function Tile({ card, selected, pick }: { card: Card; selected: boolean; pick: (
           #{card.id} {card.title}
         </span>
         <span className="ab-card__meta">
-          {card.participants.map(label).join(' ')} · {LEVEL_LABEL[card.level]}
+          {card.participants.map(session_label).join(' ')} · {LEVEL_LABEL[card.level]}
         </span>
         <span className="ab-card__meta">
           {p.running > 0 && `${p.running} running · `}
@@ -543,17 +543,17 @@ function Tile({ card, selected, pick }: { card: Card; selected: boolean; pick: (
 
 export function AssignmentBoard({ repo }: { repo: string }) {
   const { board, error } = useBoard(repo);
-  const [creating, setCreating] = useState(false);
-  const [selected, setSelected] = useState<number | null>(null);
+  const [creating, set_creating] = useState(false);
+  const [selected, set_selected] = useState<number | null>(null);
   const items = board?.items ?? [];
   const card = items.find((c) => c.id === selected);
   const columns = COLUMNS.filter((c) => c.id !== 'paused' && c.id !== 'cancelled');
-  const extra = COLUMNS.filter((c) => (c.id === 'paused' || c.id === 'cancelled') && inColumn(items, c.id).length);
+  const extra = COLUMNS.filter((c) => (c.id === 'paused' || c.id === 'cancelled') && in_column(items, c.id).length);
   return (
     <div className="ab">
       {error && <p role="alert">{error}</p>}
       <div className="ab-actions">
-        <button className="btn btn--primary" onClick={() => setCreating(!creating)} aria-expanded={creating}>
+        <button className="btn btn--primary" onClick={() => set_creating(!creating)} aria-expanded={creating}>
           New assignment…
         </button>
         <span className="muted">
@@ -561,12 +561,12 @@ export function AssignmentBoard({ repo }: { repo: string }) {
           monitored, not enforced.
         </span>
       </div>
-      {creating && <AssignmentForm repo={repo} items={items} done={() => setCreating(false)} />}
+      {creating && <AssignmentForm repo={repo} items={items} done={() => set_creating(false)} />}
       {board && !items.length && !creating && <p className="muted">No assignments in this repository yet.</p>}
       {items.length > 0 && (
         <div className="ab-board">
           {[...columns, ...extra].map((col) => {
-            const cards = inColumn(items, col.id);
+            const cards = in_column(items, col.id);
             return (
               <section key={col.id} className="ab-col" aria-label={`${col.label} (${cards.length})`}>
                 <h3 className="ab-col__title">
@@ -574,11 +574,11 @@ export function AssignmentBoard({ repo }: { repo: string }) {
                 </h3>
                 <ul className="ab-col__list">
                   {cards.map((c) => (
-                    <Tile
+                    <AssignmentCard
                       key={c.id}
                       card={c}
                       selected={c.id === selected}
-                      pick={() => setSelected(c.id === selected ? null : c.id)}
+                      pick={() => set_selected(c.id === selected ? null : c.id)}
                     />
                   ))}
                 </ul>
@@ -587,7 +587,7 @@ export function AssignmentBoard({ repo }: { repo: string }) {
           })}
         </div>
       )}
-      {card && board && <Details key={card.id} repo={repo} card={card} items={items} launch={board.launch} />}
+      {card && board && <AssignmentDetails key={card.id} repo={repo} card={card} items={items} launch={board.launch} />}
     </div>
   );
 }

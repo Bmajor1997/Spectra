@@ -3,23 +3,23 @@ import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import * as THREE from 'three';
 import { create } from 'zustand';
 import { AGENT_NAME } from '../../agents/conversation';
-import { GROUP_PAST, assignmentOf } from '../../agents/grouping';
-import { MAX_SPHERES, crew, marks, shares, stateText, visits, type Mark, type Presence } from '../../agents/presence';
+import { GROUP_PAST, assignment_of } from '../../agents/grouping';
+import { MAX_SPHERES, group_summary, group_presences, can_share, state_text, visited_files, type Mark, type Presence } from '../../agents/presence';
 import { bridge } from '../../bridge';
 import { Flight, Trail } from '../../scene/flight';
-import { drawnAt, joinedFolders } from '../../scene/lens';
-import { idUnit, starRadius, type SceneModel } from '../../scene/model';
+import { drawn_at, joined_folders } from '../../scene/lens';
+import { stable_number, node_radius, type SceneModel } from '../../scene/model';
 import { useAgents } from '../../state/agents';
 import { useExchanges, usePresences, useReplaying, useShownWorkspace } from '../../state/lens';
 import { useSpectra } from '../../state/store';
-import { viewOf } from '../../state/views';
+import { view_of } from '../../state/views';
 import { core, identity } from '../../theme';
-import { agentMenu, openAgent, showAgent } from '../../ui/menus';
+import { agent_menu, open_agent, show_agent } from '../../ui/menus';
 import { useBoard } from '../../ui/useBoard';
-import { clear } from './clear';
+import { find_free_spot } from './clear';
 import { CoreField, TrailField } from './field';
 import { AGENT_LOOK } from './look';
-import { CoreTag, forget, place, pointerActions, spots, useCore } from './tags';
+import { MarkerTag, remove_tag, place_tag, pointer_actions, spots, useCore } from './tags';
 
 /** Seconds between two points of a tail. */
 const STEP = core.trailSeconds / core.trailPoints;
@@ -35,7 +35,7 @@ function useMarks(model: SceneModel): { all: Presence[]; list: Mark[] } {
   const all = usePresences(model);
   const joined = useJoined((s) => (s.model === model ? s.folders : null));
   return useMemo(
-    () => ({ all, list: marks(all, joined ? (n) => drawnAt(model, joined, n) : undefined) }),
+    () => ({ all, list: group_presences(all, joined ? (n) => drawn_at(model, joined, n) : undefined) }),
     [all, joined, model],
   );
 }
@@ -43,15 +43,15 @@ function useMarks(model: SceneModel): { all: Presence[]; list: Mark[] } {
 /** What it works on, from the assignment board (desktop only). Asked for only while the card is open. */
 function Assignment({ presence: p }: { presence: Presence }) {
   const { board, error } = useBoard(p.key.slice(0, p.key.lastIndexOf('/')));
-  return <>{error ? 'could not be read' : !board ? '…' : (assignmentOf(board.items, p)?.title ?? 'none')}</>;
+  return <>{error ? 'could not be read' : !board ? '…' : (assignment_of(board.items, p)?.title ?? 'none')}</>;
 }
 
-function cardOf(p: Mark, model: SceneModel, past: boolean) {
+function card_of(p: Mark, model: SceneModel, past: boolean) {
   const c = past ? undefined : useAgents.getState().conversations.get(p.key);
   const recent = c?.entries.filter((e) => e.speaker !== 'human').at(-1);
   const facts: [string, ReactNode][] = [
     ['Agent', `${AGENT_NAME[p.agent]} ${p.id}`],
-    ['State', stateText(p) + (p.note ? ` · ${p.note}` : '')],
+    ['State', state_text(p) + (p.note ? ` · ${p.note}` : '')],
     ['Last at', model.nodes[p.node]?.path || model.scene.repo.name],
   ];
   if (p.others.length)
@@ -72,22 +72,22 @@ export function AgentTags({ model }: { model: SceneModel }) {
     <div className="label-layer" role="group" aria-label="Agents on the map">
       {list.map((p) => {
         const several = p.others.length > 0;
-        const state = p.state === 'working' ? '' : stateText(p);
+        const state = p.state === 'working' ? '' : state_text(p);
         return (
-          <CoreTag
+          <MarkerTag
             key={p.key}
             id={p.key}
             className={`core-tag--${p.agent} is-${p.state}`}
-            label={`${several ? `${p.others.length + 1} agents, ${[p, ...p.others].map((o) => `${o.id} ${stateText(o)}`).join(', ')}` : `${AGENT_NAME[p.agent]} ${p.id}, ${stateText(p)}${p.note ? ` (${p.note})` : ''}`}, at ${model.nodes[p.node]?.path || model.scene.repo.name}`}
-            facts={cardOf(p, model, past)}
-            menu={() => agentMenu(p, p.others)}
-            onOpen={() => openAgent(p)}
-            onLocate={() => showAgent(p)}
+            label={`${several ? `${p.others.length + 1} agents, ${[p, ...p.others].map((o) => `${o.id} ${state_text(o)}`).join(', ')}` : `${AGENT_NAME[p.agent]} ${p.id}, ${state_text(p)}${p.note ? ` (${p.note})` : ''}`}, at ${model.nodes[p.node]?.path || model.scene.repo.name}`}
+            facts={card_of(p, model, past)}
+            menu={() => agent_menu(p, p.others)}
+            on_open={() => open_agent(p)}
+            on_locate={() => show_agent(p)}
           >
-            {several ? crew(p) : p.id}
+            {several ? group_summary(p) : p.id}
             {state && <span className="core-tag__state"> · {state}</span>}
             {!several && <span className="core-tag__who">{AGENT_NAME[p.agent]}</span>}
-          </CoreTag>
+          </MarkerTag>
         );
       })}
     </div>
@@ -117,14 +117,14 @@ interface Body {
  * file its core goes there, through each file in between, with a trail that fades behind it. When Spectra carries
  * a message from one agent to another the two meet halfway and return. Nothing else moves them.
  */
-export function AgentCores({ model }: { model: SceneModel }) {
+export function AgentMarkers({ model }: { model: SceneModel }) {
   const { all, list } = useMarks(model);
   const meetings = useExchanges((s) => s.meetings);
   const { size, gl } = useThree();
   const still = useSpectra((s) => s.prefs.reducedMotion || s.prefs.pauseAnimation);
   const contrast = useSpectra((s) => s.prefs.highContrast);
   const glow = useSpectra((s) => s.prefs.glow);
-  const view = viewOf(useShownWorkspace()).id;
+  const view = view_of(useShownWorkspace()).id;
   const past = useReplaying();
   const bodies = useMemo(() => new Map<string, Body>(), []);
   const was = useRef(new Map<string, Mark>());
@@ -150,7 +150,7 @@ export function AgentCores({ model }: { model: SceneModel }) {
     for (const key of bodies.keys())
       if (!keys.has(key)) {
         bodies.delete(key);
-        forget(key);
+        remove_tag(key);
       }
     for (const m of list) {
       const home = place3(m.node);
@@ -174,7 +174,7 @@ export function AgentCores({ model }: { model: SceneModel }) {
         bodies.set(m.key, b);
       }
       b.home = home;
-      const { nodes, last } = visits(entries, model.byPath, b.seen);
+      const { nodes, last } = visited_files(entries, model.byPath, b.seen);
       b.seen = last;
       const before = was.current.get(m.key);
       if (m.state === 'completed' && before && before.state !== 'completed') b.flash = 0;
@@ -196,7 +196,7 @@ export function AgentCores({ model }: { model: SceneModel }) {
         b.trail.clear();
         continue;
       }
-      if (!past && !m.others.length && drawnHere(m, all)) for (const n of nodes) b.flight.go(place3(n));
+      if (!past && !m.others.length && drawn_here(m, all)) for (const n of nodes) b.flight.go(place3(n));
       b.flight.go(home);
     }
     was.current = new Map(list.map((m) => [m.key, m]));
@@ -229,9 +229,9 @@ export function AgentCores({ model }: { model: SceneModel }) {
       const before = known === model ? folders : new Set<number>();
       const next =
         all.length > GROUP_PAST
-          ? joinedFolders(
+          ? joined_folders(
               model,
-              all.filter(shares).map((p) => p.node),
+              all.filter(can_share).map((p) => p.node),
               (i) => Math.max(0.1, eye.fromArray(model.nodes[i].pos).distanceTo(cam.position)) * perPixel,
               before,
             )
@@ -280,7 +280,7 @@ export function AgentCores({ model }: { model: SceneModel }) {
       const r = rpx * px;
       const ease = still ? 1 : 1 - Math.exp(-dt * 5);
       b.beside += (b.side - b.beside) * ease;
-      const gap = starRadius(node) + r * 1.5;
+      const gap = node_radius(node) + r * 1.5;
       // Beside the star, never over it: up and to the right, clear of the file's own label, level with the star.
       b.shown
         .copy(b.flight.at)
@@ -291,7 +291,7 @@ export function AgentCores({ model }: { model: SceneModel }) {
         eye.copy(b.shown).project(cam);
         const x = (eye.x * 0.5 + 0.5) * size.width;
         const y = (-eye.y * 0.5 + 0.5) * size.height;
-        const to = clear(x, y, rpx, rested);
+        const to = find_free_spot(x, y, rpx, rested);
         rested.push({ ...to, r: rpx });
         b.push.x += (to.x - x - b.push.x) * ease;
         b.push.y += (y - to.y - b.push.y) * ease;
@@ -303,7 +303,7 @@ export function AgentCores({ model }: { model: SceneModel }) {
       if (!still) trails.put(b.trail.read(now), identity[m.agent], r * 2 * core.trailWidth, cam.position);
 
       b.energy += ((look.energy + (b.flight.moving ? 0.15 : 0)) * loud - b.energy) * ease;
-      const phase = look.pulses === 'together' ? 0 : idUnit(m.id, 3);
+      const phase = look.pulses === 'together' ? 0 : stable_number(m.id, 3);
       const pulse =
         still || look.pulses === 'no'
           ? 0
@@ -322,13 +322,13 @@ export function AgentCores({ model }: { model: SceneModel }) {
           energy: b.energy,
           flash: still ? 0 : Math.max(0, 1 - b.flash / core.flash),
           pulse,
-          seed: idUnit(m.id, 5),
+          seed: stable_number(m.id, 5),
         },
         cam.quaternion,
       );
       eye.copy(b.shown).project(cam);
       const seen = eye.z > -1 && eye.z < 1 && Math.abs(eye.x) < 1.03 && Math.abs(eye.y) < 1.03;
-      place(
+      place_tag(
         m.key,
         {
           x: (eye.x * 0.5 + 0.5) * size.width,
@@ -370,29 +370,29 @@ export function AgentCores({ model }: { model: SceneModel }) {
     };
   }, [field, bodies, size.height]);
 
-  const on = (e: ThreeEvent<MouseEvent>, what: 'onClick' | 'onDoubleClick' | 'onContextMenu' | 'onOver') => {
+  const on = (e: ThreeEvent<MouseEvent>, what: 'on_click' | 'on_double_click' | 'on_context_menu' | 'on_over') => {
     const m = e.instanceId === undefined ? undefined : marksNow.current[e.instanceId];
     if (!m) return;
     e.stopPropagation();
-    const act = pointerActions(m.key, {
-      open: () => openAgent(m),
-      locate: () => showAgent(m),
-      menu: () => agentMenu(m, m.others),
+    const act = pointer_actions(m.key, {
+      open: () => open_agent(m),
+      locate: () => show_agent(m),
+      menu: () => agent_menu(m, m.others),
       label: m.id,
     });
-    if (what === 'onContextMenu') act.onContextMenu(pointerOf(e, gl.domElement));
+    if (what === 'on_context_menu') act.on_context_menu(pointer_of(e, gl.domElement));
     else act[what]();
-    if (what === 'onOver') gl.domElement.style.cursor = 'pointer';
+    if (what === 'on_over') gl.domElement.style.cursor = 'pointer';
   };
   return (
     <>
       <primitive object={trails.mesh} />
       <primitive
         object={field.mesh}
-        onClick={(e: ThreeEvent<MouseEvent>) => on(e, 'onClick')}
-        onDoubleClick={(e: ThreeEvent<MouseEvent>) => on(e, 'onDoubleClick')}
-        onContextMenu={(e: ThreeEvent<MouseEvent>) => on(e, 'onContextMenu')}
-        onPointerMove={(e: ThreeEvent<PointerEvent>) => on(e, 'onOver')}
+        onClick={(e: ThreeEvent<MouseEvent>) => on(e, 'on_click')}
+        onDoubleClick={(e: ThreeEvent<MouseEvent>) => on(e, 'on_double_click')}
+        onContextMenu={(e: ThreeEvent<MouseEvent>) => on(e, 'on_context_menu')}
+        onPointerMove={(e: ThreeEvent<PointerEvent>) => on(e, 'on_over')}
         onPointerOut={() => {
           useCore.setState({ hovered: null });
           gl.domElement.style.cursor = '';
@@ -403,7 +403,7 @@ export function AgentCores({ model }: { model: SceneModel }) {
 }
 
 /** The canvas event as the menu wants it. */
-export const pointerOf = (e: ThreeEvent<MouseEvent>, canvas: Element) => ({
+export const pointer_of = (e: ThreeEvent<MouseEvent>, canvas: Element) => ({
   clientX: e.nativeEvent.clientX,
   clientY: e.nativeEvent.clientY,
   preventDefault: () => e.nativeEvent.preventDefault(),
@@ -411,4 +411,4 @@ export const pointerOf = (e: ThreeEvent<MouseEvent>, canvas: Element) => ({
 });
 
 /** The core stands at its own star, not at a folder it shares. */
-const drawnHere = (m: Mark, all: readonly Presence[]) => all.find((p) => p.key === m.key)?.node === m.node;
+const drawn_here = (m: Mark, all: readonly Presence[]) => all.find((p) => p.key === m.key)?.node === m.node;

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { bridge, type AgentKind } from '../bridge';
 import { AGENT_NAME } from '../agents/conversation';
-import { address } from '../agents/participants';
+import { session_address } from '../agents/participants';
 import { purposes } from '../agents/relay';
 import {
   DEVELOPER,
@@ -11,15 +11,15 @@ import {
   GROUP_SIZE,
   NEXT,
   ROUNDS,
-  freeSlots,
-  groupThread,
-  parseLabel,
-  talkSummary,
+  free_slots,
+  group_thread,
+  parse_label,
+  talk_summary,
   type TalkInfo,
 } from '../agents/talks';
 import { useAgents } from '../state/agents';
 
-const describe = (error: unknown) =>
+const error_text = (error: unknown) =>
   error instanceof Error ? error.message : typeof error === 'string' ? error : 'Native request failed or was cancelled';
 
 async function invoke<T>(command: string, args?: Record<string, unknown>) {
@@ -27,14 +27,14 @@ async function invoke<T>(command: string, args?: Record<string, unknown>) {
   return api.invoke<T>(command, args);
 }
 
-const label = (agent: AgentKind, slot: number) => `${agent === 'codex' ? 'CX' : 'CL'}-${String(slot).padStart(2, '0')}`;
-const nameOf = (l: string) => {
-  const p = parseLabel(l);
+const session_label = (agent: AgentKind, slot: number) => `${agent === 'codex' ? 'CX' : 'CL'}-${String(slot).padStart(2, '0')}`;
+const name_of = (l: string) => {
+  const p = parse_label(l);
   return p ? AGENT_NAME[p.agent] : l;
 };
 
 /** Labels of this repository's sessions that already have a transcript. */
-function takenLabels(repo: string) {
+function taken_labels(repo: string) {
   const out = new Set<string>();
   for (const [key, c] of useAgents.getState().conversations)
     if (key.startsWith(repo + '/') && c.runs.size) out.add(key.slice(repo.length + 1));
@@ -57,17 +57,17 @@ interface Member {
  */
 export function GroupConversation({
   repo,
-  onOpen,
+  on_open,
 }: {
   repo: string;
-  onOpen: (agent: AgentKind, slot: number) => void;
+  on_open: (agent: AgentKind, slot: number) => void;
 }) {
   useAgents((s) => s.version); // re-render as replies arrive
   const availability = useAgents((s) => s.availability);
-  const [talks, setTalks] = useState<TalkInfo[] | null>(null);
+  const [talks, set_talks] = useState<TalkInfo[] | null>(null);
   const [chosen, choose] = useState<number | 'new' | null>(null);
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [error, set_error] = useState('');
+  const [busy, set_busy] = useState(false);
   const read = useRef<() => void>(() => undefined);
 
   useEffect(() => {
@@ -75,8 +75,8 @@ export function GroupConversation({
     let live = true;
     read.current = () =>
       void invoke<TalkInfo[]>('relay_talks', { repoId: repo })
-        .then((t) => live && setTalks(t.filter((x) => x.group)))
-        .catch((e) => live && setError(describe(e)));
+        .then((t) => live && set_talks(t.filter((x) => x.group)))
+        .catch((e) => live && set_error(error_text(e)));
     read.current();
     const timer = setInterval(read.current, 2000);
     return () => {
@@ -94,18 +94,18 @@ export function GroupConversation({
 
   /** Resolves true only if `work` succeeded, so typed text is kept otherwise. */
   const act = async (work: () => Promise<unknown>): Promise<boolean> => {
-    setBusy(true);
-    setError('');
+    set_busy(true);
+    set_error('');
     try {
       await work();
       read.current();
       return true;
     } catch (e) {
-      const why = describe(e);
-      if (why !== 'Cancelled') setError(why);
+      const why = error_text(e);
+      if (why !== 'Cancelled') set_error(why);
       return false;
     } finally {
-      setBusy(false);
+      set_busy(false);
     }
   };
 
@@ -137,20 +137,20 @@ export function GroupConversation({
       </div>
       {error && (
         <p className="console__error" role="alert">
-          {error} <RaiseLimit repo={repo} message={error} onRaised={() => setError('')} onError={setError} />
+          {error} <RaiseLimit repo={repo} message={error} on_raised={() => set_error('')} on_error={set_error} />
         </p>
       )}
       {current ? (
-        <Thread
+        <ConversationThread
           repo={repo}
           talk={current}
           busy={busy}
-          onOpen={onOpen}
-          onStop={() => void act(() => invoke('relay_talk_stop', { repoId: repo, talk: current.id }))}
-          onReply={(message, rounds) =>
+          on_open={on_open}
+          on_stop={() => void act(() => invoke('relay_talk_stop', { repoId: repo, talk: current.id }))}
+          on_reply={(message, rounds) =>
             act(() => invoke('relay_group_continue', { repoId: repo, talk: current.id, rounds, message }))
           }
-          onNote={(message) => act(() => invoke('relay_group_note', { repoId: repo, talk: current.id, message }))}
+          on_note={(message) => act(() => invoke('relay_group_note', { repoId: repo, talk: current.id, message }))}
         />
       ) : (
         <NewGroup
@@ -158,7 +158,7 @@ export function GroupConversation({
           busy={busy}
           missing={missing}
           running={talks.some((t) => t.state === 'active')}
-          onSend={(request) =>
+          on_send={(request) =>
             act(async () => {
               const id = await invoke<number>('relay_group_open', { repoId: repo, request });
               choose(id);
@@ -175,13 +175,13 @@ function NewGroup({
   busy,
   missing,
   running,
-  onSend,
+  on_send,
 }: {
   repo: string;
   busy: boolean;
   missing: (agent: AgentKind) => boolean;
   running: boolean;
-  onSend: (request: {
+  on_send: (request: {
     members: { provider: AgentKind; slot: number }[];
     purpose: string;
     objective: string;
@@ -190,13 +190,13 @@ function NewGroup({
     message: string;
   }) => Promise<boolean>;
 }) {
-  const [members, setMembers] = useState<Member[]>(() =>
-    freeSlots(['claude-code', 'codex'], takenLabels(repo)).map((m) => ({ ...m, turns: 1 })),
+  const [members, set_members] = useState<Member[]>(() =>
+    free_slots(['claude-code', 'codex'], taken_labels(repo)).map((m) => ({ ...m, turns: 1 })),
   );
-  const [purpose, setPurpose] = useState<string>('Coordination');
-  const [objective, setObjective] = useState('');
-  const [message, setMessage] = useState('');
-  const labels = members.map((m) => label(m.agent, m.slot));
+  const [purpose, set_purpose] = useState<string>('Coordination');
+  const [objective, set_objective] = useState('');
+  const [message, set_message] = useState('');
+  const labels = members.map((m) => session_label(m.agent, m.slot));
   const total = members.reduce((n, m) => n + m.turns, 0);
   const duplicate = labels.some((l, i) => labels.indexOf(l) !== i);
   const absent = [...new Set(members.map((m) => m.agent))].filter(missing);
@@ -211,8 +211,8 @@ function NewGroup({
           : !message.trim()
             ? 'Write your message to the group.'
             : '';
-  const set = (i: number, m: Partial<Member>) => setMembers((all) => all.map((x, j) => (j === i ? { ...x, ...m } : x)));
-  const taken = takenLabels(repo);
+  const set = (i: number, m: Partial<Member>) => set_members((all) => all.map((x, j) => (j === i ? { ...x, ...m } : x)));
+  const taken = taken_labels(repo);
   const continuing = labels.filter((l) => taken.has(l));
 
   return (
@@ -222,7 +222,7 @@ function NewGroup({
       onSubmit={(e) => {
         e.preventDefault();
         if (problem || busy) return;
-        void onSend({
+        void on_send({
           members: members.map((m) => ({ provider: m.agent, slot: m.slot })),
           purpose,
           objective: objective.trim(),
@@ -262,11 +262,11 @@ function NewGroup({
                 onChange={(e) => set(i, { slot: Math.min(999, Math.max(1, e.target.valueAsNumber || 1)) })}
               />
             </label>
-            <span className="mono">{label(m.agent, m.slot)}</span>
+            <span className="mono">{session_label(m.agent, m.slot)}</span>
             <label>
               Turns{' '}
               <select
-                aria-label={`Turns for ${label(m.agent, m.slot)}`}
+                aria-label={`Turns for ${session_label(m.agent, m.slot)}`}
                 value={m.turns}
                 onChange={(e) => set(i, { turns: Number(e.target.value) })}
               >
@@ -281,8 +281,8 @@ function NewGroup({
               <button
                 type="button"
                 className="icon-btn"
-                aria-label={`Remove ${label(m.agent, m.slot)}`}
-                onClick={() => setMembers((all) => all.filter((_, j) => j !== i))}
+                aria-label={`Remove ${session_label(m.agent, m.slot)}`}
+                onClick={() => set_members((all) => all.filter((_, j) => j !== i))}
               >
                 ×
               </button>
@@ -294,11 +294,11 @@ function NewGroup({
             type="button"
             className="btn btn--ghost"
             onClick={() =>
-              setMembers((all) => {
+              set_members((all) => {
                 const agent: AgentKind =
                   all.filter((m) => m.agent === 'codex').length * 2 < all.length ? 'codex' : 'claude-code';
-                const used = new Set([...taken, ...all.map((m) => label(m.agent, m.slot))]);
-                return [...all, ...freeSlots([agent], used).map((m) => ({ ...m, turns: all[0]?.turns ?? 1 }))];
+                const used = new Set([...taken, ...all.map((m) => session_label(m.agent, m.slot))]);
+                return [...all, ...free_slots([agent], used).map((m) => ({ ...m, turns: all[0]?.turns ?? 1 }))];
               })
             }
           >
@@ -315,7 +315,7 @@ function NewGroup({
       <div className="group__row">
         <label className="field">
           Purpose{' '}
-          <select value={purpose} onChange={(e) => setPurpose(e.target.value)}>
+          <select value={purpose} onChange={(e) => set_purpose(e.target.value)}>
             {purposes.map((p) => (
               <option key={p}>{p}</option>
             ))}
@@ -327,7 +327,7 @@ function NewGroup({
             value={objective}
             maxLength={160}
             placeholder="What should the group achieve?"
-            onChange={(e) => setObjective(e.target.value.replace(/[\r\n]/g, ' '))}
+            onChange={(e) => set_objective(e.target.value.replace(/[\r\n]/g, ' '))}
           />
         </label>
         <span className="muted">
@@ -340,7 +340,7 @@ function NewGroup({
         value={message}
         aria-label="Message to the group"
         placeholder={`Message ${labels.join(', ')}…`}
-        onChange={(e) => setMessage(e.target.value)}
+        onChange={(e) => set_message(e.target.value)}
       />
       <div className="console__actions">
         {problem && <span className="muted">{problem}</span>}
@@ -353,11 +353,11 @@ function NewGroup({
   );
 }
 
-function Rounds({ value, onChange, agents }: { value: number; onChange: (n: number) => void; agents: number }) {
+function RoundsSelect({ value, on_change, agents }: { value: number; on_change: (n: number) => void; agents: number }) {
   return (
     <label className="field">
       Turns each{' '}
-      <select value={value} onChange={(e) => onChange(Number(e.target.value))}>
+      <select value={value} onChange={(e) => on_change(Number(e.target.value))}>
         {ROUNDS.map((n) => (
           <option key={n} value={n}>
             {n} ({n * agents} in all)
@@ -368,31 +368,31 @@ function Rounds({ value, onChange, agents }: { value: number; onChange: (n: numb
   );
 }
 
-function Thread({
+function ConversationThread({
   repo,
   talk: t,
   busy,
-  onOpen,
-  onStop,
-  onReply,
-  onNote,
+  on_open,
+  on_stop,
+  on_reply,
+  on_note,
 }: {
   repo: string;
   talk: TalkInfo;
   busy: boolean;
-  onOpen: (agent: AgentKind, slot: number) => void;
-  onStop: () => void;
-  onReply: (message: string, rounds: number) => Promise<boolean>;
-  onNote: (message: string) => Promise<boolean>;
+  on_open: (agent: AgentKind, slot: number) => void;
+  on_stop: () => void;
+  on_reply: (message: string, rounds: number) => Promise<boolean>;
+  on_note: (message: string) => Promise<boolean>;
 }) {
-  const [message, setMessage] = useState('');
-  const [note, setNote] = useState('');
-  const [rounds, setRounds] = useState(1);
+  const [message, set_message] = useState('');
+  const [note, set_note] = useState('');
+  const [rounds, set_rounds] = useState(1);
   const list = useRef<HTMLOListElement>(null);
   const store = useAgents.getState();
-  const thread = groupThread(t, (l, run) => {
-    const p = parseLabel(l);
-    const c = p ? store.conversations.get(address(repo, p.agent, p.slot)) : undefined;
+  const thread = group_thread(t, (l, run) => {
+    const p = parse_label(l);
+    const c = p ? store.conversations.get(session_address(repo, p.agent, p.slot)) : undefined;
     return {
       texts: (c?.entries ?? [])
         .filter((e) => e.runId === run && e.kind === 'message' && e.speaker !== 'human')
@@ -419,7 +419,7 @@ function Thread({
           </span>
         </summary>
         <dl className="talk__summary">
-          {talkSummary(t).map(([q, a]) => (
+          {talk_summary(t).map(([q, a]) => (
             <div key={q}>
               <dt>{q}</dt>
               <dd>{a}</dd>
@@ -435,16 +435,16 @@ function Thread({
               <span className="entry__text">{item.text}</span>
             </li>
           ) : (
-            <li key={item.run} className={`entry entry--message entry--${parseLabel(item.by)?.agent ?? 'human'}`}>
-              <span className="entry__who" title={nameOf(item.by)}>
+            <li key={item.run} className={`entry entry--message entry--${parse_label(item.by)?.agent ?? 'human'}`}>
+              <span className="entry__who" title={name_of(item.by)}>
                 {item.by}
                 {item.chosenBy && <span className="muted"> · chosen by {item.chosenBy}</span>}
                 <button
                   className="group__open"
                   aria-label={`Open ${item.by}'s transcript`}
                   onClick={() => {
-                    const p = parseLabel(item.by);
-                    if (p) onOpen(p.agent, p.slot);
+                    const p = parse_label(item.by);
+                    if (p) on_open(p.agent, p.slot);
                   }}
                 >
                   Transcript
@@ -483,7 +483,7 @@ function Thread({
           <div className="console__running">
             <span className="agent-dot is-live" aria-hidden="true" />
             {t.current !== null ? `${t.log.at(-1)?.to ?? 'An agent'} is answering…` : 'Starting the next turn…'}
-            <button className="btn btn--ghost" disabled={busy} onClick={onStop}>
+            <button className="btn btn--ghost" disabled={busy} onClick={on_stop}>
               Stop group
             </button>
           </div>
@@ -492,7 +492,7 @@ function Thread({
             onSubmit={(e) => {
               e.preventDefault();
               if (!note.trim() || busy) return;
-              void onNote(note.trim()).then((ok) => ok && setNote(''));
+              void on_note(note.trim()).then((ok) => ok && set_note(''));
             }}
           >
             <textarea
@@ -501,7 +501,7 @@ function Thread({
               value={note}
               aria-label={`Add a message to group ${t.id}`}
               placeholder="Add to the conversation while it talks…"
-              onChange={(e) => setNote(e.target.value)}
+              onChange={(e) => set_note(e.target.value)}
             />
             <div className="console__actions">
               <span className="muted">
@@ -521,7 +521,7 @@ function Thread({
             onSubmit={(e) => {
               e.preventDefault();
               if (!message.trim() || busy) return;
-              void onReply(message.trim(), rounds).then((ok) => ok && setMessage(''));
+              void on_reply(message.trim(), rounds).then((ok) => ok && set_message(''));
             }}
           >
             <p className="muted">
@@ -534,10 +534,10 @@ function Thread({
               value={message}
               aria-label={`Reply to group ${t.id}`}
               placeholder={`Reply to ${t.members.join(', ')}…`}
-              onChange={(e) => setMessage(e.target.value)}
+              onChange={(e) => set_message(e.target.value)}
             />
             <div className="console__actions">
-              <Rounds value={rounds} onChange={setRounds} agents={t.members.length} />
+              <RoundsSelect value={rounds} on_change={set_rounds} agents={t.members.length} />
               <span className="spacer" />
               <button className="btn btn--primary" type="submit" disabled={busy || !message.trim()}>
                 Send to the group…

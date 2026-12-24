@@ -26,7 +26,7 @@ const PREVIEW = 160;
  * Lowercased one character at a time, with where each lowercased unit came from in `text`:
  * some characters lowercase to more than one (`İ` to `i̇`), which would otherwise shift columns.
  */
-function folded(text: string): { text: string; from: number[] } {
+function fold_case(text: string): { text: string; from: number[] } {
   let out = '';
   const from: number[] = [];
   for (let i = 0; i < text.length; ) {
@@ -40,15 +40,15 @@ function folded(text: string): { text: string; from: number[] } {
 }
 
 /** Literal matches of `query` in `text`, at most `limit`. Lines and columns are 1-based. */
-export function findInText(text: string, query: string, caseSensitive: boolean, limit = MAX_MATCHES): Match[] {
+export function find_in_text(text: string, query: string, caseSensitive: boolean, limit = MAX_MATCHES): Match[] {
   if (!query) return [];
   // Folded the same way as each line, so both sides lowercase alike.
-  const needle = caseSensitive ? query : folded(query).text;
+  const needle = caseSensitive ? query : fold_case(query).text;
   const out: Match[] = [];
   const lines = text.split('\n');
   for (let i = 0; i < lines.length && out.length < limit; i++) {
     const raw = lines[i].replace(/\r$/, '');
-    const hay = caseSensitive ? { text: raw, from: null } : folded(raw);
+    const hay = caseSensitive ? { text: raw, from: null } : fold_case(raw);
     let at = hay.text.indexOf(needle);
     while (at !== -1 && out.length < limit) {
       const column = hay.from ? hay.from[at] : at;
@@ -69,13 +69,13 @@ export interface SearchSummary {
 }
 
 /** Search `paths` with a few reads at a time. Stops when `cancelled()` turns true. */
-export async function searchFiles(
+export async function search_files(
   paths: readonly string[],
   read: (path: string) => Promise<SourceFile>,
   query: string,
   caseSensitive: boolean,
   cancelled: () => boolean,
-  onProgress?: (summary: SearchSummary) => void,
+  on_progress?: (summary: SearchSummary) => void,
   concurrency = 8,
 ): Promise<SearchSummary> {
   const summary: SearchSummary = { results: [], searched: 0, skipped: 0, limited: paths.length > MAX_FILES };
@@ -92,11 +92,11 @@ export async function searchFiles(
           continue;
         }
         summary.searched++;
-        const matches = findInText(file.text, query, caseSensitive, MAX_MATCHES - total);
+        const matches = find_in_text(file.text, query, caseSensitive, MAX_MATCHES - total);
         if (matches.length) {
           total += matches.length;
           summary.results.push({ path, matches });
-          onProgress?.(summary);
+          on_progress?.(summary);
         }
       } catch {
         summary.skipped++;
@@ -111,14 +111,14 @@ export async function searchFiles(
 
 interface FindState {
   open: boolean;
-  setOpen(open: boolean): void;
+  set_open(open: boolean): void;
   /** Text to look for at once, from the search box. */
   asked: { text: string } | null;
   find(text: string): void;
 }
 export const useFind = create<FindState>((set) => ({
   open: false,
-  setOpen: (open) => set({ open }),
+  set_open: (open) => set({ open }),
   asked: null,
   find: (text) => set({ open: true, asked: { text } }),
 }));

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { nextLimit, raiseLimit } from '../state/guardian';
+import { next_limit, raise_limit } from '../state/guardian';
 
 /**
  * Beside a launch refused at the limit on agents running at once: the way
@@ -9,18 +9,18 @@ export function RaiseLimit({
   repo,
   message,
   then,
-  onRaised,
-  onError,
+  on_raised,
+  on_error,
 }: {
   repo: string;
   message: string;
   /** What happens after approval, completing the label ("and send"). */
   then?: string;
-  onRaised: () => void;
-  onError: (why: string) => void;
+  on_raised: () => void;
+  on_error: (why: string) => void;
 }) {
-  const [busy, setBusy] = useState(false);
-  const next = nextLimit(message);
+  const [busy, set_busy] = useState(false);
+  const next = next_limit(message);
   if (next === null) return null;
   return (
     <button
@@ -28,11 +28,11 @@ export function RaiseLimit({
       className="btn"
       disabled={busy}
       onClick={() => {
-        setBusy(true);
-        raiseLimit(repo, next)
-          .then(onRaised)
-          .catch((e) => onError(e instanceof Error ? e.message : String(e)))
-          .finally(() => setBusy(false));
+        set_busy(true);
+        raise_limit(repo, next)
+          .then(on_raised)
+          .catch((e) => on_error(e instanceof Error ? e.message : String(e)))
+          .finally(() => set_busy(false));
       }}
     >
       Raise limit to {next}

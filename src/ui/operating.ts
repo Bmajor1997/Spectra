@@ -43,4 +43,4 @@ export function surfaces(op: Operating): Surfaces {
   }
 }
 
-export const isOperating = (v: unknown): v is Operating => OPERATING.some((o) => o.id === v);
+export const is_operating = (v: unknown): v is Operating => OPERATING.some((o) => o.id === v);

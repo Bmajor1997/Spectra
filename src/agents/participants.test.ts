@@ -1,7 +1,7 @@
 import { it, expect } from 'vitest';
 import { agent, methods } from '@agentclientprotocol/sdk';
-import { withAcp } from './acp';
-import { Providers, address, participant, overlap, matchesParticipant } from './participants';
+import { with_acp } from './acp';
+import { Providers, session_address, participant, overlapping_edits, matches_participant } from './participants';
 import { useAgents } from '../state/agents';
 import { useSpectra } from '../state/store';
 
@@ -22,16 +22,16 @@ it('rejects duplicate registration and undeclared capabilities', () => {
 it('separates worktrees, providers, same-provider composers and transcripts', () => {
   useSpectra.setState({ repoId: 'one' });
   const s = useAgents.getState();
-  s.selectSession('codex', 1);
-  s.setDraft('first');
-  s.selectSession('codex', 2);
-  s.setDraft('second');
+  s.select_session('codex', 1);
+  s.set_draft('first');
+  s.select_session('codex', 2);
+  s.set_draft('second');
   expect(participant('codex', 2)).toBe('CX-02');
-  expect(useAgents.getState().drafts.get(address('one', 'codex', 1))).toBe('first');
-  expect(useAgents.getState().drafts.get(address('one', 'codex', 2))).toBe('second');
-  expect(address('one', 'codex', 2)).not.toBe(address('two', 'codex', 2));
+  expect(useAgents.getState().drafts.get(session_address('one', 'codex', 1))).toBe('first');
+  expect(useAgents.getState().drafts.get(session_address('one', 'codex', 2))).toBe('second');
+  expect(session_address('one', 'codex', 2)).not.toBe(session_address('two', 'codex', 2));
   // Every run's transcript starts at its prompt.
-  s.conversation(address('one', 'codex', 1)).prompt(4, 'one', 'codex', 'go', 0);
+  s.conversation(session_address('one', 'codex', 1)).prompt(4, 'one', 'codex', 'go', 0);
   s.ingest({
     slot: 1,
     repoId: 'one',
@@ -45,9 +45,9 @@ it('separates worktrees, providers, same-provider composers and transcripts', ()
       kind: { type: 'agentMessage', text: 'only first' },
     },
   });
-  expect(s.conversation(address('one', 'codex', 1)).entries.at(-1)?.text).toBe('only first');
-  expect(s.conversation(address('one', 'codex', 2)).entries).toHaveLength(0);
-  expect(s.conversation(address('one', 'claude-code', 1)).entries).toHaveLength(0);
+  expect(s.conversation(session_address('one', 'codex', 1)).entries.at(-1)?.text).toBe('only first');
+  expect(s.conversation(session_address('one', 'codex', 2)).entries).toHaveLength(0);
+  expect(s.conversation(session_address('one', 'claude-code', 1)).entries).toHaveLength(0);
 });
 it('exchanges ACP v1 prompts and scoped chunks with an official SDK peer', async () => {
   const chunks: string[] = [];
@@ -63,7 +63,7 @@ it('exchanges ACP v1 prompts and scoped chunks with an official SDK peer', async
       }
       return { stopReason: 'end_turn' as const };
     });
-  const result = await withAcp(
+  const result = await with_acp(
     peer,
     '/tmp',
     (text) => chunks.push(text),
@@ -81,7 +81,7 @@ it('warns only about recent same-root writes, not reads or older observations', 
     at: i === 3 ? 0 : 400000,
   }));
   const observed = new Map(entries.map((e, i) => [(i === 2 ? 'else' : 'one') + '/CX-0' + i, { entries: [e] }]));
-  expect(overlap(observed, 'one', 'one/CL-01', 'x', 400005)).toEqual(['CX-00']);
+  expect(overlapping_edits(observed, 'one', 'one/CL-01', 'x', 400005)).toEqual(['CX-00']);
 });
 it('refuses a different ACP protocol version before opening sessions', async () => {
   const peer = agent({ name: 'wrong-version' }).onRequest(methods.agent.initialize, () => ({
@@ -89,7 +89,7 @@ it('refuses a different ACP protocol version before opening sessions', async () 
     agentCapabilities: {},
   }));
   await expect(
-    withAcp(
+    with_acp(
       peer,
       '/tmp',
       () => {},
@@ -117,6 +117,6 @@ it('routes concurrent launches separately and rejects duplicate pending launches
   await expect(manager.dispatch('test', 'work', 1, 'C', false)).rejects.toThrow();
   expect(await Promise.all([first, second])).toEqual([1, 2]);
   expect(calls).toEqual(['work/1/A', 'work/2/B']);
-  expect(matchesParticipant('cx-02', 'AI CX-02 Codex', 'active')).toBe(true);
-  expect(matchesParticipant('human', 'AI CX-02 Codex', 'active')).toBe(false);
+  expect(matches_participant('cx-02', 'AI CX-02 Codex', 'active')).toBe(true);
+  expect(matches_participant('human', 'AI CX-02 Codex', 'active')).toBe(false);
 });

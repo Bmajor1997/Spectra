@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { bridge } from '../bridge';
-import { useGuardianReport, guardianStatus } from '../state/guardian';
+import { useGuardianReport, guardian_status } from '../state/guardian';
 import { RiskSummary } from './Risks';
 import { PLANNED, useShell, type Workspace } from '../state/shell';
 import { useSpectra } from '../state/store';
@@ -103,11 +103,11 @@ export const WORKSPACE_ITEMS = GROUPS.flatMap((g) => g.items);
  * Persistent, collapsible navigation. Shows the active repository, the local
  * runtime, Guardian's real status and the global emergency stop.
  */
-export function Sidebar({ onSettings, settingsOpen }: { onSettings: () => void; settingsOpen: boolean }) {
+export function Sidebar({ on_settings, settingsOpen }: { on_settings: () => void; settingsOpen: boolean }) {
   const workspace = useShell((s) => s.workspace);
   const go = useShell((s) => s.go);
   const collapsed = useShell((s) => s.collapsed);
-  const setCollapsed = useShell((s) => s.setCollapsed);
+  const set_collapsed = useShell((s) => s.set_collapsed);
   const repo = useSpectra((s) => s.model?.scene.repo);
   const repoId = useSpectra((s) => s.repoId);
   const changed = useSpectra((s) => s.model?.scene.stats.changed ?? 0);
@@ -117,9 +117,9 @@ export function Sidebar({ onSettings, settingsOpen }: { onSettings: () => void; 
       ? [...s.conversations].reduce((n, [k, c]) => n + (k.startsWith(repoId + '/') ? c.running().length : 0), 0)
       : 0,
   );
-  const errors = useDiagnostics((s) => s.forRepo(repoId).filter((p) => p.severity === 'error').length);
+  const errors = useDiagnostics((s) => s.for_repo(repoId).filter((p) => p.severity === 'error').length);
   const guardian = useGuardianReport(repoId);
-  const status = guardianStatus(guardian.report, guardian.available, guardian.error);
+  const status = guardian_status(guardian.report, guardian.available, guardian.error);
   const badge: Partial<Record<Workspace, string>> = {
     communication: running ? `${running} working` : unread ? `${unread} unread` : '',
     'source-control': changed ? String(changed) : '',
@@ -133,7 +133,7 @@ export function Sidebar({ onSettings, settingsOpen }: { onSettings: () => void; 
         {!collapsed && <span className="sidebar__word">SPECTRA</span>}
         <button
           className="icon-btn sidebar__collapse"
-          onClick={() => setCollapsed(!collapsed)}
+          onClick={() => set_collapsed(!collapsed)}
           aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'}
           aria-expanded={!collapsed}
           title={collapsed ? 'Expand navigation' : 'Collapse navigation'}
@@ -177,7 +177,7 @@ export function Sidebar({ onSettings, settingsOpen }: { onSettings: () => void; 
         ))}
         <button
           className={`nav__item${settingsOpen ? ' is-active' : ''}`}
-          onClick={onSettings}
+          onClick={on_settings}
           aria-expanded={settingsOpen}
           title={collapsed ? 'Settings' : undefined}
         >

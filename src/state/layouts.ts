@@ -1,6 +1,6 @@
 import { create } from 'zustand';
-import { DEFAULT_PANELS, parsePanels, type PanelPrefs } from '../ui/layout';
-import { isOperating, type Operating } from '../ui/operating';
+import { DEFAULT_PANELS, parse_panels, type PanelPrefs } from '../ui/layout';
+import { is_operating, type Operating } from '../ui/operating';
 import { useShell } from './shell';
 import { useSpectra } from './store';
 
@@ -23,13 +23,13 @@ export const MAX_LAYOUTS = 12;
 const MAX_NAME = 40;
 
 /** A usable layout name: single-line, trimmed, at most 40 characters; '' when none is left. */
-export function cleanName(name: string): string {
+export function clean_name(name: string): string {
   return name.replace(/\s+/g, ' ').trim().slice(0, MAX_NAME).trim();
 }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
-export function parseLayouts(raw: string | null): SavedLayout[] {
+export function parse_layouts(raw: string | null): SavedLayout[] {
   let v: unknown;
   try {
     v = JSON.parse(raw ?? '[]');
@@ -41,12 +41,12 @@ export function parseLayouts(raw: string | null): SavedLayout[] {
   for (const x of v) {
     if (!x || typeof x !== 'object') continue;
     const o = x as Record<string, unknown>;
-    const name = typeof o.name === 'string' ? cleanName(o.name) : '';
-    if (!name || !isOperating(o.operating) || out.some((l) => same(l.name, name))) continue;
+    const name = typeof o.name === 'string' ? clean_name(o.name) : '';
+    if (!name || !is_operating(o.operating) || out.some((l) => same(l.name, name))) continue;
     out.push({
       name,
       operating: o.operating,
-      panels: parsePanels(o.panels),
+      panels: parse_panels(o.panels),
       sidebarCollapsed: o.sidebarCollapsed === true,
       savedAt: typeof o.savedAt === 'number' ? o.savedAt : 0,
     });
@@ -74,9 +74,9 @@ function snapshot(name: string): SavedLayout {
   };
 }
 
-function applyLayout(l: Pick<SavedLayout, 'operating' | 'panels' | 'sidebarCollapsed'>) {
-  useSpectra.getState().setPrefs({ operating: l.operating, panels: { ...l.panels } });
-  useShell.getState().setCollapsed(l.sidebarCollapsed);
+function apply_layout(l: Pick<SavedLayout, 'operating' | 'panels' | 'sidebarCollapsed'>) {
+  useSpectra.getState().set_prefs({ operating: l.operating, panels: { ...l.panels } });
+  useShell.getState().set_collapsed(l.sidebarCollapsed);
 }
 
 interface LayoutsState {
@@ -100,13 +100,13 @@ const persist = (items: SavedLayout[]) => {
 export const useLayouts = create<LayoutsState>((set, get) => ({
   items: (() => {
     try {
-      return parseLayouts(globalThis.localStorage?.getItem(KEY) ?? null);
+      return parse_layouts(globalThis.localStorage?.getItem(KEY) ?? null);
     } catch {
       return [];
     }
   })(),
   save(raw) {
-    const name = cleanName(raw);
+    const name = clean_name(raw);
     if (!name) return 'Give the layout a name.';
     const next = upsert(get().items, snapshot(name));
     if (typeof next === 'string') return next;
@@ -116,7 +116,7 @@ export const useLayouts = create<LayoutsState>((set, get) => ({
   },
   apply(name) {
     const l = get().items.find((x) => same(x.name, name));
-    if (l) applyLayout(l);
+    if (l) apply_layout(l);
   },
   remove(name) {
     const next = get().items.filter((x) => !same(x.name, name));
@@ -124,6 +124,6 @@ export const useLayouts = create<LayoutsState>((set, get) => ({
     set({ items: next });
   },
   reset() {
-    applyLayout({ operating: 'workspace', panels: DEFAULT_PANELS, sidebarCollapsed: false });
+    apply_layout({ operating: 'workspace', panels: DEFAULT_PANELS, sidebarCollapsed: false });
   },
 }));

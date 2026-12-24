@@ -5,12 +5,12 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { AGENT_NAME } from '../agents/conversation';
-import { refreshGuardian, type GuardianReport } from '../state/guardian';
+import { refresh_guardian, type GuardianReport } from '../state/guardian';
 import {
   MEMORY_CEILINGS_MIB,
-  bytes,
-  ceilingLabel,
-  cells,
+  format_bytes,
+  ceiling_label,
+  usage_cells,
   type ResourceReport,
   type RunUsage,
 } from '../state/resources';
@@ -22,7 +22,7 @@ async function invoke<T>(command: string, args?: Record<string, unknown>) {
 
 const HEADINGS = ['Session', 'Time', 'CPU time', 'Memory', 'Processes', 'Output', 'Reported by the CLI'];
 
-function Rows({ runs, report, now }: { runs: RunUsage[]; report: ResourceReport; now: number }) {
+function UsageRows({ runs, report, now }: { runs: RunUsage[]; report: ResourceReport; now: number }) {
   return (
     <div className="usage__table-wrap">
       <table className="sc-table usage-table">
@@ -47,7 +47,7 @@ function Rows({ runs, report, now }: { runs: RunUsage[]; report: ResourceReport;
                   {r.outcome ? ` · ${r.outcome}` : ''}
                 </span>
               </td>
-              {cells(r, report, now).map((c, i) => (
+              {usage_cells(r, report, now).map((c, i) => (
                 <td key={i} className={c.startsWith('not ') || c === 'none reported' ? 'muted' : undefined}>
                   {c}
                 </td>
@@ -61,19 +61,19 @@ function Rows({ runs, report, now }: { runs: RunUsage[]; report: ResourceReport;
 }
 
 export function ResourceUsage({ repo }: { repo: string }) {
-  const [report, setReport] = useState<ResourceReport | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [now, setNow] = useState(() => Date.now());
-  const [ceiling, setCeiling] = useState<number | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [report, set_report] = useState<ResourceReport | null>(null);
+  const [error, set_error] = useState<string | null>(null);
+  const [now, set_now] = useState(() => Date.now());
+  const [ceiling, set_ceiling] = useState<number | null>(null);
+  const [busy, set_busy] = useState(false);
   const load = useCallback(() => {
     invoke<ResourceReport>('resource_usage', { repoId: repo })
       .then((r) => {
-        setReport(r);
-        setError(null);
-        setNow(Date.now());
+        set_report(r);
+        set_error(null);
+        set_now(Date.now());
       })
-      .catch((e: unknown) => setError(String(e)));
+      .catch((e: unknown) => set_error(String(e)));
   }, [repo]);
   useEffect(() => {
     load();
@@ -86,7 +86,7 @@ export function ResourceUsage({ repo }: { repo: string }) {
   const chosen = ceiling ?? report.memoryCeilingMib;
 
   const review = async () => {
-    setBusy(true);
+    set_busy(true);
     try {
       // Guardian asks for approval in a native dialog; the epoch guards against a stale page.
       const g = await invoke<GuardianReport>('guardian_control', {
@@ -96,13 +96,13 @@ export function ResourceUsage({ repo }: { repo: string }) {
         capacity: 1,
       });
       await invoke('guardian_control', { repoId: repo, action: 'memory', capacity: chosen, epoch: g.epoch });
-      setCeiling(null);
-      refreshGuardian();
+      set_ceiling(null);
+      refresh_guardian();
       load();
     } catch (e) {
       if (String(e) !== 'Cancelled') window.alert(String(e));
     } finally {
-      setBusy(false);
+      set_busy(false);
     }
   };
 
@@ -110,29 +110,29 @@ export function ResourceUsage({ repo }: { repo: string }) {
     <div className="usage">
       <p className="usage__limits">
         <strong>Enforced:</strong> {report.activeEverywhere} of {report.capacity} concurrent runs in use across
-        worktrees · {report.runMinutes} min per run · {bytes(report.stdoutLimitBytes)} output ·{' '}
-        {bytes(report.stderrLimitBytes)} diagnostics · memory ceiling {ceilingLabel(report.memoryCeilingMib)}. A run
+        worktrees · {report.runMinutes} min per run · {format_bytes(report.stdoutLimitBytes)} output ·{' '}
+        {format_bytes(report.stderrLimitBytes)} diagnostics · memory ceiling {ceiling_label(report.memoryCeilingMib)}. A run
         that goes over one of these is stopped and its session quarantined.
       </p>
       {report.running.length ? (
-        <Rows runs={report.running} report={report} now={now} />
+        <UsageRows runs={report.running} report={report} now={now} />
       ) : (
         <p className="muted">No agent run is going in this worktree.</p>
       )}
       {report.recent.length > 0 && (
         <details className="usage__recent">
           <summary>Recent runs ({report.recent.length})</summary>
-          <Rows runs={report.recent} report={report} now={now} />
+          <UsageRows runs={report.recent} report={report} now={now} />
         </details>
       )}
       {report.platform !== 'other' && (
         <div className="usage__ceiling">
           <label>
             Memory ceiling{' '}
-            <select value={chosen} disabled={busy} onChange={(e) => setCeiling(Number(e.target.value))}>
+            <select value={chosen} disabled={busy} onChange={(e) => set_ceiling(Number(e.target.value))}>
               {MEMORY_CEILINGS_MIB.map((m) => (
                 <option key={m} value={m}>
-                  {ceilingLabel(m)}
+                  {ceiling_label(m)}
                 </option>
               ))}
             </select>

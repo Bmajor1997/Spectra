@@ -1,9 +1,9 @@
 import { useFrame, useThree } from '@react-three/fiber';
 import { useMemo } from 'react';
 import * as THREE from 'three';
-import { labelPriority } from '../scene/labels';
+import { label_priority } from '../scene/labels';
 import type { SceneModel } from '../scene/model';
-import { useLit, useMapFilter, useProtectedNodes } from '../state/lens';
+import { useEmphasized, useMapFilter, useProtectedNodes } from '../state/lens';
 import { useSpectra } from '../state/store';
 
 
@@ -23,7 +23,7 @@ let priority: number[] = [];
 function useLabelIndices(model: SceneModel): number[] {
   const { only } = useMapFilter(model);
   const guarded = useProtectedNodes(model);
-  const lit = useLit(model);
+  const lit = useEmphasized(model);
   // The files the open view is about, by name.
   const marked = useMemo(
     () => (guarded.length ? guarded : [...(lit ?? [])].filter((i) => model.nodes[i].kind === 'file')),
@@ -38,7 +38,7 @@ function useLabelIndices(model: SceneModel): number[] {
   const activityVersion = useSpectra((s) => s.activityVersion);
   return useMemo(() => {
     const now = performance.now() / 1000;
-    return labelPriority(model, {
+    return label_priority(model, {
       focus,
       selected,
       hovered,

@@ -7,7 +7,7 @@
 const SPEC = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*|\bexport\s+\*\s+from\s*)['"](\.{1,2}\/[^'"\n]*)['"]/g;
 
 /** Relative module specifiers ("./a", "../b/c.js") referenced by a script, in order, without duplicates. */
-export function importSpecifiers(text: string): string[] {
+export function import_specifiers(text: string): string[] {
   const out: string[] = [];
   for (const m of text.matchAll(SPEC)) if (!out.includes(m[1])) out.push(m[1]);
   return out;
@@ -25,7 +25,7 @@ const SUBSTITUTES: Record<string, string[]> = {
 };
 
 /** True for files the TypeScript language service can read. */
-export function isScript(path: string): boolean {
+export function is_script(path: string): boolean {
   return /\.(?:[cm]?[jt]sx?|d\.ts)$/i.test(path);
 }
 
@@ -47,7 +47,7 @@ function normalize(parts: string[]): string | null {
  * `.mjs`, …) is read as its source first (`.ts`, `.mts`, …), otherwise the
  * exact file, an added extension, or a folder's index file.
  */
-export function resolveImport(from: string, spec: string, has: (path: string) => boolean): string | null {
+export function resolve_import(from: string, spec: string, has: (path: string) => boolean): string | null {
   const dir = from.split('/').slice(0, -1);
   const target = normalize([...dir, ...spec.split('/')]);
   if (!target) return null;
@@ -55,5 +55,5 @@ export function resolveImport(from: string, spec: string, has: (path: string) =>
   const candidates = ext
     ? SUBSTITUTES[ext].map((e) => target.slice(0, -ext.length) + e)
     : [target, ...[TS_EXTS, JS_EXTS].flatMap((exts) => [...exts.map((e) => target + e), ...exts.map((e) => `${target}/index${e}`)])];
-  return candidates.find((c) => isScript(c) && has(c)) ?? null;
+  return candidates.find((c) => is_script(c) && has(c)) ?? null;
 }

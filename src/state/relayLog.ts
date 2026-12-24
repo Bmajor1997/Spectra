@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { bridge, type RelayLogEntry } from '../bridge';
-import { beforeClose } from './closing';
+import { before_close } from './closing';
 import { relay, type Assignment } from '../agents/relay';
 
 /**
@@ -9,7 +9,7 @@ import { relay, type Assignment } from '../agents/relay';
  * the generated prompt stay in memory, so saved entries can never be
  * dispatched again.
  */
-export function toEntry(a: Assignment): RelayLogEntry | null {
+export function to_entry(a: Assignment): RelayLogEntry | null {
   if (a.status === 'pending') return null;
   return {
     id: a.id,
@@ -29,10 +29,10 @@ export function toEntry(a: Assignment): RelayLogEntry | null {
 const signature = (e: RelayLogEntry) => `${e.status}|${e.failure ?? ''}|${e.decided ?? ''}`;
 
 /** Decided records whose saved form changed since the last call, grouped by repository. */
-export function changedEntries(records: readonly Assignment[], sent: Map<string, string>) {
+export function changed_entries(records: readonly Assignment[], sent: Map<string, string>) {
   const byRepo = new Map<string, RelayLogEntry[]>();
   for (const record of records) {
-    const entry = toEntry(record);
+    const entry = to_entry(record);
     if (!entry || sent.get(entry.id) === signature(entry)) continue;
     sent.set(entry.id, signature(entry));
     byRepo.set(record.repo, [...(byRepo.get(record.repo) ?? []), entry]);
@@ -63,7 +63,7 @@ export const useRelayLog = create<RelayLogState>((set, get) => ({
     set({ repoId, saved: [], error: null, unreadable: false, written: false });
     if (!repoId || !bridge.canSaveRelayLog) return;
     try {
-      const saved = await bridge.loadRelayLog(repoId);
+      const saved = await bridge.load_relay_log(repoId);
       if (get().repoId === repoId) set({ saved });
     } catch (error) {
       if (get().repoId === repoId) set({ error: `Saved Relay history unavailable: ${String(error)}`, unreadable: true });
@@ -75,8 +75,8 @@ export const useRelayLog = create<RelayLogState>((set, get) => ({
     try {
       // After every save, including decisions still waiting for the save delay, so none of
       // them can bring entries back once the history is deleted.
-      void flushRelay();
-      await inOrder(repoId, () => bridge.clearRelayLog(repoId));
+      void flush_relay();
+      await run_in_order(repoId, () => bridge.clear_relay_log(repoId));
       // Another repository may be open by now: its saved history was not touched.
       if (get().repoId === repoId) set({ saved: [], error: null, unreadable: false, written: false });
     } catch (error) {
@@ -95,7 +95,7 @@ const queues = new Map<string, Promise<unknown>>();
  * Run `job` after every earlier job for the same repository has settled, so an older snapshot
  * can never be written after a newer one. The returned promise settles with the job.
  */
-export function inOrder<T>(repo: string, job: () => Promise<T>): Promise<T> {
+export function run_in_order<T>(repo: string, job: () => Promise<T>): Promise<T> {
   const run = (queues.get(repo) ?? Promise.resolve()).then(job, job);
   const tail = run.catch(() => {});
   queues.set(repo, tail);
@@ -106,12 +106,12 @@ export function inOrder<T>(repo: string, job: () => Promise<T>): Promise<T> {
 }
 
 /** Send every unsaved decision now; settles when the writes (and earlier ones) have finished. */
-function flushRelay(): Promise<unknown> {
+function flush_relay(): Promise<unknown> {
   if (timer) clearTimeout(timer);
   timer = null;
   const writes: Promise<unknown>[] = [];
-  for (const [repo, entries] of changedEntries(relay.records, sent))
-    writes.push(inOrder(repo, () => bridge.recordRelayLog(repo, entries)).then(
+  for (const [repo, entries] of changed_entries(relay.records, sent))
+    writes.push(run_in_order(repo, () => bridge.record_relay_log(repo, entries)).then(
       () => {
         if (useRelayLog.getState().repoId === repo) useRelayLog.setState({ written: true });
       },
@@ -126,12 +126,12 @@ function flushRelay(): Promise<unknown> {
 // A decision made just before the window closes is saved before it closes (the desktop shell
 // holds the close until then); one made just before a reload is still sent.
 if (typeof window !== 'undefined') {
-  window.addEventListener('pagehide', () => void flushRelay());
-  beforeClose(flushRelay);
+  window.addEventListener('pagehide', () => void flush_relay());
+  before_close(flush_relay);
 }
 
 /** Save decided Relay requests shortly after they change (no-op outside the desktop app). */
-export function persistRelay() {
+export function persist_relay() {
   if (!bridge.canSaveRelayLog || timer) return;
-  timer = setTimeout(() => void flushRelay(), 300);
+  timer = setTimeout(() => void flush_relay(), 300);
 }

@@ -7,7 +7,7 @@ import { comets } from '../state/agents';
 import { palette } from '../theme';
 
 /**
- * Comets: one per real file event, flying from the actor's side of the
+ * One moving light per real file event, flying from the actor's side of the
  * universe to the star the actor touched (Claude Code orange from the left,
  * Codex blue from the right, the user's own edits white from the viewer).
  * They are transient: the agent's sphere (AgentSpheres) and the star's glow are what persist.
@@ -53,7 +53,7 @@ const fragment = /* glsl */ `
   }
 `;
 
-export function Comets({ model }: { model: SceneModel }) {
+export function AgentActivity({ model }: { model: SceneModel }) {
   const { camera, size, gl } = useThree();
   const { geo, mat, pos, col, alpha, psize } = useMemo(() => {
     const n = MAX * PER;

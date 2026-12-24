@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { decide, refreshRelay, scope, useAgents } from '../state/agents';
+import { decide, refresh_relay, current_scope, useAgents } from '../state/agents';
 import { relay, endpoints, purposes, summary, type Assignment } from '../agents/relay';
 import { participant } from '../agents/participants';
 import type { Entry } from '../agents/conversation';
-import { BUDGETS, talkSummary, type TalkInfo } from '../agents/talks';
-import { refreshGuardian, type GuardianReport } from '../state/guardian';
+import { BUDGETS, talk_summary, type TalkInfo } from '../agents/talks';
+import { refresh_guardian, type GuardianReport } from '../state/guardian';
 import { MAX_EXCERPT, useAsks } from '../state/asks';
 import { useRelayLog } from '../state/relayLog';
 import { bridge, type RelayLogEntry } from '../bridge';
 
-const describe = (error: unknown) =>
+const error_text = (error: unknown) =>
   error instanceof Error ? error.message : typeof error === 'string' ? error : 'Native request failed or was cancelled';
 
 async function invoke<T>(command: string, args?: Record<string, unknown>) {
@@ -20,9 +20,9 @@ async function invoke<T>(command: string, args?: Record<string, unknown>) {
 
 const interventions: string[] = [];
 export function EmergencyStop() {
-  const [epoch, setEpoch] = useState<number | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState('');
+  const [epoch, set_epoch] = useState<number | null>(null);
+  const [busy, set_busy] = useState(false);
+  const [notice, set_notice] = useState('');
   useEffect(() => {
     let live = true;
     // Polled, so every Stop control (sidebar, security center) shows the same state.
@@ -30,11 +30,11 @@ export function EmergencyStop() {
       void invoke<number | null>('agent_pause_state')
         .then((value) => {
           if (!live) return;
-          setEpoch(value);
+          set_epoch(value);
           if (value === null)
-            setNotice((n) => (n === 'Dispatch paused' || n === 'Some interrupts unconfirmed' ? '' : n));
+            set_notice((n) => (n === 'Dispatch paused' || n === 'Some interrupts unconfirmed' ? '' : n));
         })
-        .catch(() => live && setNotice('Pause status unavailable'));
+        .catch(() => live && set_notice('Pause status unavailable'));
     read();
     const timer = setInterval(read, 2000);
     return () => {
@@ -43,20 +43,20 @@ export function EmergencyStop() {
     };
   }, [busy]);
   async function control(resume: boolean) {
-    setBusy(true);
+    set_busy(true);
     try {
       if (resume) {
         await invoke('resume_agents', { epoch });
-        setEpoch(null);
-        setNotice('Dispatch enabled');
-        refreshGuardian();
+        set_epoch(null);
+        set_notice('Dispatch enabled');
+        refresh_guardian();
       } else {
         relay.revoke();
-        refreshRelay();
+        refresh_relay();
         const [ticket, results] = await invoke<[number, [number, boolean][]]>('pause_agents');
-        setEpoch(ticket);
-        setNotice(results.some(([, ok]) => !ok) ? 'Some interrupts unconfirmed' : 'Dispatch paused');
-        refreshGuardian();
+        set_epoch(ticket);
+        set_notice(results.some(([, ok]) => !ok) ? 'Some interrupts unconfirmed' : 'Dispatch paused');
+        refresh_guardian();
         interventions.unshift(
           new Date().toISOString() +
             ' · Stop ' +
@@ -65,12 +65,12 @@ export function EmergencyStop() {
             (results.map(([id, ok]) => `#${id} signal ${ok ? 'sent' : 'unconfirmed'}`).join(', ') ||
               'No registered runs'),
         );
-        refreshRelay();
+        refresh_relay();
       }
     } catch (error) {
-      setNotice(describe(error));
+      set_notice(error_text(error));
     } finally {
-      setBusy(false);
+      set_busy(false);
     }
   }
   return (
@@ -93,14 +93,14 @@ export function EmergencyStop() {
   );
 }
 
-export function Forward({ entry, onError }: { entry: Entry; onError: (s: string | null) => void }) {
-  const [purpose, setPurpose] = useState<(typeof purposes)[number]>(purposes[0]);
-  const [reason, setReason] = useState('');
-  const [turns, setTurns] = useState<number>(4);
-  const [talking, setTalking] = useState(false);
-  const [to, setTo] = useState(() => {
+export function ForwardForm({ entry, on_error }: { entry: Entry; on_error: (s: string | null) => void }) {
+  const [purpose, set_purpose] = useState<(typeof purposes)[number]>(purposes[0]);
+  const [reason, set_reason] = useState('');
+  const [turns, set_turns] = useState<number>(4);
+  const [talking, set_talking] = useState(false);
+  const [to, set_to] = useState(() => {
     const state = useAgents.getState();
-    const prefix = scope().repo + '/' + (entry.speaker === 'codex' ? 'CL' : 'CX') + '-';
+    const prefix = current_scope().repo + '/' + (entry.speaker === 'codex' ? 'CL' : 'CX') + '-';
     let slot = 1;
     while (slot < 999) {
       const key = prefix + String(slot).padStart(2, '0');
@@ -117,12 +117,12 @@ export function Forward({ entry, onError }: { entry: Entry; onError: (s: string 
       <summary>Relay</summary>
       <label>
         New {target} slot{' '}
-        <input type="number" min="1" max="999" value={to} onChange={(e) => setTo(e.target.valueAsNumber)} />
+        <input type="number" min="1" max="999" value={to} onChange={(e) => set_to(e.target.valueAsNumber)} />
       </label>
       <select
         aria-label="Assignment type"
         value={purpose}
-        onChange={(e) => setPurpose(purposes[e.target.selectedIndex])}
+        onChange={(e) => set_purpose(purposes[e.target.selectedIndex])}
       >
         {purposes.map((p) => (
           <option key={p}>{p}</option>
@@ -133,18 +133,18 @@ export function Forward({ entry, onError }: { entry: Entry; onError: (s: string 
         placeholder="Why is this needed?"
         maxLength={160}
         value={reason}
-        onChange={(e) => setReason(e.target.value)}
+        onChange={(e) => set_reason(e.target.value)}
       />
       <button
         className="btn"
         onClick={() => {
           try {
             const state = useAgents.getState();
-            relay.propose(scope(), from, state.slot, entry, to, purpose, reason);
-            onError(null);
-            refreshRelay();
+            relay.propose(current_scope(), from, state.slot, entry, to, purpose, reason);
+            on_error(null);
+            refresh_relay();
           } catch (error) {
-            onError(describe(error));
+            on_error(error_text(error));
           }
         }}
       >
@@ -155,7 +155,7 @@ export function Forward({ entry, onError }: { entry: Entry; onError: (s: string 
         final reply. Guardian screens every message.{' '}
         <label>
           Turns{' '}
-          <select value={turns} onChange={(e) => setTurns(Number(e.target.value))}>
+          <select value={turns} onChange={(e) => set_turns(Number(e.target.value))}>
             {BUDGETS.map((n) => (
               <option key={n}>{n}</option>
             ))}
@@ -165,15 +165,15 @@ export function Forward({ entry, onError }: { entry: Entry; onError: (s: string 
           className="btn"
           disabled={talking || entry.runId === null}
           onClick={() => {
-            setTalking(true);
-            onError(null);
+            set_talking(true);
+            on_error(null);
             invoke<number>('relay_talk_open', {
-              repoId: scope().repo,
+              repoId: current_scope().repo,
               request: { sourceRun: entry.runId, toSlot: to, purpose, objective: reason.trim(), turns },
             })
-              .then(() => refreshRelay())
-              .catch((error) => onError(describe(error)))
-              .finally(() => setTalking(false));
+              .then(() => refresh_relay())
+              .catch((error) => on_error(error_text(error)))
+              .finally(() => set_talking(false));
           }}
         >
           Let them talk…
@@ -183,15 +183,15 @@ export function Forward({ entry, onError }: { entry: Entry; onError: (s: string 
   );
 }
 
-export function Talks({ repo }: { repo: string }) {
-  const [talks, setTalks] = useState<TalkInfo[]>([]);
-  const [error, setError] = useState('');
+export function Conversations({ repo }: { repo: string }) {
+  const [talks, set_talks] = useState<TalkInfo[]>([]);
+  const [error, set_error] = useState('');
   useEffect(() => {
     let live = true;
     const read = () =>
       invoke<TalkInfo[]>('relay_talks', { repoId: repo })
-        .then((t) => live && setTalks(t))
-        .catch((e) => live && setError(describe(e)));
+        .then((t) => live && set_talks(t))
+        .catch((e) => live && set_error(error_text(e)));
     void read();
     const timer = setInterval(() => void read(), 3000);
     return () => {
@@ -210,7 +210,7 @@ export function Talks({ repo }: { repo: string }) {
       {talks.map((t) => (
         <article key={t.id} className={`talk talk--${t.state}`} aria-label={`Conversation ${t.id}`}>
           <dl className="talk__summary">
-            {talkSummary(t).map(([q, a]) => (
+            {talk_summary(t).map(([q, a]) => (
               <div key={q}>
                 <dt>{q}</dt>
                 <dd>{a}</dd>
@@ -245,8 +245,8 @@ export function Talks({ repo }: { repo: string }) {
               className="btn"
               onClick={() =>
                 void invoke('relay_talk_stop', { repoId: repo, talk: t.id })
-                  .then(() => invoke<TalkInfo[]>('relay_talks', { repoId: repo }).then(setTalks))
-                  .catch((e) => setError(describe(e)))
+                  .then(() => invoke<TalkInfo[]>('relay_talks', { repoId: repo }).then(set_talks))
+                  .catch((e) => set_error(error_text(e)))
               }
             >
               Stop conversation
@@ -270,8 +270,8 @@ function RecordCard({ record: a, show }: { record: Assignment; show: (s: string)
   ];
   const act = (approve: boolean) =>
     void decide(a, approve).catch((error) => {
-      if (!a.failure) a.failure = describe(error);
-      refreshRelay();
+      if (!a.failure) a.failure = error_text(error);
+      refresh_relay();
     });
   return (
     <article>
@@ -339,7 +339,7 @@ function RecordCard({ record: a, show }: { record: Assignment; show: (s: string)
         </>
       )}
       {a.run !== undefined && (
-        <button className="btn" onClick={() => store.openSession(a.target, a.destination)}>
+        <button className="btn" onClick={() => store.open_session(a.target, a.destination)}>
           Open recipient
         </button>
       )}
@@ -398,13 +398,13 @@ export function MissionControl({
   withGuardian?: boolean;
 }) {
   const records = relay.records.filter((a) => a.repo === repo);
-  const [limit, setLimit] = useState(relay.limit);
+  const [limit, set_limit] = useState(relay.limit);
   const pending = records.filter((a) => a.status === 'pending');
   const latest = records[0];
   return (
     <div className="mission">
-      {withGuardian && <Guardian key={repo} repo={repo} />}
-      <Talks repo={repo} />
+      {withGuardian && <GuardianControls key={repo} repo={repo} />}
+      <Conversations repo={repo} />
       {pending.map((a) => (
         <RecordCard key={a.id} record={a} show={show} />
       ))}
@@ -412,7 +412,7 @@ export function MissionControl({
         <div role="status">
           Latest Relay · {latest.status} {latest.failure}{' '}
           {latest.run !== undefined && (
-            <button className="btn" onClick={() => useAgents.getState().openSession(latest.target, latest.destination)}>
+            <button className="btn" onClick={() => useAgents.getState().open_session(latest.target, latest.destination)}>
               Open {participant(latest.target, latest.destination)}
             </button>
           )}
@@ -430,9 +430,9 @@ export function MissionControl({
             value={limit}
             onChange={(e) => {
               relay.limit = Number(e.target.value);
-              setLimit(relay.limit);
+              set_limit(relay.limit);
               relay.revoke();
-              refreshRelay();
+              refresh_relay();
             }}
           >
             {[0, 1, 2, 4, 8, 16].map((n) => (
@@ -460,12 +460,12 @@ export function MissionControl({
   );
 }
 
-export function Guardian({ repo, open = false }: { repo: string; open?: boolean }) {
-  const [report, setReport] = useState<GuardianReport>();
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+export function GuardianControls({ repo, open = false }: { repo: string; open?: boolean }) {
+  const [report, set_report] = useState<GuardianReport>();
+  const [error, set_error] = useState('');
+  const [busy, set_busy] = useState(false);
   // The limit chosen but not yet applied; until then the selector shows the ceiling in force.
-  const [choice, setChoice] = useState<number | null>(null);
+  const [choice, set_choice] = useState<number | null>(null);
   const capacity = choice ?? report?.capacity ?? 1;
   // Re-read as soon as a run starts or ends (a stop, Stop all agents), not only on the timer.
   const running = useAgents((s) => [...s.conversations.values()].reduce((n, c) => n + c.running().length, 0));
@@ -479,9 +479,9 @@ export function Guardian({ repo, open = false }: { repo: string; open?: boolean 
           epoch: 0,
           capacity: 1,
         });
-        if (live) setReport(snapshot);
+        if (live) set_report(snapshot);
       } catch (e) {
-        if (live) setError(describe(e));
+        if (live) set_error(error_text(e));
       }
     }
     void refresh();
@@ -492,12 +492,12 @@ export function Guardian({ repo, open = false }: { repo: string; open?: boolean 
     };
   }, [repo, running]);
   async function act(action: string) {
-    setError('');
-    setBusy(true);
+    set_error('');
+    set_busy(true);
     try {
       if (action === 'pause') {
         relay.revoke();
-        refreshRelay();
+        refresh_relay();
       }
       const next = await invoke<GuardianReport>('guardian_control', {
         repoId: repo,
@@ -505,14 +505,14 @@ export function Guardian({ repo, open = false }: { repo: string; open?: boolean 
         capacity,
         epoch: report?.epoch ?? 0,
       });
-      setReport(next);
-      if (action === 'capacity' && next.capacity === capacity) setChoice(null);
+      set_report(next);
+      if (action === 'capacity' && next.capacity === capacity) set_choice(null);
       // The page headline and sidebar chip poll separately; bring them up to date now.
-      refreshGuardian();
+      refresh_guardian();
     } catch (e) {
-      setError(describe(e));
+      set_error(error_text(e));
     } finally {
-      setBusy(false);
+      set_busy(false);
     }
   }
   return (
@@ -567,7 +567,7 @@ export function Guardian({ repo, open = false }: { repo: string; open?: boolean 
             )}
             <label>
               Global limit{' '}
-              <select value={capacity} onChange={(e) => setChoice(Number(e.target.value))}>
+              <select value={capacity} onChange={(e) => set_choice(Number(e.target.value))}>
                 {[1, 2, 3, 6].map((n) => (
                   <option key={n}>{n}</option>
                 ))}
@@ -581,7 +581,7 @@ export function Guardian({ repo, open = false }: { repo: string; open?: boolean 
               Use Controlled task in the editor. Each assignment gets one worktree, 768 MiB, one CPU and six paid calls
               at most. Review the resulting draft before saving.
             </p>
-            <Controlled repo={repo} disabled={busy || report.paused || report.monitored} linked={open} />
+            <ExcerptReview repo={repo} disabled={busy || report.paused || report.monitored} linked={open} />
             {report.active.map(([id, a]) => (
               <p key={id}>
                 Run #{id} · {a.session.provider} slot {a.session.slot} ·{' '}
@@ -590,8 +590,8 @@ export function Guardian({ repo, open = false }: { repo: string; open?: boolean 
                   className="btn"
                   onClick={() =>
                     void invoke<boolean>('stop_agent_run', { runId: id })
-                      .then((sent) => setError(sent ? 'Stop requested. Verify exit in receipts.' : 'Stop unconfirmed.'))
-                      .catch((e) => setError(describe(e)))
+                      .then((sent) => set_error(sent ? 'Stop requested. Verify exit in receipts.' : 'Stop unconfirmed.'))
+                      .catch((e) => set_error(error_text(e)))
                   }
                 >
                   Stop #{id}
@@ -618,37 +618,37 @@ export function Guardian({ repo, open = false }: { repo: string; open?: boolean 
 }
 
 /** `linked`: links to the review lead here. The agent console has a second, folded copy, which must not take them. */
-function Controlled({ repo, disabled, linked }: { repo: string; disabled: boolean; linked: boolean }) {
-  const [excerpt, setExcerpt] = useState('');
+function ExcerptReview({ repo, disabled, linked }: { repo: string; disabled: boolean; linked: boolean }) {
+  const [excerpt, set_excerpt] = useState('');
   const box = useRef<HTMLDetailsElement>(null);
   const asked = useAsks((s) => s.excerpt);
-  const [waiting, setWaiting] = useState(false);
+  const [waiting, set_waiting] = useState(false);
   useEffect(() => {
     // An answer still to come is about the excerpt that was sent: the next one waits for it.
     if (!linked || waiting || asked === null || !box.current) return;
     useAsks.setState({ excerpt: null });
     // What was typed here stays, unless a selection was sent.
     if (asked) {
-      setExcerpt(asked);
-      setAnswer('');
+      set_excerpt(asked);
+      set_answer('');
     }
     box.current.open = true;
     box.current.scrollIntoView({ block: 'nearest' });
     box.current.querySelector('textarea')?.focus({ preventScroll: true });
   }, [asked, linked, waiting]);
-  const [provider, setProvider] = useState('openai');
-  const [answer, setAnswer] = useState('');
-  const [error, setError] = useState('');
+  const [provider, set_provider] = useState('openai');
+  const [answer, set_answer] = useState('');
+  const [error, set_error] = useState('');
   async function request() {
-    setWaiting(true);
-    setAnswer('');
-    setError('');
+    set_waiting(true);
+    set_answer('');
+    set_error('');
     try {
-      setAnswer(await invoke<string>('controlled_review', { repoId: repo, provider, excerpt }));
+      set_answer(await invoke<string>('controlled_review', { repoId: repo, provider, excerpt }));
     } catch (e) {
-      setError(describe(e));
+      set_error(error_text(e));
     } finally {
-      setWaiting(false);
+      set_waiting(false);
     }
   }
   return (
@@ -664,8 +664,8 @@ function Controlled({ repo, disabled, linked }: { repo: string; disabled: boolea
           value={provider}
           disabled={waiting}
           onChange={(e) => {
-            setProvider(e.target.value);
-            setAnswer('');
+            set_provider(e.target.value);
+            set_answer('');
           }}
         >
           <option value="openai">OpenAI Responses</option>
@@ -679,8 +679,8 @@ function Controlled({ repo, disabled, linked }: { repo: string; disabled: boolea
           disabled={waiting}
           value={excerpt}
           onChange={(e) => {
-            setExcerpt(e.target.value);
-            setAnswer('');
+            set_excerpt(e.target.value);
+            set_answer('');
           }}
         />
       </label>

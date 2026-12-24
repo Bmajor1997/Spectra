@@ -21,7 +21,7 @@ describe('desktop bridge', () => {
     vi.stubGlobal('window', { __TAURI_INTERNALS__: {} });
     const { bridge } = await import('./index');
     expect(bridge.kind).toBe('tauri');
-    const [a, b] = await Promise.all([bridge.openInitial(), bridge.openInitial()]);
+    const [a, b] = await Promise.all([bridge.open_initial(), bridge.open_initial()]);
     expect(a).toEqual({ repoId: 'r1' });
     expect(b).toEqual({ repoId: 'r1' });
     expect(invoke).toHaveBeenCalledTimes(1);

@@ -13,7 +13,7 @@ Three.js / React Three Fiber and custom GLSL.
 │ React UI (src/ui)        Spatial renderer (src/render)        Scene logic (src/scene, pure TS) │
 │  TopBar · RepoSwitcher    Stars (instanced spheres + halos)     SceneModel · semantic zoom      │
 │  Inspector · SourcePanel  Radiant Amber Silk (ribbon shader)    detail · activity · labels       │
-│  AgentConsole · Problems  Comets (points shader)                 search · history · silk geometry │
+│  AgentConsole · Problems  AgentActivity (points shader)     search · history · link geometry │
 │  Operating modes · Status CameraRig · LabelProjector             stores: spectra · agents · diag  │
 │                                   ▲ bridge (src/bridge): Tauri IPC, or dev-only HTTP bridge     │
 └───────────────────────────────────┼─────────────────────────────────────────────────────────────┘

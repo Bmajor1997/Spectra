@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { bridge, type AgentConnections } from '../bridge';
 import type { BoardView } from '../agents/assignments';
-import { guidance } from '../agents/connections';
+import { connection_steps } from '../agents/connections';
 import { AGENT_NAME } from '../agents/conversation';
 import { useNotifications } from '../state/notifications';
 import { STEPS, STEP_TITLE, completed, useOnboarding } from '../state/onboarding';
@@ -11,18 +11,18 @@ import { OPERATING } from './operating';
 
 /** Agent CLIs and the offline profile, read once per opening (PATH lookup only; no CLI is run). */
 function useConnections(open: boolean) {
-  const [state, setState] = useState<{ data: AgentConnections | null; error: string | null; loading: boolean }>({
+  const [state, set_state] = useState<{ data: AgentConnections | null; error: string | null; loading: boolean }>({
     data: null,
     error: null,
     loading: false,
   });
   const read = useCallback(() => {
     if (!bridge.canRunAgents) return;
-    setState((s) => ({ ...s, loading: true }));
+    set_state((s) => ({ ...s, loading: true }));
     bridge
-      .agentConnections()
-      .then((data) => setState({ data, error: null, loading: false }))
-      .catch((e: unknown) => setState({ data: null, error: String(e), loading: false }));
+      .agent_connections()
+      .then((data) => set_state({ data, error: null, loading: false }))
+      .catch((e: unknown) => set_state({ data: null, error: String(e), loading: false }));
   }, []);
   useEffect(() => {
     if (open) read();
@@ -32,15 +32,15 @@ function useConnections(open: boolean) {
 
 /** How many assignments the open repository has (desktop only). */
 function useAssignmentCount(repoId: string | null, active: boolean) {
-  const [count, setCount] = useState<number | null>(null);
+  const [count, set_count] = useState<number | null>(null);
   const read = useCallback(async () => {
-    if (!repoId || bridge.kind !== 'tauri') return setCount(null);
+    if (!repoId || bridge.kind !== 'tauri') return set_count(null);
     try {
       const { invoke } = await import('@tauri-apps/api/core');
       const board = await invoke<BoardView>('assignments_list', { repoId });
-      setCount(board.items.length);
+      set_count(board.items.length);
     } catch {
-      setCount(null);
+      set_count(null);
     }
   }, [repoId]);
   useEffect(() => {
@@ -54,14 +54,14 @@ function useAssignmentCount(repoId: string | null, active: boolean) {
  * installs software, changes agent configuration or changes Guardian policy.
  * Those stay on their own pages, behind their own confirmations.
  */
-export function Onboarding({ onOpenRepository }: { onOpenRepository: () => void }) {
+export function Onboarding({ on_open_repository }: { on_open_repository: () => void }) {
   const o = useOnboarding();
   const repoId = useSpectra((s) => s.repoId);
   const model = useSpectra((s) => s.model);
   const prefs = useSpectra((s) => s.prefs);
-  const setPrefs = useSpectra((s) => s.setPrefs);
+  const set_prefs = useSpectra((s) => s.set_prefs);
   const desktop = useNotifications((s) => s.desktop);
-  const setDesktop = useNotifications((s) => s.setDesktop);
+  const set_desktop = useNotifications((s) => s.set_desktop);
   const conn = useConnections(o.open);
   const assignments = useAssignmentCount(repoId, o.open && o.at === 'assignment');
   const heading = useRef<HTMLHeadingElement>(null);
@@ -201,7 +201,7 @@ export function Onboarding({ onOpenRepository }: { onOpenRepository: () => void 
                       <span className={a.found ? 'tone-ok' : 'muted'}>{a.found ? 'found' : 'not found'}</span>
                       {!a.found && (
                         <ol className="ob-list">
-                          {guidance(a, conn.data!).map((g) => (
+                          {connection_steps(a, conn.data!).map((g) => (
                             <li key={g}>{g}</li>
                           ))}
                         </ol>
@@ -269,7 +269,7 @@ export function Onboarding({ onOpenRepository }: { onOpenRepository: () => void 
               {repoId && model ? (
                 <p className="tone-ok">Open: {model.nodes[0]?.name ?? repoId}.</p>
               ) : bridge.canPick ? (
-                <button className="btn btn--primary" onClick={onOpenRepository}>
+                <button className="btn btn--primary" onClick={on_open_repository}>
                   Open repository…
                 </button>
               ) : (
@@ -288,7 +288,7 @@ export function Onboarding({ onOpenRepository }: { onOpenRepository: () => void 
                       type="radio"
                       name="ob-operating"
                       checked={prefs.operating === op.id}
-                      onChange={() => setPrefs({ operating: op.id })}
+                      onChange={() => set_prefs({ operating: op.id })}
                     />
                     <span>
                       <b>{op.label}</b> <span className="muted">{op.hint}</span>
@@ -300,7 +300,7 @@ export function Onboarding({ onOpenRepository }: { onOpenRepository: () => void 
                 <input
                   type="checkbox"
                   checked={prefs.reducedMotion}
-                  onChange={(e) => setPrefs({ reducedMotion: e.target.checked })}
+                  onChange={(e) => set_prefs({ reducedMotion: e.target.checked })}
                 />
                 <span>Reduced motion</span>
               </label>
@@ -308,13 +308,13 @@ export function Onboarding({ onOpenRepository }: { onOpenRepository: () => void 
                 <input
                   type="checkbox"
                   checked={prefs.highContrast}
-                  onChange={(e) => setPrefs({ highContrast: e.target.checked })}
+                  onChange={(e) => set_prefs({ highContrast: e.target.checked })}
                 />
                 <span>High contrast</span>
               </label>
               {bridge.canRunAgents && (
                 <label className="ob-radio">
-                  <input type="checkbox" checked={desktop} onChange={(e) => setDesktop(e.target.checked)} />
+                  <input type="checkbox" checked={desktop} onChange={(e) => set_desktop(e.target.checked)} />
                   <span>Desktop notifications while Spectra is in the background</span>
                 </label>
               )}
@@ -420,11 +420,11 @@ export function Onboarding({ onOpenRepository }: { onOpenRepository: () => void 
 /** "Setup guide" button: resumes where the guide stopped. */
 export function SetupGuideButton({
   className = 'btn btn--ghost',
-  onOpen,
+  on_open,
 }: {
   className?: string;
   /** Called after the guide opens (for example, to close the menu it was opened from). */
-  onOpen?: () => void;
+  on_open?: () => void;
 }) {
   const o = useOnboarding();
   const n = completed(o);
@@ -433,7 +433,7 @@ export function SetupGuideButton({
       className={className}
       onClick={() => {
         o.show();
-        onOpen?.();
+        on_open?.();
       }}
     >
       {o.finished ? 'Setup guide' : n ? `Resume setup (${n} of ${STEPS.length})` : 'Setup guide'}

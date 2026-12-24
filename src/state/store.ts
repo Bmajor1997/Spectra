@@ -1,9 +1,9 @@
-import { DEFAULT_PANELS, parsePanels, type PanelPrefs } from '../ui/layout';
-import { isOperating, type Operating } from '../ui/operating';
+import { DEFAULT_PANELS, parse_panels, type PanelPrefs } from '../ui/layout';
+import { is_operating, type Operating } from '../ui/operating';
 import { create } from 'zustand';
 import type { OpenedRepository, SourceFile } from '../bridge/types';
 import { NavHistory } from '../scene/history';
-import { draftKey, getDraft } from './drafts';
+import { draft_key, get_draft } from './drafts';
 import { ActivityField } from '../scene/activity';
 import type { Density, VizMode } from '../scene/detail';
 import { SceneModel } from '../scene/model';
@@ -27,13 +27,13 @@ export interface Preferences {
 }
 
 
-function systemReducedMotion(): boolean {
+function system_reduced_motion(): boolean {
   return typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-function loadPrefs(): Preferences {
+function load_prefs(): Preferences {
   const defaults: Preferences = {
-    reducedMotion: systemReducedMotion(),
+    reducedMotion: system_reduced_motion(),
     glow: 1,
     starScale: 1,
     highContrast: false,
@@ -51,8 +51,8 @@ function loadPrefs(): Preferences {
     return {
       ...defaults,
       ...saved,
-      panels: parsePanels(saved.panels),
-      operating: isOperating(saved.operating) ? saved.operating : defaults.operating,
+      panels: parse_panels(saved.panels),
+      operating: is_operating(saved.operating) ? saved.operating : defaults.operating,
     };
   } catch {
     return defaults;
@@ -87,40 +87,40 @@ interface SpectraState {
   activity: ActivityField;
   activityVersion: number;
 
-  setRepository(r: OpenedRepository, refresh?: boolean): void;
-  setLoading(l: boolean): void;
-  setError(e: string | null): void;
+  set_repository(r: OpenedRepository, refresh?: boolean): void;
+  set_loading(l: boolean): void;
+  set_error(e: string | null): void;
   /**
    * Open a repository. Only the latest open request applies its result, error
    * and loading completion; an older, slower open finishing later is ignored.
    */
-  openRepository(open: Promise<OpenedRepository | null>, refresh?: boolean): Promise<void>;
+  open_repository(open: Promise<OpenedRepository | null>, refresh?: boolean): Promise<void>;
   /** Focus a folder (semantic zoom) or the folder containing a file. */
-  focusNode(index: number, opts?: { record?: boolean; quiet?: boolean }): void;
+  focus_node(index: number, opts?: { record?: boolean; quiet?: boolean }): void;
   select(index: number | null): void;
   hover(index: number | null): void;
   back(): void;
   forward(): void;
   overview(): void;
-  setSource(s: SpectraState['source']): void;
+  set_source(s: SpectraState['source']): void;
   /** The file whose source view shows what changed, instead of its text (ui/WhatChanged). Opening or closing a file ends it. */
   comparing: string | null;
   compare(path: string | null): void;
   /** Keep the active file open beside the next one. */
-  keepBeside(): void;
-  closeBeside(path: string): void;
+  keep_beside(): void;
+  close_beside(path: string): void;
   /** Remove a file from the tab strip (its editor and unsaved edits are untouched). */
-  closeTab(path: string): void;
+  close_tab(path: string): void;
   /**
    * Load a file into the source panel. A result is applied only if the same
    * request is still current (panel not closed, no newer file, same repo).
    */
-  openSource(index: number, read: (repoId: string, path: string) => Promise<SourceFile>): Promise<void>;
-  setPrefs(p: Partial<Preferences>): void;
-  setMode(mode: VizMode): void;
-  toggleExpanded(index: number): void;
+  open_source(index: number, read: (repoId: string, path: string) => Promise<SourceFile>): Promise<void>;
+  set_prefs(p: Partial<Preferences>): void;
+  set_mode(mode: VizMode): void;
+  toggle_expanded(index: number): void;
   /** Record a real event against a star (by path). Unknown paths are ignored. */
-  recordActivity(path: string, kind: Parameters<ActivityField['record']>[1], actor?: Parameters<ActivityField['record']>[3]): void;
+  record_activity(path: string, kind: Parameters<ActivityField['record']>[1], actor?: Parameters<ActivityField['record']>[3]): void;
 }
 
 const MAX_TABS = 12;
@@ -129,7 +129,7 @@ const MAX_TABS = 12;
  * Put `path` first in the tab strip. Past MAX_TABS the oldest tab without
  * unsaved edits leaves; tabs with edits never do, even if the strip grows.
  */
-export function withTab(tabs: string[], path: string, unsaved: (path: string) => boolean): string[] {
+export function with_tab(tabs: string[], path: string, unsaved: (path: string) => boolean): string[] {
   const next = [path, ...tabs.filter((t) => t !== path)];
   for (let i = next.length - 1; next.length > MAX_TABS && i > 0; i--) if (!unsaved(next[i])) next.splice(i, 1);
   return next;
@@ -153,18 +153,18 @@ interface RepoView {
   expanded?: string[];
 }
 const MODES: VizMode[] = ['universe', 'focus', 'detail'];
-const viewKey = (root: string) => `spectra.view.v1:${root}`;
+const view_key = (root: string) => `spectra.view.v1:${root}`;
 
-function loadView(root: string): RepoView | null {
+function load_view(root: string): RepoView | null {
   try {
-    const raw = localStorage.getItem(viewKey(root));
+    const raw = localStorage.getItem(view_key(root));
     return raw ? (JSON.parse(raw) as RepoView) : null;
   } catch {
     return null;
   }
 }
 
-function saveView(model: SceneModel, s: Pick<SpectraState, 'focus' | 'selected' | 'mode' | 'expanded'>) {
+function save_view(model: SceneModel, s: Pick<SpectraState, 'focus' | 'selected' | 'mode' | 'expanded'>) {
   try {
     const v: RepoView = {
       focus: model.nodes[s.focus]?.path ?? '',
@@ -172,7 +172,7 @@ function saveView(model: SceneModel, s: Pick<SpectraState, 'focus' | 'selected' 
       mode: s.mode,
       expanded: [...s.expanded].map((i) => model.nodes[i]?.path).filter((p): p is string => p !== undefined),
     };
-    localStorage.setItem(viewKey(model.scene.repo.root), JSON.stringify(v));
+    localStorage.setItem(view_key(model.scene.repo.root), JSON.stringify(v));
   } catch {
     /* storage unavailable: view state is session-only */
   }
@@ -197,19 +197,19 @@ export const useSpectra = create<SpectraState>((set, get) => ({
   source: null,
   tabs: [],
   beside: [],
-  prefs: loadPrefs(),
+  prefs: load_prefs(),
   mode: 'focus',
   expanded: new Set(),
   activity: new ActivityField(),
   activityVersion: 0,
 
-  setRepository(r, refresh = false) {
+  set_repository(r, refresh = false) {
     const model = new SceneModel(r.scene);
     // Source views use paths and request IDs, not the old scene's node indices.
     const current = get();
     const sameRoot = refresh && current.repoId === r.repoId && current.model?.scene.repo.root === r.scene.repo.root;
     // Restore where the user was in this repository, if those paths still exist.
-    const view = loadView(r.scene.repo.root);
+    const view = load_view(r.scene.repo.root);
     const focusIndex = view ? model.byPath.get(view.focus) : undefined;
     const focus = focusIndex !== undefined && model.nodes[focusIndex].kind !== 'file' ? focusIndex : 0;
     const selectedIndex = view?.selected != null ? model.byPath.get(view.selected) : undefined;
@@ -240,15 +240,15 @@ export const useSpectra = create<SpectraState>((set, get) => ({
       camera: null,
     });
   },
-  setLoading: (loading) => set({ loading }),
-  setError: (error) => set({ error }),
-  async openRepository(open, refresh = false) {
+  set_loading: (loading) => set({ loading }),
+  set_error: (error) => set({ error }),
+  async open_repository(open, refresh = false) {
     const request = ++openRequests;
     const current = () => request === openRequests;
     set({ loading: true });
     try {
       const r = await open;
-      if (current() && r) get().setRepository(r, refresh);
+      if (current() && r) get().set_repository(r, refresh);
     } catch (e) {
       if (current()) set({ error: String((e as Error)?.message ?? e) });
     } finally {
@@ -256,7 +256,7 @@ export const useSpectra = create<SpectraState>((set, get) => ({
     }
   },
 
-  focusNode(index, opts) {
+  focus_node(index, opts) {
     const { model, history } = get();
     if (!model) return;
     const n = model.nodes[index];
@@ -271,7 +271,7 @@ export const useSpectra = create<SpectraState>((set, get) => ({
       historyVersion: s.historyVersion + 1,
     }));
   },
-  // As in focusNode: a number the open repository no longer has selects nothing.
+  // As in focus_node: a number the open repository no longer has selects nothing.
   select: (selected) => set((s) => ({ selected: selected !== null && s.model && !s.model.nodes[selected] ? null : selected })),
   hover: (hovered) => set((s) => ({ hovered: hovered !== null && s.model && !s.model.nodes[hovered] ? null : hovered })),
   back() {
@@ -279,32 +279,32 @@ export const useSpectra = create<SpectraState>((set, get) => ({
     const p = history?.back();
     if (p == null || !model) return;
     const i = model.byPath.get(p);
-    if (i !== undefined) get().focusNode(i, { record: false });
+    if (i !== undefined) get().focus_node(i, { record: false });
   },
   forward() {
     const { history, model } = get();
     const p = history?.forward();
     if (p == null || !model) return;
     const i = model.byPath.get(p);
-    if (i !== undefined) get().focusNode(i, { record: false });
+    if (i !== undefined) get().focus_node(i, { record: false });
   },
   overview() {
     const { history } = get();
     history?.push('');
     set((s) => ({ focus: 0, selected: null, camera: { kind: 'overview', seq: ++seq }, historyVersion: s.historyVersion + 1 }));
   },
-  setSource: (source) => set({ source, comparing: null }),
+  set_source: (source) => set({ source, comparing: null }),
   comparing: null,
   compare: (comparing) => set({ comparing }),
-  keepBeside() {
+  keep_beside() {
     const { source, beside } = get();
     if (!source?.file) return;
     const rest = beside.filter((b) => b.path !== source.path);
     set({ beside: [...rest, source], source: null });
   },
-  closeBeside: (path) => set((s) => ({ beside: s.beside.filter((b) => b.path !== path) })),
-  closeTab: (path) => set((s) => ({ tabs: s.tabs.filter((t) => t !== path) })),
-  async openSource(index, read) {
+  close_beside: (path) => set((s) => ({ beside: s.beside.filter((b) => b.path !== path) })),
+  close_tab: (path) => set((s) => ({ tabs: s.tabs.filter((t) => t !== path) })),
+  async open_source(index, read) {
     const { model, repoId } = get();
     if (!model || !repoId || !model.nodes[index]) return;
     const path = model.nodes[index].path;
@@ -316,7 +316,7 @@ export const useSpectra = create<SpectraState>((set, get) => ({
     // Kept open beside: one editor per file, so its unsaved edits have one home.
     if (get().beside.some((b) => b.repoId === repoId && b.path === path)) return;
     // Files kept beside have no tab: their panel is already on screen.
-    if (model.nodes[index].kind === 'file') set((s) => ({ tabs: withTab(s.tabs, path, (t) => !!getDraft(draftKey(repoId, t))) }));
+    if (model.nodes[index].kind === 'file') set((s) => ({ tabs: with_tab(s.tabs, path, (t) => !!get_draft(draft_key(repoId, t))) }));
     const base = { repoId, requestId: ++sourceRequests, path };
     set({ source: { ...base, file: null, error: null, loading: true } });
     const current = () => {
@@ -330,7 +330,7 @@ export const useSpectra = create<SpectraState>((set, get) => ({
       if (current()) set({ source: { ...base, file: null, error: String((e as Error)?.message ?? e), loading: false } });
     }
   },
-  setPrefs(p) {
+  set_prefs(p) {
     const prefs = { ...get().prefs, ...p };
     try {
       localStorage.setItem(PREF_KEY, JSON.stringify(prefs));
@@ -339,15 +339,15 @@ export const useSpectra = create<SpectraState>((set, get) => ({
     }
     set({ prefs });
   },
-  setMode: (mode) => set({ mode }),
-  toggleExpanded(index) {
+  set_mode: (mode) => set({ mode }),
+  toggle_expanded(index) {
     const { model, expanded } = get();
     if (!model?.nodes[index] || model.nodes[index].kind === 'file') return;
     const next = new Set(expanded);
     if (!next.delete(index)) next.add(index);
     set({ expanded: next });
   },
-  recordActivity(path, kind, actor) {
+  record_activity(path, kind, actor) {
     const { model, activity } = get();
     const i = model?.byPath.get(path);
     if (i === undefined) return;
@@ -363,6 +363,6 @@ useSpectra.subscribe((s, prev) => {
     s.model === prev.model &&
     (s.focus !== prev.focus || s.selected !== prev.selected || s.mode !== prev.mode || s.expanded !== prev.expanded)
   ) {
-    saveView(s.model, s);
+    save_view(s.model, s);
   }
 });

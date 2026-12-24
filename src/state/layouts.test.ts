@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_PANELS } from '../ui/layout';
-import { cleanName, MAX_LAYOUTS, parseLayouts, upsert, type SavedLayout } from './layouts';
+import { clean_name, MAX_LAYOUTS, parse_layouts, upsert, type SavedLayout } from './layouts';
 
 const layout = (name: string, extra: Partial<SavedLayout> = {}): SavedLayout => ({
   name,
@@ -13,9 +13,9 @@ const layout = (name: string, extra: Partial<SavedLayout> = {}): SavedLayout => 
 
 describe('saved layouts', () => {
   it('cleans names to one trimmed line of at most 40 characters', () => {
-    expect(cleanName('  Review \n mode ')).toBe('Review mode');
-    expect(cleanName('   ')).toBe('');
-    expect(cleanName('x'.repeat(60))).toHaveLength(40);
+    expect(clean_name('  Review \n mode ')).toBe('Review mode');
+    expect(clean_name('   ')).toBe('');
+    expect(clean_name('x'.repeat(60))).toHaveLength(40);
   });
 
   it('reads saved layouts, dropping invalid and duplicate entries and repairing panels', () => {
@@ -31,13 +31,13 @@ describe('saved layouts', () => {
       { name: 'Bad', operating: 'cinema' },
       'nonsense',
     ]);
-    const items = parseLayouts(raw);
+    const items = parse_layouts(raw);
     expect(items.map((l) => l.name)).toEqual(['Review']);
     expect(items[0].panels.consoleDock).toBe('bottom');
     expect(items[0].panels.sideDock).toBe(DEFAULT_PANELS.sideDock);
     expect(items[0].sidebarCollapsed).toBe(true);
-    expect(parseLayouts('{oops')).toEqual([]);
-    expect(parseLayouts(null)).toEqual([]);
+    expect(parse_layouts('{oops')).toEqual([]);
+    expect(parse_layouts(null)).toEqual([]);
   });
 
   it('replaces a layout of the same name in place, and caps the count', () => {

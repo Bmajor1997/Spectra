@@ -11,13 +11,13 @@ const MIN_MS = 150;
 const MAX_MS = 1500;
 
 /** Delay before showing step `i + 1`: the recorded gap, scaled and clamped so long pauses stay watchable. */
-export function delay(records: readonly HistoryRecord[], i: number, speed: number) {
+export function step_delay(records: readonly HistoryRecord[], i: number, speed: number) {
   const gap = (records[i + 1]?.at ?? 0) - (records[i]?.at ?? 0);
   return Math.round(Math.min(MAX_MS, Math.max(MIN_MS, gap)) / Math.max(1, speed));
 }
 
 /** Files named by the lines up to and including step `i`, most recent first, without repeats. */
-export function touched(records: readonly HistoryRecord[], i: number) {
+export function named_files(records: readonly HistoryRecord[], i: number) {
   const out: string[] = [];
   for (let k = Math.min(i, records.length - 1); k >= 0; k--) {
     const p = records[k].path;
@@ -27,7 +27,7 @@ export function touched(records: readonly HistoryRecord[], i: number) {
 }
 
 /** The step to stop at: the latest step at or before `i` whose line names a file, if any. */
-export function lastFile(records: readonly HistoryRecord[], i: number) {
+export function last_file(records: readonly HistoryRecord[], i: number) {
   for (let k = Math.min(i, records.length - 1); k >= 0; k--) if (records[k].path) return k;
   return -1;
 }

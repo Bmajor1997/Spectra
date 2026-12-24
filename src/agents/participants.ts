@@ -1,5 +1,5 @@
 import { bridge, type AgentKind } from '../bridge';
-import { fromLaunchRefused, useNotifications } from '../state/notifications';
+import { launch_refused_notice, useNotifications } from '../state/notifications';
 
 interface Provider {
   id: string;
@@ -71,7 +71,7 @@ for (const [id, symbol] of [
     symbol,
     protocol: 'native',
     start: (repo, slot, text, resume, revision, relayFrom) =>
-      bridge.startAgentRun(repo, id, text, resume, slot, revision, relayFrom).catch((e: unknown) => {
+      bridge.start_agent_run(repo, id, text, resume, slot, revision, relayFrom).catch((e: unknown) => {
         // A launch refused at the concurrent run ceiling is resource exhaustion (§31). Guardian's own
         // event gives that notice (guardian/alerts.ts), except for a handoff: there it records a hold,
         // which does not say why.
@@ -79,7 +79,7 @@ for (const [id, symbol] of [
           useNotifications
             .getState()
             .push(
-              fromLaunchRefused(repo, `${symbol}-${String(slot).padStart(2, '0')}`, String((e as Error)?.message ?? e)),
+              launch_refused_notice(repo, `${symbol}-${String(slot).padStart(2, '0')}`, String((e as Error)?.message ?? e)),
             );
         throw e;
       }),
@@ -90,9 +90,9 @@ export function participant(agent: AgentKind, slot: number) {
   if (!Number.isSafeInteger(slot) || slot < 1 || slot > 999) throw Error('Invalid session');
   return providers.require(agent, 'prompt').symbol + '-' + String(slot).padStart(2, '0');
 }
-export const address = (repo: string, agent: AgentKind, slot: number) => repo + '/' + participant(agent, slot);
+export const session_address = (repo: string, agent: AgentKind, slot: number) => repo + '/' + participant(agent, slot);
 
-export function overlap(
+export function overlapping_edits(
   entries: Iterable<[string, { entries: readonly { kind: string; path?: string; text: string; at: number }[] }]>,
   repo: string,
   key: string,
@@ -115,6 +115,6 @@ export function overlap(
     .map(([other]) => other.slice(repo.length + 1));
 }
 
-export function matchesParticipant(filter: string, identity: string, status: string, assignment = '') {
+export function matches_participant(filter: string, identity: string, status: string, assignment = '') {
   return [identity, status, assignment].join(' ').toLowerCase().includes(filter.trim().toLowerCase());
 }

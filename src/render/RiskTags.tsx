@@ -2,15 +2,15 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { memo, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { create } from 'zustand';
-import { stamp } from '../guardian/center';
-import { adviceOf, isPast, standingOf, type Incident } from '../guardian/incidents';
-import { cap, countsText, fileAt, joinBeacons, labelOf, risksIn, tally, type RiskMark } from '../scene/risks';
-import { starRadius, type SceneModel } from '../scene/model';
+import { format_date_time } from '../guardian/center';
+import { advice_of, is_past, standing_of, type Incident } from '../guardian/incidents';
+import { capitalize, counts_text, file_at, join_labels, label_of, risks_in, count_risks, type RiskMark } from '../scene/risks';
+import { node_radius, type SceneModel } from '../scene/model';
 import { useMapRisks, useRiskMarks } from '../state/lens';
-import { showRisk, useRiskList } from '../state/risks';
+import { show_risk, useRiskList } from '../state/risks';
 import { useSpectra } from '../state/store';
 import { pulse } from '../theme';
-import { openGuardian } from '../ui/menus';
+import { open_guardian } from '../ui/menus';
 import { named, taken } from './Labels';
 
 /** Which beacon speaks for each, where they are too close together on screen to be told apart. */
@@ -27,7 +27,7 @@ interface Beacon extends RiskMark {
   places: readonly number[];
 }
 
-function useBeacons(model: SceneModel): { list: Beacon[]; byId: ReadonlyMap<string, Incident> } {
+function useRiskLabels(model: SceneModel): { list: Beacon[]; byId: ReadonlyMap<string, Incident> } {
   const risks = useMapRisks();
   const marks = useRiskMarks(model);
   const joined = useJoined((s) => s.to);
@@ -41,7 +41,7 @@ function useBeacons(model: SceneModel): { list: Beacon[]; byId: ReadonlyMap<stri
       groups.set(leader, [...(groups.get(leader) ?? []), m]);
     }
     const list = [...groups.values()].flatMap((g): Beacon[] => {
-      const all = tally(g.flatMap((m) => m.ids.flatMap((id) => byId.get(id) ?? [])));
+      const all = count_risks(g.flatMap((m) => m.ids.flatMap((id) => byId.get(id) ?? [])));
       return all ? [{ ...all, node: g[0].node, direct: g[0].direct, places: g.map((m) => m.node) }] : [];
     });
     // `marks` are worst first, and so are the groups.
@@ -49,16 +49,16 @@ function useBeacons(model: SceneModel): { list: Beacon[]; byId: ReadonlyMap<stri
   }, [byId, marks, joined]);
 }
 
-function open(b: Beacon, risks: readonly Incident[], model: SceneModel) {
+function open_risks(b: Beacon, risks: readonly Incident[], model: SceneModel) {
   const st = useSpectra.getState();
-  const past = risks.some(isPast);
+  const past = risks.some(is_past);
   // One place: go there, which opens its folder. Several: the list says which.
   if (b.places.length === 1) {
-    if (risks.length === 1) showRisk(risks[0], fileAt(model, risks[0], b.node));
-    else st.focusNode(b.node, { quiet: true });
+    if (risks.length === 1) show_risk(risks[0], file_at(model, risks[0], b.node));
+    else st.focus_node(b.node, { quiet: true });
   }
   if (past) return;
-  if (risks.length === 1 && b.direct) openGuardian('Threats and Incidents', risks[0].id);
+  if (risks.length === 1 && b.direct) open_guardian('Threats and Incidents', risks[0].id);
   else
     useRiskList.setState({
       open: true,
@@ -74,7 +74,7 @@ const LISTED = 3;
 /** The card's width in shell.css, and a margin. */
 const CARD_PX = 318;
 
-function Card({
+function RiskCard({
   id,
   beacon: b,
   risks,
@@ -101,34 +101,34 @@ function Card({
   else facts.push([b.direct ? 'File' : 'Folder', node.name], ['Path', node.path || '/']);
   if (risks.length === 1) {
     facts.push(['Risk', first.title]);
-    if (!b.direct) facts.push(['In', fileAt(model, first, b.node) ?? 'not known']);
+    if (!b.direct) facts.push(['In', file_at(model, first, b.node) ?? 'not known']);
     if (first.why[0] !== first.title) facts.push(['Why', first.why[0]]);
     facts.push(
-      ['Found', first.since ? stamp(first.since) : 'not known'],
-      ['Status', standingOf(first)],
-      ['Next', adviceOf(first)],
+      ['Found', first.since ? format_date_time(first.since) : 'not known'],
+      ['Status', standing_of(first)],
+      ['Next', advice_of(first)],
     );
   } else
     facts.push([
       'Risks',
       risks
         .slice(0, LISTED)
-        .map((r) => `${cap(r.severity)}: ${r.title}`)
+        .map((r) => `${capitalize(r.severity)}: ${r.title}`)
         .join('\n'),
     ]);
   // Some may have a mark of their own further in.
-  const all = b.direct || b.places.length > 1 ? risks.length : risksIn(model, [...every.values()], b.node).length;
+  const all = b.direct || b.places.length > 1 ? risks.length : risks_in(model, [...every.values()], b.node).length;
   return (
     <div className="core-card risk-card" role="tooltip" id={id}>
       <dl>
         <div>
           <dt>Severity</dt>
-          <dd>{cap(b.worst)}</dd>
+          <dd>{capitalize(b.worst)}</dd>
         </div>
         <div>
           <dt>Unresolved</dt>
           <dd>
-            {risks.length === 1 ? '1' : countsText(b.counts)}
+            {risks.length === 1 ? '1' : counts_text(b.counts)}
             {all > risks.length && ` here, ${all} in the whole folder`}
           </dd>
         </div>
@@ -153,7 +153,7 @@ interface TagProps {
   near: boolean;
 }
 /** Beacons are worked out anew while the camera moves: a label is drawn again only when it says something else. */
-const same = (a: TagProps, b: TagProps) =>
+const same_label = (a: TagProps, b: TagProps) =>
   a.model === b.model &&
   a.every === b.every &&
   a.near === b.near &&
@@ -181,7 +181,7 @@ const RiskTag = memo(function RiskTag({ model, beacon: b, every, near }: TagProp
       <button
         className="risk-tag__label"
         aria-describedby={shown ? id : undefined}
-        onClick={() => open(b, risks, model)}
+        onClick={() => open_risks(b, risks, model)}
         onPointerEnter={() => useOpen.setState({ node: b.node })}
         onPointerLeave={() => useOpen.setState({ node: null })}
         onFocus={(e) => e.currentTarget.matches(':focus-visible') && useOpen.setState({ node: b.node })}
@@ -190,18 +190,18 @@ const RiskTag = memo(function RiskTag({ model, beacon: b, every, near }: TagProp
         {near && <span className="risk-tag__name">{node.name}</span>}
         <span className="risk-tag__risk">
           <span className="risk-dot" aria-hidden="true" />
-          {labelOf(b, near, b.places.length)}
+          {label_of(b, near, b.places.length)}
         </span>
-        <span className="visually-hidden">{`. ${labelOf(b, true, b.places.length)}, ${where}: ${risks.length > 1 ? countsText(b.counts) : (risks[0]?.title ?? '')}`}</span>
+        <span className="visually-hidden">{`. ${label_of(b, true, b.places.length)}, ${where}: ${risks.length > 1 ? counts_text(b.counts) : (risks[0]?.title ?? '')}`}</span>
       </button>
-      {shown && <Card id={id} beacon={b} risks={risks} every={every} model={model} />}
+      {shown && <RiskCard id={id} beacon={b} risks={risks} every={every} model={model} />}
     </div>
   );
-}, same);
+}, same_label);
 
 /** A label for each marked star: steady words beside the pulse, and a real button. */
 export function RiskTags({ model }: { model: SceneModel }) {
-  const { list, byId } = useBeacons(model);
+  const { list, byId } = useRiskLabels(model);
   const near = useNear((s) => s.nodes);
   beacons = list;
   if (!list.length) return null;
@@ -223,7 +223,7 @@ export function RiskTags({ model }: { model: SceneModel }) {
 let beacons: readonly Beacon[] = [];
 
 type Box = readonly [number, number, number, number];
-const meets = (a: Box, b: Box) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+const overlaps = (a: Box, b: Box) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
 
 /** Inside the canvas: puts each label beside its star every frame, and joins beacons a few times a second. */
 export function RiskProjector({ model }: { model: SceneModel }) {
@@ -257,7 +257,7 @@ export function RiskProjector({ model }: { model: SceneModel }) {
         x: (v.x * 0.5 + 0.5) * size.width,
         y: (-v.y * 0.5 + 0.5) * size.height,
         seen: v.z > -1 && v.z < 1 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1,
-        r: starRadius(n) / (pixel * depth),
+        r: node_radius(n) / (pixel * depth),
       };
     };
     since.current += dt;
@@ -265,7 +265,7 @@ export function RiskProjector({ model }: { model: SceneModel }) {
       since.current = 0;
       const spots = marks.flatMap((m) => at(m.node) ?? []);
       const was = useJoined.getState().to;
-      const to = joinBeacons(
+      const to = join_labels(
         spots.filter((s) => s.seen),
         was,
         pulse.joinPx,
@@ -322,8 +322,8 @@ export function RiskProjector({ model }: { model: SceneModel }) {
           x[2] < size.width &&
           x[1] > 0 &&
           x[3] < size.height &&
-          !others.some((o) => meets(x, o)) &&
-          !placed.some((s) => s !== p && s.seen && meets(x, [s.x - 10, s.y - 10, s.x + 10, s.y + 10]))
+          !others.some((o) => overlaps(x, o)) &&
+          !placed.some((s) => s !== p && s.seen && overlaps(x, [s.x - 10, s.y - 10, s.x + 10, s.y + 10]))
         );
       };
       const kept = sides.get(b.node);

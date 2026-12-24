@@ -1,8 +1,8 @@
 import { FILTERS, type MapFilter } from '../scene/lens';
 import type { SceneModel } from '../scene/model';
-import { chosen, useLens, useMapFilter, useOpenRisks } from '../state/lens';
+import { filter_risks, useLens, useMapFilter, useOpenRisks } from '../state/lens';
 import { LEVELS } from '../guardian/center';
-import { cap, countsText, filesOf, tally } from '../scene/risks';
+import { capitalize, counts_text, files_of, count_risks } from '../scene/risks';
 
 const FILTER: Record<MapFilter, { label: string; hint: string }> = {
   all: { label: 'Everything', hint: 'The whole repository' },
@@ -23,7 +23,7 @@ const FILTER: Record<MapFilter, { label: string; hint: string }> = {
 /** What the map and its list are filtered to, until it is changed back or another repository opens. */
 export function FilterSwitch() {
   const filter = useLens((s) => s.filter);
-  const setFilter = useLens((s) => s.setFilter);
+  const set_filter = useLens((s) => s.set_filter);
   const level = useLens((s) => s.level);
   return (
     <>
@@ -38,7 +38,7 @@ export function FilterSwitch() {
             aria-checked={f === filter}
             className={`segmented__btn${f === filter ? ' is-on' : ''}`}
             title={FILTER[f].hint}
-            onClick={() => setFilter(f)}
+            onClick={() => set_filter(f)}
           >
             {FILTER[f].label}
           </button>
@@ -52,9 +52,9 @@ export function FilterSwitch() {
               role="radio"
               aria-checked={l === level}
               className={`segmented__btn${l === level ? ' is-on' : ''}`}
-              onClick={() => setFilter('risks', l)}
+              onClick={() => set_filter('risks', l)}
             >
-              {l ? cap(l) : 'All'}
+              {l ? capitalize(l) : 'All'}
             </button>
           ))}
         </div>
@@ -70,25 +70,25 @@ export function FilterNote({ model }: { model: SceneModel }) {
   const risks = useOpenRisks();
   if (!files) return null;
   // Of the risks, not of the stars: a file that is ignored or gone has a folder in its place on the map.
-  const mine = new Set(chosen(risks, level, only));
-  const risky = new Set([...mine].flatMap(filesOf));
+  const mine = new Set(filter_risks(risks, level, only));
+  const risky = new Set([...mine].flatMap(files_of));
   const n = filter === 'risks' ? risky.size : files.filter((i) => model.nodes[i].kind === 'file').length;
   const away = [...risky].filter((p) => !model.byPath.has(p)).length;
   const what = `${n} ${filter === 'changed' ? 'changed ' : ''}${n === 1 ? 'file' : 'files'}`;
-  const others = filter === 'risks' ? tally(risks.filter((r) => !mine.has(r))) : null;
+  const others = filter === 'risks' ? count_risks(risks.filter((r) => !mine.has(r))) : null;
   const text = files.length
     ? filter === 'risks'
-      ? `Showing ${n} ${n === 1 ? 'file' : 'files'} with ${level ? `${level} ` : ''}security risks${only ? ` of those at ${only.name}` : ''}${away ? `, ${away} not on the map: the nearest folder is marked` : ''}${others ? `. Not in it: ${countsText(others.counts)}` : ''}`
+      ? `Showing ${n} ${n === 1 ? 'file' : 'files'} with ${level ? `${level} ` : ''}security risks${only ? ` of those at ${only.name}` : ''}${away ? `, ${away} not on the map: the nearest folder is marked` : ''}${others ? `. Not in it: ${counts_text(others.counts)}` : ''}`
       : `Showing ${what}${filter === 'agents' ? ' agents went to' : ''}`
     : filter === 'risks'
-      ? `No ${level ? `${level} ` : ''}security risk with a file is known${only ? ` at ${only.name}` : ''}${others ? `. Others: ${countsText(others.counts)}` : ''}`
+      ? `No ${level ? `${level} ` : ''}security risk with a file is known${only ? ` at ${only.name}` : ''}${others ? `. Others: ${counts_text(others.counts)}` : ''}`
       : filter === 'changed'
         ? 'No changed files to show'
         : 'No agent has been at a file yet';
   return (
     <div className="mapfilter" role="status">
       {text}
-      <button className="btn btn--ghost" onClick={() => useLens.getState().setFilter('all')}>
+      <button className="btn btn--ghost" onClick={() => useLens.getState().set_filter('all')}>
         Show everything
       </button>
     </div>

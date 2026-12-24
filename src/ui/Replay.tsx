@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { HistoryRecord } from '../bridge';
 import { sender } from '../state/history';
-import { SPEEDS, delay, lastFile, touched } from '../state/replay';
+import { SPEEDS, step_delay, last_file, named_files } from '../state/replay';
 
 
 /**
@@ -14,7 +14,7 @@ export function Replay({
   known,
   show,
   follow,
-  onClose,
+  on_close,
 }: {
   records: readonly HistoryRecord[];
   title: string;
@@ -23,13 +23,13 @@ export function Replay({
   show: (path: string) => void;
   /** A file playback reached: points the camera at it without adding to navigation history. */
   follow: (path: string) => void;
-  onClose: () => void;
+  on_close: () => void;
 }) {
   // The lines recorded when replay opened; later lines do not shift the steps underneath.
   const [records] = useState(() => [...given]);
-  const [i, setI] = useState(0);
-  const [playing, setPlaying] = useState(false);
-  const [speed, setSpeed] = useState<number>(SPEEDS[1]);
+  const [i, set_i] = useState(0);
+  const [playing, set_playing] = useState(false);
+  const [speed, set_speed] = useState<number>(SPEEDS[1]);
   const shown = useRef<string | null>(null);
   const last = records.length - 1;
   const step = Math.min(i, last);
@@ -38,15 +38,15 @@ export function Replay({
   useEffect(() => {
     if (!playing) return;
     if (step >= last) {
-      setPlaying(false);
+      set_playing(false);
       return;
     }
-    const t = setTimeout(() => setI(step + 1), delay(records, step, speed));
+    const t = setTimeout(() => set_i(step + 1), step_delay(records, step, speed));
     return () => clearTimeout(t);
   }, [playing, step, last, records, speed]);
 
   // Follow the most recent file named so far; only move the camera when it changes.
-  const fileStep = lastFile(records, step);
+  const fileStep = last_file(records, step);
   const file = fileStep >= 0 ? records[fileStep].path! : null;
   useEffect(() => {
     if (file && file !== shown.current && known(file)) {
@@ -56,7 +56,7 @@ export function Replay({
   }, [file, known, follow]);
 
   if (!current) return null;
-  const files = touched(records, step);
+  const files = named_files(records, step);
   return (
     <section className="replay" aria-label={`Replay of ${title}`}>
       <header className="replay__head">
@@ -64,33 +64,33 @@ export function Replay({
         <span className="muted">
           step {step + 1} of {records.length} · {new Date(current.at).toLocaleString()}
         </span>
-        <button className="btn btn--ghost" onClick={onClose} aria-label="Close replay">
+        <button className="btn btn--ghost" onClick={on_close} aria-label="Close replay">
           ×
         </button>
       </header>
       <div className="replay__controls">
-        <button className="btn" onClick={() => setI(0)} disabled={step === 0} aria-label="First step">
+        <button className="btn" onClick={() => set_i(0)} disabled={step === 0} aria-label="First step">
           ⏮
         </button>
-        <button className="btn" onClick={() => setI(Math.max(0, step - 1))} disabled={step === 0} aria-label="Previous step">
+        <button className="btn" onClick={() => set_i(Math.max(0, step - 1))} disabled={step === 0} aria-label="Previous step">
           ◀
         </button>
         <button
           className="btn btn--primary"
           onClick={() => {
-            if (step >= last) setI(0);
-            setPlaying(!playing);
+            if (step >= last) set_i(0);
+            set_playing(!playing);
           }}
           aria-label={playing ? 'Pause' : 'Play'}
         >
           {playing ? '⏸' : '▶'}
         </button>
-        <button className="btn" onClick={() => setI(Math.min(last, step + 1))} disabled={step >= last} aria-label="Next step">
+        <button className="btn" onClick={() => set_i(Math.min(last, step + 1))} disabled={step >= last} aria-label="Next step">
           ▶|
         </button>
         <label className="muted">
           speed{' '}
-          <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))}>
+          <select value={speed} onChange={(e) => set_speed(Number(e.target.value))}>
             {SPEEDS.map((s) => (
               <option key={s} value={s}>
                 {s}×
@@ -105,8 +105,8 @@ export function Replay({
           value={step}
           aria-label="Replay position"
           onChange={(e) => {
-            setPlaying(false);
-            setI(Number(e.target.value));
+            set_playing(false);
+            set_i(Number(e.target.value));
           }}
         />
       </div>

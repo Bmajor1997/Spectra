@@ -1,13 +1,13 @@
 import { useAgents } from '../state/agents';
-import { contents } from '../scene/model';
+import { folder_contents } from '../scene/model';
 import { useSpectra } from '../state/store';
 import { useOpenRisks } from '../state/lens';
 import { useRiskList } from '../state/risks';
-import { countsText, risksIn, tally } from '../scene/risks';
-import { openFromEvent } from './ContextMenu';
-import { nodeMenu } from './menus';
+import { counts_text, risks_in, count_risks } from '../scene/risks';
+import { open_from_event } from './ContextMenu';
+import { node_menu } from './menus';
 
-function formatBytes(n: number) {
+function format_bytes(n: number) {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
   return `${(n / 1024 / 1024).toFixed(1)} MB`;
@@ -26,11 +26,11 @@ const changeLabel: Record<string, string> = {
  * Selection details, contextual actions and an accessible navigator that
  * mirrors the spatial focus as a keyboard/screen-reader friendly tree.
  */
-export function Inspector({ onOpenSource }: { onOpenSource: (index: number) => void }) {
+export function Inspector({ on_open_source }: { on_open_source: (index: number) => void }) {
   const model = useSpectra((s) => s.model)!;
   const focus = useSpectra((s) => s.focus);
   const selected = useSpectra((s) => s.selected);
-  const focusNode = useSpectra((s) => s.focusNode);
+  const focus_node = useSpectra((s) => s.focus_node);
   const select = useSpectra((s) => s.select);
   const expanded = useSpectra((s) => s.expanded);
   const ask = useAgents((s) => s.ask);
@@ -38,12 +38,12 @@ export function Inspector({ onOpenSource }: { onOpenSource: (index: number) => v
   // An agent whose CLI was not found cannot answer: its button says so instead of opening a draft.
   const missing = (agent: 'claude-code' | 'codex') =>
     availability !== null && !availability.some((a) => a.agent === agent && a.found);
-  const toggleExpanded = useSpectra((s) => s.toggleExpanded);
+  const toggle_expanded = useSpectra((s) => s.toggle_expanded);
   const target = selected ?? focus;
   const n = model.nodes[target];
   const f = model.nodes[focus];
-  const children = contents(model.nodes, focus);
-  const risks = tally(risksIn(model, useOpenRisks(), target));
+  const children = folder_contents(model.nodes, focus);
+  const risks = count_risks(risks_in(model, useOpenRisks(), target));
 
   return (
     <aside className="inspector" aria-label="Inspector">
@@ -60,7 +60,7 @@ export function Inspector({ onOpenSource }: { onOpenSource: (index: number) => v
           {n.kind === 'file' ? (
             <>
               <dt>Size</dt>
-              <dd>{formatBytes(n.size)}</dd>
+              <dd>{format_bytes(n.size)}</dd>
             </>
           ) : (
             <>
@@ -99,7 +99,7 @@ export function Inspector({ onOpenSource }: { onOpenSource: (index: number) => v
                     })
                   }
                 >
-                  <span className="risk-dot" aria-hidden="true" /> {countsText(risks.counts)}
+                  <span className="risk-dot" aria-hidden="true" /> {counts_text(risks.counts)}
                   {n.kind !== 'file' && ' inside'}
                 </button>
               </dd>
@@ -114,11 +114,11 @@ export function Inspector({ onOpenSource }: { onOpenSource: (index: number) => v
         </dl>
         <div className="actions" role="group" aria-label="Actions">
           {n.kind === 'file' ? (
-            <button className="btn btn--primary" onClick={() => onOpenSource(target)} disabled={n.isSymlink}>
+            <button className="btn btn--primary" onClick={() => on_open_source(target)} disabled={n.isSymlink}>
               View source
             </button>
           ) : (
-            <button className="btn btn--primary" onClick={() => focusNode(target)}>
+            <button className="btn btn--primary" onClick={() => focus_node(target)}>
               Explore folder
             </button>
           )}
@@ -167,7 +167,7 @@ export function Inspector({ onOpenSource }: { onOpenSource: (index: number) => v
         >
           {f.parent !== null && (
             <li role="treeitem" aria-selected={false}>
-              <button className="tree__item" onClick={() => focusNode(f.parent!)}>
+              <button className="tree__item" onClick={() => focus_node(f.parent!)}>
                 <span className="tree__up" aria-hidden="true">
                   ↰
                 </span>{' '}
@@ -187,12 +187,12 @@ export function Inspector({ onOpenSource }: { onOpenSource: (index: number) => v
               >
                 <button
                   className={`tree__item${c === selected ? ' is-selected' : ''}`}
-                  onClick={() => (node.kind === 'dir' ? focusNode(c) : (select(c), focusNode(c)))}
-                  onDoubleClick={() => node.kind === 'file' && onOpenSource(c)}
+                  onClick={() => (node.kind === 'dir' ? focus_node(c) : (select(c), focus_node(c)))}
+                  onDoubleClick={() => node.kind === 'file' && on_open_source(c)}
                   data-ctx
                   onContextMenu={(e) => {
                     select(c);
-                    openFromEvent(e, node.path || node.name, nodeMenu(c));
+                    open_from_event(e, node.path || node.name, node_menu(c));
                   }}
                 >
                   <span className={`dot dot--${node.kind}`} aria-hidden="true" />
@@ -203,7 +203,7 @@ export function Inspector({ onOpenSource }: { onOpenSource: (index: number) => v
                 {node.kind === 'dir' && (
                   <button
                     className={`tree__expand${expanded.has(c) ? ' is-on' : ''}`}
-                    onClick={() => toggleExpanded(c)}
+                    onClick={() => toggle_expanded(c)}
                     aria-label={`${expanded.has(c) ? 'Hide' : 'Show'} the stars inside ${node.name}`}
                     title={expanded.has(c) ? 'Hide contents in space' : 'Show contents in space'}
                   >

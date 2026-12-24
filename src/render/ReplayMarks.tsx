@@ -2,7 +2,7 @@ import { useFrame } from '@react-three/fiber';
 import { useRef } from 'react';
 import * as THREE from 'three';
 import type { SceneModel } from '../scene/model';
-import { starRadius } from '../scene/model';
+import { node_radius } from '../scene/model';
 import { usePlaybackMarks } from '../state/playback';
 import { useReplaying } from '../state/lens';
 import { palette } from '../theme';
@@ -32,7 +32,7 @@ export function ReplayMarks({ model }: { model: SceneModel }) {
     marks.push({
       key: path,
       pos: n.pos,
-      r: starRadius(n) * (strong ? 4.2 : 3),
+      r: node_radius(n) * (strong ? 4.2 : 3),
       color: strong ? palette.brightAmber : TONE[source],
       strong,
     });

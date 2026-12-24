@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { Trail } from '../../scene/flight';
 import { identity, palette, security } from '../../theme';
-import { clear } from './clear';
+import { find_free_spot } from './clear';
 import { CoreField, TrailField, type CoreSpec } from './field';
 import { AGENT_LOOK, BADGE, GUARDIAN_LOOK, type Look } from './look';
 
@@ -115,14 +115,14 @@ describe('the ribbons of trails', () => {
 describe('cores near one another', () => {
   it('make room, and stay where they are when there is room', () => {
     const first = { x: 0, y: 0, r: 14 };
-    expect(clear(100, 0, 14, [first])).toEqual({ x: 100, y: 0 });
-    const at = clear(3, 0, 14, [first]);
+    expect(find_free_spot(100, 0, 14, [first])).toEqual({ x: 100, y: 0 });
+    const at = find_free_spot(3, 0, 14, [first]);
     expect(at.y).toBe(0);
     expect(at.x).toBeGreaterThan(28);
   });
   it('are all seen when several rest at one star', () => {
     const placed: { x: number; y: number; r: number }[] = [];
-    for (let i = 0; i < 4; i++) placed.push({ ...clear(0, 0, 14, placed), r: 14 });
+    for (let i = 0; i < 4; i++) placed.push({ ...find_free_spot(0, 0, 14, placed), r: 14 });
     placed.forEach((a, i) =>
       placed.slice(i + 1).forEach((b) => expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(28)),
     );

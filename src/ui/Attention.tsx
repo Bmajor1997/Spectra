@@ -3,9 +3,9 @@ import { bridge } from '../bridge';
 import { relay } from '../agents/relay';
 import { useCenter } from '../guardian/center';
 import { useAgents } from '../state/agents';
-import { decisions, type Decision } from '../state/attention';
-import { guardianAlerts, type useGuardianReport } from '../state/guardian';
-import { criticalUnread, useNotifications } from '../state/notifications';
+import { pending_decisions, type Decision } from '../state/attention';
+import { guardian_alerts, type useGuardianReport } from '../state/guardian';
+import { critical_unread, useNotifications } from '../state/notifications';
 import { useShell } from '../state/shell';
 import { useSpectra } from '../state/store';
 import { useViews } from '../state/views';
@@ -20,10 +20,10 @@ const LEAD: Record<Decision['to'], string> = {
   review: 'Open Review',
 };
 
-function follow({ to, incident }: Decision) {
-  useNotifications.getState().setOpen(false);
+function go_to_decision({ to, incident }: Decision) {
+  useNotifications.getState().set_open(false);
   if (to === 'review') {
-    useViews.getState().setStep('changes');
+    useViews.getState().set_step('changes');
     return useShell.getState().go('source-control');
   }
   if (to === 'handoffs') return useShell.getState().go('mission');
@@ -39,33 +39,33 @@ export function Attention({ guardian }: { guardian: ReturnType<typeof useGuardia
   const conflicts = useSpectra((s) => s.model?.nodes.filter((n) => n.change === 'conflicted').length ?? 0);
   const items = useNotifications((s) => s.items);
   const open = useNotifications((s) => s.open);
-  const setOpen = useNotifications((s) => s.setOpen);
-  const markRead = useNotifications((s) => s.markRead);
+  const set_open = useNotifications((s) => s.set_open);
+  const mark_read = useNotifications((s) => s.mark_read);
   useAgents((s) => s.version); // Relay records change in place and bump this.
   const approvals = usePending();
-  const waiting = decisions({
+  const waiting = pending_decisions({
     approvals,
     handoffs: relay.records.filter((a) => a.repo === repoId && a.status === 'pending').length,
-    alerts: guardianAlerts(guardian.report, guardian.available, guardian.error),
+    alerts: guardian_alerts(guardian.report, guardian.available, guardian.error),
     heldTalks: guardian.report?.heldTalks ?? 0,
     conflicts,
   });
   const unread = items.filter((n) => !n.read);
-  const urgent = waiting.some((d) => d.tone === 'error') || criticalUnread(items) > 0;
+  const urgent = waiting.some((d) => d.tone === 'error') || critical_unread(items) > 0;
   const total = waiting.length + unread.length;
   // Going somewhere else, by key or by link, puts the tray away.
   const workspace = useShell((s) => s.workspace);
-  useEffect(() => setOpen(false), [workspace, setOpen]);
+  useEffect(() => set_open(false), [workspace, set_open]);
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;
     const away = (e: PointerEvent) => {
-      if (!root.current?.contains(e.target as Node)) setOpen(false);
+      if (!root.current?.contains(e.target as Node)) set_open(false);
     };
     window.addEventListener('pointerdown', away);
     return () => window.removeEventListener('pointerdown', away);
-  }, [open, setOpen]);
+  }, [open, set_open]);
   return (
     <div
       className="attention"
@@ -74,7 +74,7 @@ export function Attention({ guardian }: { guardian: ReturnType<typeof useGuardia
         if (e.key !== 'Escape' || !open) return;
         e.preventDefault();
         e.stopPropagation();
-        setOpen(false);
+        set_open(false);
         button.current?.focus();
       }}
     >
@@ -83,7 +83,7 @@ export function Attention({ guardian }: { guardian: ReturnType<typeof useGuardia
         className={`tb-chip${total ? (urgent ? ' tb-chip--urgent' : ' tb-chip--waiting') : ''}`}
         aria-expanded={open}
         aria-label={`Attention${total ? ` ${total > 99 ? '99+' : total}` : ''}: ${waiting.length} waiting for you, ${unread.length} unread`}
-        onClick={() => setOpen(!open)}
+        onClick={() => set_open(!open)}
       >
         Attention{' '}
         {total > 0 && <span className="tb-count">{total > 99 ? '99+' : total}</span>}
@@ -106,7 +106,7 @@ export function Attention({ guardian }: { guardian: ReturnType<typeof useGuardia
                 <li key={d.id} className={`tray__item tray__item--${d.tone}`}>
                   <strong>{d.title}</strong>
                   <span className="muted">{d.detail}</span>
-                  <button className="btn" onClick={() => follow(d)}>
+                  <button className="btn" onClick={() => go_to_decision(d)}>
                     {LEAD[d.to]}
                   </button>
                 </li>
@@ -116,7 +116,7 @@ export function Attention({ guardian }: { guardian: ReturnType<typeof useGuardia
           <div className="tray__row">
             <h2 className="tray__h">New</h2>
             {unread.length > 0 && (
-              <button className="btn btn--ghost" onClick={() => markRead()}>
+              <button className="btn btn--ghost" onClick={() => mark_read()}>
                 Mark all read
               </button>
             )}
@@ -129,7 +129,7 @@ export function Attention({ guardian }: { guardian: ReturnType<typeof useGuardia
           <button
             className="btn"
             onClick={() => {
-              setOpen(false);
+              set_open(false);
               useShell.getState().go('notifications');
             }}
           >

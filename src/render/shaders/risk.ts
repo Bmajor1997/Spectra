@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { LEVELS, type Level } from '../../guardian/center';
-import { rank } from '../../scene/risks';
+import { severity_rank } from '../../scene/risks';
 import { pulse, security } from '../../theme';
 
 /**
@@ -44,15 +44,15 @@ export const riskFragment = /* glsl */ `
 `;
 
 // The stars' shaders write their colours to the screen as they are, so these are not converted.
-const raw = (hex: string) => new THREE.Color().setStyle(hex, THREE.LinearSRGBColorSpace);
+const screen_colour = (hex: string) => new THREE.Color().setStyle(hex, THREE.LinearSRGBColorSpace);
 
-export const riskUniforms = () => ({
+export const risk_uniforms = () => ({
   uNow: { value: 0 },
   uSteady: { value: 0 },
   uPixel: { value: 0.001 },
   uRiskFloor: { value: pulse.floor as number },
   uRiskRise: { value: pulse.rise as number },
-  uRiskColor: { value: [new THREE.Color(0), ...LEVELS.map((l) => raw(security[l].color))] },
+  uRiskColor: { value: [new THREE.Color(0), ...LEVELS.map((l) => screen_colour(security[l].color))] },
   uRiskPulse: {
     value: [
       new THREE.Vector3(),
@@ -69,11 +69,11 @@ export class RiskLights {
    * Take the marks of now and write them to `out`, four numbers for each star. A star whose severity is the same goes
    * on with its pulse; one that changed starts to change at `now`.
    */
-  set(marks: readonly { path: string; node: number; worst: Level }[], now: number, out: Float32Array, nodeOf: (path: string) => number | undefined) {
+  set(marks: readonly { path: string; node: number; worst: Level }[], now: number, out: Float32Array, node_of: (path: string) => number | undefined) {
     const next = new Map(marks.map((m) => [m.path, m]));
     for (const m of marks) {
       const was = this.at.get(m.path);
-      const to = rank(m.worst);
+      const to = severity_rank(m.worst);
       if (was?.[1] === to) continue;
       this.at.set(m.path, [was?.[1] ?? 0, to, now, was?.[2] ?? now]);
     }
@@ -85,7 +85,7 @@ export class RiskLights {
     }
     out.fill(0);
     for (const [path, v] of this.at) {
-      const i = nodeOf(path);
+      const i = node_of(path);
       if (i !== undefined) out.set(v, i * 4);
     }
   }

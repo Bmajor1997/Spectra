@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { outsideOf } from './observed';
+import { outside_agents } from './observed';
 
 describe('agents started outside Spectra', () => {
   it('counts those of this repository that are still there', () => {
     const now = 10_000_000;
     const s = (over: object) =>
       ({ agent: 'codex', sessionId: 'x', repoId: 'r', state: 'idle', lastAt: now, ...over }) as Parameters<
-        typeof outsideOf
+        typeof outside_agents
       >[0][number];
-    const list = outsideOf(
+    const list = outside_agents(
       [
         s({}),
         s({ state: 'working' }),

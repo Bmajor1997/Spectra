@@ -1,5 +1,5 @@
 /** The nearest place on screen, straight away from the others, where a core of this size covers none of them. */
-export function clear(x: number, y: number, r: number, others: readonly { x: number; y: number; r: number }[]) {
+export function find_free_spot(x: number, y: number, r: number, others: readonly { x: number; y: number; r: number }[]) {
   const at = { x, y };
   // A few rounds: moving away from one can bring it to the next.
   for (let round = 0; round < 6; round++) {

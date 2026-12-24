@@ -32,129 +32,129 @@ import type {
 abstract class NoAgents {
   readonly canRunAgents: boolean = false;
   readonly canWrite: boolean = false;
-  async writeSource(): Promise<SourceFile> {
+  async write_source(): Promise<SourceFile> {
     throw new Error('Saving needs the Spectra desktop app.');
   }
-  async sourceVersion(repoId: string, path: string): Promise<string> {
-    return (await this.readSource(repoId, path)).version;
+  async source_version(repoId: string, path: string): Promise<string> {
+    return (await this.read_source(repoId, path)).version;
   }
-  abstract readSource(repoId: string, path: string): Promise<SourceFile>;
-  async agentAvailability(): Promise<AgentAvailability[]> {
+  abstract read_source(repoId: string, path: string): Promise<SourceFile>;
+  async agent_availability(): Promise<AgentAvailability[]> {
     return [];
   }
-  async agentConnections(): Promise<AgentConnections | null> {
+  async agent_connections(): Promise<AgentConnections | null> {
     return null;
   }
-  async observeStatus(): Promise<ObserveStatus | null> {
+  async observe_status(): Promise<ObserveStatus | null> {
     return null;
   }
-  async observeTargets(): Promise<ObserveTargetState[]> {
+  async observe_targets(): Promise<ObserveTargetState[]> {
     return [];
   }
-  observePlan(): Promise<ObservePlan> {
+  observe_plan(): Promise<ObservePlan> {
     return Promise.reject(new Error('Observation needs the desktop app'));
   }
-  observeApply(): Promise<ObserveTargetState> {
+  observe_apply(): Promise<ObserveTargetState> {
     return Promise.reject(new Error('Observation needs the desktop app'));
   }
-  onObserved() {
+  on_observed() {
     return () => undefined;
   }
-  async genesisWatch(): Promise<GenesisOverview | null> {
+  async genesis_watch(): Promise<GenesisOverview | null> {
     return null;
   }
-  async genesisVersion(): Promise<string | null> {
+  async genesis_version(): Promise<string | null> {
     return null;
   }
-  async genesisCommitted(): Promise<string | null> {
+  async genesis_committed(): Promise<string | null> {
     return null;
   }
-  genesisClear(): Promise<void> {
+  genesis_clear(): Promise<void> {
     return Promise.reject(new Error('Editor Genesis needs the desktop app'));
   }
-  onGenesis() {
+  on_genesis() {
     return () => undefined;
   }
   async timeline(): Promise<TimelineRead | null> {
     return null;
   }
-  async clearTimeline() {
+  async clear_timeline() {
     return false;
   }
-  async startAgentRun(): Promise<number> {
+  async start_agent_run(): Promise<number> {
     throw new Error('Agent runs need the Spectra desktop app.');
   }
-  async stopAgentRun() {
+  async stop_agent_run() {
     return false;
   }
-  async newAgentConversation() {}
-  onAgentEvents() {
+  async new_agent_conversation() {}
+  on_agent_events() {
     return () => {};
   }
   readonly canRunChecks: boolean = false;
-  async runCheck(): Promise<number> {
+  async run_check(): Promise<number> {
     throw new Error('Checks need the Spectra desktop app.');
   }
-  async stopCheck() {
+  async stop_check() {
     return false;
   }
-  async readFindings(): Promise<KnownFindings | null> {
+  async read_findings(): Promise<KnownFindings | null> {
     return null;
   }
-  async acceptLostFindings() {}
-  async notifyDesktop() {
+  async accept_lost_findings() {}
+  async notify_desktop() {
     return false;
   }
-  async reportUnsaved() {}
-  onCheckEnded() {
+  async report_unsaved() {}
+  on_check_ended() {
     return () => {};
   }
-  async setCompactWindow() {}
-  async windowBehavior() {
+  async set_compact_window() {}
+  async window_behavior() {
     return null;
   }
-  async setWindowBehavior(): Promise<WindowBehavior> {
+  async set_window_behavior(): Promise<WindowBehavior> {
     throw new Error('Window behavior needs the Spectra desktop app.');
   }
-  async updateInfo() {
+  async update_info() {
     return null;
   }
-  async checkUpdate(): Promise<AvailableUpdate | null> {
+  async check_update(): Promise<AvailableUpdate | null> {
     throw new Error('Updates need the Spectra desktop app.');
   }
-  async installUpdate() {
+  async install_update() {
     throw new Error('Updates need the Spectra desktop app.');
   }
   readonly canSaveHistory: boolean = false;
-  async loadHistory(): Promise<Record<string, HistoryRecord[]>> {
+  async load_history(): Promise<Record<string, HistoryRecord[]>> {
     return {};
   }
-  async saveHistory() {}
-  async clearHistory() {
+  async save_history() {}
+  async clear_history() {
     throw new Error('Saved history needs the Spectra desktop app.');
   }
   readonly canSaveNotices: boolean = false;
-  async loadNotices(): Promise<SavedNotice[]> {
+  async load_notices(): Promise<SavedNotice[]> {
     return [];
   }
-  async saveNotices() {}
-  async clearNotices() {}
+  async save_notices() {}
+  async clear_notices() {}
   readonly canSaveRelayLog: boolean = false;
-  async loadRelayLog(): Promise<RelayLogEntry[]> {
+  async load_relay_log(): Promise<RelayLogEntry[]> {
     return [];
   }
-  async recordRelayLog() {}
-  async clearRelayLog() {
+  async record_relay_log() {}
+  async clear_relay_log() {
     throw new Error('Saved Relay history needs the Spectra desktop app.');
   }
-  onClosing() {
+  on_closing() {
     return () => {};
   }
   readonly canWatch: boolean = false;
-  async watchRepository() {
+  async watch_repository() {
     return false;
   }
-  onRepositoryChanged() {
+  on_repository_changed() {
     return () => {};
   }
 }
@@ -174,85 +174,85 @@ class TauriBridge implements SpectraBridge {
    * consumes it), so the request is shared: a replayed mount effect (React
    * StrictMode) gets the same result instead of a second, empty answer.
    */
-  openInitial() {
+  open_initial() {
     this.initial ??= this.invoke<OpenedRepository | null>('initial_repository');
     return this.initial;
   }
-  pickRepository() {
+  pick_repository() {
     return this.invoke<OpenedRepository | null>('pick_repository');
   }
-  listLibrary() {
+  list_library() {
     return this.invoke<LibraryItem[]>('list_library');
   }
-  openLibrary(key: string) {
+  open_library(key: string) {
     return this.invoke<OpenedRepository>('open_library_repository', { key });
   }
-  setFavorite(key: string, favorite: boolean) {
+  set_favorite(key: string, favorite: boolean) {
     return this.invoke<void>('set_repository_favorite', { key, favorite });
   }
   forget(key: string) {
     return this.invoke<void>('forget_repository', { key });
   }
-  openWorktree(repoId: string, path: string) {
+  open_worktree(repoId: string, path: string) {
     return this.invoke<OpenedRepository>('open_worktree', { repoId, path });
   }
   rescan(repoId: string) {
     return this.invoke<Scene>('rescan_repository', { repoId });
   }
-  readSource(repoId: string, path: string) {
+  read_source(repoId: string, path: string) {
     return this.invoke<SourceFile>('read_source_file', { repoId, path });
   }
   readonly canWrite = true;
-  writeSource(repoId: string, path: string, text: string, expectedVersion: string) {
+  write_source(repoId: string, path: string, text: string, expectedVersion: string) {
     return this.invoke<SourceFile>('write_source_file', { repoId, path, text, expectedVersion });
   }
-  sourceVersion(repoId: string, path: string) {
+  source_version(repoId: string, path: string) {
     return this.invoke<string>('source_file_version', { repoId, path });
   }
   readonly canRunAgents = true;
-  agentAvailability() {
+  agent_availability() {
     return this.invoke<AgentAvailability[]>('agent_availability');
   }
-  agentConnections() {
+  agent_connections() {
     return this.invoke<AgentConnections>('agent_connections');
   }
-  observeStatus() {
+  observe_status() {
     return this.invoke<ObserveStatus>('observe_status');
   }
-  observeTargets(repoId: string) {
+  observe_targets(repoId: string) {
     return this.invoke<ObserveTargetState[]>('observe_targets', { repoId });
   }
-  observePlan(repoId: string, target: ObserveTarget, install: boolean) {
+  observe_plan(repoId: string, target: ObserveTarget, install: boolean) {
     return this.invoke<ObservePlan>('observe_plan', { repoId, target, install });
   }
-  observeApply(repoId: string, target: ObserveTarget, install: boolean, fingerprint: string) {
+  observe_apply(repoId: string, target: ObserveTarget, install: boolean, fingerprint: string) {
     return this.invoke<ObserveTargetState>('observe_apply', { repoId, target, install, fingerprint });
   }
-  onObserved(onEvent: (e: ObservedEvent) => void) {
-    return listenAll([['observed-event', onEvent]]);
+  on_observed(on_event: (e: ObservedEvent) => void) {
+    return listen_all([['observed-event', on_event]]);
   }
-  genesisWatch(repoId: string) {
+  genesis_watch(repoId: string) {
     return this.invoke<GenesisOverview>('genesis_watch', { repoId });
   }
-  genesisVersion(repoId: string, id: number) {
+  genesis_version(repoId: string, id: number) {
     return this.invoke<string | null>('genesis_version', { repoId, id });
   }
-  genesisCommitted(repoId: string, path: string) {
+  genesis_committed(repoId: string, path: string) {
     return this.invoke<string | null>('genesis_committed', { repoId, path });
   }
-  genesisClear(repoId: string) {
+  genesis_clear(repoId: string) {
     return this.invoke<void>('genesis_clear', { repoId });
   }
-  onGenesis(onBatch: (b: GenesisBatch) => void) {
-    return listenAll([['genesis-changes', onBatch]]);
+  on_genesis(on_batch: (b: GenesisBatch) => void) {
+    return listen_all([['genesis-changes', on_batch]]);
   }
   timeline(repoId: string) {
     return this.invoke<TimelineRead>('timeline_read', { repoId });
   }
-  clearTimeline(repoId: string) {
+  clear_timeline(repoId: string) {
     return this.invoke<boolean>('timeline_clear', { repoId });
   }
-  startAgentRun(
+  start_agent_run(
     repoId: string,
     agent: AgentKind,
     prompt: string,
@@ -271,66 +271,66 @@ class TauriBridge implements SpectraBridge {
       relayFrom,
     });
   }
-  stopAgentRun(runId: number) {
+  stop_agent_run(runId: number) {
     return this.invoke<boolean>('stop_agent_run', { runId });
   }
-  newAgentConversation(repoId: string, agent: AgentKind, slot: number) {
+  new_agent_conversation(repoId: string, agent: AgentKind, slot: number) {
     return this.invoke<void>('new_agent_conversation', { repoId, agent, slot });
   }
-  onAgentEvents(onEvent: (e: RunEvent) => void, onEnded: (e: RunEnded) => void) {
-    return listenAll([
-      ['agent-event', onEvent],
-      ['agent-run-ended', onEnded],
+  on_agent_events(on_event: (e: RunEvent) => void, on_ended: (e: RunEnded) => void) {
+    return listen_all([
+      ['agent-event', on_event],
+      ['agent-run-ended', on_ended],
     ]);
   }
   readonly canRunChecks = true;
-  runCheck(repoId: string, command: string) {
+  run_check(repoId: string, command: string) {
     return this.invoke<number>('run_check', { repoId, command });
   }
-  readFindings(repoId: string) {
+  read_findings(repoId: string) {
     return this.invoke<KnownFindings>('findings_read', { repoId });
   }
-  acceptLostFindings(repoId: string) {
+  accept_lost_findings(repoId: string) {
     return this.invoke<void>('findings_accept_loss', { repoId });
   }
-  stopCheck(runId: number) {
+  stop_check(runId: number) {
     return this.invoke<boolean>('stop_check', { runId });
   }
-  onCheckEnded(onEnded: (e: CheckEnded) => void) {
-    return listenAll([['check-ended', onEnded]]);
+  on_check_ended(on_ended: (e: CheckEnded) => void) {
+    return listen_all([['check-ended', on_ended]]);
   }
   readonly canSaveHistory = true;
-  loadHistory(repoId: string) {
+  load_history(repoId: string) {
     return this.invoke<Record<string, HistoryRecord[]>>('conversation_history', { repoId, action: 'load' });
   }
-  async saveHistory(repoId: string, key: string, records: HistoryRecord[]) {
+  async save_history(repoId: string, key: string, records: HistoryRecord[]) {
     await this.invoke('conversation_history', { repoId, action: 'save', key, records });
   }
-  async clearHistory(repoId: string) {
+  async clear_history(repoId: string) {
     await this.invoke('conversation_history', { repoId, action: 'clear' });
   }
   readonly canSaveNotices = true;
-  loadNotices() {
+  load_notices() {
     return this.invoke<SavedNotice[]>('notice_history', { action: 'load' });
   }
-  async saveNotices(notices: SavedNotice[]) {
+  async save_notices(notices: SavedNotice[]) {
     await this.invoke('notice_history', { action: 'save', notices });
   }
-  async clearNotices() {
+  async clear_notices() {
     await this.invoke('notice_history', { action: 'clear' });
   }
   readonly canSaveRelayLog = true;
-  loadRelayLog(repoId: string) {
+  load_relay_log(repoId: string) {
     return this.invoke<RelayLogEntry[]>('relay_log', { repoId, action: 'load' });
   }
-  async recordRelayLog(repoId: string, entries: RelayLogEntry[]) {
+  async record_relay_log(repoId: string, entries: RelayLogEntry[]) {
     await this.invoke('relay_log', { repoId, action: 'record', entries });
   }
-  async clearRelayLog(repoId: string) {
+  async clear_relay_log(repoId: string) {
     await this.invoke('relay_log', { repoId, action: 'clear' });
   }
-  onClosing(save: () => Promise<unknown>) {
-    return listenAll([
+  on_closing(save: () => Promise<unknown>) {
+    return listen_all([
       [
         'spectra://closing',
         () =>
@@ -341,41 +341,41 @@ class TauriBridge implements SpectraBridge {
     ]);
   }
   readonly canWatch = true;
-  watchRepository(repoId: string | null) {
+  watch_repository(repoId: string | null) {
     return this.invoke<boolean>('watch_repository', { repoId });
   }
-  onRepositoryChanged(onChanged: (e: RepositoryChanged) => void) {
-    return listenAll([['repository-changed', onChanged]]);
+  on_repository_changed(on_changed: (e: RepositoryChanged) => void) {
+    return listen_all([['repository-changed', on_changed]]);
   }
-  notifyDesktop(title: string, body?: string) {
+  notify_desktop(title: string, body?: string) {
     return this.invoke<boolean>('desktop_notify', { title, body: body ?? null });
   }
-  reportUnsaved(files: number) {
+  report_unsaved(files: number) {
     return this.invoke<void>('set_unsaved', { files });
   }
-  setCompactWindow(compact: boolean, alwaysOnTop: boolean) {
+  set_compact_window(compact: boolean, alwaysOnTop: boolean) {
     return this.invoke<void>('set_compact_window', { compact, alwaysOnTop });
   }
-  windowBehavior() {
+  window_behavior() {
     return this.invoke<WindowBehavior>('get_window_behavior');
   }
-  setWindowBehavior(behavior: Pick<WindowBehavior, 'onClose' | 'onMinimize'>) {
+  set_window_behavior(behavior: Pick<WindowBehavior, 'onClose' | 'onMinimize'>) {
     return this.invoke<WindowBehavior>('set_window_behavior', { behavior });
   }
-  updateInfo() {
+  update_info() {
     return this.invoke<UpdateInfo>('update_info');
   }
-  checkUpdate() {
+  check_update() {
     return this.invoke<AvailableUpdate | null>('update_check');
   }
-  installUpdate() {
+  install_update() {
     return this.invoke<void>('update_install');
   }
 }
 
 /** Subscribe to shell events; the returned function unsubscribes, even before `listen` resolves. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function listenAll(handlers: [string, (payload: any) => void][]): () => void {
+function listen_all(handlers: [string, (payload: any) => void][]): () => void {
   let stopped = false;
   const offs: (() => void)[] = [];
   void import('@tauri-apps/api/event').then(async ({ listen }) => {
@@ -418,7 +418,7 @@ class DevBridge extends NoAgents implements SpectraBridge {
   private save(s: DevLibraryState) {
     localStorage.setItem(DevBridge.KEY, JSON.stringify(s));
   }
-  async listLibrary(): Promise<LibraryItem[]> {
+  async list_library(): Promise<LibraryItem[]> {
     const s = this.state();
     const repos = await this.get<{ id: string; name: string; path: string }[]>('/repos');
     return repos
@@ -433,16 +433,16 @@ class DevBridge extends NoAgents implements SpectraBridge {
       }))
       .sort((a, b) => Number(b.favorite) - Number(a.favorite) || b.lastOpened - a.lastOpened);
   }
-  async openInitial() {
+  async open_initial() {
     const repos = await this.get<{ id: string; name: string }[]>('/repos');
     const wanted = new URLSearchParams(location.search).get('repo');
     const choice = repos.find((r) => r.name === wanted || r.id === wanted) ?? repos[0];
-    return choice ? this.openLibrary(choice.id) : null;
+    return choice ? this.open_library(choice.id) : null;
   }
-  async pickRepository() {
+  async pick_repository() {
     return null;
   }
-  async openLibrary(key: string) {
+  async open_library(key: string) {
     const scene = await this.get<Scene>(`/scene?repo=${encodeURIComponent(key)}`);
     const s = this.state();
     s.opened[key] = Math.floor(Date.now() / 1000);
@@ -450,7 +450,7 @@ class DevBridge extends NoAgents implements SpectraBridge {
     this.save(s);
     return { repoId: key, scene };
   }
-  async setFavorite(key: string, favorite: boolean) {
+  async set_favorite(key: string, favorite: boolean) {
     const s = this.state();
     s.favorites = s.favorites.filter((k) => k !== key).concat(favorite ? [key] : []);
     this.save(s);
@@ -460,7 +460,7 @@ class DevBridge extends NoAgents implements SpectraBridge {
     s.forgotten = [...new Set([...s.forgotten, key])];
     this.save(s);
   }
-  async openWorktree(): Promise<OpenedRepository> {
+  async open_worktree(): Promise<OpenedRepository> {
     throw new Error(
       'Opening other worktrees needs the desktop app; add the worktree to SPECTRA_DEV_REPOS to browse it here.',
     );
@@ -468,7 +468,7 @@ class DevBridge extends NoAgents implements SpectraBridge {
   rescan(repoId: string) {
     return this.get<Scene>(`/scene?repo=${encodeURIComponent(repoId)}`);
   }
-  readSource(repoId: string, path: string) {
+  read_source(repoId: string, path: string) {
     return this.get<SourceFile>(`/read?repo=${encodeURIComponent(repoId)}&path=${encodeURIComponent(path)}`);
   }
 }
@@ -479,31 +479,31 @@ class UnavailableBridge extends NoAgents implements SpectraBridge {
   private fail(): never {
     throw new Error('Spectra must run inside the desktop shell');
   }
-  async openInitial() {
+  async open_initial() {
     return null;
   }
-  async listLibrary() {
+  async list_library() {
     return [];
   }
-  async pickRepository(): Promise<OpenedRepository | null> {
+  async pick_repository(): Promise<OpenedRepository | null> {
     return this.fail();
   }
-  async openLibrary(): Promise<OpenedRepository> {
+  async open_library(): Promise<OpenedRepository> {
     return this.fail();
   }
-  async setFavorite(): Promise<void> {
+  async set_favorite(): Promise<void> {
     return this.fail();
   }
   async forget(): Promise<void> {
     return this.fail();
   }
-  async openWorktree(): Promise<OpenedRepository> {
+  async open_worktree(): Promise<OpenedRepository> {
     return this.fail();
   }
   async rescan(): Promise<Scene> {
     return this.fail();
   }
-  async readSource(): Promise<SourceFile> {
+  async read_source(): Promise<SourceFile> {
     return this.fail();
   }
 }

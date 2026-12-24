@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   actions,
-  didWork,
-  levelFacts,
-  inColumn,
-  parseParticipants,
-  parseScope,
+  did_work,
+  level_facts,
+  in_column,
+  parse_participants,
+  parse_scope,
   progress,
   verification,
   type Card,
@@ -46,22 +46,22 @@ const run = (over: Partial<Card['runs'][number]>): Card['runs'][number] => ({
 
 describe('assignment board', () => {
   it('parses sessions and rejects anything else', () => {
-    expect(parseParticipants('CX-01, cl-2')).toEqual([
+    expect(parse_participants('CX-01, cl-2')).toEqual([
       { provider: 'codex', slot: 1 },
       { provider: 'claude-code', slot: 2 },
     ]);
-    expect(parseParticipants('CX-1 CX-01')).toMatch(/twice/);
-    expect(parseParticipants('GPT-1')).toMatch(/Not a session/);
-    expect(parseParticipants('CX-0')).toMatch(/Not a session/);
-    expect(parseParticipants('')).toMatch(/at least one/);
+    expect(parse_participants('CX-1 CX-01')).toMatch(/twice/);
+    expect(parse_participants('GPT-1')).toMatch(/Not a session/);
+    expect(parse_participants('CX-0')).toMatch(/Not a session/);
+    expect(parse_participants('')).toMatch(/at least one/);
   });
 
   it('keeps scope inside the repository', () => {
-    expect(parseScope('src/a\n src\\b ,src/a')).toEqual(['src/a', 'src/b']);
-    expect(parseScope('../x')).toMatch(/inside/);
-    expect(parseScope('/etc')).toMatch(/inside/);
-    expect(parseScope('C:/x')).toMatch(/inside/);
-    expect(parseScope(' ')).toMatch(/at least one/);
+    expect(parse_scope('src/a\n src\\b ,src/a')).toEqual(['src/a', 'src/b']);
+    expect(parse_scope('../x')).toMatch(/inside/);
+    expect(parse_scope('/etc')).toMatch(/inside/);
+    expect(parse_scope('C:/x')).toMatch(/inside/);
+    expect(parse_scope(' ')).toMatch(/at least one/);
   });
 
   it('orders a column by priority, then most recent', () => {
@@ -71,7 +71,7 @@ describe('assignment board', () => {
       card({ id: 3, priority: 'low', updatedMs: 10 }),
       card({ id: 4, column: 'active' }),
     ];
-    expect(inColumn(items, 'planned').map((c) => c.id)).toEqual([2, 3, 1]);
+    expect(in_column(items, 'planned').map((c) => c.id)).toEqual([2, 3, 1]);
   });
 
   it('offers only changes that fit the state', () => {
@@ -105,8 +105,8 @@ describe('assignment board', () => {
     const exWorker = { provider: 'codex' as const, slot: 2 };
     const removed = { ...done, workers: [exWorker], runs: [run({ role: 'verify', who: exWorker, startedMs: 11 })] };
     expect(verification(removed)).toBeUndefined();
-    expect(didWork(removed, exWorker)).toBe(true);
-    expect(didWork(removed, other)).toBe(false);
+    expect(did_work(removed, exWorker)).toBe(true);
+    expect(did_work(removed, other)).toBe(false);
   });
 
   it('summarizes progress and out-of-scope files', () => {
@@ -135,11 +135,11 @@ describe('assignment board', () => {
       conversations: false,
       unavailable: null,
     };
-    const observer = levelFacts({ ...base, level: 'observer', readOnly: true, handoffs: false });
+    const observer = level_facts({ ...base, level: 'observer', readOnly: true, handoffs: false });
     expect(observer.execution).toMatch(/Read-only/);
     expect(observer.communication).toBe('No agent-to-agent communication.');
-    expect(levelFacts({ ...base, level: 'controlled', isolatedOnly: true }).execution).toMatch(/offline profile/);
-    expect(levelFacts({ ...base, level: 'collaborative', conversations: true }).communication).toMatch(
+    expect(level_facts({ ...base, level: 'controlled', isolatedOnly: true }).execution).toMatch(/offline profile/);
+    expect(level_facts({ ...base, level: 'collaborative', conversations: true }).communication).toMatch(
       /conversations between participants/,
     );
   });

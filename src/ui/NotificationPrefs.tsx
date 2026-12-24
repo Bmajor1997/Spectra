@@ -20,13 +20,13 @@ const SOURCE: Record<Category, string> = {
 /** Which notices are listed and shown on the desktop. In Notifications and in Settings. */
 export function NotificationPrefs() {
   const prefs = useNotifications((s) => s.prefs);
-  const setPref = useNotifications((s) => s.setPref);
+  const set_pref = useNotifications((s) => s.set_pref);
   const desktop = useNotifications((s) => s.desktop);
-  const setDesktop = useNotifications((s) => s.setDesktop);
+  const set_desktop = useNotifications((s) => s.set_desktop);
   return (
     <>
       <label className="tl-check">
-        <input type="checkbox" checked={desktop} onChange={(e) => setDesktop(e.target.checked)} /> Desktop
+        <input type="checkbox" checked={desktop} onChange={(e) => set_desktop(e.target.checked)} /> Desktop
         notifications while Spectra is in the background
       </label>
       <p className="muted nc-note">
@@ -55,7 +55,7 @@ export function NotificationPrefs() {
                   checked={prefs[c].show}
                   disabled={CRITICAL.has(c)}
                   title={CRITICAL.has(c) ? 'Critical security notices are always listed' : undefined}
-                  onChange={(e) => setPref(c, { show: e.target.checked })}
+                  onChange={(e) => set_pref(c, { show: e.target.checked })}
                 />
               </td>
               <td>
@@ -64,7 +64,7 @@ export function NotificationPrefs() {
                   aria-label={`Desktop notifications for ${CATEGORY_LABEL[c]}`}
                   checked={prefs[c].desktop}
                   disabled={!desktop}
-                  onChange={(e) => setPref(c, { desktop: e.target.checked })}
+                  onChange={(e) => set_pref(c, { desktop: e.target.checked })}
                 />
               </td>
             </tr>

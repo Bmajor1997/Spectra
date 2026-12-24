@@ -56,13 +56,13 @@ function ProgramDebug({
   const delve = useDebug((s) => s.delve);
   const found: Record<string, string | null> = { gdb, lldb, delve };
   const f = FAMILIES[family];
-  const [open, setOpen] = useState(false);
-  const [programs, setPrograms] = useState<string[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [open, set_open] = useState(false);
+  const [programs, set_programs] = useState<string[] | null>(null);
+  const [error, set_error] = useState<string | null>(null);
   const kinds = f.kinds.filter((k) => found[k as "gdb" | "lldb" | "delve"]);
   const last = lastChoice.get(`${repoId}\n${family}`);
-  const [program, setProgram] = useState(last?.program ?? "");
-  const [kind, setKind] = useState<DebugKind>(
+  const [program, set_program] = useState(last?.program ?? "");
+  const [kind, set_kind] = useState<DebugKind>(
     last?.kind ?? kinds[0] ?? f.kinds[0],
   );
   if (!kinds.length)
@@ -72,18 +72,18 @@ function ProgramDebug({
       </span>
     );
   const show = () => {
-    setOpen(!open);
+    set_open(!open);
     if (open) return;
-    setError(null);
+    set_error(null);
     void (async () => {
       const core = await import("@tauri-apps/api/core");
       const list = await core.invoke<string[]>("debug_programs", {
         repoId,
         kind: kinds[0],
       });
-      setPrograms(list);
-      if (!list.includes(program)) setProgram(list[0] ?? "");
-    })().catch((e: unknown) => setError(String(e)));
+      set_programs(list);
+      if (!list.includes(program)) set_program(list[0] ?? "");
+    })().catch((e: unknown) => set_error(String(e)));
   };
   return (
     <span className="debug-native">
@@ -111,7 +111,7 @@ function ProgramDebug({
                 <select
                   className="mono"
                   value={program}
-                  onChange={(e) => setProgram(e.target.value)}
+                  onChange={(e) => set_program(e.target.value)}
                 >
                   {programs.map((p) => (
                     <option key={p} value={p}>
@@ -124,7 +124,7 @@ function ProgramDebug({
                 Debugger{" "}
                 <select
                   value={kind}
-                  onChange={(e) => setKind(e.target.value as DebugKind)}
+                  onChange={(e) => set_kind(e.target.value as DebugKind)}
                 >
                   {kinds.map((k) => (
                     <option key={k} value={k}>
@@ -139,7 +139,7 @@ function ProgramDebug({
                 title="Guardian asks first unless you approved this program for the session; the program runs with your account's privileges."
                 onClick={() => {
                   lastChoice.set(`${repoId}\n${family}`, { program, kind });
-                  setOpen(false);
+                  set_open(false);
                   void useDebug.getState().start(repoId, program, kind);
                 }}
               >
@@ -218,7 +218,7 @@ export function DebugButton({
 }
 
 function VariableRow({ v, depth }: { v: Variable; depth: number }) {
-  const [open, setOpen] = useState(false);
+  const [open, set_open] = useState(false);
   const children = useDebug((s) =>
     v.ref ? s.variables.get(v.ref) : undefined,
   );
@@ -233,7 +233,7 @@ function VariableRow({ v, depth }: { v: Variable; depth: number }) {
             aria-label={`${open ? "Collapse" : "Expand"} ${v.name}`}
             onClick={() => {
               if (!open) expand(v.ref);
-              setOpen(!open);
+              set_open(!open);
             }}
           >
             {open ? "▾" : "▸"}
@@ -288,7 +288,7 @@ export default function DebugPanel() {
   }, [output]);
   useEffect(() => {
     // Keys like other debuggers, only while a session is live.
-    const onKey = (e: KeyboardEvent) => {
+    const on_key = (e: KeyboardEvent) => {
       const d = useDebug.getState();
       const s = d.session;
       if (!s || !["running", "paused"].includes(s.status)) return;
@@ -307,8 +307,8 @@ export default function DebugPanel() {
       e.preventDefault();
       d.control(c);
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", on_key);
+    return () => window.removeEventListener("keydown", on_key);
   }, []);
   if (!session || session.repoId !== repoId) return null;
   const d = useDebug.getState();
@@ -415,7 +415,7 @@ export default function DebugPanel() {
             <button
               key={f.id}
               className={`debug__frame${f.id === session.frame ? " is-active" : ""}${f.path ? "" : " is-outside"}`}
-              onClick={() => d.selectFrame(f.id)}
+              onClick={() => d.select_frame(f.id)}
               title={
                 f.path
                   ? `${f.path}:${f.line}`
@@ -476,7 +476,7 @@ function ScopeRow({
   vars?: Variable[];
   initiallyOpen: boolean;
 }) {
-  const [open, setOpen] = useState(initiallyOpen);
+  const [open, set_open] = useState(initiallyOpen);
   const expand = useDebug((s) => s.expand);
   return (
     <>
@@ -485,7 +485,7 @@ function ScopeRow({
         aria-expanded={open}
         onClick={() => {
           if (!open) expand(refId);
-          setOpen(!open);
+          set_open(!open);
         }}
       >
         {open ? "▾" : "▸"} {name}

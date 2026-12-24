@@ -1,18 +1,18 @@
 import { useMemo, useState } from 'react';
 import Editor, { DiffEditor } from '@monaco-editor/react';
 import { bridge, type GenesisRecord } from '../bridge';
-import { attribute, shown, useGenesis } from '../state/genesis';
+import { likely_author, visible_records, useGenesis } from '../state/genesis';
 import { useSpectra } from '../state/store';
 import { usePageTitle } from '../state/views';
 import { useShell } from '../state/shell';
 import { useWatch } from '../state/watch';
-import { DIFF_NAMES, DROPPED, NO_EARLIER, useTexts, VERB, when } from './changeTexts';
-import { openFromEvent } from './ContextMenu';
-import { fileChangeMenu } from './menus';
-import { EDITOR_OPTIONS, languageFor } from './SourcePanel';
+import { DIFF_NAMES, DROPPED, NO_EARLIER, useTexts, VERB, format_when } from './changeTexts';
+import { open_from_event } from './ContextMenu';
+import { file_change_menu } from './menus';
+import { EDITOR_OPTIONS, language_for } from './SourcePanel';
 
 /** Changes seen in the same walk, newest walk first. */
-function groups(records: readonly GenesisRecord[]): GenesisRecord[][] {
+function group_changes(records: readonly GenesisRecord[]): GenesisRecord[][] {
   const out: GenesisRecord[][] = [];
   for (let i = records.length - 1; i >= 0; i--) {
     const r = records[i];
@@ -23,15 +23,15 @@ function groups(records: readonly GenesisRecord[]): GenesisRecord[][] {
   return out;
 }
 
-function Detail({ repoId, r, who }: { repoId: string; r: GenesisRecord; who: string | null }) {
-  const [compare, setCompare] = useState(true);
+function ChangeDetail({ repoId, r, who }: { repoId: string; r: GenesisRecord; who: string | null }) {
+  const [compare, set_compare] = useState(true);
   const texts = useTexts(repoId, r);
   const model = useSpectra((s) => s.model);
   const index = model?.byPath.get(r.path);
   const open = () => {
     if (index === undefined) return;
     useShell.getState().go('explorer');
-    void useSpectra.getState().openSource(index, (id, path) => bridge.readSource(id, path));
+    void useSpectra.getState().open_source(index, (id, path) => bridge.read_source(id, path));
   };
   return (
     <section className="genesis__detail" aria-label={`${VERB[r.kind]} ${r.path}`}>
@@ -45,7 +45,7 @@ function Detail({ repoId, r, who }: { repoId: string; r: GenesisRecord; who: str
           </span>
         </div>
         <div className="genesis__meta">
-          {when(r.at)} · {who ?? 'Not reported by an agent Spectra sees'}
+          {format_when(r.at)} · {who ?? 'Not reported by an agent Spectra sees'}
           {!r.dir && r.kind !== 'deleted' && ` · ${r.size.toLocaleString()} bytes`}
         </div>
         {!r.dir && (
@@ -54,14 +54,14 @@ function Detail({ repoId, r, who }: { repoId: string; r: GenesisRecord; who: str
               <button
                 className={`segmented__btn${compare ? ' is-on' : ''}`}
                 aria-pressed={compare}
-                onClick={() => setCompare(true)}
+                onClick={() => set_compare(true)}
               >
                 Compare
               </button>
               <button
                 className={`segmented__btn${compare ? '' : ' is-on'}`}
                 aria-pressed={!compare}
-                onClick={() => setCompare(false)}
+                onClick={() => set_compare(false)}
               >
                 Text
               </button>
@@ -92,7 +92,7 @@ function Detail({ repoId, r, who }: { repoId: string; r: GenesisRecord; who: str
               <DiffEditor
                 original={texts.before.text}
                 modified={texts.after.text}
-                language={languageFor(r.path)}
+                language={language_for(r.path)}
                 theme="spectra-obsidian"
                 options={{ ...EDITOR_OPTIONS, ...DIFF_NAMES, readOnly: true, renderSideBySide: true }}
               />
@@ -107,7 +107,7 @@ function Detail({ repoId, r, who }: { repoId: string; r: GenesisRecord; who: str
             ) : (
               <Editor
                 value={texts.before.text}
-                language={languageFor(r.path)}
+                language={language_for(r.path)}
                 theme="spectra-obsidian"
                 options={{ ...EDITOR_OPTIONS, readOnly: true }}
               />
@@ -117,7 +117,7 @@ function Detail({ repoId, r, who }: { repoId: string; r: GenesisRecord; who: str
           ) : (
             <Editor
               value={texts.after.text}
-              language={languageFor(r.path)}
+              language={language_for(r.path)}
               theme="spectra-obsidian"
               options={{ ...EDITOR_OPTIONS, readOnly: true }}
             />
@@ -136,9 +136,9 @@ export default function GenesisPage() {
   const selected = useGenesis((s) => s.selected);
   const error = useGenesis((s) => s.error);
   const watch = useWatch((s) => s.state);
-  const [filter, setFilter] = useState('');
-  const [clearError, setClearError] = useState<string | null>(null);
-  const { records, waiting } = shown(repo);
+  const [filter, set_filter] = useState('');
+  const [clearError, set_clear_error] = useState<string | null>(null);
+  const { records, waiting } = visible_records(repo);
   const paused = repo?.pausedAt != null;
   const visible = useMemo(() => {
     const f = filter.trim().toLowerCase();
@@ -150,7 +150,7 @@ export default function GenesisPage() {
   const current =
     (selected !== null ? records.find((r) => r.seq === selected) : undefined) ??
     [...records].reverse().find((r) => !r.dir);
-  const who = (r: GenesisRecord) => attribute(r, touches ?? []);
+  const who = (r: GenesisRecord) => likely_author(r, touches ?? []);
   const o = repo?.overview;
   return (
     <section className="page genesis" aria-label="Editor Genesis">
@@ -188,14 +188,14 @@ export default function GenesisPage() {
           placeholder="Filter by path"
           aria-label="Filter changes by path"
           value={filter}
-          onChange={(e) => setFilter(e.target.value)}
+          onChange={(e) => set_filter(e.target.value)}
         />
         {o?.saving && (
           <button
             className="btn"
             onClick={() => {
-              setClearError(null);
-              void g.clear(repoId).then(setClearError);
+              set_clear_error(null);
+              void g.clear(repoId).then(set_clear_error);
             }}
             title="Delete this repository’s saved changes and versions, after you confirm"
           >
@@ -222,10 +222,10 @@ export default function GenesisPage() {
                 : 'No changes yet. Edit, create, rename or delete a file in this repository, or let an agent work, and it appears here.'}
             </li>
           )}
-          {groups(visible).map((group) => (
+          {group_changes(visible).map((group) => (
             <li key={group[0].seq} className="genesis__group">
               <div className="genesis__when">
-                {when(group[0].at)}
+                {format_when(group[0].at)}
                 {o && group[0].seq <= o.restoredThrough && ' · earlier launch'}
                 {group.length > 1 && ` · ${group.length} changes`}
               </div>
@@ -236,7 +236,7 @@ export default function GenesisPage() {
                       className={`genesis__item${current?.seq === r.seq ? ' is-current' : ''}`}
                       aria-current={current?.seq === r.seq ? 'true' : undefined}
                       data-ctx
-                      onContextMenu={(e) => openFromEvent(e, r.path, fileChangeMenu(r.path))}
+                      onContextMenu={(e) => open_from_event(e, r.path, file_change_menu(r.path))}
                       onClick={() => {
                         // Inspecting history holds the view still.
                         if (!paused) g.pause(repoId);
@@ -258,7 +258,7 @@ export default function GenesisPage() {
           ))}
         </ol>
         {current ? (
-          <Detail repoId={repoId} r={current} who={who(current)} />
+          <ChangeDetail repoId={repoId} r={current} who={who(current)} />
         ) : (
           <section className="genesis__detail">
             <p className="genesis__msg">The newest changed file is shown here as it changes.</p>

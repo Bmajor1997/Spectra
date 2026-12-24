@@ -42,7 +42,7 @@ export interface Effect {
   failedRun?: number;
 }
 
-export const actorOf = (agent: AgentKind): Actor => (agent === 'claude-code' ? 'claude' : 'codex');
+export const actor_of = (agent: AgentKind): Actor => (agent === 'claude-code' ? 'claude' : 'codex');
 export const AGENT_NAME: Record<AgentKind, string> = { 'claude-code': 'Claude Code', codex: 'Codex' };
 
 export const MAX_ENTRIES = 600;
@@ -115,7 +115,7 @@ export class Conversation {
   apply(ev: RunEvent): Effect[] {
     const { event, runId, relPath } = ev;
     const speaker = event.agent;
-    const actor = actorOf(event.agent);
+    const actor = actor_of(event.agent);
     const at = event.receivedAt;
     const k = event.kind;
     const fx: Effect[] = [];

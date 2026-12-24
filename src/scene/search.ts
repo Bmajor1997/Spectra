@@ -12,7 +12,7 @@ export interface SearchHit {
  * contiguous runs and segment starts. Returns null when not all query
  * characters are found in order.
  */
-export function fuzzyScore(query: string, path: string): { score: number; matches: number[] } | null {
+export function fuzzy_score(query: string, path: string): { score: number; matches: number[] } | null {
   const q = query.toLowerCase().replace(/\\/g, '/');
   const p = path.toLowerCase();
   if (!q) return null;
@@ -47,7 +47,7 @@ export function search(nodes: SceneNode[], query: string, limit = 30): SearchHit
   const hits: SearchHit[] = [];
   for (let i = 0; i < nodes.length; i++) {
     if (nodes[i].kind === 'root') continue;
-    const r = fuzzyScore(q, nodes[i].path);
+    const r = fuzzy_score(q, nodes[i].path);
     if (r) hits.push({ index: i, score: r.score, matches: r.matches });
   }
   hits.sort((a, b) => b.score - a.score || nodes[a.index].path.localeCompare(nodes[b.index].path));

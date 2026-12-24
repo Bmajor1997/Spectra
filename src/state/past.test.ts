@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HistoryRecord, RelayLogEntry, TimelineEntry } from '../bridge';
-import { decided, filePasts, handoffs, lastMatch, pastConversations } from './past';
+import { past_decisions, file_histories, handoffs, last_match, past_conversations } from './past';
 
 const line = (at: number, text: string): HistoryRecord => ({ at, speaker: 'human', kind: 'prompt', text });
 const entry = (over: Partial<TimelineEntry>): TimelineEntry => ({
@@ -22,7 +22,7 @@ describe('past conversations', () => {
       ['r/CX-01', [line(5, 'five')]],
       ['r/CX-02', []],
     ]);
-    const list = pastConversations('r', saved, [
+    const list = past_conversations('r', saved, [
       ['r/CL-01', [line(9, 'nine')]],
       ['r/CL-02', [line(3, 'three')]],
       ['other/CL-01', [line(99, 'not here')]],
@@ -38,15 +38,15 @@ describe('past conversations', () => {
 
   it('find the newest line with a text or a path', () => {
     const records = [line(1, 'Fix the Cache'), { ...line(2, 'edit'), path: 'src/cache.ts' }, line(3, 'done')];
-    expect(lastMatch(records, 'cache')?.at).toBe(2);
-    expect(lastMatch(records, ' ')?.at).toBe(3);
-    expect(lastMatch(records, 'nowhere')).toBeNull();
+    expect(last_match(records, 'cache')?.at).toBe(2);
+    expect(last_match(records, ' ')?.at).toBe(3);
+    expect(last_match(records, 'nowhere')).toBeNull();
   });
 });
 
 describe('the timeline by file and by decision', () => {
   it('lists each file once, the last one changed first, with everyone who changed it', () => {
-    const files = filePasts([
+    const files = file_histories([
       entry({ atMs: 1, path: 'a.ts' }),
       entry({ atMs: 2, path: 'b.ts' }),
       entry({ atMs: 3, path: 'a.ts', actor: 'You', event: 'file-saved' }),
@@ -61,7 +61,7 @@ describe('the timeline by file and by decision', () => {
   });
 
   it('keeps answers and refusals, not requests or work', () => {
-    const list = decided(
+    const list = past_decisions(
       ['launch-request', 'launch-approved', 'file-reported', 'operation-denied', 'launch-over-ceiling'].map(
         (event, i) => entry({ event, atMs: i }),
       ),
@@ -78,7 +78,7 @@ describe('the timeline by file and by decision', () => {
       'assignment-run-refused',
       'assignment-relay-refused',
     ];
-    expect(decided(refusals.map((event) => entry({ event })))).toHaveLength(refusals.length);
+    expect(past_decisions(refusals.map((event) => entry({ event })))).toHaveLength(refusals.length);
   });
 
   it('shows a handoff once when it is both saved and in this launch', () => {

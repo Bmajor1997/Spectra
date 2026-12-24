@@ -1,7 +1,7 @@
 import type { Scene, SceneNode } from '../bridge/types';
 
 /** Hash a 16-hex-char id into a stable unit float (per salt). */
-export function idUnit(id: string, salt = 0): number {
+export function stable_number(id: string, salt = 0): number {
   let h = 2166136261 ^ salt;
   for (let i = 0; i < id.length; i++) {
     h ^= id.charCodeAt(i);
@@ -14,17 +14,17 @@ export function idUnit(id: string, salt = 0): number {
 }
 
 /** Visual radius of a star (world units). Fixed: pulsation never changes it. */
-export function starRadius(n: SceneNode): number {
+export function node_radius(n: SceneNode): number {
   if (n.kind === 'root') return 0.3;
   if (n.kind === 'dir') return 0.12 + 0.022 * Math.min(6, Math.log2(1 + n.files));
   return 0.065;
 }
 
 /** Radius of a star's invisible click target (world units). */
-export const pickRadius = (star: number) => Math.max(star * 5, 0.45);
+export const pick_radius = (star: number) => Math.max(star * 5, 0.45);
 
 /** A folder's contents in reading order: folders first, then by name. */
-export function contents(nodes: readonly SceneNode[], i: number): number[] {
+export function folder_contents(nodes: readonly SceneNode[], i: number): number[] {
   return [...nodes[i].children].sort((a, b) => {
     const A = nodes[a];
     const B = nodes[b];
@@ -43,7 +43,7 @@ export interface ListRow {
 }
 
 /** The lines of the map's list: the repository, and what is in each open folder (by path). `only`: the map's filter. */
-export function listRows(
+export function list_rows(
   nodes: readonly SceneNode[],
   open: ReadonlySet<string>,
   only: ReadonlySet<number> | null = null,
@@ -54,7 +54,7 @@ export function listRows(
     const isOpen = n.kind === 'file' ? null : open.has(n.path);
     out.push({ node, level, at, of, open: isOpen });
     if (!isOpen) return;
-    const inside = contents(nodes, node).filter((c) => !only || only.has(c));
+    const inside = folder_contents(nodes, node).filter((c) => !only || only.has(c));
     inside.forEach((c, i, all) => add(c, level + 1, i + 1, all.length));
   };
   if (nodes.length) add(0, 1, 1, 1);
@@ -62,7 +62,7 @@ export function listRows(
 }
 
 /** The listed line that stands for a file or folder: its own, or the closed folder it is in. */
-export function lineFor(nodes: readonly SceneNode[], listed: ReadonlySet<number>, node: number): number {
+export function line_for(nodes: readonly SceneNode[], listed: ReadonlySet<number>, node: number): number {
   let at = node;
   while (!listed.has(at) && nodes[at].parent !== null) at = nodes[at].parent!;
   return at;
@@ -132,9 +132,9 @@ export class SceneModel {
   }
 
   /** Bounding radius of a node and its direct children around the node. */
-  localRadius(i: number): number {
+  local_radius(i: number): number {
     const n = this.nodes[i];
-    let r = starRadius(n) * 12;
+    let r = node_radius(n) * 12;
     const [x, y, z] = n.pos;
     for (const c of n.children) {
       const [cx, cy, cz] = this.nodes[c].pos;
@@ -144,11 +144,11 @@ export class SceneModel {
   }
 
   private _radii: Float32Array | null = null;
-  /** `localRadius` for every node, computed once (used by per-frame zoom checks). */
-  localRadiusCached(i: number): number {
+  /** `local_radius` for every node, computed once (used by per-frame zoom checks). */
+  local_radius_cached(i: number): number {
     if (!this._radii) {
       this._radii = new Float32Array(this.size);
-      for (let k = 0; k < this.size; k++) this._radii[k] = this.localRadius(k);
+      for (let k = 0; k < this.size; k++) this._radii[k] = this.local_radius(k);
     }
     return this._radii[i];
   }
@@ -157,7 +157,7 @@ export class SceneModel {
    * Overview depth: the deepest level such that showing every node down to it
    * stays within the budget (at least the root's children).
    */
-  overviewDepth(budget: number): number {
+  overview_depth(budget: number): number {
     let total = 0;
     let depth = 0;
     for (let d = 0; d < this.depthCounts.length; d++) {
@@ -175,7 +175,7 @@ export class SceneModel {
    */
   visibility(focus: number, budget = 700): Uint8Array {
     const vis = new Uint8Array(this.size);
-    const od = this.overviewDepth(budget);
+    const od = this.overview_depth(budget);
     const expanded = new Set(this.trail(focus));
     for (let i = 0; i < this.size; i++) {
       const n = this.nodes[i];

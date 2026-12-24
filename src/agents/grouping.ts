@@ -18,17 +18,17 @@ export interface Group<T> {
 const OPEN = new Set<Card['column']>(['active', 'blocked', 'paused', 'planned', 'completed']);
 
 /** The assignment a session works on: an active one first, then the one that changed last. */
-export function assignmentOf(items: readonly Card[], who: Who): Card | undefined {
+export function assignment_of(items: readonly Card[], who: Who): Card | undefined {
   return items
     .filter((c) => OPEN.has(c.column) && c.participants.some((p) => p.provider === who.agent && p.slot === who.slot))
     .sort((a, b) => +(b.column === 'active') - +(a.column === 'active') || b.updatedMs - a.updatedMs)[0];
 }
 
 /** Sessions by assignment, in the order given; those without one come last. */
-export function byAssignment<T extends Who>(sessions: readonly T[], items: readonly Card[]): Group<T>[] {
+export function by_assignment<T extends Who>(sessions: readonly T[], items: readonly Card[]): Group<T>[] {
   const groups = new Map<number | null, Group<T>>();
   for (const s of sessions) {
-    const card = assignmentOf(items, s);
+    const card = assignment_of(items, s);
     const id = card?.id ?? null;
     const group = groups.get(id) ?? { id, label: card?.title ?? 'No assignment', sessions: [] };
     group.sessions.push(s);

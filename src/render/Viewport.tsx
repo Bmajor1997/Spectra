@@ -3,29 +3,29 @@ import { Canvas, useFrame } from '@react-three/fiber';
 import { useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import type { SceneModel } from '../scene/model';
-import { idUnit } from '../scene/model';
+import { stable_number } from '../scene/model';
 import { useSpectra } from '../state/store';
 import { palette } from '../theme';
-import { ProtectedRings } from './ProtectedRings';
+import { ProtectedMarks } from './ProtectedMarks';
 import { CameraRig } from './CameraRig';
-import { AgentCores, AgentTags } from './cores/AgentCores';
-import { GuardianCore, GuardianTag } from './cores/GuardianCore';
-import { Comets } from './Comets';
+import { AgentMarkers, AgentTags } from './cores/AgentMarkers';
+import { GuardianMarker, GuardianTag } from './cores/GuardianMarker';
+import { AgentActivity } from './AgentActivity';
 import { LabelOverlay, LabelProjector } from './Labels';
 import { ReplayMarks } from './ReplayMarks';
 import { RiskProjector, RiskTags } from './RiskTags';
 import { SpatialScene } from './SpatialScene';
 
 /** Very faint, distant dust: gives the obsidian volume a sense of depth. */
-function Dust({ radius }: { radius: number }) {
+function Backdrop({ radius }: { radius: number }) {
   const geo = useMemo(() => {
     const n = 900;
     const p = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
       const s = String(i);
-      const u = idUnit(s, 1) * 2 - 1;
-      const phi = idUnit(s, 2) * Math.PI * 2;
-      const r = radius * (2.2 + 3 * idUnit(s, 3));
+      const u = stable_number(s, 1) * 2 - 1;
+      const phi = stable_number(s, 2) * Math.PI * 2;
+      const r = radius * (2.2 + 3 * stable_number(s, 3));
       const q = Math.sqrt(1 - u * u);
       p.set([r * q * Math.cos(phi), r * u, r * q * Math.sin(phi)], i * 3);
     }
@@ -48,13 +48,13 @@ function Dust({ radius }: { radius: number }) {
 }
 
 /** Measures real frame rate; published to the status bar. */
-function FrameMeter({ onSample }: { onSample: (fps: number) => void }) {
+function FrameMeter({ on_sample }: { on_sample: (fps: number) => void }) {
   const acc = useRef({ t: 0, frames: 0 });
   useFrame((_, dt) => {
     acc.current.t += dt;
     acc.current.frames++;
     if (acc.current.t >= 1) {
-      onSample(acc.current.frames / acc.current.t);
+      on_sample(acc.current.frames / acc.current.t);
       acc.current = { t: 0, frames: 0 };
     }
   });
@@ -67,11 +67,11 @@ function FrameMeter({ onSample }: { onSample: (fps: number) => void }) {
  */
 export function Viewport({
   model,
-  onFps,
+  on_fps,
   paused = false,
 }: {
   model: SceneModel;
-  onFps: (fps: number) => void;
+  on_fps: (fps: number) => void;
   paused?: boolean;
 }) {
   const hover = useSpectra((s) => s.hover);
@@ -88,17 +88,17 @@ export function Viewport({
         aria-label={`Spatial view of ${model.scene.repo.name}. Use the Navigator, search or the command palette to move through it by keyboard.`}
       >
         <color attach="background" args={[palette.obsidian]} />
-        <Dust radius={Math.max(20, model.scene.stats.radius)} />
+        <Backdrop radius={Math.max(20, model.scene.stats.radius)} />
         <SpatialScene model={model} />
-        <Comets model={model} />
-        <ProtectedRings model={model} />
-        <GuardianCore model={model} />
-        <AgentCores model={model} />
+        <AgentActivity model={model} />
+        <ProtectedMarks model={model} />
+        <GuardianMarker model={model} />
+        <AgentMarkers model={model} />
         <ReplayMarks model={model} />
         <RiskProjector model={model} />
         <LabelProjector model={model} />
         <CameraRig model={model} />
-        <FrameMeter onSample={onFps} />
+        <FrameMeter on_sample={on_fps} />
       </Canvas>
       <LabelOverlay model={model} />
       <RiskTags model={model} />

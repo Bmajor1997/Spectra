@@ -34,10 +34,13 @@ Say which of these you ran and which you could not. Never report a check as pass
 
 ## Code
 
-- Name every new function in snake_case, in TypeScript too. The exceptions are names a library or framework needs:
-  React components (`SourcePanel`), hooks (`useHistory`) and methods an outside interface defines. Older TypeScript
-  functions are camelCase; do not rename them as part of other work. ESLint counts those per file in
-  `eslint-suppressions.json` and fails a file that gains one; never add to that file.
+- Name every function in snake_case, in TypeScript too: functions, methods, state setters (`const [open, set_open]`)
+  and callback props (`on_close`). The exceptions are names something outside Spectra looks up: React components
+  (`SourcePanel`), hooks (`useHistory`), attributes of HTML elements (`onClick`) and methods of a library's
+  interface. ESLint enforces it; add to `REQUIRED_NAMES` in `eslint.config.js` only for a name a library requires.
+- Name a function for its purpose, so that the name still fits if the details change: `AgentActivity`, not `Comets`;
+  `format_time`, not `time`. Do not name one after how something looks or list its steps in the name. When a change
+  makes a function's name wrong, rename the function.
 - Every promise is awaited, has its rejection handled, or is marked `void` because the called function reports its
   own errors. Never write `void` only to quiet the lint rule.
 - Check that a list item exists before using it. `npm run indexed` fails if a file gains an unchecked read. Do not

@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { DiffEditor } from '@monaco-editor/react';
 import { bridge } from '../bridge';
-import { attribute, useGenesis } from '../state/genesis';
+import { likely_author, useGenesis } from '../state/genesis';
 import { useSpectra } from '../state/store';
-import { DIFF_NAMES, DROPPED, NO_EARLIER, useTexts, VERB, when } from './changeTexts';
-import { EDITOR_OPTIONS, languageFor } from './SourcePanel';
+import { DIFF_NAMES, DROPPED, NO_EARLIER, useTexts, VERB, format_when } from './changeTexts';
+import { EDITOR_OPTIONS, language_for } from './SourcePanel';
 
 const LISTED = 30;
 
@@ -21,12 +21,12 @@ export default function WhatChanged({ repoId, path, text }: { repoId: string; pa
   const texts = useTexts(repoId, r);
   // Undefined: still being read. Read again after a commit, and when the file on screen changes.
   const head = useSpectra((s) => s.model?.scene.repo.head);
-  const [committed, setCommitted] = useState<string | null | undefined>();
+  const [committed, set_committed] = useState<string | null | undefined>();
   useEffect(() => {
     let live = true;
-    bridge.genesisCommitted(repoId, path).then(
-      (t) => live && setCommitted(t),
-      () => live && setCommitted(null),
+    bridge.genesis_committed(repoId, path).then(
+      (t) => live && set_committed(t),
+      () => live && set_committed(null),
     );
     return () => {
       live = false;
@@ -38,7 +38,7 @@ export default function WhatChanged({ repoId, path, text }: { repoId: string; pa
     : committed === undefined
       ? null
       : { before: committed, after: text };
-  const who = r && attribute(r, touches ?? []);
+  const who = r && likely_author(r, touches ?? []);
   return (
     <div className="changed">
       <div className="changed__bar">
@@ -52,8 +52,8 @@ export default function WhatChanged({ repoId, path, text }: { repoId: string; pa
             <option value="">Now, with the last commit</option>
             {changes.map((c) => (
               <option key={c.seq} value={c.seq}>
-                {VERB[c.kind]} {when(c.at)}
-                {attribute(c, touches ?? []) ? ` by ${attribute(c, touches ?? [])}` : ''}
+                {VERB[c.kind]} {format_when(c.at)}
+                {likely_author(c, touches ?? []) ? ` by ${likely_author(c, touches ?? [])}` : ''}
               </option>
             ))}
           </select>
@@ -64,7 +64,7 @@ export default function WhatChanged({ repoId, path, text }: { repoId: string; pa
             : pair && pair.before === pair.after
               ? 'The same as the last commit.'
               : changes.length
-                ? `Last changed ${when(changes[0].at)}`
+                ? `Last changed ${format_when(changes[0].at)}`
                 : 'Spectra has seen no change to it.'}
         </span>
       </div>
@@ -83,7 +83,7 @@ export default function WhatChanged({ repoId, path, text }: { repoId: string; pa
           <DiffEditor
             original={pair.before}
             modified={pair.after}
-            language={languageFor(path)}
+            language={language_for(path)}
             theme="spectra-obsidian"
             options={{ ...EDITOR_OPTIONS, ...DIFF_NAMES, readOnly: true, renderSideBySide: false }}
           />

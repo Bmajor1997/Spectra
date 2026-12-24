@@ -2,9 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { useSpectra } from '../state/store';
 import {
   canDetach,
-  displayLabel,
-  displaysNow,
-  moveToDisplay,
+  display_label,
+  displays_now,
+  move_to_display,
   PANEL_NAME,
   PANELS,
   usePanels,
@@ -19,12 +19,12 @@ import {
 export function DisplaySettings() {
   const repoId = useSpectra((s) => s.repoId);
   const open = usePanels((s) => s.open);
-  const [d, setD] = useState<Displays | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [d, set_d] = useState<Displays | null>(null);
+  const [error, set_error] = useState<string | null>(null);
   const load = useCallback(() => {
-    displaysNow()
-      .then((x) => (setD(x), setError(null)))
-      .catch((e: unknown) => setError(String(e)));
+    displays_now()
+      .then((x) => (set_d(x), set_error(null)))
+      .catch((e: unknown) => set_error(String(e)));
   }, []);
   useEffect(() => {
     load();
@@ -38,9 +38,9 @@ export function DisplaySettings() {
   }, [load, open]);
   if (!canDetach) return null;
   const move = (label: string, index: number) =>
-    moveToDisplay(label, index)
+    move_to_display(label, index)
       .then(() => setTimeout(load, 300))
-      .catch((e: unknown) => setError(String(e)));
+      .catch((e: unknown) => set_error(String(e)));
   return (
     <fieldset className="field field--group wb">
       <legend>Windows and displays</legend>
@@ -63,7 +63,7 @@ export function DisplaySettings() {
                   {w.display === null && <option value="">None</option>}
                   {d.displays.map((x, i) => (
                     <option key={i} value={i}>
-                      {displayLabel(x, i)}
+                      {display_label(x, i)}
                     </option>
                   ))}
                 </select>

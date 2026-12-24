@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { OPERATING, isOperating, surfaces } from './operating';
+import { OPERATING, is_operating, surfaces } from './operating';
 
 describe('operating modes', () => {
   it('Workspace shows every surface; Ambient and Compact keep the interface minimal', () => {
@@ -21,8 +21,8 @@ describe('operating modes', () => {
   });
 
   it('only known modes are accepted from storage', () => {
-    expect(OPERATING.map((o) => o.id).every(isOperating)).toBe(true);
-    expect(isOperating('fullscreen')).toBe(false);
-    expect(isOperating(undefined)).toBe(false);
+    expect(OPERATING.map((o) => o.id).every(is_operating)).toBe(true);
+    expect(is_operating('fullscreen')).toBe(false);
+    expect(is_operating(undefined)).toBe(false);
   });
 });

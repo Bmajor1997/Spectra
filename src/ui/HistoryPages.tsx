@@ -4,22 +4,22 @@ import { participant } from '../agents/participants';
 import { relay } from '../agents/relay';
 import { bridge, type HistoryRecord, type RelayLogEntry } from '../bridge';
 import { useAgents } from '../state/agents';
-import { parseSessionKey } from '../state/globalSearch';
-import { sender, toRecords, useHistory } from '../state/history';
-import { decided, filePasts, handoffs, lastMatch, pastConversations } from '../state/past';
-import { toEntry, useRelayLog } from '../state/relayLog';
+import { parse_session_key } from '../state/globalSearch';
+import { sender, to_records, useHistory } from '../state/history';
+import { past_decisions, file_histories, handoffs, last_match, past_conversations } from '../state/past';
+import { to_entry, useRelayLog } from '../state/relayLog';
 import { useShell } from '../state/shell';
 import { useSpectra } from '../state/store';
-import { day } from '../state/timeline';
+import { day_label } from '../state/timeline';
 import { usePageTitle } from '../state/views';
 import { HistoryControls } from './HistoryControls';
 import { Replay } from './Replay';
-import { openFromEvent } from './ContextMenu';
-import { eventMenu, fileChangeMenu } from './menus';
+import { open_from_event } from './ContextMenu';
+import { event_menu, file_change_menu } from './menus';
 import { SHOWN, TimelineList, useTimelineRead } from './Timeline';
 
-const when = (at: number) =>
-  `${day(at)}, ${new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+const format_when = (at: number) =>
+  `${day_label(at)}, ${new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
 function usePlaces() {
@@ -32,7 +32,7 @@ function usePlaces() {
       if (i === undefined) return;
       useShell.getState().go('explorer');
       useSpectra.getState().select(i);
-      useSpectra.getState().focusNode(i);
+      useSpectra.getState().focus_node(i);
     },
     [model],
   );
@@ -40,7 +40,7 @@ function usePlaces() {
   const follow = useCallback(
     (path: string) => {
       const i = model?.byPath.get(path);
-      if (i !== undefined) useSpectra.getState().focusNode(i, { record: false, quiet: true });
+      if (i !== undefined) useSpectra.getState().focus_node(i, { record: false, quiet: true });
     },
     [model],
   );
@@ -64,9 +64,9 @@ export function PastConversationsPage() {
   const saved = useHistory((s) => s.saved.get(repoId ?? ''));
   const error = useHistory((s) => s.error);
   const places = usePlaces();
-  const [query, setQuery] = useState('');
-  const [open, setOpen] = useState<string | null>(null);
-  const [replaying, setReplaying] = useState(false);
+  const [query, set_query] = useState('');
+  const [open, set_open] = useState<string | null>(null);
+  const [replaying, set_replaying] = useState(false);
   useEffect(() => {
     // Its failure is shown from the store.
     if (repoId)
@@ -78,10 +78,10 @@ export function PastConversationsPage() {
   const all = useMemo(
     () =>
       repoId
-        ? pastConversations(
+        ? past_conversations(
             repoId,
             saved,
-            [...useAgents.getState().conversations].map(([k, c]) => [k, toRecords(c.entries)]),
+            [...useAgents.getState().conversations].map(([k, c]) => [k, to_records(c.entries)]),
           )
         : [],
     // version: conversations are updated in place.
@@ -90,26 +90,26 @@ export function PastConversationsPage() {
   );
   if (!repoId) return null;
   const rows = all.flatMap((c) => {
-    const who = parseSessionKey(c.key, repoId);
-    const line = lastMatch(c.records, query);
+    const who = parse_session_key(c.key, repoId);
+    const line = last_match(c.records, query);
     return who && line ? [{ ...c, ...who, line }] : [];
   });
   const shown = open ? all.find((c) => c.key === open) : undefined;
-  const who = shown && parseSessionKey(shown.key, repoId);
+  const who = shown && parse_session_key(shown.key, repoId);
   if (shown && who) {
     const name = participant(who.agent, who.slot);
     return (
       <section className="page" aria-label={`Conversation ${name}`}>
         <header className="page__head">
           <div className="past__bar">
-            <button className="btn btn--ghost" onClick={() => (setOpen(null), setReplaying(false))}>
+            <button className="btn btn--ghost" onClick={() => (set_open(null), set_replaying(false))}>
               ‹ All conversations
             </button>
-            <button className="btn" onClick={() => useAgents.getState().openSession(who.agent, who.slot)}>
+            <button className="btn" onClick={() => useAgents.getState().open_session(who.agent, who.slot)}>
               Open in Agents
             </button>
             {shown.records.length > 1 && (
-              <button className="btn" aria-pressed={replaying} onClick={() => setReplaying(!replaying)}>
+              <button className="btn" aria-pressed={replaying} onClick={() => set_replaying(!replaying)}>
                 Replay
               </button>
             )}
@@ -127,10 +127,10 @@ export function PastConversationsPage() {
             known={places.known}
             show={places.show}
             follow={places.follow}
-            onClose={() => setReplaying(false)}
+            on_close={() => set_replaying(false)}
           />
         ) : (
-          <Lines records={shown.records} earlier={shown.earlier} known={places.known} show={places.show} />
+          <TranscriptLines records={shown.records} earlier={shown.earlier} known={places.known} show={places.show} />
         )}
       </section>
     );
@@ -151,7 +151,7 @@ export function PastConversationsPage() {
             placeholder="Search conversations…"
             aria-label="Search conversations"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => set_query(e.target.value)}
           />
           {error && <p className="tone-error">{error}</p>}
           {!all.length && !error && <p className="muted">No conversation is recorded for this repository yet.</p>}
@@ -159,13 +159,13 @@ export function PastConversationsPage() {
           <ul className="past__list">
             {rows.map((c) => (
               <li key={c.key}>
-                <button className="past__row" onClick={() => setOpen(c.key)}>
+                <button className="past__row" onClick={() => set_open(c.key)}>
                   <span className="past__name">
                     <span className={`agent-dot agent-dot--${c.agent}`} aria-hidden="true" />{' '}
                     {participant(c.agent, c.slot)} · {AGENT_NAME[c.agent]}
                   </span>
                   <span className="past__when">
-                    {when(c.records.at(-1)!.at)} · {plural(c.records.length, 'line')}
+                    {format_when(c.records.at(-1)!.at)} · {plural(c.records.length, 'line')}
                   </span>
                   <span className="past__text">
                     {sender(c.line)}: {c.line.text}
@@ -181,7 +181,7 @@ export function PastConversationsPage() {
   );
 }
 
-function Lines({
+function TranscriptLines({
   records,
   earlier,
   known,
@@ -196,7 +196,7 @@ function Lines({
   return (
     <ol className="past__lines">
       {records.map((e, i) => {
-        const d = day(e.at);
+        const d = day_label(e.at);
         const head = d !== last || i === earlier;
         last = d;
         return (
@@ -233,8 +233,8 @@ export function FileHistoryPage() {
   const title = usePageTitle('File History');
   const { read, error } = useRecorded(repoId);
   const places = usePlaces();
-  const [query, setQuery] = useState('');
-  const files = useMemo(() => filePasts(read?.entries ?? []), [read]);
+  const [query, set_query] = useState('');
+  const files = useMemo(() => file_histories(read?.entries ?? []), [read]);
   if (!repoId) return null;
   const q = query.trim().toLowerCase();
   const rows = files.filter((f) => [f.path, ...f.actors].some((t) => t.toLowerCase().includes(q)));
@@ -257,7 +257,7 @@ export function FileHistoryPage() {
             placeholder="Search paths and names…"
             aria-label="Search files"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => set_query(e.target.value)}
           />
           {(error || read?.error) && (
             <p className="tone-error">The timeline could not be read: {error || read?.error}</p>
@@ -288,23 +288,23 @@ function FileRow({
   known,
   show,
 }: {
-  file: ReturnType<typeof filePasts>[number];
+  file: ReturnType<typeof file_histories>[number];
   known: (path: string) => boolean;
   show: (path: string) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, set_open] = useState(false);
   const here = known(f.path);
   return (
     <>
       <button
         className="past__row"
         aria-expanded={open}
-        onClick={() => setOpen(!open)}
+        onClick={() => set_open(!open)}
         data-ctx
-        onContextMenu={(e) => openFromEvent(e, f.path, fileChangeMenu(f.path))}
+        onContextMenu={(e) => open_from_event(e, f.path, file_change_menu(f.path))}
       >
         <span className="past__name mono">{f.path}</span>
-        <span className="past__when">{when(f.entries[0].atMs)}</span>
+        <span className="past__when">{format_when(f.entries[0].atMs)}</span>
         <span className="past__text">
           {f.entries[0].outcome} by {f.entries[0].actor} · {plural(f.entries.length, 'entry', 'entries')}
           {f.actors.length > 1 && ` · ${f.actors.join(', ')}`}
@@ -318,7 +318,7 @@ function FileRow({
               Open in Explorer
             </button>
           )}
-          <TimelineList entries={f.entries} canOpen={() => false} onOpen={show} openTitle="" menu={eventMenu} />
+          <TimelineList entries={f.entries} can_open={() => false} on_open={show} openTitle="" menu={event_menu} />
         </div>
       )}
     </>
@@ -335,10 +335,10 @@ export function DecisionsPage() {
   const log = useRelayLog();
   const { load } = log;
   useEffect(() => void load(repoId), [repoId, load]);
-  const answers = useMemo(() => decided(read?.entries ?? []), [read]);
+  const answers = useMemo(() => past_decisions(read?.entries ?? []), [read]);
   if (!repoId) return null;
   const between = handoffs(
-    relay.records.filter((a) => a.repo === repoId).flatMap((a) => toEntry(a) ?? []),
+    relay.records.filter((a) => a.repo === repoId).flatMap((a) => to_entry(a) ?? []),
     log.saved,
   );
   return (
@@ -375,7 +375,7 @@ export function DecisionsPage() {
           )}
           {read?.truncated && <p className="muted">From the latest 5,000 timeline entries.</p>}
           {read && !read.error && !answers.length && <p className="muted">Nothing was approved or refused yet.</p>}
-          <TimelineList entries={answers} canOpen={places.known} onOpen={places.show} openTitle="Show in Explorer" menu={eventMenu} />
+          <TimelineList entries={answers} can_open={places.known} on_open={places.show} openTitle="Show in Explorer" menu={event_menu} />
           {answers.length > SHOWN && (
             <p className="muted">
               Showing the latest {SHOWN} of {answers.length}. The Timeline can filter all of them.
@@ -392,7 +392,7 @@ const Handoff = ({ entry: e }: { entry: RelayLogEntry }) => (
     <span className="past__name">
       {participant(e.from, e.slot)} to {participant(e.target, e.destination)} · {e.status}
     </span>
-    <span className="past__when">{when(e.decided ?? e.at)}</span>
+    <span className="past__when">{format_when(e.decided ?? e.at)}</span>
     <span className="past__text">
       {e.purpose} · {e.reason}
       {e.failure && ` · ${e.failure}`}

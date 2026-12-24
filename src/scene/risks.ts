@@ -19,18 +19,18 @@ export interface RiskMark extends Tally {
   direct: boolean;
 }
 
-export const rank = (l: Level) => LEVELS.indexOf(l) + 1;
+export const severity_rank = (l: Level) => LEVELS.indexOf(l) + 1;
 /** Worst first, then the longest open; those without a time last. */
-export const byWorst = (a: Incident, b: Incident) =>
-  rank(b.severity) - rank(a.severity) || (a.since ?? Infinity) - (b.since ?? Infinity) || a.id.localeCompare(b.id);
+export const by_worst = (a: Incident, b: Incident) =>
+  severity_rank(b.severity) - severity_rank(a.severity) || (a.since ?? Infinity) - (b.since ?? Infinity) || a.id.localeCompare(b.id);
 
 /** The files a risk is about, as far as they are known. */
-export const filesOf = (i: Incident): readonly string[] => i.changed ?? [];
+export const files_of = (i: Incident): readonly string[] => i.changed ?? [];
 
-export function tally(risks: Iterable<Incident>): Tally | null {
+export function count_risks(risks: Iterable<Incident>): Tally | null {
   const each = new Map<string, Incident>();
   for (const r of risks) each.set(r.id, r);
-  const list = [...each.values()].sort(byWorst);
+  const list = [...each.values()].sort(by_worst);
   if (!list.length) return null;
   const counts = { low: 0, moderate: 0, high: 0, critical: 0 };
   for (const r of list) counts[r.severity]++;
@@ -38,7 +38,7 @@ export function tally(risks: Iterable<Incident>): Tally | null {
 }
 
 /** The node of a path, or of the nearest folder above it that exists: a file may be gone or ignored. */
-export function nodeAt(model: SceneModel, path: string): number {
+export function node_at(model: SceneModel, path: string): number {
   for (let p = path; p; p = p.slice(0, Math.max(0, p.lastIndexOf('/')))) {
     const i = model.byPath.get(p);
     if (i !== undefined) return i;
@@ -47,14 +47,14 @@ export function nodeAt(model: SceneModel, path: string): number {
 }
 
 /** What to mark when only `shown` nodes are drawn: each file itself, else the nearest folder above it that is. */
-export function riskMarks(model: SceneModel, risks: readonly Incident[], shown: (node: number) => boolean): RiskMark[] {
+export function risk_marks(model: SceneModel, risks: readonly Incident[], shown: (node: number) => boolean): RiskMark[] {
   const at = new Map<number, { risks: Incident[]; direct: boolean }>();
   const known = new Map<string, number>();
   for (const r of risks)
-    for (const path of filesOf(r)) {
+    for (const path of files_of(r)) {
       let node = known.get(path);
       if (node === undefined) {
-        node = nodeAt(model, path);
+        node = node_at(model, path);
         while (!shown(node) && model.nodes[node].parent !== null) node = model.nodes[node].parent!;
         known.set(path, node);
       }
@@ -64,27 +64,27 @@ export function riskMarks(model: SceneModel, risks: readonly Incident[], shown: 
       at.set(node, m);
     }
   return [...at]
-    .map(([node, m]) => ({ node, direct: m.direct, ...tally(m.risks)! }))
-    .sort((a, b) => rank(b.worst) - rank(a.worst) || b.ids.length - a.ids.length || a.node - b.node);
+    .map(([node, m]) => ({ node, direct: m.direct, ...count_risks(m.risks)! }))
+    .sort((a, b) => severity_rank(b.worst) - severity_rank(a.worst) || b.ids.length - a.ids.length || a.node - b.node);
 }
 
-const within = (folder: string) => (p: string) => folder === '' || p === folder || p.startsWith(`${folder}/`);
+const is_within = (folder: string) => (p: string) => folder === '' || p === folder || p.startsWith(`${folder}/`);
 
 /** Every risk in a file or anywhere inside a folder, whatever is drawn. */
-export function risksIn(model: SceneModel, risks: readonly Incident[], node: number): Incident[] {
-  const inside = within(model.nodes[node].path);
-  return risks.filter((r) => filesOf(r).some(inside));
+export function risks_in(model: SceneModel, risks: readonly Incident[], node: number): Incident[] {
+  const inside = is_within(model.nodes[node].path);
+  return risks.filter((r) => files_of(r).some(inside));
 }
 
 /** The file of a risk that a label at `node` stands for: a quarantine has one label for each of its files. */
-export const fileAt = (model: SceneModel, risk: Incident, node: number): string | undefined =>
-  filesOf(risk).find(within(model.nodes[node].path));
+export const file_at = (model: SceneModel, risk: Incident, node: number): string | undefined =>
+  files_of(risk).find(is_within(model.nodes[node].path));
 
 /**
  * Beacons too close together on screen are one, at the place of the worst. `spots`: worst first. The gap between
  * the two limits stops them from flickering between one and two. Returns which beacon speaks for each.
  */
-export function joinBeacons(
+export function join_labels(
   spots: readonly { node: number; x: number; y: number }[],
   was: ReadonlyMap<number, number>,
   limit: { near: number; far: number },
@@ -101,11 +101,11 @@ export function joinBeacons(
   return out;
 }
 
-const plural = (n: number) => (n === 1 ? '1 risk' : `${n} risks`);
-export const cap = (l: Level) => l[0].toUpperCase() + l.slice(1);
+const risk_count = (n: number) => (n === 1 ? '1 risk' : `${n} risks`);
+export const capitalize = (l: Level) => l[0].toUpperCase() + l.slice(1);
 
 /** "2 critical, 1 low": every severity there is, worst first. */
-export const countsText = (counts: Readonly<Record<Level, number>>) =>
+export const counts_text = (counts: Readonly<Record<Level, number>>) =>
   [...LEVELS]
     .reverse()
     .filter((l) => counts[l])
@@ -113,13 +113,13 @@ export const countsText = (counts: Readonly<Record<Level, number>>) =>
     .join(', ');
 
 /** What a label says. `near`: there is room for the whole of it. `places`: beacons it speaks for. */
-export function labelOf(m: Tally & { direct: boolean }, near: boolean, places = 1): string {
+export function label_of(m: Tally & { direct: boolean }, near: boolean, places = 1): string {
   const n = m.ids.length;
-  if (places > 1) return `${plural(n)} in ${places} places · ${cap(m.worst)}`;
+  if (places > 1) return `${risk_count(n)} in ${places} places · ${capitalize(m.worst)}`;
   if (!m.direct)
     return near
-      ? `${n} unresolved ${n === 1 ? 'risk' : 'risks'} inside · ${cap(m.worst)}`
-      : `${plural(n)} · ${cap(m.worst)}`;
-  if (n > 1) return near ? `Security Risk: ${cap(m.worst)} · ${n} unresolved` : `${plural(n)} · ${cap(m.worst)}`;
-  return near ? `Security Risk: ${cap(m.worst)}` : `${cap(m.worst)} Risk`;
+      ? `${n} unresolved ${n === 1 ? 'risk' : 'risks'} inside · ${capitalize(m.worst)}`
+      : `${risk_count(n)} · ${capitalize(m.worst)}`;
+  if (n > 1) return near ? `Security Risk: ${capitalize(m.worst)} · ${n} unresolved` : `${risk_count(n)} · ${capitalize(m.worst)}`;
+  return near ? `Security Risk: ${capitalize(m.worst)}` : `${capitalize(m.worst)} Risk`;
 }

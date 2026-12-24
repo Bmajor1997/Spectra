@@ -1,21 +1,21 @@
 import { HistoryControls } from './HistoryControls';
-import { handOver, openExcerptReview, openIsolatedTask } from './menus';
-import { Forward, MissionControl } from './Relay';
-import { address, participant, matchesParticipant } from '../agents/participants';
+import { handover_items, open_excerpt_review, open_isolated_task } from './menus';
+import { ForwardForm, MissionControl } from './Relay';
+import { session_address, participant, matches_participant } from '../agents/participants';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { bridge, type AgentKind } from '../bridge';
 import { AGENT_NAME, MAX_ENTRIES } from '../agents/conversation';
 import { useAgents } from '../state/agents';
-import { canIsolate, MAX_EXCERPT } from '../state/asks';
+import { can_isolate, MAX_EXCERPT } from '../state/asks';
 import { useSpectra } from '../state/store';
 import { DockPicker } from './DockPicker';
 import { RaiseLimit } from './RaiseLimit';
-import { nextLimit, useGuardian } from '../state/guardian';
+import { next_limit, useGuardian } from '../state/guardian';
 import { GroupConversation } from './GroupConversation';
-import { sender, toRecords, useHistory } from '../state/history';
+import { sender, to_records, useHistory } from '../state/history';
 import { Replay } from './Replay';
 import type { HistoryRecord } from '../bridge';
-import { viewsShown } from '../state/shell';
+import { views_shown } from '../state/shell';
 
 const AGENTS: AgentKind[] = ['claude-code', 'codex'];
 const NONE: HistoryRecord[] = [];
@@ -32,7 +32,7 @@ const NONE: HistoryRecord[] = [];
 /** Say what a refusal means for the prompt, and where the way forward is. */
 function explain(why: string): string {
   if (why === 'Cancelled') return 'Not sent: the request was denied or closed in Guardian.';
-  if (nextLimit(why)) {
+  if (next_limit(why)) {
     const n = Number(/\d+/.exec(why)?.[0]);
     return `Not sent: ${n} agent${n === 1 ? ' is' : 's are'} already running, which is the limit.`;
   }
@@ -55,16 +55,16 @@ function SaferWays() {
         <button
           type="button"
           className="btn"
-          disabled={off || !canIsolate(path)}
-          onClick={() => canIsolate(path) && openIsolatedTask(path)}
+          disabled={off || !can_isolate(path)}
+          onClick={() => can_isolate(path) && open_isolated_task(path)}
         >
           Isolated task…
         </button>{' '}
-        {canIsolate(path) ? <code>{path}</code> : 'Open a Python file with its tests first.'} The agent works on a copy
+        {can_isolate(path) ? <code>{path}</code> : 'Open a Python file with its tests first.'} The agent works on a copy
         in a container and returns a draft. Needs setting up.
       </p>
       <p>
-        <button type="button" className="btn" disabled={off} onClick={() => openExcerptReview()}>
+        <button type="button" className="btn" disabled={off} onClick={() => open_excerpt_review()}>
           Cloud review…
         </button>{' '}
         You paste up to {MAX_EXCERPT} characters and get an opinion. Nothing runs. Needs your own API key.
@@ -87,39 +87,39 @@ export function AgentConsole({
   hidden?: boolean;
 }) {
   const open = useAgents((s) => s.consoleOpen);
-  const setOpen = useAgents((s) => s.setConsole);
+  const set_open = useAgents((s) => s.set_console);
   const agent = useAgents((s) => s.agent);
-  const setAgent = useAgents((s) => s.setAgent);
+  const set_agent = useAgents((s) => s.set_agent);
   const slot = useAgents((s) => s.slot);
-  const selectSession = useAgents((s) => s.selectSession);
+  const select_session = useAgents((s) => s.select_session);
   const drafts = useAgents((s) => s.drafts);
   const unread = useAgents((s) => s.unread);
-  const [filter, setFilter] = useState('');
+  const [filter, set_filter] = useState('');
   const [pinned, pin] = useState<string | null>(null);
   const [expanded, expand] = useState(false);
-  const setDraft = useAgents((s) => s.setDraft);
+  const set_draft = useAgents((s) => s.set_draft);
   const send = useAgents((s) => s.send);
   const stop = useAgents((s) => s.stop);
-  const newConversation = useAgents((s) => s.newConversation);
+  const new_conversation = useAgents((s) => s.new_conversation);
   const availability = useAgents((s) => s.availability);
-  const refresh = useAgents((s) => s.refreshAvailability);
+  const refresh = useAgents((s) => s.refresh_availability);
   useAgents((s) => s.version); // re-render on transcript changes
   const repoId = useSpectra((s) => s.repoId);
   useGuardian((s) => s.snapshot); // decides what may be handed to another agent
   const model = useSpectra((s) => s.model);
-  const focusNode = useSpectra((s) => s.focusNode);
+  const focus_node = useSpectra((s) => s.focus_node);
   const select = useSpectra((s) => s.select);
   const saved = useHistory((s) => s.saved.get(repoId ?? ''));
-  const [cont, setCont] = useState(true);
+  const [cont, set_cont] = useState(true);
   // The conversation being replayed, if any (replay closes when another one is selected).
-  const [replaying, setReplaying] = useState<string | null>(null);
+  const [replaying, set_replaying] = useState<string | null>(null);
   // Writing to a group of agents instead of one session.
   const group = useAgents((s) => s.group);
-  const setGroup = useAgents((s) => s.setGroup);
-  const [error, setError] = useState<string | null>(null);
+  const set_group = useAgents((s) => s.set_group);
+  const [error, set_error] = useState<string | null>(null);
   /** A launch refused at the limit on agents running at once, and the session it was for. */
-  const [refused, setRefused] = useState<{ key: string; why: string } | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [refused, set_refused] = useState<{ key: string; why: string } | null>(null);
+  const [busy, set_busy] = useState(false);
   /** The newest `submit`, for a send that waited for an approval. */
   const latest = useRef<() => void>(() => {});
   const list = useRef<HTMLOListElement>(null);
@@ -140,18 +140,18 @@ export function AgentConsole({
     el.setSelectionRange(el.value.length, el.value.length);
   }, [open, prefill]);
 
-  const key = address(repoId ?? '', agent, slot);
+  const key = session_address(repoId ?? '', agent, slot);
   const draft = drafts.get(key) ?? '';
   const store = useAgents.getState();
   const conversation = repoId ? store.conversation(key) : null;
   const people = AGENTS.flatMap((a) => {
     const ids = [...store.conversations.keys(), ...(saved?.keys() ?? [])].filter((k) =>
-      k.startsWith(address(repoId ?? '', a, 1).slice(0, -2)),
+      k.startsWith(session_address(repoId ?? '', a, 1).slice(0, -2)),
     );
     const last = Math.max(1, ...ids.map((k) => Number(k.split('-').pop())));
     return Array.from({ length: last }, (_, i) => {
       const id = participant(a, i + 1);
-      const k = address(repoId ?? '', a, i + 1);
+      const k = session_address(repoId ?? '', a, i + 1);
       const c = store.conversations.get(k);
       const status = c?.running().length ? 'active' : ([...(c?.runs.values() ?? [])].at(-1)?.status ?? 'idle');
       return {
@@ -193,40 +193,40 @@ export function AgentConsole({
 
   const submit = async () => {
     if (!draft.trim() || busy || running.length) return;
-    setBusy(true);
-    setError(null);
-    setRefused(null);
+    set_busy(true);
+    set_error(null);
+    set_refused(null);
     try {
       await send(agent, draft, cont);
     } catch (e) {
       const why = String((e as Error).message ?? e);
-      setError(explain(why));
-      if (nextLimit(why)) setRefused({ key, why });
+      set_error(explain(why));
+      if (next_limit(why)) set_refused({ key, why });
     } finally {
-      setBusy(false);
+      set_busy(false);
     }
   };
 
   latest.current = () => void submit();
   /** After the limit was raised: send only what the button was pressed for. */
-  const sendRaised = () => {
+  const send_raised = () => {
     const now = useAgents.getState();
     if (now.key() === key && now.drafts.get(key) === draft) return latest.current();
-    setRefused(null);
-    setError('The limit is raised. Not sent: the session or the text changed while Guardian was asking.');
+    set_refused(null);
+    set_error('The limit is raised. Not sent: the session or the text changed while Guardian was asking.');
   };
 
   // Replay playback moves the camera without filling Back/Forward with every step.
   const follow = (path: string) => {
     const i = model?.byPath.get(path);
     // The new layout keeps the conversation beside the map: moving the map must not leave it.
-    if (i !== undefined) focusNode(i, { record: false, quiet: viewsShown() });
+    if (i !== undefined) focus_node(i, { record: false, quiet: views_shown() });
   };
   const show = (path: string) => {
     const i = model?.byPath.get(path);
     if (i === undefined) return;
     select(i);
-    focusNode(i);
+    focus_node(i);
   };
 
   return (
@@ -251,8 +251,8 @@ export function AgentConsole({
               aria-checked={!group && agent === a}
               className={`segmented__btn agent-pick agent-pick--${a}${!group && agent === a ? ' is-on' : ''}`}
               onClick={() => {
-                setGroup(false);
-                setAgent(a);
+                set_group(false);
+                set_agent(a);
               }}
             >
               <span className="agent-dot" aria-hidden="true" /> {AGENT_NAME[a]}
@@ -262,7 +262,7 @@ export function AgentConsole({
             role="radio"
             aria-checked={group}
             className={`segmented__btn${group ? ' is-on' : ''}`}
-            onClick={() => setGroup(true)}
+            onClick={() => set_group(true)}
             title="Write to several agents at once"
           >
             Group
@@ -271,12 +271,12 @@ export function AgentConsole({
         <span className="spacer" />
         <button
           className="btn btn--ghost"
-          onClick={() => void newConversation(agent)}
+          onClick={() => void new_conversation(agent)}
           disabled={group || !bridge.canRunAgents || !repoId || !!running.length || busy}
         >
           New conversation
         </button>
-        <button className="icon-btn" onClick={() => setOpen(false)} aria-label="Close agent console">
+        <button className="icon-btn" onClick={() => set_open(false)} aria-label="Close agent console">
           ×
         </button>
       </header>
@@ -288,7 +288,7 @@ export function AgentConsole({
             <button
               className="btn btn--ghost"
               aria-pressed={replaying === key}
-              onClick={() => setReplaying(replaying === key ? null : key)}
+              onClick={() => set_replaying(replaying === key ? null : key)}
               title="Step through what this conversation recorded"
             >
               Replay
@@ -297,7 +297,7 @@ export function AgentConsole({
           <button
             className="btn"
             disabled={!repoId || people.filter((p) => p.agent === agent).length >= 999}
-            onClick={() => selectSession(agent, people.filter((p) => p.agent === agent).length + 1)}
+            onClick={() => select_session(agent, people.filter((p) => p.agent === agent).length + 1)}
           >
             + Session
           </button>
@@ -321,14 +321,14 @@ export function AgentConsole({
           aria-label="Filter participants"
           placeholder="AI, human, provider, ID, active…"
           value={filter}
-          onChange={(e) => setFilter(e.target.value)}
+          onChange={(e) => set_filter(e.target.value)}
         />
         <div>{model?.scene.repo.root}</div>
         {'human local developer'.includes(filter.toLowerCase()) && <div>Human · Local developer</div>}
         {people
-          .filter((p) => matchesParticipant(filter, `AI ${p.id} ${AGENT_NAME[p.agent]}`, p.status, p.assignment))
+          .filter((p) => matches_participant(filter, `AI ${p.id} ${AGENT_NAME[p.agent]}`, p.status, p.assignment))
           .map((p) => (
-            <button key={p.k} className="btn" aria-pressed={!group && key === p.k} onClick={() => (setGroup(false), selectSession(p.agent, p.slot))}>
+            <button key={p.k} className="btn" aria-pressed={!group && key === p.k} onClick={() => (set_group(false), select_session(p.agent, p.slot))}>
               {p.id} · AI · {AGENT_NAME[p.agent]} · {p.status} {unread.has(p.k) ? ' · unread' : ''} {p.assignment}
             </button>
           ))}
@@ -374,14 +374,14 @@ export function AgentConsole({
         )}
       </details>
 
-      {bridge.canSaveHistory && repoId && <HistoryControls repoId={repoId} onError={setError} />}
+      {bridge.canSaveHistory && repoId && <HistoryControls repoId={repoId} on_error={set_error} />}
       {repoId && bridge.canRunAgents && <MissionControl key={repoId} repo={repoId} show={show} />}
       {group && repoId ? (
         <GroupConversation
           repo={repoId}
-          onOpen={(a, n) => {
-            setGroup(false);
-            selectSession(a, n);
+          on_open={(a, n) => {
+            set_group(false);
+            select_session(a, n);
           }}
         />
       ) : (
@@ -402,12 +402,12 @@ export function AgentConsole({
             {replaying === key ? (
               <Replay
                 key={key}
-                records={[...earlier, ...toRecords(entries)]}
+                records={[...earlier, ...to_records(entries)]}
                 title={participant(agent, slot)}
                 known={(p) => !!model?.byPath.has(p)}
                 show={show}
                 follow={follow}
-                onClose={() => setReplaying(null)}
+                on_close={() => set_replaying(null)}
               />
             ) : (
               <ol
@@ -473,12 +473,12 @@ export function AgentConsole({
                       <span className="entry__text">{e.text}</span>
                     )}
                     {e.kind === 'message' && e.runId !== null && conversation?.runs.get(e.runId)?.status === 'done' && (
-                      <Forward entry={e} onError={setError} />
+                      <ForwardForm entry={e} on_error={set_error} />
                     )}
                     {/* A failure is where another agent is wanted. What Guardian holds is not passed on. */}
                     {e.runId !== null &&
                       !entries.some((x) => x.runId === e.runId && x.id > e.id) &&
-                      handOver(key, e.runId).map(
+                      handover_items(key, e.runId).map(
                         (i) =>
                           'run' in i && (
                             <button key={i.label} className="btn entry__hand" title="Writes a draft for it. Nothing is sent." onClick={i.run}>
@@ -517,7 +517,7 @@ export function AgentConsole({
               placeholder={`Message ${participant(agent, slot)} · ${AGENT_NAME[agent]}…  (Ctrl+Enter to send)`}
               aria-label={`Message ${participant(agent, slot)} · ${AGENT_NAME[agent]}`}
               disabled={!bridge.canRunAgents || !repoId}
-              onChange={(e) => setDraft(e.target.value)}
+              onChange={(e) => set_draft(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
                   e.preventDefault();
@@ -528,7 +528,7 @@ export function AgentConsole({
             <SaferWays />
             <div className="console__actions">
               <label className="field">
-                <input type="checkbox" checked={cont} onChange={(e) => setCont(e.target.checked)} /> Continue
+                <input type="checkbox" checked={cont} onChange={(e) => set_cont(e.target.checked)} /> Continue
                 conversation
               </label>
               {error && (
@@ -541,8 +541,8 @@ export function AgentConsole({
                   repo={repoId}
                   message={refused.why}
                   then="and send"
-                  onRaised={sendRaised}
-                  onError={(why) => setError(explain(why))}
+                  on_raised={send_raised}
+                  on_error={(why) => set_error(explain(why))}
                 />
               )}
               <span className="spacer" />

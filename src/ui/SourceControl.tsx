@@ -2,14 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { bridge } from '../bridge';
 
 import { useSpectra } from '../state/store';
-import { hasDrafts, hasOtherDrafts } from '../state/drafts';
+import { has_drafts, has_other_drafts } from '../state/drafts';
 import { useAgents } from '../state/agents';
 import { useShell } from '../state/shell';
-import { mapBeside, type ReviewStep } from '../state/views';
-import { openFromEvent, type MenuItem } from './ContextMenu';
-import { fileChangeMenu } from './menus';
+import { map_beside, type ReviewStep } from '../state/views';
+import { open_from_event, type MenuItem } from './ContextMenu';
+import { file_change_menu } from './menus';
 import { ReadyToMerge, ReviewChecks } from './ReviewParts';
-import { parseStatus, type Change, type GitStatus } from './gitStatus';
+import { parse_status, type Change, type GitStatus } from './gitStatus';
 
 /** Operations that act on the typed value: nothing to ask Guardian about without one. */
 const NEEDS_VALUE = new Set(['create', 'branch', 'switch', 'worktree', 'worktree-remove', 'pr', 'patch', 'comments', 'checks', 'create-pr', 'reviewer']);
@@ -89,7 +89,7 @@ export function SourceControl({ repoId, page = false, step }: { repoId: string; 
   const [remote, associate] = useState('');
   const [output, show] = useState('');
   const [busy, wait] = useState(false);
-  const [parts, setParts] = useState<Parts | null>(null);
+  const [parts, set_parts] = useState<Parts | null>(null);
   const repo = useSpectra((s) => s.model?.scene.repo);
   const source = useSpectra((s) => s.source?.path);
   const selected = useSpectra((s) => (s.selected === null ? null : s.model?.nodes[s.selected]?.path));
@@ -98,12 +98,12 @@ export function SourceControl({ repoId, page = false, step }: { repoId: string; 
       invoke<string>('interoperate', { repoId, op, value: arg, proof }),
     );
   // Parts belong to one repository and one listed file.
-  useEffect(() => setParts(null), [repoId]);
+  useEffect(() => set_parts(null), [repoId]);
   // A review shows what changed without a press of Refresh: read again whenever the repository
   // was rescanned and the page is on screen (this only reads).
   const reading = useShell((s) => s.workspace === 'source-control') && step !== undefined;
   const scan = useSpectra((s) => s.model);
-  const [unread, setUnread] = useState<string | null>(null);
+  const [unread, set_unread] = useState<string | null>(null);
   /** Counts requests, so an answer from before a write never replaces the one after it. */
   const asked = useRef(0);
   useEffect(() => {
@@ -112,19 +112,19 @@ export function SourceControl({ repoId, page = false, step }: { repoId: string; 
     call('status').then(
       (s) => {
         if (id !== asked.current) return;
-        list(parseStatus(s));
-        setUnread(null);
+        list(parse_status(s));
+        set_unread(null);
       },
-      (e) => id === asked.current && setUnread(String(e)),
+      (e) => id === asked.current && set_unread(String(e)),
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reading, repoId, scan]);
   const { conflicts, staged, unstaged } = files ?? CLEAN;
   useEffect(() => {
     if (parts && files && ![...files.staged, ...files.unstaged, ...files.conflicts].some((f) => f.path === parts.path))
-      setParts(null);
+      set_parts(null);
   }, [files, parts]);
-  async function loadParts(path: string) {
+  async function load_parts(path: string) {
     // Each side stands alone: one that cannot be split still shows the other.
     const [worktree, staged] = await Promise.allSettled(
       ['worktree', 'staged'].map((side) => call('hunks', path, side).then((json) => JSON.parse(json) as Hunk[])),
@@ -133,7 +133,7 @@ export function SourceControl({ repoId, page = false, step }: { repoId: string; 
       worktree.status === 'rejected' && `Not staged: ${String(worktree.reason)}`,
       staged.status === 'rejected' && `Staged: ${String(staged.reason)}`,
     ].filter(Boolean);
-    setParts({
+    set_parts({
       path,
       worktree: worktree.status === 'fulfilled' ? worktree.value : [],
       staged: staged.status === 'fulfilled' ? staged.value : [],
@@ -154,11 +154,11 @@ export function SourceControl({ repoId, page = false, step }: { repoId: string; 
       if (op === 'worktree-remove' && [...useAgents.getState().conversations].some(([, c]) => c.running().length))
         throw Error('Finish running agents before removing a worktree.');
       // Edits kept for another worktree may belong to the one being removed.
-      if (op === 'worktree-remove' && hasOtherDrafts(repoId))
+      if (op === 'worktree-remove' && has_other_drafts(repoId))
         throw Error('Save or discard unsaved edits in other worktrees or repositories before removing a worktree.');
       if (
         ['pull', 'switch'].includes(op) &&
-        (hasDrafts(repoId) ||
+        (has_drafts(repoId) ||
           [...useAgents.getState().conversations].some(([k, c]) => k.startsWith(repoId + '/') && c.running().length))
       )
         throw Error('Save drafts and finish running agents before changing the worktree.');
@@ -189,7 +189,7 @@ export function SourceControl({ repoId, page = false, step }: { repoId: string; 
           'hunk-unstage',
         ].includes(op)
       ) {
-        await state.openRepository(
+        await state.open_repository(
           bridge.rescan(repoId).then((scene) => ({ repoId, scene })),
           true,
         );
@@ -200,13 +200,13 @@ export function SourceControl({ repoId, page = false, step }: { repoId: string; 
         parts &&
         ['status', 'stage', 'stage-all', 'unstage', 'hunk-stage', 'hunk-unstage', 'commit', 'switch', 'pull'].includes(op)
       )
-        await loadParts(parts.path);
+        await load_parts(parts.path);
       if (op === 'status' || writes.has(op)) {
         const id = ++asked.current;
-        const now = parseStatus(await call('status'));
+        const now = parse_status(await call('status'));
         if (id === asked.current) {
           list(now);
-          setUnread(null);
+          set_unread(null);
         }
       }
       show(op === 'status' ? await call('summary') : result || 'Command completed without output.');
@@ -226,7 +226,7 @@ export function SourceControl({ repoId, page = false, step }: { repoId: string; 
       {label}
     </button>
   );
-  const partsOf = (path: string) =>
+  const parts_of = (path: string) =>
     parts?.path === path && (
         <div className="git-parts">
           {parts.error && <p role="alert">{parts.error}</p>}
@@ -266,7 +266,7 @@ export function SourceControl({ repoId, page = false, step }: { repoId: string; 
     if (index !== undefined) {
       s.select(index);
       // The new layout shows the map beside this panel: move it there and stay here.
-      s.focusNode(index, { quiet: mapBeside() });
+      s.focus_node(index, { quiet: map_beside() });
     } else show('Path unavailable in this scene. Refresh the repository.');
   };
   /** One side of the changes. The heading, not a letter's column, says which. */
@@ -278,10 +278,10 @@ export function SourceControl({ repoId, page = false, step }: { repoId: string; 
     );
     const menu = (path: string): MenuItem[] => {
       const does = (label: string, op: string): MenuItem => ({ label, disabled: busy, run: () => void act(op, path) });
-      return fileChangeMenu(path, [
+      return file_change_menu(path, [
         does('View changes', side === 'staged' ? 'cached' : 'diff'),
         side === 'staged' ? does('Unstage', 'unstage') : does('Stage', 'stage'),
-        { label: 'Stage or unstage parts', disabled: busy, run: () => void loadParts(path) },
+        { label: 'Stage or unstage parts', disabled: busy, run: () => void load_parts(path) },
         { label: 'Locate on the map', run: () => locate(path) },
       ]);
     };
@@ -305,7 +305,7 @@ export function SourceControl({ repoId, page = false, step }: { repoId: string; 
         )}
         <ul>
           {changes.map(({ path, what }) => (
-            <li key={path} data-ctx onContextMenu={(e) => openFromEvent(e, path, menu(path))}>
+            <li key={path} data-ctx onContextMenu={(e) => open_from_event(e, path, menu(path))}>
               <code>{path}</code> <span className="git-group__what">{what}</span>
               <span className="git-group__actions">
                 {side === 'staged' ? row('cached', 'View', path) : row('diff', 'View', path)}
@@ -315,7 +315,7 @@ export function SourceControl({ repoId, page = false, step }: { repoId: string; 
                   disabled={busy}
                   aria-label={`Parts of ${path}`}
                   aria-expanded={parts?.path === path}
-                  onClick={() => (parts?.path === path ? setParts(null) : void loadParts(path))}
+                  onClick={() => (parts?.path === path ? set_parts(null) : void load_parts(path))}
                 >
                   Parts
                 </button>
@@ -324,7 +324,7 @@ export function SourceControl({ repoId, page = false, step }: { repoId: string; 
                 </button>
               </span>
               {/* A file on both sides opens its parts once, under the first. */}
-              {(side !== 'unstaged' || !staged.some((f) => f.path === path)) && partsOf(path)}
+              {(side !== 'unstaged' || !staged.some((f) => f.path === path)) && parts_of(path)}
             </li>
           ))}
         </ul>

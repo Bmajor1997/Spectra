@@ -17,7 +17,7 @@ How agents and Guardian look, move and answer on the map. Code: `src/render/core
 
 ## Agent states
 
-`sessionView` in `src/agents/presence.ts` decides; the first that applies wins. `AGENT_LOOK` in `look.ts` says how it looks. Each differs from the others without colour and without motion, which a test checks.
+`session_view` in `src/agents/presence.ts` decides; the first that applies wins. `AGENT_LOOK` in `look.ts` says how it looks. Each differs from the others without colour and without motion, which a test checks.
 
 | State | Comes from | Looks |
 |---|---|---|
@@ -35,7 +35,7 @@ How agents and Guardian look, move and answer on the map. Code: `src/render/core
 
 ## Guardian's states
 
-`guardianView` in `src/state/guardian.ts` decides, most serious first. **Only *ready* and *monitoring* are calm, and only when the report and the activity feed were both read.** The core shows what Guardian's records say. It protects nothing itself, and a drawing is no proof that something is enforced: `docs/GUARDIAN.md` and the Rust tests cover that.
+`guardian_view` in `src/state/guardian.ts` decides, most serious first. **Only *ready* and *monitoring* are calm, and only when the report and the activity feed were both read.** The core shows what Guardian's records say. It protects nothing itself, and a drawing is no proof that something is enforced: `docs/GUARDIAN.md` and the Rust tests cover that.
 
 | State | When |
 |---|---|

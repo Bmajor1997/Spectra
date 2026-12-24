@@ -35,7 +35,7 @@ const KEY = 'spectra.onboarding.v1';
 export const FRESH: Progress = { at: 'welcome', marks: {}, finished: false, paused: false };
 
 /** Validate stored progress; anything malformed starts again. */
-export function parseProgress(raw: string | null): Progress {
+export function parse_progress(raw: string | null): Progress {
   try {
     const v = JSON.parse(raw ?? 'null') as Partial<Progress> | null;
     if (!v || typeof v !== 'object') return FRESH;
@@ -56,7 +56,7 @@ export function parseProgress(raw: string | null): Progress {
 }
 
 /** Where resuming starts: the first step neither done nor skipped (or the last). */
-export function resumeAt(p: Progress): Step {
+export function resume_at(p: Progress): Step {
   return STEPS.find((s) => !p.marks[s]) ?? 'enter';
 }
 
@@ -64,14 +64,14 @@ export function resumeAt(p: Progress): Step {
 export const completed = (p: Progress) => STEPS.filter((s) => p.marks[s]).length;
 
 /** Whether the guide opens by itself on start: first run, or unfinished and not paused. */
-export const opensOnStart = (p: Progress) => !p.finished && !p.paused;
+export const opens_on_start = (p: Progress) => !p.finished && !p.paused;
 
 /**
  * Someone who used Spectra before the guide existed (workspace preferences are
  * already stored) is not interrupted: the guide starts paused, still resumable.
  */
 export function initial(stored: string | null, usedBefore: boolean): Progress {
-  return stored === null && usedBefore ? { ...FRESH, paused: true } : parseProgress(stored);
+  return stored === null && usedBefore ? { ...FRESH, paused: true } : parse_progress(stored);
 }
 
 function load(): Progress {
@@ -110,8 +110,8 @@ export const useOnboarding = create<OnboardingState>((set, get) => {
   };
   return {
     ...initial,
-    open: opensOnStart(initial),
-    show: (step) => update({ open: true, paused: false, at: step ?? resumeAt(get()) }),
+    open: opens_on_start(initial),
+    show: (step) => update({ open: true, paused: false, at: step ?? resume_at(get()) }),
     go: (at) => update({ at }),
     // A real "done" is never downgraded to "skipped".
     mark: (step, m) => {

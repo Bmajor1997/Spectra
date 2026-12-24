@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { GUARDIAN_GROUPS, SECTIONS, groupOf } from '../guardian/center';
-import { WORKSPACES, hidesConsole, useShell } from './shell';
-import { NUMBERED, RAIL, VIEWS, panelPixels, parseViews, placeName, useViews, viewOf } from './views';
+import { GUARDIAN_GROUPS, SECTIONS, group_of } from '../guardian/center';
+import { WORKSPACES, hides_console, useShell } from './shell';
+import { NUMBERED, RAIL, VIEWS, panel_pixels, parse_views, place_name, useViews, view_of } from './views';
 
 beforeEach(() => {
   useShell.setState({ workspace: 'explorer', views: false });
@@ -22,22 +22,22 @@ describe('the new layout', () => {
   it('shows every Guardian section in one of five groups', () => {
     expect(GUARDIAN_GROUPS).toHaveLength(5);
     expect(GUARDIAN_GROUPS.flatMap((g) => g.sections).sort()).toEqual([...SECTIONS].sort());
-    expect(groupOf('Quarantine and Recovery').label).toBe('Incidents');
+    expect(group_of('Quarantine and Recovery').label).toBe('Incidents');
   });
 
   it('is off unless chosen, and keeps the workspace when switched', () => {
     useShell.getState().go('mission');
-    useShell.getState().setViews(true);
+    useShell.getState().set_views(true);
     expect(useShell.getState().workspace).toBe('mission');
-    expect(viewOf('mission').id).toBe('agents');
-    expect(placeName('mission')).toBe('Agents · Assignments and handoffs');
-    expect(placeName('guardian')).toBe('Guardian');
+    expect(view_of('mission').id).toBe('agents');
+    expect(place_name('mission')).toBe('Agents · Assignments and handoffs');
+    expect(place_name('guardian')).toBe('Guardian');
   });
 
   it('shows conversations in the Agents view only', () => {
-    expect(hidesConsole('explorer', true)).toBe(true);
-    expect(hidesConsole('communication', true)).toBe(false);
-    expect(hidesConsole('explorer', false)).toBe(false);
+    expect(hides_console('explorer', true)).toBe(true);
+    expect(hides_console('communication', true)).toBe(false);
+    expect(hides_console('explorer', false)).toBe(false);
   });
 
   it('returns to the tab a view was left on', () => {
@@ -49,20 +49,20 @@ describe('the new layout', () => {
   });
 
   it('gives the panel the whole width when there is no room for a map beside it', () => {
-    expect(panelPixels('narrow', 1500)).toBe(400);
-    expect(panelPixels('narrow', 1000)).toBe(360);
-    expect(panelPixels('half', 1500)).toBe(780);
-    expect(panelPixels('narrow', 700)).toBe(700);
-    expect(panelPixels('full', 1500)).toBe(1500);
+    expect(panel_pixels('narrow', 1500)).toBe(400);
+    expect(panel_pixels('narrow', 1000)).toBe(360);
+    expect(panel_pixels('half', 1500)).toBe(780);
+    expect(panel_pixels('narrow', 700)).toBe(700);
+    expect(panel_pixels('full', 1500)).toBe(1500);
   });
 
   it('restores only valid widths and tabs', () => {
-    expect(parseViews('nope')).toEqual({ widths: {}, tabs: {}, list: false });
-    expect(parseViews('null')).toEqual({ widths: {}, tabs: {}, list: false });
-    expect(parseViews('{"list":"yes"}').list).toBe(false);
-    expect(parseViews('{"list":true}').list).toBe(true);
+    expect(parse_views('nope')).toEqual({ widths: {}, tabs: {}, list: false });
+    expect(parse_views('null')).toEqual({ widths: {}, tabs: {}, list: false });
+    expect(parse_views('{"list":"yes"}').list).toBe(false);
+    expect(parse_views('{"list":true}').list).toBe(true);
     expect(
-      parseViews(JSON.stringify({ widths: { review: 'full', agents: 'huge' }, tabs: { history: 'replay', review: 'mission' } })),
+      parse_views(JSON.stringify({ widths: { review: 'full', agents: 'huge' }, tabs: { history: 'replay', review: 'mission' } })),
     ).toEqual({ widths: { review: 'full' }, tabs: { history: 'replay' }, list: false });
   });
 });

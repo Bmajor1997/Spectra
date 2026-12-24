@@ -5,7 +5,7 @@ import { useGenesis } from '../state/genesis';
 import { useShell, type Workspace } from '../state/shell';
 import { useSpectra } from '../state/store';
 import { HistoryControls } from './HistoryControls';
-import { openGuardian } from './menus';
+import { open_guardian } from './menus';
 import { NotificationPrefs } from './NotificationPrefs';
 import { SetupGuideButton } from './Onboarding';
 import { ShortcutList } from './ShortcutsDialog';
@@ -73,7 +73,7 @@ function HistorySettings({ repoId }: { repoId: string }) {
       <button
         className="btn"
         onClick={() =>
-          void bridge.clearTimeline(repoId).then(
+          void bridge.clear_timeline(repoId).then(
             (done) => say(done ? 'The timeline was deleted.' : null),
             (e: unknown) => say(`Not deleted: ${String(e)}`),
           )
@@ -87,15 +87,15 @@ function HistorySettings({ repoId }: { repoId: string }) {
 }
 
 /** View settings: a popover, or (`sheet`, the new layout) the same settings one section at a time. */
-export function Settings({ onClose, sheet = false }: { onClose: () => void; sheet?: boolean }) {
+export function Settings({ on_close, sheet = false }: { on_close: () => void; sheet?: boolean }) {
   const prefs = useSpectra((s) => s.prefs);
-  const set = useSpectra((s) => s.setPrefs);
+  const set = useSpectra((s) => s.set_prefs);
   const views = useShell((s) => s.views);
-  const setViews = useShell((s) => s.setViews);
-  const [section, setSection] = useState<Section>('general');
+  const set_views = useShell((s) => s.set_views);
+  const [section, set_section] = useState<Section>('general');
   const repoId = useSpectra((s) => s.repoId);
   const leave = (go: () => void) => {
-    onClose();
+    on_close();
     go();
   };
   const shows = (s: Section) => !sheet || s === section;
@@ -110,7 +110,7 @@ export function Settings({ onClose, sheet = false }: { onClose: () => void; shee
     >
       <div className="panel__head">
         <h2 className="panel__title panel__title--small">{sheet ? 'Settings' : 'View'}</h2>
-        <button className="icon-btn" onClick={onClose} aria-label="Close settings">
+        <button className="icon-btn" onClick={on_close} aria-label="Close settings">
           ×
         </button>
       </div>
@@ -121,7 +121,7 @@ export function Settings({ onClose, sheet = false }: { onClose: () => void; shee
               key={s.id}
               className="viewbar__tab"
               aria-current={s.id === section ? 'page' : undefined}
-              onClick={() => setSection(s.id)}
+              onClick={() => set_section(s.id)}
             >
               {s.label}
             </button>
@@ -131,9 +131,9 @@ export function Settings({ onClose, sheet = false }: { onClose: () => void; shee
       <div className="settings__body">
         {shows('general') && (
           <>
-            <SetupGuideButton className="btn btn--ghost settings__guide" onOpen={onClose} />
+            <SetupGuideButton className="btn btn--ghost settings__guide" on_open={on_close} />
             <label className="field">
-              <input type="checkbox" checked={views} onChange={(e) => setViews(e.target.checked)} />
+              <input type="checkbox" checked={views} onChange={(e) => set_views(e.target.checked)} />
               New layout
             </label>
             <p className="settings__note">
@@ -231,7 +231,7 @@ export function Settings({ onClose, sheet = false }: { onClose: () => void; shee
               Open Connections
             </button>
             <p>What agents may do, and the limit on how many run at once.</p>
-            <button className="btn" onClick={() => leave(() => openGuardian('Agent Monitoring'))}>
+            <button className="btn" onClick={() => leave(() => open_guardian('Agent Monitoring'))}>
               Open Guardian&apos;s permissions
             </button>
           </>

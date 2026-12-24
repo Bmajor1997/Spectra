@@ -26,7 +26,7 @@ if (tsc.error || (tsc.status !== 0 && !errors.length)) {
 const counts = {};
 for (const { file } of errors) if (!file.endsWith('.test.ts')) counts[file] = (counts[file] ?? 0) + 1;
 const recorded = JSON.parse(readFileSync(RECORD, 'utf8'));
-const total = (record) => Object.values(record).reduce((sum, count) => sum + count, 0);
+const sum_counts = (record) => Object.values(record).reduce((sum, count) => sum + count, 0);
 
 const worse = Object.keys(counts).filter((file) => counts[file] > (recorded[file] ?? 0));
 for (const file of worse) {
@@ -38,5 +38,5 @@ if (worse.length) {
   process.exit(1);
 }
 if (process.argv.includes('--update')) writeFileSync(RECORD, `${JSON.stringify(Object.fromEntries(Object.entries(counts).sort(([a], [b]) => (a < b ? -1 : 1))), null, 2)}\n`);
-const left = total(counts);
-console.log(`INDEXED ACCESS OK: ${left} recorded reads left${left < total(recorded) ? ' (fewer than recorded: run npm run indexed -- --update)' : ''}`);
+const left = sum_counts(counts);
+console.log(`INDEXED ACCESS OK: ${left} recorded reads left${left < sum_counts(recorded) ? ' (fewer than recorded: run npm run indexed -- --update)' : ''}`);

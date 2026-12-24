@@ -5,16 +5,16 @@ import {
   COMPLETED_MS,
   MAX_SPHERES,
   NO_FACTS,
-  crew,
+  group_summary,
   exchanges,
-  marks,
-  newMeetings,
-  pastPresences,
+  group_presences,
+  new_meetings,
+  past_presences,
   presences,
-  sessionView,
-  stateText,
-  trailOf,
-  visits,
+  session_view,
+  state_text,
+  recent_files,
+  visited_files,
   type Facts,
   type SessionState,
 } from './presence';
@@ -82,7 +82,7 @@ const ended = (ok: boolean, stopped = false, detail: string | null = null) => {
   c.end({ runId: 1, repoId: 'r', agent: 'codex', ok, detail }, stopped);
   return c;
 };
-const state = (c: Conversation, f: Facts, id = 'CX-01') => sessionView(id, c, f).state;
+const state = (c: Conversation, f: Facts, id = 'CX-01') => session_view(id, c, f).state;
 const carried = { from: 'CL-01', to: 'CX-01', message: 'm' };
 
 describe('the state of a session', () => {
@@ -90,7 +90,7 @@ describe('the state of a session', () => {
   it('comes from the record of its own runs', () => {
     expect(state(session('codex', 1, 'b.ts'), facts())).toBe('working');
     expect(state(ended(false, true), facts())).toBe('stopped');
-    expect(sessionView('CX-01', ended(false, false, 'exit 1\nmore'), facts())).toEqual({
+    expect(session_view('CX-01', ended(false, false, 'exit 1\nmore'), facts())).toEqual({
       state: 'failed',
       note: expect.stringMatching(/^(?!.*more).*exit 1/),
     });
@@ -106,18 +106,18 @@ describe('the state of a session', () => {
     const event = (kind: object) =>
       c.apply({ runId: 1, repoId: 'r', relPath: 'b.ts', event: { agent: 'codex', receivedAt: 2, kind } } as never);
     event({ type: 'permissionRequested', summary: 'npm install' });
-    expect(sessionView('CX-01', c, facts())).toEqual({ state: 'waiting', note: 'for permission: npm install' });
+    expect(session_view('CX-01', c, facts())).toEqual({ state: 'waiting', note: 'for permission: npm install' });
     event({ type: 'fileTouched', op: 'edit', path: 'b.ts' });
     expect(state(c, facts())).toBe('working');
   });
   it('comes first from Guardian, and never hides that it still runs', () => {
     const working = session('codex', 1, 'b.ts');
     expect(state(ended(true), facts({ standing: held }), 'CL-01')).toBe('quarantined');
-    expect(sessionView('CL-01', working, facts({ standing: held })).note).toMatch(/still running/);
+    expect(session_view('CL-01', working, facts({ standing: held })).note).toMatch(/still running/);
     expect(state(ended(true), facts({ standing: held }))).toBe('stopped');
     expect(state(working, facts({ standing: held }))).toBe('working');
     expect(state(ended(true), facts({ standing: { ...CLEAR, paused: true } }))).toBe('paused');
-    expect(stateText({ state: 'quarantined', working: true })).toBe('quarantined, still running');
+    expect(state_text({ state: 'quarantined', working: true })).toBe('quarantined, still running');
   });
   it('is unknown, and not idle, when Guardian cannot be read', () => {
     expect(state(ended(true), facts({ standing: { ...CLEAR, unknown: true } }))).toBe('unknown');
@@ -149,7 +149,7 @@ describe('the state of a session', () => {
 
 describe('a shared core', () => {
   const at = (id: string, state: SessionState) => ({
-    ...pastPresences([{ id, path: 'b.ts', state, note: '' }], 'r', byPath)[0],
+    ...past_presences([{ id, path: 'b.ts', state, note: '' }], 'r', byPath)[0],
   });
   it('says who it stands for and never hides a session that needs attention', () => {
     const list = [
@@ -163,7 +163,7 @@ describe('a shared core', () => {
       at('CX-06', 'unknown'),
       at('CX-07', 'blocked'),
     ];
-    const got = marks(list);
+    const got = group_presences(list);
     expect(got.map((m) => [m.id, m.others.map((o) => o.id)])).toEqual([
       ['CL-01', ['CL-02', 'CX-01']],
       ['CX-02', []],
@@ -172,7 +172,7 @@ describe('a shared core', () => {
       ['CX-06', []],
       ['CX-07', []],
     ]);
-    expect(crew(got[0])).toBe('CL ×2 · CX ×1');
+    expect(group_summary(got[0])).toBe('CL ×2 · CX ×1');
   });
 });
 
@@ -182,7 +182,7 @@ describe('agents in Replay', () => {
       { id: 'CL-01', path: 'src/a.ts', state: 'completed' as const, note: 'n' },
       { id: 'CX-01', path: null, state: 'working' as const, note: '' },
     ];
-    expect(pastPresences(list, 'r', byPath)).toEqual([
+    expect(past_presences(list, 'r', byPath)).toEqual([
       {
         key: 'r/CL-01',
         id: 'CL-01',
@@ -209,32 +209,32 @@ describe('trails', () => {
     const c = session('codex', 1, 'src/a.ts');
     c.prompt(2, 'r', 'codex', 'again', 2);
     for (const p of ['b.ts', 'src/a.ts', 'gone.ts', 'b.ts']) touch(c, 2, p);
-    expect(trailOf(c, byPath)).toEqual([2, 3]);
-    expect(trailOf(c, byPath, 1)).toEqual([3]);
+    expect(recent_files(c, byPath)).toEqual([2, 3]);
+    expect(recent_files(c, byPath, 1)).toEqual([3]);
   });
   it('give a core every file since it last looked, in order, once', () => {
     const c = session('codex', 1, 'src/a.ts');
-    const { last } = visits(c.entries, byPath, 0);
-    expect(visits(c.entries, byPath, last)).toEqual({ nodes: [], last });
+    const { last } = visited_files(c.entries, byPath, 0);
+    expect(visited_files(c.entries, byPath, last)).toEqual({ nodes: [], last });
     for (const p of ['b.ts', 'b.ts', 'gone.ts', 'src/a.ts']) touch(c, 1, p);
-    const next = visits(c.entries, byPath, last);
+    const next = visited_files(c.entries, byPath, last);
     expect(next.nodes).toEqual([3, 2]);
-    expect(visits(c.entries, byPath, next.last).nodes).toEqual([]);
+    expect(visited_files(c.entries, byPath, next.last).nodes).toEqual([]);
     // What you saved yourself is not where the agent went.
     c.note('human', 'file', 'saved b.ts', 'b.ts');
-    expect(visits(c.entries, byPath, next.last).nodes).toEqual([]);
+    expect(visited_files(c.entries, byPath, next.last).nodes).toEqual([]);
   });
 });
 
 describe('a shared core', () => {
   it('leaves an agent that nobody joined at its own file', () => {
     const at = (id: string, state: 'idle' | 'failed', path: string) =>
-      pastPresences([{ id, path, state, note: '' }], 'r', new Map([['b.ts', 3], ['c.ts', 4], ['d.ts', 5]]))[0];
+      past_presences([{ id, path, state, note: '' }], 'r', new Map([['b.ts', 3], ['c.ts', 4], ['d.ts', 5]]))[0];
     const others = [1, 2, 3, 4, 5].map((n) => at(`CX-0${n}`, 'failed', 'b.ts'));
     const folder = () => 9;
-    const alone = marks([...others, at('CL-01', 'idle', 'c.ts')].concat(at('CX-06', 'failed', 'b.ts')), folder);
+    const alone = group_presences([...others, at('CL-01', 'idle', 'c.ts')].concat(at('CX-06', 'failed', 'b.ts')), folder);
     expect(alone.find((m) => m.id === 'CL-01')).toMatchObject({ node: 4, others: [] });
-    const two = marks([...others, at('CL-01', 'idle', 'c.ts'), at('CL-02', 'idle', 'd.ts')], folder);
+    const two = group_presences([...others, at('CL-01', 'idle', 'c.ts'), at('CL-02', 'idle', 'd.ts')], folder);
     expect(two.find((m) => m.id === 'CL-01')).toMatchObject({ node: 9, others: [{ id: 'CL-02' }] });
   });
 });
@@ -243,7 +243,7 @@ describe('a recorded moment', () => {
   it('keeps quarantined agents when there are too many, and gives no room to those without a place', () => {
     const one = (id: string, state: 'idle' | 'quarantined', path: string | null) => ({ id, path, state, note: '' });
     const list = Array.from({ length: 40 }, (_, i) => one(`CL-${String(i + 1).padStart(2, '0')}`, 'idle', i < 9 ? null : 'b.ts'));
-    const shown = pastPresences([...list, one('CX-01', 'quarantined', 'b.ts')], 'r', new Map([['b.ts', 3]]));
+    const shown = past_presences([...list, one('CX-01', 'quarantined', 'b.ts')], 'r', new Map([['b.ts', 3]]));
     expect(shown).toHaveLength(24);
     expect(shown[0].id).toBe('CX-01');
   });
@@ -268,12 +268,12 @@ describe('exchanges between agents', () => {
   });
   it('bring two agents together once for each message, and never for a held or an old one', () => {
     const now = [{ ...turn, held: false }];
-    expect(newMeetings(null, now)).toEqual([]);
+    expect(new_meetings(null, now)).toEqual([]);
     // The first message to an agent: looking starts because of it.
-    expect(newMeetings(null, now, (run) => run === 1)).toHaveLength(1);
-    expect(newMeetings(new Set(), now)).toEqual([{ from: 'CX-01', to: 'CL-01', message: 'talk 3/1' }]);
-    expect(newMeetings(new Set(['talk 3/1']), now)).toEqual([]);
-    expect(newMeetings(new Set(), [{ ...turn, held: true }])).toEqual([]);
+    expect(new_meetings(null, now, (run) => run === 1)).toHaveLength(1);
+    expect(new_meetings(new Set(), now)).toEqual([{ from: 'CX-01', to: 'CL-01', message: 'talk 3/1' }]);
+    expect(new_meetings(new Set(['talk 3/1']), now)).toEqual([]);
+    expect(new_meetings(new Set(), [{ ...turn, held: true }])).toEqual([]);
   });
   it('leave out the developer, who has no place on the map', () => {
     expect(exchanges([talk('active', 'You (the developer)', 'CL-01')], [], [])).toEqual([]);
@@ -281,7 +281,7 @@ describe('exchanges between agents', () => {
     const [x] = exchanges([talk('held', 'You (the developer)', 'CL-01')], [], []);
     expect(x).toMatchObject({ from: 'CL-01', held: true });
     const c = session('claude-code', 7, 'b.ts');
-    expect(sessionView('CL-01', c, { ...NO_FACTS, exchanges: [x] })).toEqual({
+    expect(session_view('CL-01', c, { ...NO_FACTS, exchanges: [x] })).toEqual({
       state: 'blocked',
       note: 'Guardian holds the reply of CL-01 to you',
     });

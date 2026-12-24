@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEVELOPER, freeSlots, groupThread, parseLabel, talkSummary, type TalkInfo } from './talks';
+import { DEVELOPER, free_slots, group_thread, parse_label, talk_summary, type TalkInfo } from './talks';
 
 const base: TalkInfo = {
   id: 1,
@@ -28,11 +28,11 @@ const base: TalkInfo = {
   notes: [],
   left: [],
 };
-const answer = (t: TalkInfo, q: string) => talkSummary(t).find(([k]) => k === q)?.[1];
+const answer = (t: TalkInfo, q: string) => talk_summary(t).find(([k]) => k === q)?.[1];
 
 describe('conversation summary', () => {
   it('answers who, what, why, where, how and what next from the native record', () => {
-    expect(talkSummary(base).map(([q]) => q)).toEqual(['Who', 'What', 'Why', 'Where', 'How', "What's next"]);
+    expect(talk_summary(base).map(([q]) => q)).toEqual(['Who', 'What', 'Why', 'Where', 'How', "What's next"]);
     expect(answer(base, 'Who')).toBe('CL-01 and CX-01');
     expect(answer(base, 'What')).toBe('Independent review, 2 of 4 turns');
     expect(answer(base, 'How')).toBe('Spectra carried each reply; Guardian recorded 1 finding');
@@ -74,7 +74,7 @@ describe('group conversations', () => {
   it("threads the developer messages between the agents' replies, from their transcripts", () => {
     const replies: Record<number, string[]> = { 10: ['I will.'], 11: ['AST for me.'], 12: [] };
     const asked: string[] = [];
-    const thread = groupThread(group, (label, run) => {
+    const thread = group_thread(group, (label, run) => {
       asked.push(`${label}#${run}`);
       return { texts: replies[run] ?? [], running: run === 13 };
     });
@@ -90,20 +90,20 @@ describe('group conversations', () => {
   });
 
   it('says which agent chose the next speaker', () => {
-    const thread = groupThread(group, () => ({ texts: [], running: false }));
+    const thread = group_thread(group, () => ({ texts: [], running: false }));
     expect(thread.flatMap((i) => (i.kind === 'turn' ? [i.chosenBy] : []))).toEqual([null, null, 'CX-01', null]);
   });
 
   it('shows a message sent before its first turn starts', () => {
     const fresh = { ...group, log: [], notes: [[0, 'Hello']] as [number, string][] };
-    expect(groupThread(fresh, () => ({ texts: [], running: false }))).toEqual([{ kind: 'developer', text: 'Hello' }]);
+    expect(group_thread(fresh, () => ({ texts: [], running: false }))).toEqual([{ kind: 'developer', text: 'Hello' }]);
   });
 
   it('reads session labels and picks free slots', () => {
-    expect(parseLabel('CX-02')).toEqual({ agent: 'codex', slot: 2 });
-    expect(parseLabel('CL-120')).toEqual({ agent: 'claude-code', slot: 120 });
-    expect(parseLabel('XX-01')).toBeNull();
-    expect(freeSlots(['claude-code', 'codex', 'claude-code'], new Set(['CL-01', 'CL-02']))).toEqual([
+    expect(parse_label('CX-02')).toEqual({ agent: 'codex', slot: 2 });
+    expect(parse_label('CL-120')).toEqual({ agent: 'claude-code', slot: 120 });
+    expect(parse_label('XX-01')).toBeNull();
+    expect(free_slots(['claude-code', 'codex', 'claude-code'], new Set(['CL-01', 'CL-02']))).toEqual([
       { agent: 'claude-code', slot: 3 },
       { agent: 'codex', slot: 1 },
       { agent: 'claude-code', slot: 4 },

@@ -6,8 +6,8 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import type { TimelineRead } from '../bridge/types';
-import { mergeActivity, type Activity } from '../guardian/center';
-import { displayLabel, PANEL_NAME, type Displays, type PanelKind } from '../state/panels';
+import { merge_activity, type Activity } from '../guardian/center';
+import { display_label, PANEL_NAME, type Displays, type PanelKind } from '../state/panels';
 import { LiveActivity } from '../ui/securityParts';
 import { TimelineView } from '../ui/Timeline';
 
@@ -26,11 +26,11 @@ interface Context {
 
 /** Which display this window is on, and a picker to move it. */
 function DisplayPicker({ label }: { label: string }) {
-  const [d, setD] = useState<Displays | null>(null);
+  const [d, set_d] = useState<Displays | null>(null);
   const load = useCallback(() => {
     invoke<Displays>('displays_now')
-      .then(setD)
-      .catch(() => setD(null));
+      .then(set_d)
+      .catch(() => set_d(null));
   }, []);
   useEffect(() => {
     load();
@@ -51,7 +51,7 @@ function DisplayPicker({ label }: { label: string }) {
         {here === null && <option value="">None</option>}
         {d.displays.map((x, i) => (
           <option key={i} value={i}>
-            {displayLabel(x, i)}
+            {display_label(x, i)}
           </option>
         ))}
       </select>
@@ -60,8 +60,8 @@ function DisplayPicker({ label }: { label: string }) {
 }
 
 function SecurityFeed() {
-  const [feed, setFeed] = useState<Activity[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const [feed, set_feed] = useState<Activity[]>([]);
+  const [error, set_error] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
     let last = 0;
@@ -70,10 +70,10 @@ function SecurityFeed() {
         .then((incoming) => {
           if (!live) return;
           last = incoming.at(-1)?.seq ?? last;
-          setFeed((f) => mergeActivity(f, incoming));
-          setError(null);
+          set_feed((f) => merge_activity(f, incoming));
+          set_error(null);
         })
-        .catch((e: unknown) => live && setError(`Guardian's activity could not be read: ${describe(e)}`));
+        .catch((e: unknown) => live && set_error(`Guardian's activity could not be read: ${describe(e)}`));
     void read();
     const t = setInterval(() => void read(), 2000);
     return () => {
@@ -85,12 +85,12 @@ function SecurityFeed() {
 }
 
 export default function Panel() {
-  const [ctx, setCtx] = useState<Context | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [ctx, set_ctx] = useState<Context | null>(null);
+  const [error, set_error] = useState<string | null>(null);
   const load = useCallback(() => {
     invoke<Context>('panel_context')
-      .then((c) => (setCtx(c), setError(null)))
-      .catch((e: unknown) => setError(describe(e)));
+      .then((c) => (set_ctx(c), set_error(null)))
+      .catch((e: unknown) => set_error(describe(e)));
   }, []);
   useEffect(() => {
     load();
@@ -104,7 +104,7 @@ export default function Panel() {
       off?.();
     };
   }, [load]);
-  const readTimeline = useCallback(() => invoke<TimelineRead>('panel_timeline'), []);
+  const read_timeline = useCallback(() => invoke<TimelineRead>('panel_timeline'), []);
   if (error) return <p className="tone-error panel-win__error">This window could not start: {error}</p>;
   if (!ctx) return null;
   const label = `panel-${ctx.panel}`;
@@ -129,9 +129,9 @@ export default function Panel() {
           <TimelineView
             key={ctx.repoId}
             available
-            read={readTimeline}
-            canOpen={() => true}
-            onOpen={(path) => void invoke('panel_reveal', { path })}
+            read={read_timeline}
+            can_open={() => true}
+            on_open={(path) => void invoke('panel_reveal', { path })}
             openTitle="Show in Spectra's main window"
           />
         ) : (

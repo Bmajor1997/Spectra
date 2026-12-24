@@ -1,16 +1,16 @@
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { pickRadius, starRadius, type SceneModel } from '../../scene/model';
+import { pick_radius, node_radius, type SceneModel } from '../../scene/model';
 import { useGuardianView, useShownWorkspace } from '../../state/lens';
 import { useSpectra } from '../../state/store';
-import { viewOf } from '../../state/views';
+import { view_of } from '../../state/views';
 import { core, identity } from '../../theme';
-import { guardianMenu, openGuardian } from '../../ui/menus';
-import { pointerOf } from './AgentCores';
+import { guardian_menu, open_guardian } from '../../ui/menus';
+import { pointer_of } from './AgentMarkers';
 import { CoreField } from './field';
 import { GUARDIAN_LOOK } from './look';
-import { CoreTag, place, pointerActions, useCore } from './tags';
+import { MarkerTag, place_tag, pointer_actions, useCore } from './tags';
 
 const KEY = 'guardian';
 const CALM = new Set(['ready', 'monitoring']);
@@ -21,7 +21,7 @@ export function GuardianTag({ model }: { model: SceneModel }) {
   const root = model.nodes.findIndex((n) => n.kind === 'root');
   return (
     <div className="label-layer">
-      <CoreTag
+      <MarkerTag
         id={KEY}
         className={`core-tag--guardian is-${view.level}`}
         label={`Guardian, ${view.level}: ${view.text}`}
@@ -29,24 +29,24 @@ export function GuardianTag({ model }: { model: SceneModel }) {
           ['Guardian', view.text],
           ['Click', view.incident ? 'opens the incident' : `opens ${view.section}`],
         ]}
-        menu={() => guardianMenu(view.section, view.incident)}
-        onOpen={() => openGuardian(view.section, view.incident)}
-        onLocate={() => useSpectra.getState().focusNode(Math.max(0, root))}
+        menu={() => guardian_menu(view.section, view.incident)}
+        on_open={() => open_guardian(view.section, view.incident)}
+        on_locate={() => useSpectra.getState().focus_node(Math.max(0, root))}
       >
         Guardian
         {!CALM.has(view.level) && <span className="core-tag__state"> · {view.level}</span>}
-      </CoreTag>
+      </MarkerTag>
     </div>
   );
 }
 
 /**
- * Guardian beside the repository's root star: a platinum light, steadier than any agent's. It never travels and has no trail. What it shows is `guardianView`: calm only when its report was read and has nothing to say.
+ * Guardian beside the repository's root star: a platinum light, steadier than any agent's. It never travels and has no trail. What it shows is `guardian_view`: calm only when its report was read and has nothing to say.
  */
-export function GuardianCore({ model }: { model: SceneModel }) {
+export function GuardianMarker({ model }: { model: SceneModel }) {
   const view = useGuardianView();
   const still = useSpectra((s) => s.prefs.reducedMotion || s.prefs.pauseAnimation);
-  const front = viewOf(useShownWorkspace()).id === 'guardian';
+  const front = view_of(useShownWorkspace()).id === 'guardian';
   const { gl, size } = useThree();
   const field = useMemo(() => new CoreField(1), []);
   useEffect(() => () => field.dispose(), [field]);
@@ -55,7 +55,7 @@ export function GuardianCore({ model }: { model: SceneModel }) {
   const changed = useRef<{ level: string; since: number }>({ level: '', since: 0 });
   const root = useMemo(() => {
     const node = model.nodes.find((n) => n.kind === 'root') ?? model.nodes[0];
-    return { at: new THREE.Vector3(...node.pos), reach: pickRadius(starRadius(node)) };
+    return { at: new THREE.Vector3(...node.pos), reach: pick_radius(node_radius(node)) };
   }, [model]);
   const { at, axis } = useMemo(() => ({ at: new THREE.Vector3(), axis: new THREE.Vector3() }), []);
 
@@ -97,7 +97,7 @@ export function GuardianCore({ model }: { model: SceneModel }) {
     );
     field.commit(1);
     axis.copy(at).project(cam);
-    place(
+    place_tag(
       KEY,
       {
         x: (axis.x * 0.5 + 0.5) * size.width,
@@ -125,10 +125,10 @@ export function GuardianCore({ model }: { model: SceneModel }) {
   }, [field, at, size.height]);
 
   if (!view) return null;
-  const act = pointerActions(KEY, {
-    open: () => openGuardian(view.section, view.incident),
+  const act = pointer_actions(KEY, {
+    open: () => open_guardian(view.section, view.incident),
     locate: () => useSpectra.getState().overview(),
-    menu: () => guardianMenu(view.section, view.incident),
+    menu: () => guardian_menu(view.section, view.incident),
     label: 'Guardian',
   });
   const stop = (e: ThreeEvent<MouseEvent>, run: () => void) => {
@@ -138,15 +138,15 @@ export function GuardianCore({ model }: { model: SceneModel }) {
   return (
     <primitive
       object={field.mesh}
-      onClick={(e: ThreeEvent<MouseEvent>) => stop(e, act.onClick)}
-      onDoubleClick={(e: ThreeEvent<MouseEvent>) => stop(e, act.onDoubleClick)}
-      onContextMenu={(e: ThreeEvent<MouseEvent>) => stop(e, () => act.onContextMenu(pointerOf(e, gl.domElement)))}
+      onClick={(e: ThreeEvent<MouseEvent>) => stop(e, act.on_click)}
+      onDoubleClick={(e: ThreeEvent<MouseEvent>) => stop(e, act.on_double_click)}
+      onContextMenu={(e: ThreeEvent<MouseEvent>) => stop(e, () => act.on_context_menu(pointer_of(e, gl.domElement)))}
       onPointerOver={(e: ThreeEvent<PointerEvent>) => {
-        stop(e, act.onOver);
+        stop(e, act.on_over);
         gl.domElement.style.cursor = 'pointer';
       }}
       onPointerOut={() => {
-        act.onOut();
+        act.on_out();
         gl.domElement.style.cursor = '';
       }}
     />

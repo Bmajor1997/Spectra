@@ -7,25 +7,25 @@ import { bridge, type WindowBehavior } from '../bridge';
  * tray icon exists, since a hidden window needs a way back.
  */
 export function WindowBehaviorSettings() {
-  const [b, setB] = useState<WindowBehavior | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [b, set_b] = useState<WindowBehavior | null>(null);
+  const [error, set_error] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
     bridge
-      .windowBehavior()
-      .then((v) => live && setB(v))
-      .catch(() => live && setB(null));
+      .window_behavior()
+      .then((v) => live && set_b(v))
+      .catch(() => live && set_b(null));
     return () => {
       live = false;
     };
   }, []);
   if (!b) return null;
   const save = (choice: Pick<WindowBehavior, 'onClose' | 'onMinimize'>) => {
-    setError(null);
+    set_error(null);
     bridge
-      .setWindowBehavior(choice)
-      .then(setB)
-      .catch((e) => setError(String(e)));
+      .set_window_behavior(choice)
+      .then(set_b)
+      .catch((e) => set_error(String(e)));
   };
   const tray = b.trayAvailable;
   return (
