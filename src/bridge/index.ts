@@ -18,7 +18,7 @@ import type {
   RepositoryChanged,
   RunEnded,
   RunEvent,
-  Scan,
+  KnownFindings,
   Scene,
   SourceFile,
   SpectraBridge,
@@ -98,7 +98,7 @@ abstract class NoAgents {
   async stopCheck() {
     return false;
   }
-  async readFindings(): Promise<Scan[] | null> {
+  async readFindings(): Promise<KnownFindings | null> {
     return null;
   }
   async notifyDesktop() {
@@ -287,7 +287,7 @@ class TauriBridge implements SpectraBridge {
     return this.invoke<number>('run_check', { repoId, command });
   }
   readFindings(repoId: string) {
-    return this.invoke<Scan[]>('findings_read', { repoId });
+    return this.invoke<KnownFindings>('findings_read', { repoId });
   }
   stopCheck(runId: number) {
     return this.invoke<boolean>('stop_check', { runId });

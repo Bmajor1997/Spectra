@@ -188,15 +188,14 @@ pub fn check_ended(
     );
 }
 
-/// Findings written one by one for each scan: a first scan can have thousands.
-const RISKS: usize = 200;
-
-/// Security findings a scan opened or closed, on their files, so that Replay can show them as they were.
+/// Security findings a scan opened or closed, on their files, so that Replay can show them as they were. `more`: those
+/// that are only counted.
 pub fn risks(
     app: &AppHandle,
     repo: &str,
     event: &str,
     found: &[spectra_core::diagnostics::Diagnostic],
+    more: usize,
 ) {
     let outcome = if event == "risk-found" {
         "Security risk found"
@@ -215,15 +214,18 @@ pub fn risks(
             text,
         )
     };
-    let mut found: Vec<_> = found.iter().collect();
-    found.sort_by_key(|d| std::cmp::Reverse(d.risk));
-    for d in found.iter().take(RISKS) {
-        let mut e = entry(d.risk.map_or("moderate", |r| r.name()), &d.message);
+    for d in found {
+        // That one is gone is no incident.
+        let severity = match event {
+            "risk-found" => d.risk.map_or("moderate", |r| r.name()),
+            _ => "informational",
+        };
+        let mut e = entry(severity, &d.message);
         e.path = Some(d.path.clone());
         record(app, repo, e);
     }
-    if found.len() > RISKS {
-        let text = format!("and {} more", found.len() - RISKS);
+    if more > 0 {
+        let text = format!("and {more} more");
         record(app, repo, entry("informational", &text));
     }
 }

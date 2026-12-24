@@ -310,10 +310,23 @@ export const useDrawn = create<{ model: SceneModel | null; drawn: Float32Array |
   drawn: null,
 }));
 
+const carried = once((now: SceneModel, before: SceneModel, drawn: Float32Array) =>
+  Float32Array.from(now.nodes, (n) => drawn[before.byPath.get(n.path) ?? -1] ?? 0),
+);
+
+/**
+ * What is drawn of `model`. After a rescan, until the map says so itself, what it drew before, by path: without that
+ * every mark would go out and start again. Null for a repository that was not drawn yet.
+ */
+export function drawnOf(model: SceneModel, s: { model: SceneModel | null; drawn: Float32Array | null }) {
+  if (!s.model || !s.drawn || s.model.scene.repo.root !== model.scene.repo.root) return null;
+  return s.model === model ? s.drawn : carried(model, s.model, s.drawn);
+}
+
 /** Where the risks are marked, with what is drawn now: files, and folders for the files in them that are not. */
 export function useRiskMarks(model: SceneModel): readonly RiskMark[] {
   const risks = useMapRisks();
-  const drawn = useDrawn((s) => (s.model === model ? s.drawn : null));
+  const drawn = useDrawn((s) => drawnOf(model, s));
   return risks.length && drawn ? marked(model, risks, drawn) : NO_MARKS;
 }
 

@@ -25,8 +25,8 @@ pub fn ended(app: &AppHandle, repo: &str, scan: &Ended) {
         .ok()
         .and_then(|s| s.as_ref()?.record(repo, scan).ok());
     if let Some(c) = change {
-        crate::timeline::risks(app, repo, "risk-found", &c.opened);
-        crate::timeline::risks(app, repo, "risk-resolved", &c.closed);
+        crate::timeline::risks(app, repo, "risk-found", &c.opened, c.opened_more);
+        crate::timeline::risks(app, repo, "risk-resolved", &c.closed, c.closed_more);
     }
 }
 
@@ -36,20 +36,59 @@ pub fn forget(repo: &str) {
     }
 }
 
-/// Whether a scanner's report says anything about what it does not name: one that failed without a finding does not.
-pub fn conclusive(exit: Option<i32>, findings: &[Diagnostic]) -> bool {
-    exit.is_some_and(|code| code == 0 || findings.iter().any(|d| d.security))
+/// How a scanner's report counts: `None`, not at all (it was stopped, or failed without a finding); `Some(true)`, for
+/// what it names and no more. Scanners end with 1 when they found something, and with more when they could not go on.
+pub fn partial(exit: Option<i32>, failed: bool, findings: &[Diagnostic]) -> Option<bool> {
+    let partial = failed || exit? > 1 || exit? < 0;
+    ((exit? == 0 && !failed) || findings.iter().any(|d| d.security)).then_some(partial)
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Known {
+    scans: Vec<Scan>,
+    /// The saved findings could not be read: there may be more than `scans` has.
+    error: Option<String>,
 }
 
 #[tauri::command]
 pub fn findings_read(
     state: tauri::State<'_, AppState>,
     repo_id: RepoId,
-) -> Result<Vec<Scan>, CommandError> {
+) -> Result<Known, CommandError> {
     crate::root_of(&state, &repo_id)?;
     let store = STORE.lock().map_err(|_| CommandError::Internal)?;
-    match store.as_ref() {
-        Some(s) => s.read(repo_id.key()).map_err(CommandError::Source),
-        None => Ok(vec![]),
+    let (scans, error) = match store.as_ref() {
+        Some(s) => s.known(repo_id.key()),
+        None => (vec![], Some("The findings are not open yet".into())),
+    };
+    Ok(Known { scans, error })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_report_counts_for_what_its_scanner_got_to() {
+        let found = [Diagnostic {
+            path: "a.py".into(),
+            line: None,
+            column: None,
+            severity: spectra_core::diagnostics::Severity::Error,
+            message: "m".into(),
+            code: None,
+            security: true,
+            risk: None,
+        }];
+        assert_eq!(partial(Some(0), false, &[]), Some(false));
+        assert_eq!(partial(Some(1), false, &found), Some(false));
+        // It ended before it was through: nothing it does not name is gone.
+        assert_eq!(partial(Some(2), false, &found), Some(true));
+        assert_eq!(partial(Some(0), true, &found), Some(true));
+        // Without a finding that is no result at all, nor is a scan that was stopped.
+        assert_eq!(partial(Some(0), true, &[]), None);
+        assert_eq!(partial(Some(1), false, &[]), None);
+        assert_eq!(partial(None, false, &found), None);
     }
 }

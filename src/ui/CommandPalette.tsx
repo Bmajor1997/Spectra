@@ -104,7 +104,7 @@ function useSearchHits(query: string): Command[] {
     );
     // version: conversations change in place.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [repoId, query, version, feed, assignments]);
+  }, [repoId, query, version, feed, assignments, risks]);
 }
 
 const STAR_MODES = [

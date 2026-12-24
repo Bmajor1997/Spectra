@@ -38,7 +38,16 @@ pub struct Report {
     pub tool: String,
     pub findings: Vec<Diagnostic>,
     /// Findings in the report that could not be placed in the repository.
-    pub unplaced: usize,
+    pub unplaced: Vec<Unplaced>,
+    /// The scanner itself says that it did not get through.
+    pub failed: bool,
+}
+
+/// A finding without a file in the repository, as far as it can be told from others.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unplaced {
+    pub code: Option<String>,
+    pub message: String,
 }
 
 /// The report in `output`, if it is one of the formats above.
@@ -154,10 +163,55 @@ fn risk(result: &Value, rule: Option<&Value>, level: &str) -> Risk {
     }
 }
 
+/// The rule of a SARIF result: from the component it names (rules may be in an extension, such as a CodeQL pack),
+/// by its place there or by its id; else whichever component has a rule of that id.
+fn sarif_rule<'a>(run: &'a Value, result: &Value) -> Option<&'a Value> {
+    let extensions = run
+        .pointer("/tool/extensions")
+        .and_then(Value::as_array)
+        .map_or(&[][..], Vec::as_slice);
+    let driver = run.pointer("/tool/driver");
+    let id = str_at(result, "/ruleId").or_else(|| str_at(result, "/rule/id"));
+    let named = result.pointer("/rule/toolComponent");
+    let component = match named {
+        Some(c) => match c.get("index").and_then(Value::as_u64) {
+            Some(i) => extensions.get(i as usize),
+            None => ["/guid", "/name"].iter().find_map(|k| {
+                let what = str_at(c, k)?;
+                driver
+                    .into_iter()
+                    .chain(extensions)
+                    .find(|x| str_at(x, k) == Some(what))
+            }),
+        },
+        None => driver,
+    };
+    let rules = |c: &'a Value| c.get("rules").and_then(Value::as_array);
+    let index = result
+        .get("ruleIndex")
+        .or_else(|| result.pointer("/rule/index"))
+        .and_then(Value::as_u64);
+    let placed = index.and_then(|i| rules(component?)?.get(i as usize));
+    // A place that has another rule is not this one's. An id may go on below its rule's: "sqli/raw".
+    let fits = |rule: &Value| !matches!(id.zip(str_at(rule, "/id")), Some((id, r)) if id != r && !id.starts_with(&format!("{r}/")));
+    placed.filter(|r| fits(r)).or_else(|| {
+        component
+            .into_iter()
+            .chain(driver)
+            .chain(extensions)
+            .find_map(|c| {
+                rules(c)?
+                    .iter()
+                    .find(|x| id.is_some() && str_at(x, "/id") == id)
+            })
+    })
+}
+
 fn sarif(v: &Value, map: &dyn Fn(&str) -> Option<String>) -> Report {
     let mut findings: Vec<Diagnostic> = Vec::new();
     let mut tools: Vec<String> = Vec::new();
-    let mut unplaced = 0;
+    let mut unplaced = Vec::new();
+    let mut failed = false;
     for run in v["runs"].as_array().into_iter().flatten() {
         let tool = str_at(run, "/tool/driver/name")
             .unwrap_or("SARIF")
@@ -165,7 +219,12 @@ fn sarif(v: &Value, map: &dyn Fn(&str) -> Option<String>) -> Report {
         if !tools.contains(&tool) {
             tools.push(tool.clone());
         }
-        let rules = run.pointer("/tool/driver/rules").and_then(Value::as_array);
+        failed |= run
+            .get("invocations")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .any(|i| i.get("executionSuccessful").and_then(Value::as_bool) == Some(false));
         for r in run
             .get("results")
             .and_then(Value::as_array)
@@ -180,14 +239,7 @@ fn sarif(v: &Value, map: &dyn Fn(&str) -> Option<String>) -> Report {
             {
                 continue;
             }
-            let rule = r
-                .get("ruleIndex")
-                .and_then(Value::as_u64)
-                .and_then(|i| rules?.get(i as usize))
-                .or_else(|| {
-                    let id = str_at(r, "/ruleId")?;
-                    rules?.iter().find(|x| str_at(x, "/id") == Some(id))
-                });
+            let rule = sarif_rule(run, r);
             let level = str_at(r, "/level")
                 .or_else(|| rule.and_then(|x| str_at(x, "/defaultConfiguration/level")))
                 .unwrap_or("warning");
@@ -199,6 +251,13 @@ fn sarif(v: &Value, map: &dyn Fn(&str) -> Option<String>) -> Report {
             let message = str_at(r, "/message/text")
                 .or_else(|| rule.and_then(|x| str_at(x, "/shortDescription/text")))
                 .unwrap_or("Security finding");
+            let message = clean(message);
+            let code = Some(
+                match str_at(r, "/ruleId").or_else(|| str_at(r, "/rule/id")) {
+                    Some(id) => format!("{tool}: {}", clean(id)),
+                    None => tool.clone(),
+                },
+            );
             let place = r.pointer("/locations/0/physicalLocation");
             let path = place.and_then(|p| {
                 sarif_path(
@@ -208,7 +267,7 @@ fn sarif(v: &Value, map: &dyn Fn(&str) -> Option<String>) -> Report {
                 )
             });
             let Some(path) = path.as_deref().and_then(map) else {
-                unplaced += 1;
+                unplaced.push(Unplaced { code, message });
                 continue;
             };
             let number = |k: &str| {
@@ -223,11 +282,8 @@ fn sarif(v: &Value, map: &dyn Fn(&str) -> Option<String>) -> Report {
                 line: number("startLine"),
                 column: number("startColumn"),
                 severity,
-                message: clean(message),
-                code: Some(match str_at(r, "/ruleId") {
-                    Some(id) => format!("{tool}: {}", clean(id)),
-                    None => tool.clone(),
-                }),
+                message,
+                code,
                 security: true,
                 risk: Some(risk(r, rule, level)),
             };
@@ -244,12 +300,13 @@ fn sarif(v: &Value, map: &dyn Fn(&str) -> Option<String>) -> Report {
         },
         findings,
         unplaced,
+        failed,
     }
 }
 
 fn npm_audit(v: &Value, map: &dyn Fn(&str) -> Option<String>) -> Report {
     let mut findings = Vec::new();
-    let mut unplaced = 0;
+    let mut unplaced = Vec::new();
     let vulns = v["vulnerabilities"].as_object().into_iter().flatten();
     for (name, x) in vulns {
         let level = str_at(x, "/severity").unwrap_or("info");
@@ -295,8 +352,16 @@ fn npm_audit(v: &Value, map: &dyn Fn(&str) -> Option<String>) -> Report {
         } else {
             "package-lock.json"
         };
+        let message = clean(&format!(
+            "{name} {}: {what}{fix}",
+            str_at(x, "/range").unwrap_or("")
+        ));
+        let code = Some(match advisory {
+            Some(id) => format!("npm audit: {level}, {id}"),
+            None => format!("npm audit: {level}"),
+        });
         let Some(path) = map(file) else {
-            unplaced += 1;
+            unplaced.push(Unplaced { code, message });
             continue;
         };
         if findings.len() >= MAX_DIAGNOSTICS {
@@ -307,14 +372,8 @@ fn npm_audit(v: &Value, map: &dyn Fn(&str) -> Option<String>) -> Report {
             line: None,
             column: None,
             severity,
-            message: clean(&format!(
-                "{name} {}: {what}{fix}",
-                str_at(x, "/range").unwrap_or("")
-            )),
-            code: Some(match advisory {
-                Some(id) => format!("npm audit: {level}, {id}"),
-                None => format!("npm audit: {level}"),
-            }),
+            message,
+            code,
             security: true,
             risk: Some(match level {
                 "critical" => Risk::Critical,
@@ -328,6 +387,7 @@ fn npm_audit(v: &Value, map: &dyn Fn(&str) -> Option<String>) -> Report {
         tool: "npm audit".into(),
         findings,
         unplaced,
+        failed: false,
     }
 }
 
@@ -385,7 +445,7 @@ mod tests {
         let report = report.replace("SYNTHETIC_SECRET", &format!("{}={secret}", "api_key"));
         let r = parse(&report, &map).unwrap();
         assert_eq!(r.tool, "Semgrep, Gitleaks");
-        assert_eq!(r.unplaced, 3, "outside, remote and no location");
+        assert_eq!(r.unplaced.len(), 3, "outside, remote and no location");
         assert_eq!(r.findings.len(), 3);
         let sqli = &r.findings[0];
         assert_eq!(
@@ -403,6 +463,44 @@ mod tests {
         let leak = &r.findings[2];
         assert_eq!(leak.message, WITHHELD);
         assert!(!format!("{r:?}").contains(&secret) && !format!("{r:?}").contains("hunter2"));
+    }
+
+    #[test]
+    fn sarif_rules_of_an_extension_and_a_failed_run_are_read() {
+        let result = |rule: &str| {
+            format!(
+                r#"{{"level": "error", "message": {{"text": "m"}}, {rule},
+                 "locations": [{{"physicalLocation": {{"artifactLocation": {{"uri": "a.js"}}}}}}]}}"#
+            )
+        };
+        // Named by its component, by its id alone, and by a place that is the driver's.
+        for (rule, risk) in [
+            (
+                r#""ruleId": "js/sqli", "rule": {"id": "js/sqli", "index": 1, "toolComponent": {"index": 0}}"#,
+                Risk::Critical,
+            ),
+            (
+                r#""rule": {"index": 1, "toolComponent": {"name": "pack"}}"#,
+                Risk::Critical,
+            ),
+            (r#""ruleId": "js/sqli", "ruleIndex": 0"#, Risk::Critical),
+            (r#""ruleId": "own", "ruleIndex": 0"#, Risk::Low),
+            (r#""ruleId": "unknown""#, Risk::High),
+        ] {
+            let report = format!(
+                r#"{{"version": "2.1.0", "runs": [{{
+                  "tool": {{"driver": {{"name": "CodeQL", "rules": [
+                      {{"id": "own", "properties": {{"security-severity": "1.0"}}}}]}},
+                    "extensions": [{{"name": "pack", "rules": [{{"id": "js/other"}},
+                      {{"id": "js/sqli", "properties": {{"security-severity": "9.8"}}}}]}}]}},
+                  "invocations": [{{"executionSuccessful": false}}],
+                  "results": [{}]}}]}}"#,
+                result(rule)
+            );
+            let r = parse(&report, &map).unwrap();
+            assert!(r.failed);
+            assert_eq!(r.findings[0].risk, Some(risk), "{rule}");
+        }
     }
 
     #[test]

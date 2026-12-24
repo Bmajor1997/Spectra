@@ -2,21 +2,27 @@
 //!
 //! What a security scanner reported (see [`crate::scanners`]) stays open until the same command, run again
 //! to its end, prints a report without it. Nothing else closes a finding: not a dismissal, not a scan that was
-//! stopped or failed, not one that was cut off, and not output that is no report.
+//! stopped or failed, not one that was cut off, not a result that names no file here, and not output that is no
+//! report.
 //!
 //! One file per repository, `findings/<repository key>.json`, holding the last result of each scan command. The
 //! text of a finding was already shortened and checked for credentials when the report was read.
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
 use crate::diagnostics::{Diagnostic, MAX_DIAGNOSTICS};
+use crate::scanners::Unplaced;
 
 /// Scan commands remembered per repository, the latest first.
 const MAX_SCANS: usize = 16;
+/// Findings kept for one command. Only reports that were cut off, one after the other, come to so many.
+const MAX_KEPT: usize = 5 * MAX_DIAGNOSTICS;
+/// Openings written to the timeline for each scan: a first scan can have thousands.
+const NOTED: usize = 200;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -25,6 +31,13 @@ pub struct Found {
     pub finding: Diagnostic,
     /// When it was first reported; it keeps this for as long as it is open.
     pub since_ms: u64,
+    /// Its opening is in the timeline, so its end belongs there too.
+    #[serde(default)]
+    noted: bool,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 /// What one scan command last reported.
@@ -35,6 +48,15 @@ pub struct Scan {
     pub tool: String,
     pub at_ms: u64,
     pub findings: Vec<Found>,
+    /// The report was cut off or the scanner failed: there may be more.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub incomplete: bool,
+    /// Results that name no file of this repository.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub unplaced: usize,
+    /// The least serious ones past the most that are kept.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub left_out: usize,
 }
 
 /// A scan that ran to its end.
@@ -43,15 +65,29 @@ pub struct Ended<'a> {
     pub tool: &'a str,
     pub at_ms: u64,
     pub findings: &'a [Diagnostic],
-    /// Output was cut off: what it does not name may still be there.
+    /// Results that name no file of this repository: one that is open here may be among them.
+    pub unplaced: &'a [Unplaced],
+    /// Output was cut off or the scanner failed: what it does not name may still be there.
     pub incomplete: bool,
 }
 
-/// What a scan changed.
+/// What a scan changed, for the timeline: the most serious openings, and the end of those that were written there.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Change {
     pub opened: Vec<Diagnostic>,
     pub closed: Vec<Diagnostic>,
+    /// Opened and closed without being listed.
+    pub opened_more: usize,
+    pub closed_more: usize,
+}
+
+impl Change {
+    fn add(&mut self, later: Change) {
+        self.opened.extend(later.opened);
+        self.closed.extend(later.closed);
+        self.opened_more += later.opened_more;
+        self.closed_more += later.closed_more;
+    }
 }
 
 /// The same finding in two scans: a line that moved does not make it a new one.
@@ -73,24 +109,46 @@ pub fn merge(scans: &mut Vec<Scan>, e: &Ended) -> Change {
     }
     let mut change = Change::default();
     let mut findings: Vec<Found> = Vec::new();
+    let mut fresh: Vec<usize> = Vec::new();
     for d in e.findings.iter().filter(|d| d.security) {
         let old = known.get_mut(&same(d)).and_then(|q| q.pop_front());
         if old.is_none() {
-            change.opened.push(d.clone());
+            fresh.push(findings.len());
         }
         findings.push(Found {
             finding: d.clone(),
             since_ms: old.map_or(e.at_ms, |f| f.since_ms),
+            noted: old.is_some_and(|f| f.noted),
         });
     }
-    let gone = known.into_values().flatten().cloned();
-    if e.incomplete {
-        findings.extend(gone);
-    } else {
-        change.closed = gone.map(|f| f.finding).collect();
-        change.closed.sort_by(|a, b| same(a).cmp(&same(b)));
+    fresh.sort_by_key(|i| std::cmp::Reverse(findings[*i].finding.risk));
+    for i in fresh.iter().take(NOTED) {
+        findings[*i].noted = true;
+        change.opened.push(findings[*i].finding.clone());
     }
-    findings.truncate(MAX_DIAGNOSTICS);
+    change.opened_more = fresh.len().saturating_sub(NOTED);
+    let elsewhere: HashSet<(Option<&str>, &str)> = e
+        .unplaced
+        .iter()
+        .map(|u| (u.code.as_deref(), u.message.as_str()))
+        .collect();
+    let mut gone: Vec<Found> = known.into_values().flatten().cloned().collect();
+    gone.sort_by(|a, b| same(&a.finding).cmp(&same(&b.finding)));
+    let mut left_out = 0;
+    for f in gone {
+        if e.incomplete || elsewhere.contains(&(f.finding.code.as_deref(), &f.finding.message)) {
+            findings.push(f);
+        } else if f.noted {
+            change.closed.push(f.finding);
+        } else {
+            change.closed_more += 1;
+        }
+    }
+    if findings.len() > MAX_KEPT {
+        findings.sort_by_key(|f| std::cmp::Reverse(f.finding.risk));
+        left_out = findings.len() - MAX_KEPT;
+        findings.truncate(MAX_KEPT);
+    }
     scans.insert(
         0,
         Scan {
@@ -98,6 +156,9 @@ pub fn merge(scans: &mut Vec<Scan>, e: &Ended) -> Change {
             tool: e.tool.to_owned(),
             at_ms: e.at_ms,
             findings,
+            incomplete: e.incomplete,
+            unplaced: e.unplaced.len(),
+            left_out,
         },
     );
     // Never one with open findings: forgetting is not a resolution.
@@ -114,6 +175,30 @@ pub struct Findings {
     dir: PathBuf,
     /// Those the disk did not take: open in this launch all the same.
     unsaved: Mutex<HashMap<String, Vec<Scan>>>,
+    /// Scans that ended while the file could not be read: put into it once it can be.
+    waiting: Mutex<HashMap<String, Vec<Scan>>>,
+}
+
+/// Put scans that waited for the file into what it holds, as if they ended now.
+fn catch_up(scans: &mut Vec<Scan>, waiting: &[Scan]) -> Change {
+    let mut change = Change::default();
+    for s in waiting.iter().rev() {
+        let findings: Vec<Diagnostic> = s.findings.iter().map(|f| f.finding.clone()).collect();
+        change.add(merge(
+            scans,
+            &Ended {
+                command: &s.command,
+                tool: &s.tool,
+                at_ms: s.at_ms,
+                findings: &findings,
+                unplaced: &[],
+                incomplete: s.incomplete || s.unplaced > 0,
+            },
+        ));
+        scans[0].incomplete = s.incomplete;
+        scans[0].unplaced = s.unplaced;
+    }
+    change
 }
 
 impl Findings {
@@ -121,6 +206,7 @@ impl Findings {
         Findings {
             dir,
             unsaved: Mutex::default(),
+            waiting: Mutex::default(),
         }
     }
 
@@ -131,8 +217,21 @@ impl Findings {
         Ok(self.dir.join(format!("{repo}.json")))
     }
 
-    /// The last result of each scan. An error when there is a file that cannot be read: that is not "none".
-    pub fn read(&self, repo: &str) -> Result<Vec<Scan>, String> {
+    /// The last result of each scan, and why there may be more: a file that cannot be read is not "none".
+    pub fn known(&self, repo: &str) -> (Vec<Scan>, Option<String>) {
+        let waiting = self.waiting.lock().ok().and_then(|w| w.get(repo).cloned());
+        let waiting = waiting.unwrap_or_default();
+        match self.read(repo) {
+            Ok(mut scans) => {
+                catch_up(&mut scans, &waiting);
+                (scans, None)
+            }
+            Err(e) => (waiting, Some(e)),
+        }
+    }
+
+    /// What is saved. An error when there is a file that cannot be read: that is not "none".
+    fn read(&self, repo: &str) -> Result<Vec<Scan>, String> {
         if let Some(scans) = self.unsaved.lock().ok().and_then(|u| u.get(repo).cloned()) {
             return Ok(scans);
         }
@@ -153,10 +252,17 @@ impl Findings {
                 let _ = fs::rename(&file, file.with_extension("json.unreadable"));
                 vec![]
             }
-            // It may be read again later, so it is not written over.
-            Err(e) => return Err(e),
+            // It may be read again later, so it is not written over. What it has is not known, so neither is
+            // what is new: that is told when it can be read.
+            Err(_) => {
+                let mut waiting = self.waiting.lock().unwrap_or_else(|p| p.into_inner());
+                merge(waiting.entry(repo.to_owned()).or_default(), e);
+                return Ok(Change::default());
+            }
         };
-        let change = merge(&mut scans, e);
+        let waiting = self.waiting.lock().ok().and_then(|mut w| w.remove(repo));
+        let mut change = catch_up(&mut scans, &waiting.unwrap_or_default());
+        change.add(merge(&mut scans, e));
         let saved = self.save(&file, &scans).is_ok();
         if let Ok(mut u) = self.unsaved.lock() {
             if saved {
@@ -186,6 +292,9 @@ impl Findings {
     pub fn forget(&self, repo: &str) {
         if let Ok(mut u) = self.unsaved.lock() {
             u.remove(repo);
+        }
+        if let Ok(mut w) = self.waiting.lock() {
+            w.remove(repo);
         }
         if let Ok(f) = self.file(repo) {
             let _ = fs::remove_file(f);
@@ -218,6 +327,7 @@ mod tests {
             tool: "Test",
             at_ms,
             findings,
+            unplaced: &[],
             incomplete,
         }
     }
@@ -270,8 +380,92 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = Findings::new(dir.path().to_owned());
         fs::write(dir.path().join(format!("{REPO}.json")), "{").unwrap();
-        assert!(store.read(REPO).is_err());
-        assert!(store.read("../etc").is_err());
+        assert!(store.known(REPO).1.is_some());
+        assert!(store.known("../etc").1.is_some());
+    }
+
+    #[test]
+    fn a_scan_is_kept_while_the_file_cannot_be_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Findings::new(dir.path().to_owned());
+        let (a, b) = (found("a.py", 1, "one"), found("b.py", 1, "two"));
+        store
+            .record(REPO, &ended(1, std::slice::from_ref(&a), false))
+            .unwrap();
+        // A folder in its place cannot be read, by any user.
+        let file = store.file(REPO).unwrap();
+        let away = dir.path().join("away");
+        fs::rename(&file, &away).unwrap();
+        fs::create_dir(&file).unwrap();
+        let c = store
+            .record(REPO, &ended(2, std::slice::from_ref(&b), false))
+            .unwrap();
+        assert_eq!(c, Change::default());
+        let (scans, error) = store.known(REPO);
+        assert_eq!((scans[0].findings.len(), error.is_some()), (1, true));
+        // It can be read again: the scan counts, and what it changed is told with the next one.
+        fs::remove_dir(&file).unwrap();
+        fs::rename(&away, &file).unwrap();
+        let (scans, error) = store.known(REPO);
+        assert_eq!((&scans[0].findings[0].finding, error), (&b, None));
+        let c = store
+            .record(REPO, &ended(3, std::slice::from_ref(&b), false))
+            .unwrap();
+        assert_eq!((c.opened, c.closed), (vec![b], vec![a]));
+        assert_eq!(store.read(REPO).unwrap()[0].findings[0].since_ms, 2);
+    }
+
+    #[test]
+    fn a_result_without_a_place_here_keeps_its_finding_open() {
+        let mut scans = vec![];
+        let (a, b) = (found("a.py", 1, "one"), found("b.py", 1, "two"));
+        merge(&mut scans, &ended(1, &[a.clone(), b.clone()], false));
+        let unplaced = [Unplaced {
+            code: a.code.clone(),
+            message: a.message.clone(),
+        }];
+        let c = merge(
+            &mut scans,
+            &Ended {
+                unplaced: &unplaced,
+                ..ended(2, &[], false)
+            },
+        );
+        assert_eq!(c.closed, vec![b]);
+        assert_eq!((scans[0].findings.len(), scans[0].unplaced), (1, 1));
+    }
+
+    #[test]
+    fn a_cut_off_report_drops_nothing_and_the_timeline_has_both_ends() {
+        let mut scans = vec![];
+        let mut worst = found("z.py", 1, "worst");
+        worst.risk = Some(Risk::Critical);
+        merge(&mut scans, &ended(1, std::slice::from_ref(&worst), false));
+        let many: Vec<_> = (0..MAX_DIAGNOSTICS)
+            .map(|i| found(&format!("{}.py", MAX_DIAGNOSTICS - i), 1, "one"))
+            .collect();
+        let c = merge(&mut scans, &ended(2, &many, true));
+        assert_eq!(scans[0].findings.len(), MAX_DIAGNOSTICS + 1);
+        assert_eq!(
+            (c.opened.len(), c.opened_more),
+            (NOTED, MAX_DIAGNOSTICS - NOTED)
+        );
+        // Whatever was written as opened is written as closed, and no other.
+        let mut opened = c.opened;
+        opened.push(worst);
+        let c = merge(&mut scans, &ended(3, &[], false));
+        assert_eq!(c.closed.len(), opened.len());
+        assert!(opened.iter().all(|d| c.closed.contains(d)));
+        assert_eq!(c.closed_more, MAX_DIAGNOSTICS - NOTED);
+        // Past the most that are kept, the least serious go, and it is said.
+        for i in 0..6 {
+            let more: Vec<_> = (0..MAX_DIAGNOSTICS)
+                .map(|n| found(&format!("{i}/{n}.py"), 1, "one"))
+                .collect();
+            merge(&mut scans, &ended(4 + i, &more, true));
+        }
+        assert_eq!(scans[0].findings.len(), MAX_KEPT);
+        assert!(scans[0].left_out > 0);
     }
 
     #[test]

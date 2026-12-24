@@ -164,7 +164,8 @@ export function fromCheck(e: CheckEnded, at = Date.now(), failedBefore = false):
   const category: Category = passed && failedBefore ? 'resolution' : checkKind(e.command);
   // What a security scan found is Guardian's to show: it stays open there until a later scan no longer reports it.
   const risks = e.diagnostics.filter((d) => d.security);
-  if (e.scanner && risks.length) {
+  // One that was stopped or timed out is not kept (native `findings::partial`): that is what its notice says.
+  if (e.scanner && risks.length && !e.timedOut && e.exitCode !== null) {
     const counts = [...LEVELS]
       .reverse()
       .map((l) => [risks.filter((d) => (d.risk ?? 'moderate') === l).length, l] as const)

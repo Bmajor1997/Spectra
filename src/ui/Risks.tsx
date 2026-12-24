@@ -2,12 +2,11 @@ import { useEffect, useRef } from 'react';
 import { stamp, LEVELS, type Level } from '../guardian/center';
 import { standingOf, type Incident } from '../guardian/incidents';
 import { cap, filesOf, tally } from '../scene/risks';
-import { guardianStatus, useGuardianReport } from '../state/guardian';
+import { guardianStatus, useGuardian, useGuardianReport } from '../state/guardian';
 import { useLens, useOpenRisks } from '../state/lens';
-import { locate, showRisk, useRiskFeed, useRiskList } from '../state/risks';
-import { useShell } from '../state/shell';
+import { locate, showRisk, toMap, useRiskFeed, useRiskList } from '../state/risks';
 import { useSpectra } from '../state/store';
-import { mapBeside, showProblems } from '../state/views';
+import { showProblems } from '../state/views';
 import { openGuardian } from './menus';
 
 const WORST_FIRST = [...LEVELS].reverse();
@@ -24,18 +23,26 @@ export function RiskWord({ level }: { level: Level }) {
 
 /** What is known about risks here, so that an empty list is never read as safe. */
 export function useKnown() {
-  const { scans, failed } = useRiskFeed();
-  const last = scans?.length ? Math.max(...scans.map((s) => s.atMs)) : null;
+  const { scans, failed, talksFailed } = useRiskFeed();
+  const repoId = useSpectra((s) => s.repoId);
+  const guardian = useGuardian((s) => s.repo === repoId && !!s.snapshot) && !talksFailed;
+  const newest = scans?.length ? scans.reduce((a, b) => (b.atMs > a.atMs ? b : a)) : null;
+  const last = newest && newest.atMs;
+  const holes = (scans ?? []).flatMap((s) => [
+    ...(s.incomplete ? [`${s.tool}'s report was cut off or it failed: there may be more.`] : []),
+    ...(s.unplaced ? [`${s.unplaced} of ${s.tool}'s results name no file in this repository and are not listed.`] : []),
+    ...(s.leftOut ? [`${s.leftOut} less serious ones of ${s.tool} are not kept.`] : []),
+  ]);
   return {
-    /** Something was looked at, and the answer could be read. */
-    sure: !failed && last !== null,
+    /** Something was looked at whole, and the answer and Guardian's report could be read. */
+    sure: !failed && guardian && !!newest && !newest.incomplete && !newest.unplaced,
     scans: failed
       ? 'The saved findings could not be read: there may be more than are listed here.'
       : scans === null
         ? 'Security scans need the desktop app.'
         : last === null
           ? 'No security scan has been run here, so nothing is known about its code. Run a scanner in Problems.'
-          : `Last scan ${stamp(last)}: ${[...new Set(scans.map((s) => s.tool))].join(', ')}. It says nothing about later changes.`,
+          : `Last scan ${stamp(last)}: ${[...new Set(scans.map((s) => s.tool))].join(', ')}. ${holes.length ? `${holes.join(' ')} ` : ''}It says nothing about later changes.`,
   };
 }
 
@@ -147,7 +154,6 @@ export function RiskPanel() {
   const shown = level ? here.filter((r) => r.severity === level) : here;
   const placed = shown.some((r) => filesOf(r).length);
   const filtered = filter === 'risks' && mapLevel === level;
-  const toMap = () => mapBeside() || useShell.getState().go('explorer');
   return (
     <section
       className="risk-panel"

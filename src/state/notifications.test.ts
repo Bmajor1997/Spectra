@@ -386,5 +386,8 @@ describe('a security scan', () => {
       target: { kind: 'guardian', section: 'Threats and Incidents' },
     });
     expect(fromCheck({ ...e, diagnostics: [] }).category).toBe('check');
+    // Stopped or timed out: nothing of it is kept, so it does not send anyone to Guardian.
+    expect(fromCheck({ ...e, exitCode: null }).title).toContain('Check stopped');
+    expect(fromCheck({ ...e, exitCode: null, timedOut: true })).toMatchObject({ category: 'check', target: { kind: 'problems' } });
   });
 });

@@ -149,6 +149,18 @@ export interface Scan {
   tool: string;
   atMs: number;
   findings: (Diagnostic & { sinceMs: number })[];
+  /** The report was cut off or the scanner failed: there may be more. */
+  incomplete?: boolean;
+  /** Results that name no file of this repository. */
+  unplaced?: number;
+  /** The least serious ones past the most that are kept. */
+  leftOut?: number;
+}
+
+/** What scans last reported. `error`: the saved ones could not be read, so there may be more than `scans` has. */
+export interface KnownFindings {
+  scans: Scan[];
+  error: string | null;
 }
 
 /** Mirrors `ci::CiReport` (the `ci_failures` command): GitHub CI for HEAD. */
@@ -421,7 +433,7 @@ export interface SpectraBridge {
   /** Run a command the user typed in the repository root; resolves to the run id. */
   runCheck(repoId: string, command: string): Promise<number>;
   /** Open security findings, from this launch and earlier ones; null without the desktop app. */
-  readFindings(repoId: string): Promise<Scan[] | null>;
+  readFindings(repoId: string): Promise<KnownFindings | null>;
   stopCheck(runId: number): Promise<boolean>;
   onCheckEnded(onEnded: (e: CheckEnded) => void): () => void;
   /** Whether conversation history can be kept on this device (desktop only). */

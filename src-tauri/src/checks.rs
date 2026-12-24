@@ -304,6 +304,8 @@ impl Checks {
             // The raw report can quote what a secret scanner found: show a
             // summary instead, and the scanner's own messages (stderr) only
             // if they hold nothing that looks sensitive.
+            let mut unplaced = vec![];
+            let mut failed = false;
             let scanner = report.map(|r| {
                 let err = spectra_core::diagnostics::strip_ansi(&err);
                 let err = err.trim();
@@ -311,8 +313,8 @@ impl Checks {
                     "{} report: {} finding(s) in the repository{}. The full report is not shown here; run the scanner in a terminal or write its report to a file to read it.{}",
                     r.tool,
                     r.findings.len(),
-                    if r.unplaced > 0 {
-                        format!(", {} elsewhere or without a location", r.unplaced)
+                    if !r.unplaced.is_empty() {
+                        format!(", {} elsewhere or without a location", r.unplaced.len())
                     } else {
                         String::new()
                     },
@@ -325,10 +327,12 @@ impl Checks {
                     }
                 );
                 cut = false;
+                failed = r.failed;
+                unplaced = r.unplaced;
                 ScannerReport {
                     tool: r.tool,
                     findings: r.findings.len(),
-                    unplaced: r.unplaced,
+                    unplaced: unplaced.len(),
                 }
             });
             // Stop records its intent under the registry lock before killing.
@@ -364,9 +368,10 @@ impl Checks {
                 timed_out,
                 started.elapsed().as_millis() as u64,
             );
-            if let Some(r) = scanner
-                .as_ref()
-                .filter(|_| crate::findings::conclusive(exit, &diagnostics))
+            if let Some((r, partial)) =
+                scanner
+                    .as_ref()
+                    .zip(crate::findings::partial(exit, failed, &diagnostics))
             {
                 crate::findings::ended(
                     &app,
@@ -376,7 +381,8 @@ impl Checks {
                         tool: &r.tool,
                         at_ms: crate::timeline::now(),
                         findings: &diagnostics,
-                        incomplete: diagnostics_incomplete,
+                        unplaced: &unplaced,
+                        incomplete: diagnostics_incomplete || partial,
                     },
                 );
             }

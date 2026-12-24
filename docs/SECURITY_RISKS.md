@@ -10,13 +10,13 @@ A file with an unresolved security risk is red until the risk is resolved. Code:
 
 | Source | Severity | Resolved when |
 |---|---|---|
-| A security scan run in Problems ([SECURITY_SCANNERS.md](SECURITY_SCANNERS.md)) | The report's own | A later run of the same command ends and its whole report no longer has it |
+| A security scan run in Problems ([SECURITY_SCANNERS.md](SECURITY_SCANNERS.md)) | The report's own | A later run of the same command ends and its whole report no longer has it, not even among results that name no file here |
 | A quarantined session: the files its run reported changing | Critical | The hold is released in Guardian's own window |
 | A conversation that Guardian holds | That of the rule | It is no longer held. It has no file, so it is in the lists and not on the map |
 
-Closing a card, dismissing a problem, or going to another view resolves nothing. A scan that fails, is stopped or is cut off resolves nothing either. Findings are kept on this device for each worktree (`findings/` in the app's local data), so they are still red after a restart. If the disk does not take them they stay open until Spectra closes; a file that cannot be read is said in the overview, never shown as "none", and a damaged one is kept aside at the next scan. Each finding opened and resolved is written to the timeline, up to 200 for a scan, the most serious first.
+Closing a card, dismissing a problem, or going to another view resolves nothing. A scan that fails, is stopped or is cut off resolves nothing either: a scanner that ends with an exit code of 2 or more, or says in its report that it failed, only adds what it found. Findings are kept on this device for each worktree (`findings/` in the app's local data), so they are still red after a restart. If the disk does not take them they stay open until Spectra closes; a file that cannot be read is said in the overview, never shown as "none", what is scanned meanwhile is shown and put into it when it can be read again, and a damaged one is kept aside at the next scan. Of the findings a scan opens, up to 200 are written to the timeline, the most serious first, and the end of each of those; the others are counted.
 
-**The map shows what was reported. It protects nothing, and no red is no proof of safety.** The overview says "Risks not known" before a first scan, and "None in last scan" after a clean one.
+**The map shows what was reported. It protects nothing, and no red is no proof of safety.** The overview says "None in last scan" only when the last scan got through, placed all it found, and Guardian's report can be read; otherwise "Risks not known".
 
 ## The pulse
 

@@ -51,6 +51,9 @@ describe('the timeline by file and by decision', () => {
       entry({ atMs: 2, path: 'b.ts' }),
       entry({ atMs: 3, path: 'a.ts', actor: 'You', event: 'file-saved' }),
       entry({ atMs: 4, event: 'agent-message' }),
+      // A scan names files; it does not change them.
+      entry({ atMs: 5, event: 'risk-found', path: 'c.ts', actor: 'You' }),
+      entry({ atMs: 6, event: 'risk-found', path: 'b.ts', actor: 'You' }),
     ]);
     expect(files.map((f) => f.path)).toEqual(['a.ts', 'b.ts']);
     expect(files[0].entries.map((e) => e.atMs)).toEqual([3, 1]);

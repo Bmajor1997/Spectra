@@ -4,7 +4,8 @@ import type { Scan } from '../bridge';
 import { LEVELS, type Level } from '../guardian/center';
 import { findingsOf, type Incident } from '../guardian/incidents';
 import { RiskLights } from '../render/shaders/risk';
-import { pastRisks } from '../state/playback';
+import { drawnOf } from '../state/lens';
+import { pastRisks, reconstruct } from '../state/playback';
 import type { TimelineEntry } from '../bridge';
 import { pulse, security } from '../theme';
 import { SceneModel } from './model';
@@ -192,4 +193,30 @@ describe('risks in the past', () => {
     const twice = [entry('risk-found', 'a', 1), entry('risk-found', 'a', 2), entry('risk-resolved', 'a', 3)];
     expect(pastRisks(twice, 2)).toHaveLength(1);
   });
+});
+
+describe('a rescan', () => {
+  const again = (...paths: string[]) =>
+    new SceneModel({
+      repo: { root: '/demo', name: 'demo', isGit: true, worktrees: [] },
+      nodes: [node('', null, 0, 'root'), ...paths.map((p) => node(p, 0, 1))],
+      stats: { radius: 10, changed: 0, files: paths.length },
+    } as never);
+  it('has what was drawn of the same files at once, so that no mark goes out', () => {
+    const drawn = Float32Array.from(model.nodes, (n) => Number(n.path === 'srcs.ts' || n.path === ''));
+    const now = again('new.ts', 'srcs.ts');
+    const carried = drawnOf(now, { model, drawn });
+    expect([...carried!]).toEqual([1, 0, 1]);
+    expect(drawnOf(now, { model, drawn })).toBe(carried); // the same answer, for every component that asks
+    expect(drawnOf(model, { model, drawn })).toBe(drawn);
+    expect(drawnOf(model, { model: null, drawn: null })).toBeNull();
+  });
+});
+
+it('a scan in the record is no change of its files', () => {
+  const e = (event: string, severity: string) =>
+    ({ atMs: 1, category: 'Security risk', event, outcome: '', severity, actor: 'You', source: 'observed', summary: 'm', path: 'src/a.ts' }) as TimelineEntry;
+  const past = reconstruct([e('risk-found', 'high'), e('risk-resolved', 'informational')], 1);
+  expect(past.files).toEqual([]);
+  expect(past.incidents).toHaveLength(1);
 });
