@@ -343,8 +343,8 @@ export default function App() {
       // Without an open repository there is nothing to run (and it must not open later on its own).
       if (!scope || !st().model) return;
       if (e.key.toLowerCase() === 'k' && target?.closest?.('.monaco-editor')) return;
-      // The setup guide is modal: the search waits until it is closed. An open menu keeps "/".
-      if (document.querySelector('.ob') || (e.key === '/' && document.querySelector('.ctx'))) return;
+      // The setup guide and the list of shortcuts are modal: the search waits until they are closed. An open menu keeps "/".
+      if (document.querySelector('.ob, .kbd-ref') || (e.key === '/' && document.querySelector('.ctx'))) return;
       e.preventDefault();
       e.stopPropagation();
       const { scope: open, show } = usePalette.getState();

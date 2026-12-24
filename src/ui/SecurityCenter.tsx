@@ -206,7 +206,8 @@ function Threats({
   feed: Activity[];
   repo: string;
 }) {
-  const incidents = useIncidents(talks);
+  // From this page's own report, as everything on it: the app's is read apart and may be older.
+  const incidents = useIncidents(talks, report);
   const { error, release, blocked } = useRelease(report, repo);
   const go = useCenter((s) => s.go);
   return (
@@ -223,7 +224,7 @@ function Threats({
       )}
       {incidents.map((i) => (
         <IncidentCard key={i.id} incident={i}>
-          {i.session ? (
+          {i.kind === 'quarantine' ? (
             <>
               <button className="btn" disabled={blocked || !report} onClick={release}>
                 Review and release holds…

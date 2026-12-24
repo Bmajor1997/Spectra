@@ -12,12 +12,14 @@ import { atLeast, type Activity } from './center';
 export interface Incident {
   /** Names it in links: the session's name, or `talk-<n>`. */
   id: string;
+  /** A held agent, or a message that was not delivered. */
+  kind: 'quarantine' | 'conversation';
   title: string;
   why: string[];
   session: { agent: AgentKind; slot: number } | null;
   /** Its runs that still go on: it is not contained before there is none. */
   running: number[];
-  /** The run it is about. */
+  /** The run it is about; null when it is not known, or when what was refused never ran (then `changed` is empty). */
   run: number | null;
   /** Files that run reported changing; null when this launch has no transcript of it. */
   changed: string[] | null;
@@ -39,8 +41,13 @@ const EVENTS = 8;
 const WRITE = /^(?:create|write|edit|delete) (.+)$/s;
 const runOf = (a: Pick<Activity, 'resource'>) => Number(/\brun #?(\d+)/i.exec(a.resource)?.[1] ?? NaN);
 
+/** The name Guardian's feed has for a session (`activity::actor`), for those that are no agent of their own too. */
+const actorId = (provider: string, slot: number) =>
+  sessionId(provider, slot) ??
+  `${provider.endsWith('-cell') ? 'Task' : provider.endsWith('-api') ? 'Review' : 'Agent'}-${String(slot).padStart(2, '0')}`;
+
 /**
- * What a run reported changing, in order, each file once. Null when the transcript does not hold the run;
+ * What a run reported changing, in order, each file once, without the calls that failed or were refused. Null when the transcript does not hold the run;
  * not `complete` when lines were let go, which may have been its own.
  */
 export function changedBy(c: Pick<Conversation, 'entries' | 'runs' | 'dropped'>, run: number) {
@@ -48,7 +55,7 @@ export function changedBy(c: Pick<Conversation, 'entries' | 'runs' | 'dropped'>,
   const inside = new Set<string>();
   const outside = new Set<string>();
   for (const e of c.entries) {
-    if (e.kind !== 'file' || e.runId !== run) continue;
+    if (e.kind !== 'file' || e.runId !== run || e.ok === false) continue;
     const named = WRITE.exec(e.text)?.[1];
     if (named) (e.path ? inside : outside).add(e.path ?? named);
   }
@@ -66,6 +73,7 @@ export function incidentsOf(x: {
   const here = x.feed.filter((a) => a.repo === null || a.repo === x.repoId);
   const quarantines = (x.report?.incidents ?? []).map(([who, why]): Incident => {
     const id = sessionId(who.provider, who.slot) ?? `${who.provider} ${who.slot}`;
+    const actor = actorId(who.provider, who.slot);
     const c = x.conversations.get(`${x.repoId}/${id}`);
     const running = (x.report?.active ?? []).flatMap(([run, { session: s }]) =>
       s.provider === who.provider && s.slot === who.slot ? [run] : [],
@@ -73,14 +81,18 @@ export function incidentsOf(x: {
     // Session names repeat in other repositories: an event that names a run of theirs is not about this one.
     const mine = (a: Activity) => {
       const run = runOf(a);
-      return a.actor === id && (a.repo !== null || Number.isNaN(run) || !c || c.runs.has(run) || running.includes(run));
+      return a.actor === actor && (a.repo !== null || Number.isNaN(run) || !c || c.runs.has(run) || running.includes(run));
     };
     const events = here.filter((a) => mine(a) && atLeast(a.severity, 'moderate'));
     const held = events.filter((a) => a.event === 'quarantine').map(runOf);
-    const run = held.at(-1) || running.at(-1) || [...(c?.runs.keys() ?? [])].at(-1) || null;
-    const files = c && run !== null ? changedBy(c, run) : null;
+    // Never its last run for want of a better one: that one may have done nothing wrong.
+    const run = held.at(-1) || running.at(-1) || null;
+    // The event names no run when Guardian refused a prompt or a handoff: nothing was started.
+    const refused = run === null && held.length > 0;
+    const files = refused ? { inside: [], outside: [], complete: true } : c && run !== null ? changedBy(c, run) : null;
     return {
       id,
+      kind: 'quarantine',
       title: `${id} is quarantined`,
       why: [why],
       session:
@@ -98,6 +110,7 @@ export function incidentsOf(x: {
     .map(
       (t): Incident => ({
         id: `talk-${t.id}`,
+        kind: 'conversation',
         title: `Conversation ${t.id} (${t.members.join(', ')}) is held`,
         why: t.held.map((f) => `${f.rule} (${f.severity}, matched “${f.evidence}”)`),
         session: null,
