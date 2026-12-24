@@ -43,7 +43,7 @@ desktop. Repeats of one notice within ten minutes are grouped with a count.
 - **Navigation:** **Show** opens:
   - the agent session, for runs and help requests;
   - Problems, for checks;
-  - the right Guardian section, for security notices;
+  - the incident itself, for a scan, a quarantine or a held message; the right Guardian section for other security notices;
   - Mission Control, for assignments.
   From Ambient or Compact it first switches to the Standard layout.
 

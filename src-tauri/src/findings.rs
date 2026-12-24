@@ -154,6 +154,7 @@ mod tests {
             code: None,
             security: true,
             risk: None,
+            advice: None,
         }];
         let ended = |exit, success, findings: &[Diagnostic]| {
             let o = Outcome {

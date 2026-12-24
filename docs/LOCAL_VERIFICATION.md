@@ -1,7 +1,7 @@
 # Local integration and security testing (§39)
 
 Written on 2026-12-22 on `feature/local-verification`, which sits on top of the
-open, unmerged PR stack (#57 to #64). Nothing here is in `main`.
+PR stack of that day (#57 to #64). All of it has been in `main` since 2026-12-23.
 
 **No check here ran on Windows or macOS by hand, and no Spectra-managed run used
 a signed-in Claude Code or Codex.** The work ran in a Linux cloud container. Its

@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { bridge, type TimelineEntry, type TimelineRead, type TimelineSource } from '../bridge';
+import { incidentsOfEntry } from '../guardian/incidents';
+import { useOpenRisks } from '../state/lens';
+import { useRiskList } from '../state/risks';
 import { usePageTitle } from '../state/views';
 import { useShell } from '../state/shell';
 import { useSpectra } from '../state/store';
 import { openFromEvent, type MenuItem } from './ContextMenu';
 import { Detached, DetachButton } from './Detached';
-import { eventMenu } from './menus';
+import { eventMenu, openGuardian } from './menus';
 import { ALL, SOURCES, SOURCE_LABEL, day, filter, severe, values, type TimelineFilter } from '../state/timeline';
 
 const SOURCE_TAG: Record<TimelineSource, string> = { observed: 'observed', reported: 'reported', verified: 'verified' };
@@ -25,6 +28,8 @@ export interface TimelineSourceProps {
   clear?: () => Promise<boolean>;
   /** What can be done with an entry (main window only: the detached one is read-only). */
   menu?: (entry: TimelineEntry) => MenuItem[];
+  /** The way to the incident an entry began, while that is open (main window only). */
+  incident?: (entry: TimelineEntry) => { label: string; run: () => void } | undefined;
   /** Extra controls in the filter row (e.g. open in its own window). */
   actions?: ReactNode;
 }
@@ -70,13 +75,18 @@ export function TimelineList({
   onOpen,
   openTitle,
   menu,
-}: { entries: readonly TimelineEntry[] } & Pick<TimelineSourceProps, 'canOpen' | 'onOpen' | 'openTitle' | 'menu'>) {
+  incident,
+}: { entries: readonly TimelineEntry[] } & Pick<
+  TimelineSourceProps,
+  'canOpen' | 'onOpen' | 'openTitle' | 'menu' | 'incident'
+>) {
   let lastDay = '';
   return (
     <ol className="tl-list">
       {entries.slice(0, SHOWN).map((e, i) => {
         const d = day(e.atMs);
         const head = d !== lastDay;
+        const toIncident = incident?.(e);
         lastDay = d;
         return (
           <li key={`${e.atMs}-${i}`} className={`tl-row${severe(e) ? ' tl-row--severe' : ''}`}>
@@ -104,6 +114,18 @@ export function TimelineList({
                 ) : (
                   e.summary
                 )}
+                {toIncident && (
+                  <>
+                    {' '}
+                    <button
+                      className="btn btn--ghost tl-incident"
+                      aria-label={`${toIncident.label}: ${e.summary}`}
+                      onClick={toIncident.run}
+                    >
+                      {toIncident.label}
+                    </button>
+                  </>
+                )}
                 {e.run !== undefined && <span className="muted"> · run #{e.run}</span>}
               </span>
             </div>
@@ -123,6 +145,7 @@ export function TimelineView({
   openTitle,
   clear: clearTimeline,
   menu,
+  incident,
   actions,
 }: TimelineSourceProps) {
   const { read, error, setError, load } = useTimelineRead(available, readTimeline);
@@ -227,7 +250,7 @@ export function TimelineView({
             </p>
           )}
           {entries.length > 0 && !shown.length && <p className="muted">No entries match these filters.</p>}
-          <TimelineList entries={shown} canOpen={canOpen} onOpen={onOpen} openTitle={openTitle} menu={menu} />
+          <TimelineList entries={shown} canOpen={canOpen} onOpen={onOpen} openTitle={openTitle} menu={menu} incident={incident} />
           {shown.length > SHOWN && (
             <p className="muted">
               Showing the latest {SHOWN} of {shown.length} matching entries. Narrow the filters to see older ones.
@@ -251,7 +274,15 @@ export function TimelinePage() {
   const read = useCallback(() => (repoId ? bridge.timeline(repoId) : Promise.resolve(null)), [repoId]);
   const title = usePageTitle('Activity Timeline');
   const clear = useCallback(() => (repoId ? bridge.clearTimeline(repoId) : Promise.resolve(false)), [repoId]);
+  const risks = useOpenRisks();
   if (!repoId) return null;
+  const incident = (e: TimelineEntry) => {
+    const all = incidentsOfEntry(e, risks);
+    if (!all.length) return undefined;
+    if (all.length === 1) return { label: 'Open incident', run: () => openGuardian('Threats and Incidents', all[0].id) };
+    const only = { ids: all.map((i) => i.id), name: e.path! };
+    return { label: `Show the ${all.length} alike`, run: () => useRiskList.setState({ open: true, only, level: null }) };
+  };
   const open = (path: string) => {
     const i = model?.byPath.get(path);
     if (i === undefined) return;
@@ -264,11 +295,14 @@ export function TimelinePage() {
       <header className="page__head">
         <h1 className="page__title">{title}</h1>
         <p className="page__lead">
-          What happened in this repository, kept on this device. Each entry says how Spectra knows it: <b>observed</b>{' '}
-          (Spectra did or saw it), <b>reported</b> (an agent said so; not checked against the disk) or <b>verified</b>{' '}
-          (confirmed independently). Commits are read from the repository itself: the latest 200 of the open branch, which
-          deleting the timeline leaves alone.
+          What happened in this repository, kept on this device. Each entry says how Spectra knows it.
         </p>
+        <details className="how page__lead">
+          <summary>How this works</summary>
+          <b>Observed</b>: Spectra did or saw it. <b>Reported</b>: an agent said so; it was not checked against the disk.{' '}
+          <b>Verified</b>: confirmed independently. Commits are read from the repository itself: the latest 200 of the
+          open branch, which deleting the timeline leaves alone.
+        </details>
       </header>
       <Detached panel="timeline" repoId={repoId}>
         <TimelineView
@@ -278,7 +312,11 @@ export function TimelinePage() {
           canOpen={(p) => !!model?.byPath.has(p)}
           onOpen={open}
           openTitle="Show in Live Explorer"
-          menu={eventMenu}
+          menu={(e) => {
+            const way = incident(e);
+            return [...(way ? [way] : []), ...eventMenu(e)];
+          }}
+          incident={incident}
           actions={<DetachButton panel="timeline" repoId={repoId} />}
         />
       </Detached>

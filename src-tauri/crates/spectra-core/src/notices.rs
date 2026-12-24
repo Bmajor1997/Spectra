@@ -24,6 +24,7 @@ pub const MAX_NOTICES: usize = 100;
 const MAX_TITLE: usize = 300;
 const MAX_DETAIL: usize = 600;
 const MAX_GROUP: usize = 200;
+const MAX_INCIDENT: usize = 1500;
 const MAX_FILE_BYTES: u64 = 1024 * 1024;
 const FILE: &str = "notifications.json";
 const WITHHELD: &str = "[Withheld from saved history: possible credential]";
@@ -59,9 +60,17 @@ pub enum Category {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Target {
-    Session { agent: String, slot: u32 },
+    Session {
+        agent: String,
+        slot: u32,
+    },
     Problems,
-    Guardian { section: String },
+    Guardian {
+        section: String,
+        /// The incident it is about, by its id in the window (guardian/incidents.ts).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        incident: Option<String>,
+    },
     Mission,
 }
 
@@ -101,7 +110,7 @@ fn valid_target(t: &Target) -> bool {
         Target::Session { agent, slot } => {
             matches!(agent.as_str(), "claude-code" | "codex") && *slot >= 1 && *slot <= 999
         }
-        Target::Guardian { section } => {
+        Target::Guardian { section, .. } => {
             section.len() <= 40
                 && section
                     .bytes()
@@ -121,6 +130,14 @@ pub fn sanitize(notices: Vec<Notice>) -> Vec<Notice> {
             n.title = bounded(&n.title, MAX_TITLE);
             n.detail = n.detail.map(|d| bounded(&d, MAX_DETAIL));
             n.group = n.group.filter(|g| g.len() <= MAX_GROUP && !secret_like(g));
+            if let Target::Guardian { incident, .. } = &mut n.target {
+                // It holds a path and a scanner's words. Without it the notice still leads to the section.
+                *incident = incident.take().filter(|i| {
+                    i.chars().count() <= MAX_INCIDENT
+                        && !i.chars().any(char::is_control)
+                        && !secret_like(i)
+                });
+            }
             n.count = n.count.map(|c| c.clamp(1, 1_000_000));
             n
         })
@@ -226,10 +243,34 @@ mod tests {
             detail: Some("Review it in Guardian.".into()),
             target: Target::Guardian {
                 section: "Quarantine and Recovery".into(),
+                incident: None,
             },
             group: None,
             count: None,
         }
+    }
+
+    #[test]
+    fn a_notice_keeps_its_incident_only_when_that_is_safe() {
+        let with = |incident: &str| {
+            let mut n = notice(1, 10, "Risk");
+            n.target = Target::Guardian {
+                section: "Threats and Incidents".into(),
+                incident: Some(incident.into()),
+            };
+            match sanitize(vec![n]).remove(0).target {
+                Target::Guardian { incident, .. } => incident,
+                _ => unreachable!(),
+            }
+        };
+        assert!(with("scan:src/a.ts|Semgrep: x|Bad|0").is_some());
+        assert_eq!(with("a\nb"), None);
+        assert_eq!(with(&"a".repeat(1501)), None);
+        assert_eq!(with("scan:a|b|AKIAIOSFODNN7EXAMPLE|0"), None);
+        // Saved before incidents were.
+        let old: Target =
+            serde_json::from_str(r#"{"kind":"guardian","section":"Live Activity"}"#).unwrap();
+        assert!(matches!(old, Target::Guardian { incident: None, .. }));
     }
 
     #[test]

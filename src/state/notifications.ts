@@ -1,3 +1,4 @@
+import { findingId } from '../guardian/incidents';
 import { create } from 'zustand';
 import { bridge, type AgentKind, type CheckEnded, type RunEnded, type RunEvent } from '../bridge';
 import { AGENT_NAME } from '../agents/conversation';
@@ -63,7 +64,7 @@ export interface Notice {
   target:
     | { kind: 'session'; agent: AgentKind; slot: number }
     | { kind: 'problems' }
-    | { kind: 'guardian'; section: Section }
+    | { kind: 'guardian'; section: Section; incident?: string }
     | { kind: 'mission' };
   /** Notices with the same group within GROUP_MS are shown as one, with a count. */
   group?: string;
@@ -170,6 +171,8 @@ export function fromCheck(e: CheckEnded, at = Date.now(), failedBefore = false):
       .reverse()
       .map((l) => [risks.filter((d) => (d.risk ?? 'moderate') === l).length, l] as const)
       .filter(([n]) => n);
+    // Its card is the way in; the others are in the list below it.
+    const worst = risks.find((d) => (d.risk ?? 'moderate') === counts[0][1])!;
     return {
       id: ++seq,
       at,
@@ -178,7 +181,7 @@ export function fromCheck(e: CheckEnded, at = Date.now(), failedBefore = false):
       category: 'security',
       title: `${e.scanner.tool} reports ${plural(risks.length, 'security risk')}`,
       detail: counts.map(([n, l]) => `${n} ${l}`).join(', '),
-      target: { kind: 'guardian', section: 'Threats and Incidents' },
+      target: { kind: 'guardian', section: 'Threats and Incidents', incident: findingId(worst) },
     };
   }
   return {
@@ -396,7 +399,13 @@ export const useNotifications = create<NotificationsState>((set, get) => ({
 /** What is written to disk: the notices themselves, without this launch's bookkeeping. */
 export const toSaved = (items: readonly Notice[]): Notice[] =>
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  items.map(({ earlier, ...n }) => n);
+  items.map(({ earlier, ...n }) =>
+    // Only what a scan found has a name of its own. Conversations are counted from 1 in each launch, and a session's
+    // name is that of its next hold too: another incident would be taken for this one.
+    n.target.kind === 'guardian' && n.target.incident && !n.target.incident.startsWith('scan:')
+      ? { ...n, target: { kind: 'guardian', section: n.target.section } }
+      : n,
+  );
 
 const SAVE_DELAY_MS = 1000;
 

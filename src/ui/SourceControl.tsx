@@ -18,6 +18,7 @@ const CLEAN: GitStatus = { conflicts: [], staged: [], unstaged: [] };
 const writes = new Set([
   'create',
   'stage',
+  'stage-all',
   'unstage',
   'hunk-stage',
   'hunk-unstage',
@@ -182,6 +183,7 @@ export function SourceControl({ repoId, page = false, step }: { repoId: string; 
           'commit',
           'create',
           'stage',
+          'stage-all',
           'unstage',
           'hunk-stage',
           'hunk-unstage',
@@ -196,7 +198,7 @@ export function SourceControl({ repoId, page = false, step }: { repoId: string; 
       // so the shown blocks and their staging proofs match the current diff.
       if (
         parts &&
-        ['status', 'stage', 'unstage', 'hunk-stage', 'hunk-unstage', 'commit', 'switch', 'pull'].includes(op)
+        ['status', 'stage', 'stage-all', 'unstage', 'hunk-stage', 'hunk-unstage', 'commit', 'switch', 'pull'].includes(op)
       )
         await loadParts(parts.path);
       if (op === 'status' || writes.has(op)) {
@@ -289,6 +291,18 @@ export function SourceControl({ repoId, page = false, step }: { repoId: string; 
           {title} <span className="git-group__count">{changes.length}</span>
         </h2>
         <p className="muted">{changes.length ? hint : 'None.'}</p>
+        {side === 'unstaged' && changes.length > 1 && (
+          <p>
+            <button
+              className="btn"
+              disabled={busy}
+              title="Guardian asks once and names every file"
+              onClick={() => void act('stage-all')}
+            >
+              Stage all
+            </button>
+          </p>
+        )}
         <ul>
           {changes.map(({ path, what }) => (
             <li key={path} data-ctx onContextMenu={(e) => openFromEvent(e, path, menu(path))}>

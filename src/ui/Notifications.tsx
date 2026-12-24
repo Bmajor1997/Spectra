@@ -27,7 +27,7 @@ export function show(n: Notice) {
     useDiagnostics.getState().setPanel(true);
   } else if (n.target.kind === 'guardian') {
     // Workspace (set above) has navigation, so the Guardian page can show.
-    useCenter.getState().go(n.target.section);
+    useCenter.getState().go(n.target.section, n.target.incident, n.at);
     useShell.getState().go('guardian');
   } else if (n.target.kind === 'mission') useShell.getState().go('mission');
   else useAgents.getState().openSession(n.target.agent, n.target.slot);

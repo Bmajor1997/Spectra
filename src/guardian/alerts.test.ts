@@ -21,7 +21,7 @@ describe('Guardian notices', () => {
     const q = fromActivity(act('quarantine'))!;
     expect(q.tone).toBe('error');
     expect(q.title).toBe('Guardian quarantined CX-01');
-    expect(q.target).toEqual({ kind: 'guardian', section: 'Threats and Incidents' });
+    expect(q.target).toMatchObject({ kind: 'guardian', section: 'Threats and Incidents', incident: expect.any(String) });
     expect(q.repoId).toBe('r0123456789abcdef');
     expect(fromActivity(act('talk-held', 'CL-02'))!.title).toBe('Guardian held a message from CL-02');
     expect(ALERTING).toEqual(expect.arrayContaining(['quarantine', 'talk-held', 'blocked', 'signal-unconfirmed']));

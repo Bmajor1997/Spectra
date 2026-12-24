@@ -141,6 +141,8 @@ export interface Diagnostic {
   security?: boolean;
   /** How serious a security finding is, as its scanner says. */
   risk?: 'low' | 'moderate' | 'high' | 'critical';
+  /** What else its scanner says: an explanation, how to deal with it, and its page (`https` only). */
+  advice?: { about?: string; help?: string; link?: string };
 }
 
 /** Mirrors `spectra_core::findings::Scan`: what a scan command last reported and is still open. */
@@ -148,7 +150,8 @@ export interface Scan {
   command: string;
   tool: string;
   atMs: number;
-  findings: (Diagnostic & { sinceMs: number })[];
+  /** `noted`: the text its opening has in the timeline, when that is not today's message. */
+  findings: (Diagnostic & { sinceMs: number; noted?: string })[];
   /** The report was cut off or the scanner failed: there may be more. */
   incomplete?: boolean;
   /** Results that name no file of this repository. */

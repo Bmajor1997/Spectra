@@ -1,3 +1,4 @@
+import { findingId } from '../guardian/incidents';
 import { describe, expect, it, vi } from 'vitest';
 import { bridge, type CheckEnded, type RunEnded } from '../bridge';
 import {
@@ -383,11 +384,28 @@ describe('a security scan', () => {
       tone: 'error',
       title: 'Semgrep reports 2 security risks',
       detail: '1 high, 1 low',
-      target: { kind: 'guardian', section: 'Threats and Incidents' },
+      // The most serious one's card.
+      target: { kind: 'guardian', section: 'Threats and Incidents', incident: findingId(d('high')) },
     });
     expect(fromCheck({ ...e, diagnostics: [] }).category).toBe('check');
     // Stopped or timed out: nothing of it is kept, so it does not send anyone to Guardian.
     expect(fromCheck({ ...e, exitCode: null }).title).toContain('Check stopped');
     expect(fromCheck({ ...e, exitCode: null, timedOut: true })).toMatchObject({ category: 'check', target: { kind: 'problems' } });
   });
+});
+
+it('only a finding is remembered by its name: the next launch gives the others again', () => {
+  const at = (incident: string): Notice => ({
+    id: 1,
+    at: 1,
+    repoId: '',
+    tone: 'warning',
+    category: 'incident',
+    title: 't',
+    target: { kind: 'guardian', section: 'Threats and Incidents', incident },
+  });
+  const [talk, hold, scan] = toSaved([at('talk-1'), at('CL-01'), at('scan:a|b|c|0')]);
+  expect(talk.target).toEqual({ kind: 'guardian', section: 'Threats and Incidents' });
+  expect(hold.target).toEqual(talk.target);
+  expect(scan.target).toMatchObject({ incident: 'scan:a|b|c|0' });
 });
