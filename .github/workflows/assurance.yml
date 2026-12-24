@@ -307,7 +307,7 @@ jobs:
           set -euo pipefail
           rustup component add llvm-tools-preview
           cargo install cargo-llvm-cov --locked --version 0.9.4
-          cargo llvm-cov --locked -p spectra-core -p spectra-agents --summary-only --json --output-path "$RUNNER_TEMP/rust-coverage.json" --fail-under-lines 0
+          cargo llvm-cov --locked -p spectra-core -p spectra-agents --summary-only --json --output-path "$RUNNER_TEMP/rust-coverage.json" --fail-under-lines 88
       - name: Coverage summary
         if: ${{ !cancelled() }}
         run: node scripts/coverage-summary.mjs "$RUNNER_TEMP/rust-coverage.json" | tee -a "$GITHUB_STEP_SUMMARY"

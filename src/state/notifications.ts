@@ -172,7 +172,7 @@ export function fromCheck(e: CheckEnded, at = Date.now(), failedBefore = false):
       .map((l) => [risks.filter((d) => (d.risk ?? 'moderate') === l).length, l] as const)
       .filter(([n]) => n);
     // Its card is the way in; the others are in the list below it.
-    const worst = risks.find((d) => (d.risk ?? 'moderate') === counts[0][1])!;
+    const worst = risks.find((d) => (d.risk ?? 'moderate') === counts[0]?.[1]);
     return {
       id: ++seq,
       at,
@@ -181,7 +181,7 @@ export function fromCheck(e: CheckEnded, at = Date.now(), failedBefore = false):
       category: 'security',
       title: `${e.scanner.tool} reports ${plural(risks.length, 'security risk')}`,
       detail: counts.map(([n, l]) => `${n} ${l}`).join(', '),
-      target: { kind: 'guardian', section: 'Threats and Incidents', incident: findingId(worst) },
+      target: { kind: 'guardian', section: 'Threats and Incidents', incident: worst && findingId(worst) },
     };
   }
   return {
