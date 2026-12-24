@@ -91,7 +91,7 @@ export function problemMenu(p: Problem): MenuItem[] {
     { label: 'Go to the location', run: () => d.goTo(p) },
     copyItem('Copy message', p.message),
     copyItem('Copy location', where),
-    { label: 'Dismiss', run: () => d.dismiss(p.id), hint: 'not marked resolved' },
+    { label: 'Dismiss', run: () => d.dismiss(p.id), hint: p.security ? 'the risk stays open' : 'not marked resolved' },
     ...agentItems({
       kind: 'error',
       message: p.message,

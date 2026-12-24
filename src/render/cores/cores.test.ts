@@ -1,24 +1,22 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { Trail } from '../../scene/flight';
-import { core, identity } from '../../theme';
+import { identity, palette, security } from '../../theme';
 import { clear } from './clear';
 import { CoreField, TrailField, type CoreSpec } from './field';
-import { AGENT_LOOK, BADGE, GUARDIAN_LOOK, RING, detail, type Look } from './look';
+import { AGENT_LOOK, BADGE, GUARDIAN_LOOK, type Look } from './look';
 
 /** What is left of a look in a still picture without colour. */
-const shape = (l: Look) => [l.badge, l.ring, l.energy].join();
+const shape = (l: Look) => [l.badge, l.held, l.energy].join();
 const spec = (over: Partial<CoreSpec> = {}): CoreSpec => ({
   at: new THREE.Vector3(1, 2, 3),
   r: 0.5,
   who: identity.codex,
   look: AGENT_LOOK.working,
   energy: 1,
-  detail: 1,
-  ripple: 0,
+  flash: 0,
   pulse: 0,
   seed: 0,
-  focus: false,
   ...over,
 });
 const facing = new THREE.Quaternion();
@@ -40,22 +38,30 @@ describe('how states look', () => {
       expect(AGENT_LOOK[s].energy).toBeLessThan(AGENT_LOOK.idle.energy);
     }
   });
-  it('only a quarantine has Guardian’s containment', () => {
-    expect(
-      Object.entries(AGENT_LOOK)
-        .filter(([, l]) => l.ring === RING.containment)
-        .map(([s]) => s),
-    ).toEqual(['quarantined']);
+  it('only a quarantined agent’s light is held in', () => {
+    const held = Object.entries(AGENT_LOOK).filter(([, l]) => l.held);
+    expect(held.map(([s]) => s)).toEqual(['quarantined']);
   });
-  it('Guardian is whole and unmarked only when it is calm', () => {
-    const calm = Object.entries(GUARDIAN_LOOK).filter(([, l]) => l.ring === RING.guard && l.badge === BADGE.none);
-    expect(calm.map(([s]) => s)).toEqual(['ready', 'monitoring']);
-    expect(GUARDIAN_LOOK.unavailable).toMatchObject({ ring: RING.broken, energy: 0, pulses: 'no' });
-    expect(GUARDIAN_LOOK.failure.ring).toBe(RING.broken);
+  it('every state but the ordinary ones has a sign, and none is quite dark', () => {
+    const plain = Object.entries({ ...AGENT_LOOK, ...GUARDIAN_LOOK }).filter(([, l]) => l.badge === BADGE.none);
+    expect(plain.map(([s]) => s)).toEqual(['working', 'idle', 'ready', 'monitoring']);
+    for (const l of [...Object.values(AGENT_LOOK), ...Object.values(GUARDIAN_LOOK)]) expect(l.energy).toBeGreaterThan(0.1);
   });
-  it('has fine structure only where there is room for it', () => {
-    expect(detail(core.farPx, core.detailPx)).toBe(0);
-    expect(detail(core.maxPx, core.detailPx)).toBe(1);
+  it('Guardian is bright only when its report was read', () => {
+    expect(GUARDIAN_LOOK.unavailable).toMatchObject({ badge: BADGE.unknown, pulses: 'no' });
+    for (const s of ['unavailable', 'failure'] as const) expect(GUARDIAN_LOOK[s].energy).toBeLessThan(0.3);
+    for (const l of Object.values(GUARDIAN_LOOK)) expect(l.moves).toBe(false);
+  });
+  it('each identity has its own hue: orange is not amber, and neither is a red of security', () => {
+    const hue = (hex: string) => new THREE.Color(hex).getHSL({ h: 0, s: 0, l: 0 }, THREE.SRGBColorSpace).h * 360;
+    const orange = hue(identity['claude-code'].body);
+    expect(hue(palette.brightAmber) - orange).toBeGreaterThan(10);
+    for (const s of Object.values(security)) {
+      const red = hue(s.color);
+      expect(Math.min(red, 360 - red)).toBeLessThan(2);
+      expect(orange).toBeGreaterThan(18);
+    }
+    expect(hue(identity.codex.body)).toBeGreaterThan(210);
   });
 });
 
@@ -69,8 +75,6 @@ describe('cores drawn together', () => {
     expect(f.mesh.count).toBe(3);
     const bodies = [0, 1, 2].map((i) => value(f, 'aBody', i).join());
     expect(new Set(bodies).size).toBe(3);
-    // And its own kind of light, for those who do not tell the colours apart.
-    expect([0, 1, 2].map((i) => value(f, 'aMark', i)[0])).toEqual([0, 1, 2]);
   });
   it('free what they hold on the graphics card', () => {
     const f = new CoreField(2);

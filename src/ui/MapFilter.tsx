@@ -1,10 +1,12 @@
 import { FILTERS, type MapFilter } from '../scene/lens';
 import type { SceneModel } from '../scene/model';
-import { useLens, useMapFilter } from '../state/lens';
+import { useLens, useMapFilter, useOpenRisks } from '../state/lens';
+import { countsText, tally } from '../scene/risks';
 
 const FILTER: Record<MapFilter, { label: string; hint: string }> = {
   all: { label: 'Everything', hint: 'The whole repository' },
   changed: { label: 'Changed', hint: 'Only files with uncommitted changes, and the folders they are in' },
+  risks: { label: 'Risks', hint: 'Only files with open security risks, and the folders they are in' },
   agents: { label: 'Agents', hint: 'Only files agents went to in their latest run, and the folders they are in' },
 };
 
@@ -36,12 +38,19 @@ export function FilterSwitch() {
 /** Said on the map for as long as it is filtered: what is missing is never a surprise. */
 export function FilterNote({ model }: { model: SceneModel }) {
   const { filter, files } = useMapFilter(model);
+  const level = useLens((s) => s.level);
+  const risks = useOpenRisks();
   if (!files) return null;
   const n = files.filter((i) => model.nodes[i].kind === 'file').length;
   const what = `${n} ${filter === 'changed' ? 'changed ' : ''}${n === 1 ? 'file' : 'files'}`;
+  const others = filter === 'risks' && level ? tally(risks.filter((r) => r.severity !== level)) : null;
   const text = files.length
-    ? `Showing ${what}${filter === 'agents' ? ' agents went to' : ''}`
-    : filter === 'changed'
+    ? filter === 'risks'
+      ? `Showing ${n} ${n === 1 ? 'file' : 'files'} with ${level ? `${level} ` : ''}security risks${others ? `. Not in it: ${countsText(others.counts)}` : ''}`
+      : `Showing ${what}${filter === 'agents' ? ' agents went to' : ''}`
+    : filter === 'risks'
+      ? `No ${level ? `${level} ` : ''}security risk with a file is known${others ? `. Others: ${countsText(others.counts)}` : ''}`
+      : filter === 'changed'
       ? 'No changed files to show'
       : 'No agent has been at a file yet';
   return (

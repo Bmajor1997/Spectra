@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { AGENT_NAME } from '../agents/conversation';
 import { stateText } from '../agents/presence';
-import { useAffectedNodes, useMapFilter, usePresences } from '../state/lens';
+import { useMapFilter, useMapRisks, usePresences } from '../state/lens';
+import { labelOf, riskMarks } from '../scene/risks';
 import { lineFor, listRows, type SceneModel } from '../scene/model';
 import { useAgents } from '../state/agents';
 import { useDiagnostics } from '../state/diagnostics';
@@ -23,7 +24,7 @@ export function MapList({ model }: { model: SceneModel }) {
   const repoId = useSpectra((s) => s.repoId);
   const problems = useDiagnostics((s) => s.forRepo(repoId));
   const agents = usePresences(model);
-  const affected = useAffectedNodes(model);
+  const risks = useMapRisks();
   const active = selected ?? focus;
   const activePath = model.nodes[active]?.path ?? '';
   // By path: a rescan gives nodes new numbers.
@@ -67,13 +68,17 @@ export function MapList({ model }: { model: SceneModel }) {
   const errors = useMemo(() => {
     const n = new Map<number, number>();
     for (const p of problems) {
-      const node = p.severity === 'error' ? model.byPath.get(p.path) : undefined;
+      const node = p.severity === 'error' && !p.security ? model.byPath.get(p.path) : undefined;
       if (node === undefined) continue;
       const line = lineFor(model.nodes, listed, node);
       n.set(line, (n.get(line) ?? 0) + 1);
     }
     return n;
   }, [problems, model, listed]);
+  const riskAt = useMemo(
+    () => new Map(riskMarks(model, risks, (i) => listed.has(i)).map((m) => [m.node, m])),
+    [model, risks, listed],
+  );
   const agentsAt = useMemo(() => {
     const at = new Map<number, typeof agents>();
     for (const a of agents) {
@@ -141,6 +146,7 @@ export function MapList({ model }: { model: SceneModel }) {
         {rows.slice(first, last).map((r, i) => {
           const n = model.nodes[r.node];
           const bad = errors.get(r.node);
+          const risk = riskAt.get(r.node);
           return (
             <div
               key={n.id}
@@ -189,7 +195,11 @@ export function MapList({ model }: { model: SceneModel }) {
                     {a.id} {stateText(a)}
                   </button>
                 ))}
-                {affected.includes(r.node) && <span className="tone-error">◆ changed by a quarantined agent</span>}
+                {risk && (
+                  <span className={`risk-word risk--${risk.worst}`}>
+                    <span className="risk-dot" aria-hidden="true" /> {labelOf(risk, true)}
+                  </span>
+                )}
                 {bad && <span className="tone-error">{bad === 1 ? '1 error' : `${bad} errors`}</span>}
                 {n.kind !== 'file' && n.changedBelow > 0 && <span>{n.changedBelow} changed</span>}
                 {n.kind !== 'file' && <span>{n.files === 1 ? '1 file' : `${n.files} files`}</span>}

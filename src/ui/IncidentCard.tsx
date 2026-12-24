@@ -1,6 +1,11 @@
-import { useEffect, useRef, type ReactNode } from 'react';
-import { SEVERITY, stamp, useCenter } from '../guardian/center';
-import type { Incident } from '../guardian/incidents';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { stamp, useCenter } from '../guardian/center';
+import { adviceOf, standingOf, type Incident } from '../guardian/incidents';
+import { showRisk } from '../state/risks';
+import { useDiagnostics } from '../state/diagnostics';
+import { showProblems } from '../state/views';
+import { agentItems, openFromEvent } from './ContextMenu';
+import { RiskWord } from './Risks';
 import { useAgents } from '../state/agents';
 import { refreshGuardian } from '../state/guardian';
 import { useSpectra } from '../state/store';
@@ -45,7 +50,89 @@ function Files({ incident: i }: { incident: Incident }) {
         {i.changed.length > SHOWN && <li className="muted">and {i.changed.length - SHOWN} more</li>}
       </ul>
       <p className="muted">
-        As the agent reported them in run #{i.run}; there may be others. On the map they have a red diamond.
+        As the agent reported them in run #{i.run}; there may be others. On the map they pulse red.
+      </p>
+    </>
+  );
+}
+
+function Where({ incident: i }: { incident: Incident }) {
+  const model = useSpectra((s) => s.model);
+  const { path, line } = i.finding!;
+  if (!model?.byPath.has(path))
+    return (
+      <p>
+        <code>{path}</code> <span className="muted">not on the map</span>
+      </p>
+    );
+  return (
+    <button className="tl-link mono" title="Show on the map" onClick={() => showRisk(i)}>
+      {path}
+      {line ? `:${line}` : ''}
+    </button>
+  );
+}
+
+function Evidence({ of: f }: { of: NonNullable<Incident['finding']> }) {
+  return (
+    <>
+      <p>
+        Reported by {f.tool}
+        {f.rule && (
+          <>
+            , rule <code>{f.rule}</code>
+          </>
+        )}
+        , in the scan of {stamp(f.at)}: <code>{f.command}</code>
+      </p>
+      <p className="muted">
+        Which agent or person wrote it is not known. A scan reports; Guardian has not contained anything for it.
+      </p>
+    </>
+  );
+}
+
+function FindingActions({ incident: i }: { incident: Incident }) {
+  const f = i.finding!;
+  const [error, setError] = useState('');
+  const running = useDiagnostics((s) =>
+    [...s.runs.values()].flat().some((r) => r.command === f.command && r.result === null),
+  );
+  return (
+    <>
+      <button className="btn btn--primary" onClick={() => useDiagnostics.getState().showAt(f.path, f.line ?? 1, 1)}>
+        Open the file
+      </button>
+      <button
+        className="btn"
+        aria-haspopup="menu"
+        onClick={(e) =>
+          openFromEvent(
+            e,
+            f.path,
+            agentItems({ kind: 'error', message: i.title, path: f.path, line: f.line ?? undefined, source: 'check' }),
+          )
+        }
+      >
+        Ask an agent…
+      </button>
+      <button
+        className="btn"
+        disabled={running}
+        onClick={() => {
+          setError('');
+          showProblems(true);
+          useDiagnostics
+            .getState()
+            .runCheck(f.command)
+            .catch((e: unknown) => setError(String(e)));
+        }}
+      >
+        {running ? 'Scan running…' : 'Run the scan again'}
+      </button>
+      {error && <p role="alert">{error}</p>}
+      <p className="muted">
+        Closing this, or dismissing it in Problems, does not resolve it. A whole scan without it does.
       </p>
     </>
   );
@@ -66,22 +153,30 @@ export function IncidentCard({ incident: i, children }: { incident: Incident; ch
     <article className="card incident" ref={card} tabIndex={-1} aria-label={i.title}>
       <header className="card__head">
         <h3 className="card__title">
-          <span aria-hidden="true">{SEVERITY.critical.glyph}</span> {i.title}
+          <RiskWord level={i.severity} /> · {i.title}
         </h3>
         <span className={i.running.length ? 'tone-error' : 'muted'}>
-          {i.running.length ? 'Still running' : i.session ? 'Not running' : 'Not delivered'}
+          {i.finding ? 'Unresolved' : i.running.length ? 'Still running' : i.session ? 'Not running' : 'Not delivered'}
         </span>
       </header>
       <dl className="incident__facts">
         <dt>What happened</dt>
         <dd>{i.why.length ? i.why.map((w) => <p key={w}>{w}</p>) : <p>Guardian gave no reason.</p>}</dd>
-        <dt>Files it changed</dt>
+        <dt>Status</dt>
         <dd>
-          <Files incident={i} />
+          <p>{standingOf(i)}</p>
+          <p className="muted">
+            {i.since ? `First seen ${stamp(i.since)}. ` : 'When it began is not known. '}
+            {adviceOf(i)}
+          </p>
         </dd>
-        <dt>What led to it</dt>
+        <dt>{i.finding ? 'File' : 'Files it changed'}</dt>
+        <dd>{i.finding ? <Where incident={i} /> : <Files incident={i} />}</dd>
+        <dt>{i.finding ? 'Evidence' : 'What led to it'}</dt>
         <dd>
-          {i.events.length ? (
+          {i.finding ? (
+            <Evidence of={i.finding} />
+          ) : i.events.length ? (
             <ol className="plain">
               {i.events.map((e) => (
                 <li key={e.seq}>
@@ -96,6 +191,7 @@ export function IncidentCard({ incident: i, children }: { incident: Incident; ch
         </dd>
         <dt>What you can do</dt>
         <dd className="incident__do">
+          {i.finding && <FindingActions incident={i} />}
           {i.running.map((run) => (
             <button
               key={run}
@@ -111,6 +207,9 @@ export function IncidentCard({ incident: i, children }: { incident: Incident; ch
             </button>
           )}
           {children}
+          <button className="btn btn--ghost" onClick={() => useCenter.getState().go('Audit History')}>
+            Audit history
+          </button>
         </dd>
       </dl>
     </article>

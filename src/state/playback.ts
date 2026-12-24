@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 import type { SessionState } from '../agents/presence';
 import type { TimelineEntry, TimelineSource } from '../bridge';
+import { LEVELS } from '../guardian/center';
+import type { Incident } from '../guardian/incidents';
 import { isRelease } from './guardian';
 
 /**
@@ -272,6 +274,32 @@ export function past(entries: readonly TimelineEntry[], i: number): { agents: Pa
   };
 }
 
+/** Security risks open at entry `i`, as the record has them: those found before it begins are not in it. */
+export function pastRisks(entries: readonly TimelineEntry[], i: number): Incident[] {
+  const open = new Map<string, Incident>();
+  for (let k = 0; k <= Math.min(i, entries.length - 1); k++) {
+    const e = entries[k];
+    if (!e.path || !e.event.startsWith('risk-')) continue;
+    const id = `past:${e.path}|${e.summary}`;
+    if (e.event === 'risk-resolved') open.delete(id);
+    else
+      open.set(id, {
+        id,
+        severity: LEVELS.find((l) => l === e.severity) ?? 'moderate',
+        since: e.atMs,
+        title: e.summary,
+        why: [e.summary],
+        session: null,
+        running: [],
+        run: null,
+        changed: [e.path],
+        outside: [],
+        events: [],
+      });
+  }
+  return [...open.values()];
+}
+
 /**
  * What Replay marks in the 3D view: the files the record names up to the
  * cursor, and the one at the cursor. Live Explorer reads it only while the
@@ -283,10 +311,12 @@ interface PlaybackMarks {
   agents: readonly PastAgent[];
   /** Null until a record is read. */
   guardian: PastGuardian | null;
+  risks: readonly Incident[];
   set(
     files: ReadonlyMap<string, TimelineSource>,
     current: string | null,
     then?: { agents: readonly PastAgent[]; guardian: PastGuardian },
+    risks?: readonly Incident[],
   ): void;
   clear(): void;
 }
@@ -296,6 +326,8 @@ export const usePlaybackMarks = create<PlaybackMarks>((set) => ({
   current: null,
   agents: [],
   guardian: null,
-  set: (files, current, then) => set({ files, current, agents: then?.agents ?? [], guardian: then?.guardian ?? null }),
-  clear: () => set({ files: new Map(), current: null, agents: [], guardian: null }),
+  risks: [],
+  set: (files, current, then, risks = []) =>
+    set({ files, current, agents: then?.agents ?? [], guardian: then?.guardian ?? null, risks }),
+  clear: () => set({ files: new Map(), current: null, agents: [], guardian: null, risks: [] }),
 }));

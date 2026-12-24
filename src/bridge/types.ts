@@ -139,6 +139,16 @@ export interface Diagnostic {
   code: string | null;
   /** A security scanner's finding (SARIF or npm audit report). */
   security?: boolean;
+  /** How serious a security finding is, as its scanner says. */
+  risk?: 'low' | 'moderate' | 'high' | 'critical';
+}
+
+/** Mirrors `spectra_core::findings::Scan`: what a scan command last reported and is still open. */
+export interface Scan {
+  command: string;
+  tool: string;
+  atMs: number;
+  findings: (Diagnostic & { sinceMs: number })[];
 }
 
 /** Mirrors `ci::CiReport` (the `ci_failures` command): GitHub CI for HEAD. */
@@ -408,6 +418,8 @@ export interface SpectraBridge {
   readonly canRunChecks: boolean;
   /** Run a command the user typed in the repository root; resolves to the run id. */
   runCheck(repoId: string, command: string): Promise<number>;
+  /** Open security findings, from this launch and earlier ones; null without the desktop app. */
+  readFindings(repoId: string): Promise<Scan[] | null>;
   stopCheck(runId: number): Promise<boolean>;
   onCheckEnded(onEnded: (e: CheckEnded) => void): () => void;
   /** Whether conversation history can be kept on this device (desktop only). */

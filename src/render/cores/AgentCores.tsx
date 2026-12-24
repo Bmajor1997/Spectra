@@ -18,7 +18,7 @@ import { agentMenu, openAgent, showAgent } from '../../ui/menus';
 import { useBoard } from '../../ui/useBoard';
 import { clear } from './clear';
 import { CoreField, TrailField } from './field';
-import { AGENT_LOOK, RING, detail } from './look';
+import { AGENT_LOOK } from './look';
 import { CoreTag, forget, place, pointerActions, spots, useCore } from './tags';
 
 /** Seconds between two points of a tail. */
@@ -108,8 +108,8 @@ interface Body {
   /** At a meeting: on its left (-1) or right (1), and how far it got there. */
   side: number;
   beside: number;
-  /** Seconds since it arrived somewhere or completed; past the ripple's time there is none. */
-  ripple: number;
+  /** Seconds since it arrived somewhere or completed; past the flash's time there is none. */
+  flash: number;
 }
 
 /**
@@ -169,7 +169,7 @@ export function AgentCores({ model }: { model: SceneModel }) {
           push: { x: 0, y: 0 },
           side: 0,
           beside: 0,
-          ripple: 0,
+          flash: core.flash,
         };
         bodies.set(m.key, b);
       }
@@ -177,7 +177,7 @@ export function AgentCores({ model }: { model: SceneModel }) {
       const { nodes, last } = visits(entries, model.byPath, b.seen);
       b.seen = last;
       const before = was.current.get(m.key);
-      if (m.state === 'completed' && before && before.state !== 'completed') b.ripple = 0;
+      if (m.state === 'completed' && before && before.state !== 'completed') b.flash = 0;
       if (still) {
         b.flight.jump(home);
         continue;
@@ -243,8 +243,7 @@ export function AgentCores({ model }: { model: SceneModel }) {
     field.uniforms.uTime.value = now;
     // In Review the changed files are the news, in Guardian the protection.
     const loud = view === 'review' ? 0.55 : view === 'guardian' ? 0.75 : 1;
-    field.uniforms.uGlow.value = core.glow * Math.min(1.5, glow) * loud;
-    field.uniforms.uContrast.value = contrast ? 1.6 : 1;
+    field.uniforms.uGlow.value = core.glow * Math.min(1.5, glow) * loud * (contrast ? 1.3 : 1);
     trails.mesh.material.uniforms.uOpacity.value = core.trailOpacity * loud;
     trails.begin();
     right.setFromMatrixColumn(cam.matrixWorld, 0);
@@ -266,10 +265,10 @@ export function AgentCores({ model }: { model: SceneModel }) {
       offset.copy(b.shown).sub(b.flight.at);
       const steps = Math.max(1, Math.ceil(dt / STEP));
       for (let i = 1; i <= steps; i++) {
-        if (b.flight.step(dt / steps, forward)) b.ripple = 0;
+        if (b.flight.step(dt / steps, forward)) b.flash = 0;
         if (b.flight.moving) b.trail.add(last.copy(b.flight.at).add(offset), now - dt + (dt * i) / steps);
       }
-      b.ripple += dt;
+      b.flash += dt;
 
       const distance = Math.max(0.1, cam.position.distanceTo(b.flight.at));
       const px = distance * perPixel;
@@ -292,10 +291,8 @@ export function AgentCores({ model }: { model: SceneModel }) {
         eye.copy(b.shown).project(cam);
         const x = (eye.x * 0.5 + 0.5) * size.width;
         const y = (-eye.y * 0.5 + 0.5) * size.height;
-        // Guardian's containment around it needs its room too.
-        const room = look.ring === RING.containment ? rpx * 1.35 : rpx;
-        const to = clear(x, y, room, rested);
-        rested.push({ ...to, r: room });
+        const to = clear(x, y, rpx, rested);
+        rested.push({ ...to, r: rpx });
         b.push.x += (to.x - x - b.push.x) * ease;
         b.push.y += (y - to.y - b.push.y) * ease;
       } else {
@@ -323,11 +320,9 @@ export function AgentCores({ model }: { model: SceneModel }) {
           shared: m.others.length > 0,
           look,
           energy: b.energy,
-          detail: detail(rpx, core.detailPx),
-          ripple: still || b.ripple > core.ripple ? 0 : b.ripple / core.ripple,
+          flash: still ? 0 : Math.max(0, 1 - b.flash / core.flash),
           pulse,
           seed: idUnit(m.id, 5),
-          focus: focused === m.key,
         },
         cam.quaternion,
       );
@@ -342,7 +337,7 @@ export function AgentCores({ model }: { model: SceneModel }) {
           seen,
           far: far > 0.5 && !look.badge,
           must:
-            AGENT_LOOK[m.state].ring === RING.containment ||
+            look.held ||
             m.state === 'failed' ||
             m.state === 'blocked' ||
             hovered === m.key ||

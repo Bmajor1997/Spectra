@@ -68,7 +68,7 @@ const problemId = (p: Omit<Problem, 'id' | 'at'>) =>
  */
 export function mergeCheck(prev: Problem[], result: CheckEnded, at = Date.now()): { next: Problem[]; cleared: string[] } {
   const mine = (p: Problem) => p.source.kind === 'check' && p.source.command === result.command;
-  const before = new Set(prev.filter(mine).map((p) => p.path));
+  const before = new Set(prev.filter((p) => mine(p) && !p.security).map((p) => p.path));
   const fresh: Problem[] = result.diagnostics.map((d) => {
     const base = { ...d, source: { kind: 'check' as const, command: result.command, runId: result.runId } };
     return { ...base, id: problemId(base), at };
@@ -116,11 +116,14 @@ export function sortProblems(list: Problem[]): Problem[] {
   );
 }
 
+/** A note is not shown on the map, and a security finding is shown as a risk (state/risks), not as an error. */
+const marksStar = (p: Problem) => p.severity !== 'note' && !p.security;
+
 /** Worst problem per folder above each problem's star. */
 export function problemsBelow(model: SceneModel, list: Problem[]): Map<number, 'warning' | 'error'> {
   const out = new Map<number, 'warning' | 'error'>();
   for (const p of list) {
-    if (p.severity === 'note') continue;
+    if (p.severity === 'note' || p.security) continue;
     const i = model.byPath.get(p.path);
     if (i === undefined) continue;
     for (let a = model.nodes[i].parent; a !== null; a = model.nodes[a].parent) {
@@ -196,10 +199,10 @@ export const useDiagnostics = create<DiagnosticsState>((set, get) => {
     if (spectra.repoId !== repoId || !spectra.model) return;
     const list = get().problems.get(repoId) ?? [];
     for (const path of paths) {
-      const mine = list.filter((p) => p.path === path && p.severity !== 'note');
+      const mine = list.filter((p) => p.path === path && marksStar(p));
       if (mine.length) spectra.recordActivity(path, mine.some((p) => p.severity === 'error') ? 'error' : 'warning');
     }
-    for (const path of resolved) if (!list.some((p) => p.path === path && p.severity !== 'note')) spectra.recordActivity(path, 'resolved');
+    for (const path of resolved) if (!list.some((p) => p.path === path && marksStar(p))) spectra.recordActivity(path, 'resolved');
     spectra.activity.setBelow(problemsBelow(spectra.model, list));
     useSpectra.setState((s) => ({ activityVersion: s.activityVersion + 1 }));
   }
@@ -361,7 +364,7 @@ export const useDiagnostics = create<DiagnosticsState>((set, get) => {
         i !== undefined &&
         !get()
           .forRepo(repoId)
-          .some((q) => q.path === p.path && q.severity !== 'note')
+          .some((q) => q.path === p.path && marksStar(q))
       )
         spectra.activity.forget(i);
       applyToStars(repoId, [p.path]);

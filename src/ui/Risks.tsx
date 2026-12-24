@@ -1,0 +1,243 @@
+import { useEffect, useRef } from 'react';
+import { stamp, LEVELS, type Level } from '../guardian/center';
+import { standingOf, type Incident } from '../guardian/incidents';
+import { cap, filesOf, tally } from '../scene/risks';
+import { guardianStatus, useGuardianReport } from '../state/guardian';
+import { useLens, useOpenRisks } from '../state/lens';
+import { locate, showRisk, useRiskFeed, useRiskList } from '../state/risks';
+import { useShell } from '../state/shell';
+import { useSpectra } from '../state/store';
+import { mapBeside, showProblems } from '../state/views';
+import { openGuardian } from './menus';
+
+const WORST_FIRST = [...LEVELS].reverse();
+/** Rows drawn at once; the counts are of all. */
+const ROWS = 100;
+
+export function RiskWord({ level }: { level: Level }) {
+  return (
+    <span className={`risk-word risk--${level}`}>
+      <span className="risk-dot" aria-hidden="true" /> {cap(level)}
+    </span>
+  );
+}
+
+/** What is known about risks here, so that an empty list is never read as safe. */
+function useKnown() {
+  const { scans, failed } = useRiskFeed();
+  const last = scans?.length ? Math.max(...scans.map((s) => s.atMs)) : null;
+  return {
+    /** Something was looked at, and the answer could be read. */
+    sure: !failed && last !== null,
+    scans: failed
+      ? 'The saved findings could not be read: there may be more than are listed here.'
+      : scans === null
+        ? 'Security scans need the desktop app.'
+        : last === null
+          ? 'No security scan has been run here, so nothing is known about its code. Run a scanner in Problems.'
+          : `Last scan ${stamp(last)}: ${[...new Set(scans.map((s) => s.tool))].join(', ')}. It says nothing about later changes.`,
+  };
+}
+
+/** Beside Guardian, in every view: how many risks are open in the whole repository, whatever the map shows. */
+export function RiskSummary({ compact = false }: { compact?: boolean }) {
+  const all = tally(useOpenRisks());
+  const { sure } = useKnown();
+  const open = useRiskList((s) => s.open);
+  const repoId = useSpectra((s) => s.repoId);
+  if (!repoId) return null;
+  const n = all?.ids.length ?? 0;
+  const parts = all ? WORST_FIRST.filter((l) => all.counts[l]) : [];
+  const words = all
+    ? `${n} unresolved security ${n === 1 ? 'risk' : 'risks'}: ${parts.map((l) => `${all.counts[l]} ${l}`).join(', ')}`
+    : sure
+      ? 'No open security risks in the last scan'
+      : 'Security risks are not known';
+  return (
+    <button
+      className={`risk-summary${all ? ` has-risks risk--${all.worst}` : ''}`}
+      aria-expanded={open}
+      aria-label={words}
+      title={`${words}. Open the list`}
+      onClick={() => useRiskList.setState({ open: !open, only: null, level: null })}
+    >
+      {all ? (
+        compact ? (
+          <>
+            <span className="risk-dot" aria-hidden="true" /> {n}
+          </>
+        ) : (
+          parts.map((l) => (
+            <span key={l} className={`risk-count risk--${l}`}>
+              <span className="risk-dot" aria-hidden="true" />
+              {all.counts[l]}
+            </span>
+          ))
+        )
+      ) : (
+        <span className="muted">{compact ? '–' : sure ? 'No open risks' : 'Risks not known'}</span>
+      )}
+    </button>
+  );
+}
+
+export function RiskRows({ risks, onOpen }: { risks: readonly Incident[]; onOpen: (i: Incident) => void }) {
+  const current = useRiskList((s) => s.current);
+  return (
+    <ul className="plain risk-rows">
+      {risks.slice(0, ROWS).map((r) => (
+        <li key={r.id} className={r.id === current ? 'is-current' : undefined}>
+          <button className="risk-row" onClick={() => onOpen(r)} title="Open the incident in Guardian">
+            <RiskWord level={r.severity} />
+            <span className="risk-row__title">{r.title}</span>
+            <span className="risk-row__facts">
+              <span className="mono">{filesOf(r)[0] ?? 'no file known'}</span> · {standingOf(r)}
+              {r.since && ` · since ${stamp(r.since)}`}
+            </span>
+          </button>
+          {filesOf(r).length > 0 && (
+            <button className="btn btn--ghost" aria-label={`Show on the map: ${filesOf(r)[0]}`} onClick={() => showRisk(r)}>
+              Show
+            </button>
+          )}
+        </li>
+      ))}
+      {risks.length > ROWS && (
+        <li className="muted">and {risks.length - ROWS} more, less serious. Choose a severity to see them.</li>
+      )}
+    </ul>
+  );
+}
+
+/** Every open risk, or those of one place or severity: from the summary, a beacon or the palette. */
+export function RiskPanel() {
+  const { open, only, level } = useRiskList();
+  const risks = useOpenRisks();
+  const repoId = useSpectra((s) => s.repoId);
+  const guardian = useGuardianReport(open ? repoId : null);
+  const status = guardianStatus(guardian.report, guardian.available, guardian.error);
+  const known = useKnown();
+  const { filter, level: mapLevel, focusRisks, setFilter } = useLens();
+  const box = useRef<HTMLElement>(null);
+  const before = useRef<Element | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    before.current = document.activeElement;
+    box.current?.focus({ preventScroll: true });
+    return () => (before.current as HTMLElement | null)?.focus?.({ preventScroll: true });
+  }, [open]);
+  if (!open || !repoId) return null;
+  const close = () => useRiskList.setState({ open: false });
+  const all = tally(risks);
+  const ids = only && new Set(only.ids);
+  const here = ids ? risks.filter((r) => ids.has(r.id)) : risks;
+  const shown = level ? here.filter((r) => r.severity === level) : here;
+  const placed = shown.some((r) => filesOf(r).length);
+  const filtered = filter === 'risks' && mapLevel === level;
+  const toMap = () => mapBeside() || useShell.getState().go('explorer');
+  return (
+    <section
+      className="risk-panel"
+      role="dialog"
+      aria-label="Security risks"
+      tabIndex={-1}
+      ref={box}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape') return;
+        e.stopPropagation();
+        close();
+      }}
+    >
+      <header className="risk-panel__head">
+        <h2>Security risks</h2>
+        <button className="btn btn--ghost" onClick={close} aria-label="Close security risks">
+          ✕
+        </button>
+      </header>
+      <p className={known.sure && status.tone === 'ok' ? 'muted' : 'risk-panel__unsure'}>
+        Guardian: {status.label}. {known.scans}
+      </p>
+      <div className="risk-panel__counts" role="group" aria-label="In the whole repository">
+        <button className="btn" aria-pressed={!level && !only} onClick={() => useRiskList.setState({ level: null, only: null })}>
+          All {risks.length}
+        </button>
+        {WORST_FIRST.map((l) => (
+          <button
+            key={l}
+            className="btn"
+            aria-pressed={level === l}
+            onClick={() => useRiskList.setState({ level: level === l ? null : l, only: null })}
+          >
+            <RiskWord level={l} /> {all?.counts[l] ?? 0}
+          </button>
+        ))}
+      </div>
+      <div className="risk-panel__do" role="group" aria-label="On the map">
+        <button className="btn" disabled={!placed} onClick={() => locate(shown, 'worst')}>
+          Most serious
+        </button>
+        <button className="btn" disabled={!placed} onClick={() => locate(shown, -1)}>
+          Previous
+        </button>
+        <button className="btn" disabled={!placed} onClick={() => locate(shown, 1)}>
+          Next
+        </button>
+        <button
+          className="btn"
+          disabled={!placed}
+          onClick={() => {
+            toMap();
+            useSpectra.getState().overview();
+          }}
+        >
+          Show all places
+        </button>
+        <button
+          className="btn"
+          aria-pressed={focusRisks}
+          title="Everything without a risk recedes"
+          onClick={() => useLens.setState({ focusRisks: !focusRisks })}
+        >
+          Security focus
+        </button>
+        <button
+          className="btn"
+          aria-pressed={filtered}
+          title="Draw only the files with these risks and their folders"
+          onClick={() => {
+            toMap();
+            if (filtered) setFilter('all');
+            else setFilter('risks', level);
+          }}
+        >
+          Only these on the map
+        </button>
+      </div>
+      {only && (
+        <p>
+          {here.length} at <span className="mono">{only.name}</span>, of {risks.length} in the repository.
+        </p>
+      )}
+      {shown.length ? (
+        <RiskRows
+          risks={shown}
+          onOpen={(r) => {
+            close();
+            openGuardian('Threats and Incidents', r.id);
+          }}
+        />
+      ) : (
+        <p>
+          {risks.length
+            ? 'None of these. Others are open: see the counts.'
+            : known.sure
+              ? 'The last scan reported none, and Guardian holds nothing. That does not prove that there are none.'
+              : 'None are known, which does not mean that there are none.'}{' '}
+          <button className="tl-link" onClick={() => (close(), showProblems(true))}>
+            Open Problems to run a scan
+          </button>
+        </p>
+      )}
+    </section>
+  );
+}

@@ -1,19 +1,21 @@
 import * as THREE from 'three';
-import { core, identity, palette, type CoreIdentity } from '../../theme';
+import { core, palette, type CoreIdentity } from '../../theme';
 import type { Trail } from '../../scene/flight';
 import type { Look } from './look';
 import { REACH, coreFragment, coreVertex, trailFragment, trailVertex } from './shader';
 
-/** Numbers are the shader's. */
-const LIGHT: Record<CoreIdentity['light'], number> = { needles: 0, wisps: 1, beacon: 2 };
-const VEC3 = ['aDeep', 'aBody', 'aEdge', 'aOther', 'aTone'] as const;
-const VEC4 = ['aLook', 'aMark', 'aFx'] as const;
+const VEC3 = ['aBody', 'aHot', 'aOther', 'aTone'] as const;
+const VEC4 = ['aLook', 'aFx'] as const;
 
 const cache = new Map<string, THREE.Color>();
-/** Colours are few and used every frame: each is parsed once. */
-function rgb(hex: string): THREE.Color {
-  let c = cache.get(hex);
-  if (!c) cache.set(hex, (c = new THREE.Color(hex)));
+/**
+ * Colours are few and used every frame: each is parsed once. Light is mixed as the eye sees it (see the shader), so its
+ * colours are taken as they are written: converted, orange would come out red, which is security's.
+ */
+function rgb(hex: string, light = true): THREE.Color {
+  const key = `${light}${hex}`;
+  let c = cache.get(key);
+  if (!c) cache.set(key, (c = light ? new THREE.Color().setStyle(hex, THREE.LinearSRGBColorSpace) : new THREE.Color(hex)));
   return c;
 }
 
@@ -22,17 +24,16 @@ export interface CoreSpec {
   /** World radius. */
   r: number;
   who: CoreIdentity;
-  /** The other identity in a group: half of the ring around it has that colour. */
+  /** The other identity in a group: its second heart has that colour. */
   other?: CoreIdentity;
   look: Look;
   energy: number;
-  detail: number;
-  ripple: number;
+  /** 1 as it arrives or completes, then gone. */
+  flash: number;
   pulse: number;
   seed: number;
   /** It stands for several agents. */
   shared?: boolean;
-  focus: boolean;
 }
 
 /** Cores drawn together: one geometry, one material, one draw call, and no allocation per frame. */
@@ -41,10 +42,7 @@ export class CoreField {
   readonly uniforms = {
     uTime: { value: 0 },
     uGlow: { value: core.glow as number },
-    uRays: { value: core.rays as number },
-    uContrast: { value: 1 },
-    uRing: { value: new THREE.Vector4(core.ring, core.ringThickness, core.ringOpacity, 0) },
-    uGuard: { value: new THREE.Color(identity.guardian.body) },
+    uLife: { value: core.life as number },
     uDark: { value: new THREE.Color(palette.obsidian) },
   };
   private scale = new THREE.Vector3();
@@ -84,18 +82,16 @@ export class CoreField {
     const half = s.r * REACH;
     this.mesh.setMatrixAt(i, this.matrix.compose(s.at, facing, this.scale.set(half, half, half)));
     const a = this.attributes;
-    const colour = (name: string, hex: string) => {
-      const c = rgb(hex);
+    const colour = (name: string, hex: string, light = true) => {
+      const c = rgb(hex, light);
       a[name].setXYZ(i, c.r, c.g, c.b);
     };
-    colour('aDeep', s.who.deep);
     colour('aBody', s.who.body);
-    colour('aEdge', s.who.edge);
-    colour('aOther', (s.other ?? s.who).edge);
-    colour('aTone', s.look.tone);
-    a.aLook.setXYZW(i, s.energy, s.look.colour, s.look.ringOpacity, s.shared ? 1 : 0);
-    a.aMark.setXYZW(i, LIGHT[s.who.light], s.look.badge, s.look.ring, s.detail);
-    a.aFx.setXYZW(i, s.ripple, s.pulse, s.seed, s.focus ? 1 : 0);
+    colour('aHot', s.who.hot);
+    colour('aOther', (s.other ?? s.who).body);
+    colour('aTone', s.look.tone, false);
+    a.aLook.setXYZW(i, s.energy, s.look.colour, s.shared ? 1 : 0, s.look.held ? 1 : 0);
+    a.aFx.setXYZW(i, s.flash, s.pulse, s.seed, s.look.badge);
   }
 
   /** Draw the first `count` cores put since the last frame. */
@@ -168,14 +164,14 @@ export class TrailField {
   put(points: ReturnType<Trail['read']>, who: CoreIdentity, width: number, eye: THREE.Vector3) {
     if (points.length < 2 || this.point + points.length > this.capacity) return;
     const c = rgb(who.body);
-    const hot = rgb(who.edge);
+    const hot = rgb(who.hot);
     points.forEach((p, i) => {
       const before = points[Math.max(0, i - 1)];
       const after = points[Math.min(points.length - 1, i + 1)];
       this.a.set(p.x, p.y, p.z);
       this.b.set(after.x - before.x, after.y - before.y, after.z - before.z);
       this.side.crossVectors(this.b, this.view.copy(eye).sub(this.a)).normalize();
-      const half = width * 0.5 * (1.25 - 0.5 * p.strength);
+      const half = width * 0.5 * (0.22 + 0.78 * p.strength);
       for (const s of [-1, 1]) {
         const v = this.point * 2 + (s + 1) / 2;
         this.position.setXYZ(

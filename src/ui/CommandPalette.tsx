@@ -13,7 +13,8 @@ import { AGENT_NAME } from '../agents/conversation';
 import { participant } from '../agents/participants';
 import { useCenter } from '../guardian/center';
 import { FILTERS } from '../scene/lens';
-import { useLens } from '../state/lens';
+import { useLens, useOpenRisks } from '../state/lens';
+import { locate, useRiskList } from '../state/risks';
 import { globalSearch, parseSessionKey, type HitTarget, type Sources } from '../state/globalSearch';
 import { useOnboarding } from '../state/onboarding';
 import { PLANNED, useShell } from '../state/shell';
@@ -69,6 +70,7 @@ function useSearchHits(query: string): Command[] {
   const repoId = useSpectra((s) => s.repoId);
   const version = useAgents((s) => s.version);
   const feed = useCenter((s) => s.feed);
+  const risks = useOpenRisks();
   const assignments = useAssignments(repoId);
   return useMemo(() => {
     if (!repoId || !query.trim()) return [];
@@ -91,7 +93,7 @@ function useSearchHits(query: string): Command[] {
           });
     }
     const incidents = feed.filter((a) => a.repo === repoId || a.repo === null);
-    return globalSearch({ sessions, messages, assignments, incidents }, query).map(
+    return globalSearch({ sessions, messages, assignments, incidents, risks }, query).map(
       (h): Command => ({
         id: h.id,
         group: HIT_GROUP[h.kind],
@@ -118,6 +120,8 @@ function useCommands(query: string, scope: 'all' | 'files', openFile: (index: nu
   const selected = useSpectra((s) => s.selected);
   const prefs = useSpectra((s) => s.prefs);
   const filter = useLens((s) => s.filter);
+  const focusRisks = useLens((s) => s.focusRisks);
+  const risks = useOpenRisks();
   return useMemo(() => {
     const s = useSpectra.getState;
     const out: Command[] = [];
@@ -172,11 +176,43 @@ function useCommands(query: string, scope: 'all' | 'files', openFile: (index: nu
           (f): Command => ({
             id: `filter-${f}`,
             group: 'View',
-            title: `Map: show ${f === 'all' ? 'everything' : f === 'changed' ? 'only changed files' : 'only files agents went to'}`,
+            title: `Map: show ${f === 'all' ? 'everything' : f === 'changed' ? 'only changed files' : f === 'risks' ? 'only files with security risks' : 'only files agents went to'}`,
             terms: 'filter',
             run: () => useLens.getState().setFilter(f),
           }),
         ),
+        {
+          id: 'risks',
+          group: 'Security',
+          title: 'Security risks: open the list',
+          terms: 'vulnerability incident findings guardian',
+          run: () => useRiskList.setState({ open: true, only: null, level: null }),
+        },
+        ...(risks.length
+          ? [
+              ...(
+                [
+                  ['worst', 'Go to the most serious security risk'],
+                  [1, 'Next security risk'],
+                  [-1, 'Previous security risk'],
+                ] as const
+              ).map(
+                ([to, title]): Command => ({
+                  id: `risk-${to}`,
+                  group: 'Security',
+                  title,
+                  terms: 'vulnerability incident locate',
+                  run: () => void locate(risks, to),
+                }),
+              ),
+              {
+                id: 'risk-focus',
+                group: 'Security',
+                title: focusRisks ? 'Leave security focus' : 'Security focus: dim everything without a risk',
+                run: () => useLens.setState({ focusRisks: !focusRisks }),
+              } satisfies Command,
+            ]
+          : []),
         {
           id: 'labels',
           group: 'View',
@@ -391,7 +427,7 @@ function useCommands(query: string, scope: 'all' | 'files', openFile: (index: nu
       ];
     }
     return out;
-  }, [filter, model, selected, prefs, query, scope, openFile, openRepo]);
+  }, [filter, model, selected, prefs, query, scope, openFile, openRepo, focusRisks, risks]);
 }
 
 /** The one search: files, text, agents, conversations, assignments, incidents and commands. */

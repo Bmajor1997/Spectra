@@ -3,7 +3,7 @@ import { useMemo } from 'react';
 import * as THREE from 'three';
 import { labelPriority } from '../scene/labels';
 import type { SceneModel } from '../scene/model';
-import { useAffectedNodes, useLit, useMapFilter, useProtectedNodes } from '../state/lens';
+import { useLit, useMapFilter, useProtectedNodes } from '../state/lens';
 import { useSpectra } from '../state/store';
 
 
@@ -15,6 +15,8 @@ import { useSpectra } from '../state/store';
 const registry = new Map<number, HTMLElement>();
 /** Screen boxes of the cores and their names, written by render/cores each frame: file labels give way to them. */
 export const taken = new Map<string, number[]>();
+/** Stars whose risk label has their name on it (render/RiskTags). */
+export const named = new Set<number>();
 /** Current label indices in priority order (written by LabelOverlay). */
 let priority: number[] = [];
 
@@ -22,11 +24,10 @@ function useLabelIndices(model: SceneModel): number[] {
   const { only } = useMapFilter(model);
   const guarded = useProtectedNodes(model);
   const lit = useLit(model);
-  const affected = useAffectedNodes(model);
   // The files the open view is about, by name.
   const marked = useMemo(
-    () => [...affected, ...(guarded.length ? guarded : [...(lit ?? [])].filter((i) => model.nodes[i].kind === 'file'))],
-    [affected, guarded, lit, model],
+    () => (guarded.length ? guarded : [...(lit ?? [])].filter((i) => model.nodes[i].kind === 'file')),
+    [guarded, lit, model],
   );
   const focus = useSpectra((s) => s.focus);
   const hovered = useSpectra((s) => s.hovered);
@@ -97,7 +98,7 @@ export function LabelProjector({ model }: { model: SceneModel }) {
       if (!n) continue;
       v.set(n.pos[0], n.pos[1], n.pos[2]).project(camera);
       const visible = v.z > -1 && v.z < 1 && Math.abs(v.x) < 1.2 && Math.abs(v.y) < 1.2;
-      if (!visible) {
+      if (!visible || named.has(i)) {
         el.style.opacity = '0';
         continue;
       }

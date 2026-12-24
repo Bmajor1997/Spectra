@@ -5,7 +5,9 @@
  * audit journal and the policy tables computed from the enforcing code.
  * Controls are the existing native ones; nothing here approves anything.
  */
-import { useIncidents, useProtectedNodes } from '../state/lens';
+import { useIncidents, useOpenRisks, useProtectedNodes } from '../state/lens';
+import { useRiskFeed } from '../state/risks';
+import { RiskRows } from './Risks';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { TalkInfo } from '../agents/talks';
 import {
@@ -207,6 +209,15 @@ function Threats({
   repo: string;
 }) {
   const incidents = useIncidents(talks);
+  const findings = useOpenRisks().filter((r) => r.finding);
+  const failed = useRiskFeed((s) => s.failed);
+  // A link to a finding opens its card: there can be thousands, so the others are lines in a list.
+  const pointed = useCenter((s) => s.incident);
+  const [chosen, setChosen] = useState<string | null>(null);
+  useEffect(() => {
+    if (pointed?.startsWith('scan:')) setChosen(pointed);
+  }, [pointed]);
+  const finding = findings.find((f) => f.id === chosen);
   const { error, release, blocked } = useRelease(report, repo);
   const go = useCenter((s) => s.go);
   return (
@@ -243,6 +254,18 @@ function Threats({
           )}
         </IncidentCard>
       ))}
+      {finding && <IncidentCard key={finding.id} incident={finding} />}
+      <Block title="Found by security scans">
+        {failed && <p role="alert">The saved findings could not be read. There may be more than are listed here.</p>}
+        {findings.length ? (
+          <RiskRows risks={findings} onOpen={(r) => useCenter.setState({ incident: r.id })} />
+        ) : (
+          <p className="muted">
+            None open that Spectra knows of. Only a scan can find them: run one in Problems. No findings is not proof
+            of safety.
+          </p>
+        )}
+      </Block>
       <Block title="High and critical events (this session)">
         <Feed items={filterActivity(feed, '', 'high')} empty="None since Spectra started." />
       </Block>

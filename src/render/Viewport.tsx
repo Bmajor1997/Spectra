@@ -6,13 +6,14 @@ import type { SceneModel } from '../scene/model';
 import { idUnit } from '../scene/model';
 import { useSpectra } from '../state/store';
 import { palette } from '../theme';
-import { AffectedMarks, ProtectedRings } from './ProtectedRings';
+import { ProtectedRings } from './ProtectedRings';
 import { CameraRig } from './CameraRig';
 import { AgentCores, AgentTags } from './cores/AgentCores';
 import { GuardianCore, GuardianTag } from './cores/GuardianCore';
 import { Comets } from './Comets';
 import { LabelOverlay, LabelProjector } from './Labels';
 import { ReplayMarks } from './ReplayMarks';
+import { RiskProjector, RiskTags } from './RiskTags';
 import { SpatialScene } from './SpatialScene';
 
 /** Very faint, distant dust: gives the obsidian volume a sense of depth. */
@@ -91,15 +92,16 @@ export function Viewport({
         <SpatialScene model={model} />
         <Comets model={model} />
         <ProtectedRings model={model} />
-        <AffectedMarks model={model} />
         <GuardianCore model={model} />
         <AgentCores model={model} />
         <ReplayMarks model={model} />
+        <RiskProjector model={model} />
         <LabelProjector model={model} />
         <CameraRig model={model} />
         <FrameMeter onSample={onFps} />
       </Canvas>
       <LabelOverlay model={model} />
+      <RiskTags model={model} />
       <GuardianTag model={model} />
       <AgentTags model={model} />
     </>
