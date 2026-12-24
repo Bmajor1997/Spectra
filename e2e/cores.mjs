@@ -80,6 +80,18 @@ const where = (page, id) =>
     (x) => [...document.querySelectorAll('.core-tag')].find((e) => e.textContent.includes(x))?.style.transform,
     id,
   );
+/** Where it is once it no longer moves: how long a flight takes depends on how fast this computer draws. */
+async function settled(page, id) {
+  let was = '';
+  let same = 0;
+  for (let i = 0; i < 100 && same < 5; i++) {
+    const now = await where(page, id);
+    same = now === was ? same + 1 : 0;
+    was = now;
+    await page.waitForTimeout(200);
+  }
+  return was;
+}
 const label = (page, id) => tag(page, id).getAttribute('aria-label');
 
 async function live() {
@@ -103,8 +115,7 @@ async function live() {
     await page.waitForTimeout(180);
   }
   check('it travels to the file it reports', new Set(path).size >= 3, path.join(' '));
-  await page.waitForTimeout(2200);
-  const there = await where(page, 'CL-01');
+  const there = await settled(page, 'CL-01');
   await page.waitForTimeout(400);
   check('and rests there', there !== before && there === (await where(page, 'CL-01')));
 
@@ -114,15 +125,15 @@ async function live() {
       meetings: [{ from: 'CL-01', to: 'CX-01', message: 'm' }],
     }),
   );
-  await page.waitForTimeout(3000);
+  await settled(page, 'CL-01');
   check('agents that exchange a message say so', /communicating \(with CX-01\)/.test(await label(page, 'CL-01')));
   const at = async (id) => (await where(page, id)).match(/-?[\d.]+(?=px)/g).map(Number);
   const [a, b] = [await at('CL-01'), await at('CX-01')];
   check('and meet side by side', Math.abs(a[1] - b[1]) < 12 && Math.abs(a[0] - b[0]) < 140, `${a} ${b}`);
   await page.screenshot({ path: `${out}/meeting.png` });
   await page.evaluate(() => t.useExchanges.setState({ list: [], meetings: [] }));
-  await page.waitForTimeout(3000);
-  check('and return', (await where(page, 'CL-01')) === there, `${there} ${await where(page, 'CL-01')}`);
+  const back = await settled(page, 'CL-01');
+  check('and return', back === there, `${there} ${back}`);
 
   // What can be done with a core, first on the canvas and then from the keyboard.
   const [x, y] = await at('CX-01');
@@ -370,7 +381,8 @@ async function incident() {
   await page.close();
 }
 
-await Promise.all([live(), many(), still(), incident()]);
+await Promise.all([live(), many(), still()]);
+await incident();
 await browser.close();
 console.log(failed ? `${failed} FAILED` : 'CORES OK');
 process.exit(failed ? 1 : 0);
