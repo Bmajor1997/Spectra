@@ -34,10 +34,10 @@ The map is the same map everywhere; only what stands out changes.
 | View | What stands out |
 |---|---|
 | Review | Changed files and the folders they are in keep their light and their names; the rest is dimmer, never hidden |
-| Agents | A thin line through the files each agent went to in its latest run (six agents at most), and a line between two agents while a conversation passes from one to the other. It is broken and yellow while Guardian holds it. Nothing on these lines moves |
+| Agents | The agents at their full light. Two that exchange a message meet halfway and return |
 | Guardian | A silver ring around protected files and folders, sixty at most. `guardian_protects` asks the same rule that refuses a write; the ring does not protect anything by itself |
 
-A sphere's shape is its state: solid while working, a rim when idle, a rim with a square when stopped, a broken rim when quarantined. Its name and its chip say the same in words. Stopped and quarantined come from Guardian's report; without a report, neither is shown.
+Agents and Guardian are small points of light with a name. Their states, movement and what you can do with them: [AGENT_CORES.md](AGENT_CORES.md).
 
 ## Showing only some files
 
@@ -60,7 +60,7 @@ All three only read what the timeline, saved conversations and saved handoffs al
 ## More than six agents
 
 - The title bar shows one chip for each assignment, with its number of sessions; it opens to them. Sessions without an assignment are together, last.
-- On the map, sessions at the same star share one sphere ("CL-01 +3"). So do those in one folder when it is small on screen; they part when you come nearer. A shared sphere shows a quarantine if any session in it has one, and otherwise the working one. Where names would overlap, working agents keep theirs.
+- On the map, sessions too close to tell apart share one core ("CL ×3 · CX ×2"); they part when you come nearer. Quarantined, failed and blocked ones always keep their own.
 
 Up to six, every session has its own.
 
