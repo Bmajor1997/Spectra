@@ -44,7 +44,7 @@ describe('unified conversation', () => {
     c.apply(ev({ type: 'agentMessage', text: 'Looking.' }));
     c.apply(ev({ type: 'toolStarted', tool: 'Edit', toolUseId: 't1' }));
     const fx = c.apply(ev({ type: 'fileTouched', path: '/r/src/a.ts', op: 'edit' }, 'src/a.ts'));
-    expect(fx).toEqual([{ path: 'src/a.ts', activity: 'touch', actor: 'claude', comet: true }]);
+    expect(fx).toEqual([{ path: 'src/a.ts', activity: 'touch', actor: 'claude' }]);
     expect(c.entries.map((e) => [e.speaker, e.kind])).toEqual([
       ['human', 'prompt'],
       ['claude-code', 'message'],
@@ -59,7 +59,7 @@ describe('unified conversation', () => {
     c.apply(ev({ type: 'toolStarted', tool: 'Edit', toolUseId: 't1' }));
     c.apply(ev({ type: 'fileTouched', path: 'src/a.ts', op: 'edit' }, 'src/a.ts'));
     expect(c.apply(ev({ type: 'toolCompleted', tool: 'Edit', toolUseId: 't1', ok: false }))).toEqual([
-      { path: 'src/a.ts', activity: 'error', actor: 'claude', comet: false, tool: 'Edit' },
+      { path: 'src/a.ts', activity: 'error', actor: 'claude', tool: 'Edit' },
     ]);
     c.apply(ev({ type: 'toolStarted', tool: 'Read', toolUseId: 'read' }));
     c.apply(ev({ type: 'fileTouched', path: 'src/a.ts', op: 'read' }, 'src/a.ts'));

@@ -128,7 +128,9 @@ export function mergeActivity(feed: Activity[], incoming: Activity[]): Activity[
   const last = feed.at(-1)?.seq ?? 0;
   const fresh = incoming.filter((a) => a.seq > last);
   if (!fresh.length) return feed;
-  return [...feed, ...fresh].slice(-KEEP);
+  const all = [...feed, ...fresh];
+  // A stop that was not confirmed stays known for as long as its run may go on (state/guardian).
+  return [...all.slice(0, -KEEP).filter((a) => a.event === 'signal-unconfirmed'), ...all.slice(-KEEP)];
 }
 
 /** Feed entries matching a category ('' for all) and minimum severity, newest first. */

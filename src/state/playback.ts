@@ -1,5 +1,7 @@
 import { create } from 'zustand';
+import type { SessionState } from '../agents/presence';
 import type { TimelineEntry, TimelineSource } from '../bridge';
+import { isRelease } from './guardian';
 
 /**
  * Replay over the activity timeline (brief §30). Everything here is derived
@@ -172,6 +174,104 @@ export const span = (ms: number) =>
       ? `${Math.round(ms / 3_600_000)} h`
       : `${Math.round(ms / 60_000)} min`;
 
+/** An agent as the record has it at one moment. */
+export interface PastAgent {
+  /** CL-01, CX-02, … */
+  id: string;
+  /** The last file it reported; none, no place on the map. */
+  path: string | null;
+  state: SessionState;
+  note: string;
+}
+/** Guardian as the record has it: only what an entry says. */
+export interface PastGuardian {
+  level: 'ready' | 'monitoring' | 'warning' | 'halted';
+  text: string;
+}
+
+const RUN_TO_STATE: Record<RunState['status'], SessionState> = {
+  requested: 'waiting',
+  running: 'working',
+  completed: 'completed',
+  failed: 'failed',
+  stopped: 'stopped',
+  'not started': 'failed',
+};
+
+/** The agents and Guardian up to and including entry `i`, from the record alone and never from what runs now. */
+export function past(entries: readonly TimelineEntry[], i: number): { agents: PastAgent[]; guardian: PastGuardian } {
+  const path = new Map<string, string>();
+  const held = new Map<string, string>();
+  // By agent and run: numbers start again at 1 with each launch of Spectra.
+  const runs = new Map<string, { run: number; state: SessionState; note: string }>();
+  const latest = new Map<string, string>();
+  const started = new Set<number>();
+  const launching = new Map<string, number>();
+  let everywhere = false;
+  let here = false;
+  for (let k = 0; k <= Math.min(i, entries.length - 1); k++) {
+    const e = entries[k];
+    if (e.event === 'global-pause') everywhere = true;
+    else if (e.event === 'resume-consent') everywhere = false;
+    else if (e.event === 'worktree-paused' || e.event === 'hold-high') here = true;
+    else if (isRelease(e)) {
+      here = false;
+      held.clear();
+    }
+    if (!/^(CL|CX)-\d{2,3}$/.test(e.actor)) continue;
+    if (e.event === 'quarantine') held.set(e.actor, e.summary);
+    if (e.path) path.set(e.actor, e.path);
+    // A start that failed after it was approved names no run: it is the one approved just before.
+    const approved = launching.get(e.actor);
+    launching.delete(e.actor);
+    const run = runOf(e) ?? (e.event === 'launch-failed' ? approved : undefined);
+    if (run === undefined || e.category === 'Assignment' || e.category === 'Policy violation') continue;
+    if (e.event === 'launch-approved' || e.event === 'relay-approved') {
+      // The same number again: Spectra was started anew, and nothing of the launch before still runs.
+      if (started.has(run)) {
+        started.clear();
+        for (const r of runs.values())
+          if (r.state === 'working') Object.assign(r, { state: 'unknown', note: `run #${r.run}, no end in the record` });
+      }
+      started.add(run);
+      launching.set(e.actor, run);
+      // Nothing starts while a stop is in force: one that ended with Spectra itself has no entry of its own.
+      everywhere = here = false;
+    }
+    const key = `${e.actor}/${run}`;
+    const status = RUN_STATUS[e.event] ?? (e.event === 'agent-message' || e.event === 'file-reported' ? 'running' : null);
+    const known = runs.get(key);
+    // A late report does not start an ended run again.
+    if (status && !(known && !RUN_STATUS[e.event] && known.state !== 'waiting'))
+      runs.set(key, { run, state: RUN_TO_STATE[status], note: `run #${run}, ${status}, in the record` });
+    if (runs.has(key)) latest.set(e.actor, key);
+  }
+  const agents = [...new Set([...path.keys(), ...held.keys(), ...latest.keys()])].sort().map((id): PastAgent => {
+    const run = runs.get(latest.get(id) ?? '');
+    const why = held.get(id);
+    return {
+      id,
+      path: path.get(id) ?? null,
+      state: why !== undefined ? 'quarantined' : (run?.state ?? 'unknown'),
+      note: why ?? run?.note ?? 'the record names no run',
+    };
+  });
+  const active = [...runs.values()].filter((r) => r.state === 'working').length;
+  return {
+    agents,
+    guardian: held.size
+      ? { level: 'warning', text: `${held.size} quarantined at this point in the record` }
+      : everywhere || here
+        ? { level: 'halted', text: 'agents were stopped at this point in the record' }
+        : active
+          ? {
+              level: 'monitoring',
+              text: `${active} agent run${active === 1 ? '' : 's'} open at this point in the record`,
+            }
+          : { level: 'ready', text: 'no agent run open at this point in the record' },
+  };
+}
+
 /**
  * What Replay marks in the 3D view: the files the record names up to the
  * cursor, and the one at the cursor. Live Explorer reads it only while the
@@ -180,13 +280,22 @@ export const span = (ms: number) =>
 interface PlaybackMarks {
   files: ReadonlyMap<string, TimelineSource>;
   current: string | null;
-  set(files: ReadonlyMap<string, TimelineSource>, current: string | null): void;
+  agents: readonly PastAgent[];
+  /** Null until a record is read. */
+  guardian: PastGuardian | null;
+  set(
+    files: ReadonlyMap<string, TimelineSource>,
+    current: string | null,
+    then?: { agents: readonly PastAgent[]; guardian: PastGuardian },
+  ): void;
   clear(): void;
 }
 
 export const usePlaybackMarks = create<PlaybackMarks>((set) => ({
   files: new Map(),
   current: null,
-  set: (files, current) => set({ files, current }),
-  clear: () => set({ files: new Map(), current: null }),
+  agents: [],
+  guardian: null,
+  set: (files, current, then) => set({ files, current, agents: then?.agents ?? [], guardian: then?.guardian ?? null }),
+  clear: () => set({ files: new Map(), current: null, agents: [], guardian: null }),
 }));

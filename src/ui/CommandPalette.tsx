@@ -4,6 +4,7 @@ import { search } from '../scene/search';
 import { useAgents } from '../state/agents';
 import { useDiagnostics } from '../state/diagnostics';
 import { useSpectra } from '../state/store';
+import { withNavigation } from './menus';
 import { OPERATING, surfaces } from './operating';
 import { rank, type Command } from './palette';
 import type { BoardView } from '../agents/assignments';
@@ -28,12 +29,6 @@ const HIT_GROUP = {
   assignment: 'Assignment',
   incident: 'Incident',
 } as const;
-
-/** Pages need the sidebar layout: from Ambient or Compact, switch to Workspace first. */
-function withNavigation() {
-  const s = useSpectra.getState();
-  if (!surfaces(s.prefs.operating).navigation) s.setPrefs({ operating: 'workspace' });
-}
 
 function goTo(t: HitTarget) {
   withNavigation();

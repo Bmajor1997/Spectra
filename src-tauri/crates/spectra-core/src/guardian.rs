@@ -496,6 +496,10 @@ impl Guardian {
             .filter_map(|(id, a)| (a.session.repo == repo).then_some(*id))
             .collect()
     }
+    /// The repository a run works in, while it is active.
+    pub fn repo_of(&self, run: u64) -> Option<&str> {
+        self.active.get(&run).map(|a| a.session.repo.as_str())
+    }
     pub fn pause(&mut self, repo: String) {
         self.paused.insert(repo);
         self.epoch += 1

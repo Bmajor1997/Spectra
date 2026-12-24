@@ -6,11 +6,10 @@ import type { SceneModel } from '../scene/model';
 import { idUnit } from '../scene/model';
 import { useSpectra } from '../state/store';
 import { palette } from '../theme';
-import { AgentSpheres, AgentTags } from './AgentSpheres';
-import { AgentTrails } from './AgentTrails';
 import { ProtectedRings } from './ProtectedRings';
 import { CameraRig } from './CameraRig';
-import { GuardianSphere } from './GuardianSphere';
+import { AgentCores, AgentTags } from './cores/AgentCores';
+import { GuardianCore, GuardianTag } from './cores/GuardianCore';
 import { Comets } from './Comets';
 import { LabelOverlay, LabelProjector } from './Labels';
 import { ReplayMarks } from './ReplayMarks';
@@ -91,16 +90,16 @@ export function Viewport({
         <Dust radius={Math.max(20, model.scene.stats.radius)} />
         <SpatialScene model={model} />
         <Comets model={model} />
-        <AgentSpheres model={model} />
-        <AgentTrails model={model} />
         <ProtectedRings model={model} />
-        <GuardianSphere model={model} />
+        <GuardianCore model={model} />
+        <AgentCores model={model} />
         <ReplayMarks model={model} />
         <LabelProjector model={model} />
         <CameraRig model={model} />
         <FrameMeter onSample={onFps} />
       </Canvas>
       <LabelOverlay model={model} />
+      <GuardianTag model={model} />
       <AgentTags model={model} />
     </>
   );

@@ -3,8 +3,9 @@ import { bridge, type AgentKind, type OpenedRepository } from '../bridge';
 import { AGENT_NAME } from '../agents/conversation';
 import { GROUP_PAST, byAssignment } from '../agents/grouping';
 import { participant } from '../agents/participants';
-import { guardianStatus, useGuardianReport, useStanding } from '../state/guardian';
-import { sessionState, stateText, type SessionState } from '../agents/presence';
+import { guardianStatus, useGuardianReport } from '../state/guardian';
+import { useFacts } from '../state/lens';
+import { sessionView, stateText, type SessionState } from '../agents/presence';
 import { parseSessionKey } from '../state/globalSearch';
 import { useAgents } from '../state/agents';
 import { useShell } from '../state/shell';
@@ -49,7 +50,7 @@ export function Rail({ onSettings, settingsOpen }: { onSettings: () => void; set
             text: [working && `${working} working`, unread && `${unread} unread`].filter(Boolean).join(', '),
           }
         : null,
-    review: changed ? { n: changed, text: `${changed} uncommitted` } : null,
+    review: changed ? { n: changed, text: `${changed > 99 ? '99+' : changed} uncommitted` } : null,
     history: null,
   };
   return (
@@ -63,12 +64,15 @@ export function Rail({ onSettings, settingsOpen }: { onSettings: () => void; set
             key={id}
             className="rail__item"
             aria-current={view === id ? 'page' : undefined}
-            aria-label={b ? `${label}, ${b.text}` : label}
             title={`${label}${b ? ` · ${b.text}` : ''} (Alt+${i + 1})`}
             onClick={() => open(id)}
           >
             <Icon id={RAIL_ICON[id as keyof typeof RAIL_ICON]} />
-            <span className="rail__text">{label}</span>
+            {/* Its name: the label is not shown in a narrow window, and the number alone says too little. */}
+            <span className="visually-hidden">{b ? `${label}, ${b.text}` : label}</span>
+            <span className="rail__text" aria-hidden="true">
+              {label}
+            </span>
             {b && (
               <span className={`rail__badge${id === 'agents' && working ? ' is-working' : ''}`} aria-hidden="true">
                 {b.n > 99 ? '99+' : b.n}
@@ -94,16 +98,17 @@ interface Session {
   slot: number;
   working: boolean;
   unread: boolean;
-  state: SessionState | 'failed';
+  state: SessionState;
+  note: string;
 }
 
 function Chip({ session: s }: { session: Session }) {
-  const state = s.state === 'failed' ? s.state : stateText({ state: s.state, working: s.working });
+  const state = stateText(s);
   return (
     <button
       className={`tb-chip tb-chip--${s.agent} is-${s.state}`}
       onClick={() => useAgents.getState().openSession(s.agent, s.slot)}
-      title={`${AGENT_NAME[s.agent]} ${participant(s.agent, s.slot)} · ${state}`}
+      title={`${AGENT_NAME[s.agent]} ${participant(s.agent, s.slot)} · ${state}${s.note ? ` · ${s.note}` : ''}`}
       aria-label={`${AGENT_NAME[s.agent]} ${participant(s.agent, s.slot)}, ${state}${s.unread ? ', unread' : ''}`}
     >
       <span className="tb-orb" aria-hidden="true" />
@@ -169,7 +174,7 @@ function AgentChips() {
   const repoId = useSpectra((s) => s.repoId);
   const version = useAgents((s) => s.version);
   const unread = useAgents((s) => s.unread);
-  const standing = useStanding();
+  const facts = useFacts();
   void version; // conversations change in place
   if (!repoId) return null;
   const sessions = [...useAgents.getState().conversations]
@@ -178,8 +183,6 @@ function AgentChips() {
       const at = c.entries.at(-1)?.at ?? 0;
       if (!who || !at) return [];
       const working = c.running().length > 0;
-      const state = sessionState(participant(who.agent, who.slot), working, standing);
-      const failed = state === 'idle' && [...c.runs.values()].at(-1)?.status === 'failed';
       return [
         {
           ...who,
@@ -187,7 +190,7 @@ function AgentChips() {
           at,
           working,
           unread: unread.has(key),
-          state: failed ? 'failed' : state,
+          ...sessionView(participant(who.agent, who.slot), c, facts),
         },
       ];
     })

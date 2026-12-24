@@ -1,20 +1,33 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { create } from 'zustand';
-import { exchanges, presences, trailOf, type Exchange, type Presence } from '../agents/presence';
+import {
+  exchanges,
+  newMeetings,
+  pastPresences,
+  presences,
+  trailOf,
+  type Exchange,
+  type Facts,
+  type Meeting,
+  type Presence,
+} from '../agents/presence';
 import type { TalkInfo } from '../agents/talks';
 import { bridge } from '../bridge';
 import { changedFiles, outermost, withFolders, type MapFilter } from '../scene/lens';
 import type { SceneModel } from '../scene/model';
 import { useAgents } from './agents';
-import { useGuardian, useStanding } from './guardian';
-import { useShell } from './shell';
+import { useCenter } from '../guardian/center';
+import { guardianView, useGuardian, useStanding } from './guardian';
+import { usePlaybackMarks } from './playback';
+import { surfaces, type Operating } from '../ui/operating';
+import { useShell, type Workspace } from './shell';
 import { useSpectra } from './store';
 import { viewOf } from './views';
 
 /**
- * What the map shows for the open view (docs/VIEWS.md): the filter, the changed files in Review, the
- * agents' trails and exchanges in Agents, and what Guardian protects in Guardian. Replay shows the past,
- * so none of it applies there.
+ * What the map shows for the open view (docs/VIEWS.md): the filter, the changed files in Review,
+ * and what Guardian protects in Guardian; and which agents are where, in what state. Replay shows the past:
+ * there the filter does not apply, and agents and Guardian come from the record.
  */
 interface LensState {
   /** Not saved: a map that starts with most of the repository missing would mislead. */
@@ -30,32 +43,57 @@ useSpectra.subscribe((s, p) => {
   if (s.repoId !== p.repoId) useLens.setState({ filter: 'all' });
 });
 
-const useReplaying = () => useShell((s) => s.workspace === 'replay');
+const shown = (w: Workspace, op: Operating): Workspace => (surfaces(op).navigation ? w : 'explorer');
+/** The workspace on screen: Ambient and Compact show the live map, whichever workspace is open. */
+export function useShownWorkspace(): Workspace {
+  const op = useSpectra((s) => s.prefs.operating);
+  return useShell((s) => shown(s.workspace, op));
+}
+export const shownWorkspace = () => shown(useShell.getState().workspace, useSpectra.getState().prefs.operating);
+export const useReplaying = () => useShownWorkspace() === 'replay';
 
-/** The agents to show on the map now, live only. */
-export function usePresences(model: SceneModel): Presence[] {
-  const version = useAgents((s) => s.version);
-  const repoId = useSpectra((s) => s.repoId);
-  const replaying = useReplaying();
+/** Exchanges between agents that are open now, and those that just carried a message. */
+export const useExchanges = create<{ list: readonly Exchange[]; meetings: readonly Meeting[] }>(() => ({
+  list: [],
+  meetings: [],
+}));
+
+/** Everything a session's state depends on besides its own record. */
+export function useFacts(): Facts {
   const standing = useStanding();
+  const { list, meetings } = useExchanges();
+  const version = useAgents((s) => s.version);
   return useMemo(
-    () => (replaying ? [] : presences(useAgents.getState().conversations, repoId, model.byPath, standing)),
-    // version: conversations are updated in place.
+    () => ({ standing, exchanges: list, meetings, now: Date.now() }),
+    // version: time matters only when something happened (state/agents bumps it when "completed" is over).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [version, repoId, replaying, model, standing],
+    [standing, list, meetings, version],
   );
 }
 
-export interface Trail {
+/** The agents to show on the map: now, or in Replay as the record has them at its cursor. */
+export function usePresences(model: SceneModel): Presence[] {
+  const repoId = useSpectra((s) => s.repoId);
+  const replaying = useReplaying();
+  const past = usePlaybackMarks((s) => s.agents);
+  const facts = useFacts();
+  return useMemo(
+    () =>
+      replaying
+        ? pastPresences(past, repoId, model.byPath)
+        : // `facts` is new whenever a conversation changed: they are updated in place.
+          presences(useAgents.getState().conversations, repoId, model.byPath, facts),
+    [facts, repoId, replaying, past, model],
+  );
+}
+
+interface Trail {
   presence: Presence;
   nodes: number[];
 }
 
-/** Trails drawn at once: the agents that work, then the most recent. */
-export const MAX_TRAILS = 6;
-
 /** Where each agent on the map has been in its latest run. */
-export function useTrails(model: SceneModel): Trail[] {
+function useTrails(model: SceneModel): Trail[] {
   const list = usePresences(model);
   return useMemo(() => {
     const { conversations } = useAgents.getState();
@@ -68,14 +106,12 @@ export function useTrails(model: SceneModel): Trail[] {
 
 /**
  * Stars that stay visible however far out the view is, as text so that it only changes when they do: where
- * agents rest, what a trail goes through, and what Guardian protects while its view is open.
+ * agents rest, and what Guardian protects while its view is open.
  */
 export function useMarkedStars(model: SceneModel): string {
-  const agents = useShell((s) => viewOf(s.workspace).id === 'agents');
-  const trails = useTrails(model);
+  const agents = usePresences(model);
   const guarded = useProtectedNodes(model);
-  const through = agents ? trails.slice(0, MAX_TRAILS).flatMap((t) => t.nodes) : [];
-  return [...new Set([...trails.map((t) => t.presence.node), ...through, ...guarded])].join();
+  return [...new Set([...agents.map((p) => p.node), ...guarded])].join();
 }
 
 export interface MapFilterState {
@@ -102,39 +138,86 @@ export function useMapFilter(model: SceneModel): MapFilterState {
 
 /** Review is about the changed files: they stand out, unless there are none. */
 export function useLit(model: SceneModel): ReadonlySet<number> | null {
-  const review = useShell((s) => viewOf(s.workspace).id === 'review');
+  const review = viewOf(useShownWorkspace()).id === 'review';
   return useMemo(() => {
     const files = review ? changedFiles(model) : [];
     return files.length ? withFolders(model, files) : null;
   }, [model, review]);
 }
 
-/** Exchanges between agents that are open now, while the Agents view is. */
-export const useExchanges = create<{ list: Exchange[] }>(() => ({ list: [] }));
+/** How long two agents are together after a message was carried between them. */
+const MEET_MS = 6500;
+
+/** Keep `useExchanges` in step with the native record (call once, in the app). */
 export function useExchangeFeed() {
   const repoId = useSpectra((s) => s.repoId);
-  const shown = useShell((s) => viewOf(s.workspace).id === 'agents');
+  // One agent alone exchanges nothing: nothing is asked until a second one has a transcript.
+  const several = useAgents(
+    (s) => !!repoId && [...s.conversations].filter(([k, c]) => k.startsWith(repoId + '/') && c.runs.size).length > 1,
+  );
   useEffect(() => {
-    if (!repoId || !shown || bridge.kind !== 'tauri') return;
+    if (!repoId || !several || bridge.kind !== 'tauri') return;
     let live = true;
+    let seen: Set<string> | null = null;
+    const timers = new Set<ReturnType<typeof setTimeout>>();
     const read = async () => {
       const { invoke } = await import('@tauri-apps/api/core');
       const talks = await invoke<TalkInfo[]>('relay_talks', { repoId });
+      if (!live) return;
       const { repo, snapshot } = useGuardian.getState();
       const active = repo === repoId ? (snapshot?.active ?? []) : [];
       const here = [...useAgents.getState().conversations].filter(([k]) => k.startsWith(repoId + '/'));
-      if (live) useExchanges.setState({ list: exchanges(talks, active, here) });
+      const list = exchanges(talks, active, here);
+      const since = Date.now() - MEET_MS;
+      const met = newMeetings(seen, list, (run) => here.some(([, c]) => (c.runs.get(run)?.startedAt ?? 0) > since));
+      seen = new Set([...(seen ?? []), ...list.map((x) => x.message)]);
+      const before = useExchanges.getState();
+      if (JSON.stringify(before.list) === JSON.stringify(list) && !met.length) return;
+      useExchanges.setState({ list, meetings: [...before.meetings, ...met] });
+      if (!met.length) return;
+      const over = setTimeout(() => {
+        timers.delete(over);
+        useExchanges.setState((s) => ({ meetings: s.meetings.filter((m) => !met.includes(m)) }));
+      }, MEET_MS);
+      timers.add(over);
     };
     // A failed read shows no exchange rather than an old one.
-    const refresh = () => void read().catch(() => live && useExchanges.setState({ list: [] }));
+    const refresh = () => void read().catch(() => live && useExchanges.setState({ list: [], meetings: [] }));
     refresh();
     const timer = setInterval(refresh, 3000);
     return () => {
       live = false;
       clearInterval(timer);
-      useExchanges.setState({ list: [] });
+      timers.forEach(clearTimeout);
+      useExchanges.setState({ list: [], meetings: [] });
     };
-  }, [repoId, shown]);
+  }, [repoId, several]);
+}
+
+/** Guardian on the map: from its report and feed, or in Replay from the record. Null where there is no Guardian. */
+export function useGuardianView(): Pick<ReturnType<typeof guardianView>, 'level' | 'text' | 'section'> | null {
+  const repoId = useSpectra((s) => s.repoId);
+  const replaying = useReplaying();
+  const past = usePlaybackMarks((s) => s.guardian);
+  const mine = useGuardian((s) => s.repo === repoId);
+  const { snapshot, failed } = useGuardian();
+  const { feed, error, section } = useCenter();
+  const reviewing =
+    useShownWorkspace() === 'guardian' &&
+    (section === 'Threats and Incidents' || section === 'Quarantine and Recovery');
+  // A warning and a recovery fade with time, not with an event.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 5000);
+    return () => clearInterval(timer);
+  }, [feed]);
+  return useMemo(() => {
+    if (replaying) return past && { ...past, section: 'Audit History' as const };
+    // Not read yet: nothing is claimed either way.
+    if (!mine || (!snapshot && !failed)) return null;
+    return guardianView(snapshot, { feed, unreadable: failed || !!error, reviewing, repo: repoId, now });
+  }, [replaying, past, mine, snapshot, failed, feed, error, reviewing, repoId, now]);
 }
 
 const NONE: readonly number[] = [];
@@ -148,7 +231,7 @@ const useProtection = create<{ model: SceneModel | null; nodes: readonly number[
  * stands for its contents. Empty until Guardian has answered, and in the browser build.
  */
 export function useProtectedNodes(model: SceneModel | null): readonly number[] {
-  const inGuardian = useShell((s) => s.workspace === 'guardian');
+  const inGuardian = useShownWorkspace() === 'guardian';
   const known = useProtection((s) => (s.model === model ? s.nodes : NONE));
   useEffect(() => {
     if (!model || !inGuardian || bridge.kind !== 'tauri' || useProtection.getState().model === model) return;

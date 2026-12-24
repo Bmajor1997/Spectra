@@ -1,31 +1,104 @@
 import type { AgentKind } from '../bridge';
 import { parseLabel, type TalkInfo } from './talks';
-import type { Conversation } from './conversation';
+import type { Conversation, Entry } from './conversation';
 import { GROUP_PAST } from './grouping';
 
 /** Spheres drawn at once; quarantined and working sessions come first, then the most recent. */
 export const MAX_SPHERES = 24;
 
-export type SessionState = 'working' | 'idle' | 'stopped' | 'quarantined';
+/**
+ * What a session is doing, for the map and the title bar. Each comes from a record Spectra holds: the run's own
+ * events and exit, Guardian's report, or a conversation Spectra carries (see `sessionView`).
+ */
+export type SessionState =
+  | 'working'
+  | 'idle'
+  | 'waiting'
+  | 'communicating'
+  | 'blocked'
+  | 'paused'
+  | 'completed'
+  | 'failed'
+  | 'stopped'
+  | 'quarantined'
+  | 'unknown';
 
 /** What Guardian says about the sessions here (see state/guardian `standing`). */
 export interface Standing {
-  /** Sessions held after an incident, as CL-01. */
-  quarantined: ReadonlySet<string>;
-  /** Nothing can start here: this worktree or every agent is stopped. */
+  /** Sessions held after an incident, as CL-01, with the reason. */
+  quarantined: ReadonlyMap<string, string>;
+  /** Every agent is stopped, in every repository. */
   stopped: boolean;
+  /** Only this worktree is. */
+  paused: boolean;
+  /** Guardian's report could not be read: whether a session is held or stopped is not known. */
+  unknown: boolean;
 }
-export const CLEAR: Standing = { quarantined: new Set(), stopped: false };
+export const CLEAR: Standing = { quarantined: new Map(), stopped: false, paused: false, unknown: false };
 
-/** A run that is still going is never called stopped, whatever was asked for. */
-export function sessionState(id: string, working: boolean, standing: Standing): SessionState {
-  if (standing.quarantined.has(id)) return 'quarantined';
-  return working ? 'working' : standing.stopped ? 'stopped' : 'idle';
+/** Everything besides the session's own record that its state depends on. */
+export interface Facts {
+  standing: Standing;
+  /** Exchanges between agents that are open now. */
+  exchanges: readonly Exchange[];
+  /** Agents whose message was carried moments ago. */
+  meetings: readonly Meeting[];
+  now: number;
+}
+export const NO_FACTS: Facts = { standing: CLEAR, exchanges: [], meetings: [], now: 0 };
+
+/** How long a finished run is shown as completed before the session is simply idle. */
+export const COMPLETED_MS = 20_000;
+
+type SessionRecord = Pick<Conversation, 'running' | 'runs'> & Partial<Pick<Conversation, 'asking' | 'entries'>>;
+
+const partner = (x: { from: string; to: string }, id: string) => (x.from === id ? x.to : x.to === id ? x.from : null);
+
+/**
+ * The state of one session and, where there is more to say, why. What Guardian enforces comes first; a run that is
+ * still going is never called stopped, whatever was asked for.
+ */
+export function sessionView(
+  id: string,
+  c: SessionRecord,
+  facts: Facts = NO_FACTS,
+): { state: SessionState; note: string } {
+  const { standing } = facts;
+  const working = c.running().length > 0;
+  const incident = standing.quarantined.get(id);
+  if (incident !== undefined) return { state: 'quarantined', note: working ? `still running · ${incident}` : incident };
+  const open = facts.exchanges.filter((x) => partner(x, id));
+  const held = open.find((x) => x.held);
+  if (held) return { state: 'blocked', note: `Guardian holds the reply of ${held.from} to ${parseLabel(held.to) ? held.to : 'you'}` };
+  const met = facts.meetings.find((m) => partner(m, id));
+  if (met) return { state: 'communicating', note: `with ${partner(met, id)}` };
+  if (working)
+    return c.asking ? { state: 'waiting', note: `for permission: ${c.asking}` } : { state: 'working', note: '' };
+  if (standing.unknown) return { state: 'unknown', note: 'Guardian’s status cannot be read' };
+  if (standing.stopped) return { state: 'stopped', note: 'all agents are stopped' };
+  if (standing.paused) return { state: 'paused', note: 'this worktree is stopped' };
+  const turn = open.find((x) => x.talk && x.from === id);
+  if (turn) return { state: 'waiting', note: `for ${turn.to} to answer` };
+  const last = [...c.runs.values()].at(-1);
+  if (last?.status === 'failed') {
+    const why = c.entries?.filter((e) => e.kind === 'error' && e.runId === last.runId).at(-1)?.text;
+    return { state: 'failed', note: why ? why.split('\n')[0].slice(0, 160) : 'its last run failed' };
+  }
+  if (last?.status === 'stopped') return { state: 'stopped', note: 'its last run was stopped' };
+  if (last?.status === 'done' && facts.now - (last.endedAt ?? 0) < COMPLETED_MS)
+    return { state: 'completed', note: 'its run ended. Verify the changes separately' };
+  return { state: 'idle', note: '' };
 }
 
 /** In words, for names and tooltips. */
 export const stateText = (p: { state: SessionState; working: boolean }) =>
   p.state === 'quarantined' && p.working ? 'quarantined, still running' : p.state;
+
+/** States a shared sphere never hides: each such session keeps its own. */
+const SOLO: ReadonlySet<SessionState> = new Set(['quarantined', 'failed', 'blocked', 'unknown', 'communicating']);
+
+/** Whether an agent can share its core with others near it. */
+export const shares = (p: Pick<Presence, 'state'>) => !SOLO.has(p.state);
 
 /** One agent session's place in the 3D view. */
 export interface Presence {
@@ -37,7 +110,37 @@ export interface Presence {
   node: number;
   working: boolean;
   state: SessionState;
+  /** Why, where the state alone does not say it. */
+  note: string;
 }
+
+/** A path's star, or that of the nearest folder that has one. */
+function nearest(path: string, byPath: ReadonlyMap<string, number>): number | undefined {
+  let node = byPath.get(path);
+  while (node === undefined && path) {
+    path = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+    node = byPath.get(path);
+  }
+  return node;
+}
+
+/** The agents of a recorded moment (state/playback `past`), placed on today's map. */
+export function pastPresences(
+  list: readonly { id: string; path: string | null; state: SessionState; note: string }[],
+  repoId: string | null,
+  byPath: ReadonlyMap<string, number>,
+): Presence[] {
+  const placed = list.flatMap(({ id, path, state, note }) => {
+    const who = parseLabel(id);
+    const node = path === null ? undefined : nearest(path, byPath);
+    if (!who || node === undefined) return [];
+    return [{ key: `${repoId}/${id}`, id, ...who, node, working: state === 'working', state, note }];
+  });
+  return placed.sort((a, b) => first(b) - first(a)).slice(0, MAX_SPHERES);
+}
+
+/** Which are drawn when there are too many: quarantined ones, then working ones. */
+const first = (p: Presence) => (p.state === 'quarantined' ? 2 : p.working ? 1 : 0);
 
 /**
  * Where each agent session of the repository was last observed. A file that is
@@ -46,10 +149,10 @@ export interface Presence {
  * positions are never invented.
  */
 export function presences(
-  conversations: Iterable<[string, Pick<Conversation, 'place' | 'running' | 'runs'>]>,
+  conversations: Iterable<[string, SessionRecord & Pick<Conversation, 'place'>]>,
   repoId: string | null,
   byPath: ReadonlyMap<string, number>,
-  standing: Standing = CLEAR,
+  facts: Facts = NO_FACTS,
 ): Presence[] {
   if (!repoId) return [];
   const out: { at: number; presence: Presence }[] = [];
@@ -58,12 +161,7 @@ export function presences(
     const run = [...c.runs.values()].at(-1);
     const id = key.slice(repoId.length + 1);
     if (!run || !/^[A-Z]+-\d+$/.test(id)) continue;
-    let path = c.place;
-    let node = byPath.get(path);
-    while (node === undefined && path) {
-      path = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
-      node = byPath.get(path);
-    }
+    const node = nearest(c.place, byPath);
     if (node === undefined) continue;
     const working = c.running().length > 0;
     out.push({
@@ -75,15 +173,14 @@ export function presences(
         slot: Number(id.split('-')[1]),
         node,
         working,
-        state: sessionState(id, working, standing),
+        ...sessionView(id, c, facts),
       },
     });
   }
   return out
     .sort(
       (a, b) =>
-        Number(b.presence.state === 'quarantined') - Number(a.presence.state === 'quarantined') ||
-        Number(b.presence.working) - Number(a.presence.working) ||
+        first(b.presence) - first(a.presence) ||
         b.at - a.at ||
         a.presence.key.localeCompare(b.presence.key),
     )
@@ -97,17 +194,60 @@ export interface Mark extends Presence {
   others: Presence[];
 }
 
-/** Each session has its own sphere up to six. Past that, sessions drawn at the same star share one. */
+/**
+ * Each session has its own sphere up to six. Past that, sessions drawn at the same star share one, but only with
+ * others that are as well as they are: stopped ones are together, and a held or failed one stands alone.
+ */
 export function marks(list: readonly Presence[], drawn: (node: number) => number = (n) => n): Mark[] {
   if (list.length <= GROUP_PAST) return list.map((p) => ({ ...p, others: [] }));
-  const at = new Map<number, Mark>();
+  const at = new Map<string, Mark>();
+  // One that nobody joined stays at its own file.
+  const own = new Map<Mark, number>();
   for (const p of list) {
+    if (!shares(p)) {
+      at.set(p.key, { ...p, others: [] });
+      continue;
+    }
     const node = drawn(p.node);
-    const mark = at.get(node);
+    const key = `${node}|${p.state === 'stopped' || p.state === 'paused' ? p.state : ''}`;
+    const mark = at.get(key);
     if (mark) mark.others.push(p);
-    else at.set(node, { ...p, node, others: [] });
+    else {
+      const alone: Mark = { ...p, node, others: [] };
+      at.set(key, alone);
+      own.set(alone, p.node);
+    }
   }
+  for (const [m, node] of own) if (!m.others.length) m.node = node;
   return [...at.values()];
+}
+
+/** Who a shared sphere stands for: "CL ×3 · CX ×2". */
+export function crew(m: Mark): string {
+  const n = (agent: AgentKind) => [m, ...m.others].filter((p) => p.agent === agent).length;
+  return [
+    ['CL', n('claude-code')],
+    ['CX', n('codex')],
+  ]
+    .flatMap(([who, count]) => (count ? [`${who} ×${count}`] : []))
+    .join(' · ');
+}
+
+/** Files a session went to after entry `after`, in order, for its core to follow. Your own saves are in its transcript too. */
+export function visits(
+  entries: readonly Entry[],
+  byPath: ReadonlyMap<string, number>,
+  after: number,
+): { nodes: number[]; last: number } {
+  const nodes: number[] = [];
+  let i = entries.length;
+  while (i > 0 && entries[i - 1].id > after) i--;
+  for (; i < entries.length; i++) {
+    const { kind, path, speaker } = entries[i];
+    const node = kind === 'file' && path && speaker !== 'human' ? byPath.get(path) : undefined;
+    if (node !== undefined && nodes.at(-1) !== node) nodes.push(node);
+  }
+  return { nodes, last: entries.at(-1)?.id ?? after };
 }
 
 /** Files a trail shows: enough to see where a run has been, not its whole history. */
@@ -134,8 +274,21 @@ export function trailOf(
 export interface Exchange {
   from: string;
   to: string;
-  /** Guardian holds the message for review: nothing is being carried. */
+  /** Guardian holds the message for review: nothing is being carried. `to` is then who it answers, maybe the developer. */
   held: boolean;
+  /** A conversation that goes back and forth, and not a single handoff. */
+  talk: boolean;
+  /** Names the message, so that each one is noticed once. */
+  message: string;
+  /** The run that answers it. */
+  run: number;
+}
+
+/** Two agents between whom a message was just carried. */
+export interface Meeting {
+  from: string;
+  to: string;
+  message: string;
 }
 
 /**
@@ -143,26 +296,44 @@ export interface Exchange {
  * session's reply. From the native record only; ended exchanges are not drawn.
  */
 export function exchanges(
-  talks: readonly Pick<TalkInfo, 'members' | 'state' | 'log'>[],
+  talks: readonly Pick<TalkInfo, 'id' | 'members' | 'state' | 'log'>[],
   active: readonly (readonly [number, { session: { provider: string; slot: number }; parent: number | null }])[],
   conversations: Iterable<[string, Pick<Conversation, 'runs'>]>,
 ): Exchange[] {
   const out = new Map<string, Exchange>();
-  const add = (from: string | undefined, to: string | undefined, held: boolean) => {
-    if (!from || !to || from === to || !parseLabel(from) || !parseLabel(to)) return;
+  const add = (from: string | undefined, to: string | undefined, held: boolean, talk: boolean, message: string, run: number) => {
+    if (!from || !to || from === to || !parseLabel(from) || !(parseLabel(to) || held)) return;
     const key = [from, to].sort().join();
-    if (!out.has(key) || held) out.set(key, { from, to, held });
+    if (!out.has(key) || held) out.set(key, { from, to, held, talk, message, run });
   };
   for (const t of talks) {
     if (t.state === 'ended') continue;
     const turn = t.log.at(-1);
-    add(turn?.from ?? t.members[0], turn?.to ?? t.members[1], t.state === 'held');
+    // Before the first turn nothing was carried yet.
+    if (!turn) continue;
+    // What Guardian holds is not in the log: it is the answer to the last turn that was carried.
+    const held = t.state === 'held';
+    add(held ? turn.to : turn.from, held ? turn.from : turn.to, held, true, `talk ${t.id}/${t.log.length}`, turn.run);
   }
   const owner = new Map<number, string>();
   for (const [key, c] of conversations) for (const run of c.runs.keys()) owner.set(run, key.split('/').at(-1)!);
-  for (const [, { session, parent }] of active)
-    if (parent !== null) add(owner.get(parent), sessionId(session.provider, session.slot), false);
+  for (const [run, { session, parent }] of active)
+    if (parent !== null) add(owner.get(parent), sessionId(session.provider, session.slot), false, false, `run ${run}`, run);
   return [...out.values()];
+}
+
+/**
+ * Messages carried since the last look. On the first look (`seen` null) only one whose run started moments ago is
+ * news (`fresh`): the first message to an agent is what starts the looking.
+ */
+export function newMeetings(
+  seen: ReadonlySet<string> | null,
+  now: readonly Exchange[],
+  fresh: (run: number) => boolean = () => false,
+): Meeting[] {
+  return now
+    .filter((x) => !x.held && (seen ? !seen.has(x.message) : fresh(x.run)))
+   .map(({ from, to, message }) => ({ from, to, message }));
 }
 
 /** "CL-01", as sessions are named everywhere; null for a provider the map does not draw. */

@@ -26,6 +26,11 @@
   --stop-bg: #2a1817;
   --stop-text: #ffb3ae;
   --error-text: #f08a80; /* error words on a raised surface, 5:1 or better */
+  /* Names on the map (render/cores): dark enough to read over silk, open enough to see it. */
+  --core-claude: #ffb04d;
+  --core-codex: #66bdff;
+  --core-guardian: #d3d9dd;
+  --tag-bg: #101214c4;
 }
 
 .shell.shell--views {
@@ -312,4 +317,46 @@ li.past__row .past__text { white-space: normal; }
 }
 /* Over the list it would cover the first lines. */
 .stage__view:has(> .mapfilter) > .maplist { top: 52px; }
-.agent-tag.is-quarantined { outline: 1px dashed currentcolor; }
+
+/* ---------- Agent Cores and Guardian: names and cards (render/cores/tags.tsx) ---------- */
+.core-tag { position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform; color: var(--who-text); }
+/* Its card over the other names. */
+.core-tag:has(> .core-card) { z-index: var(--layer-tools); }
+.core-tag--claude-code { --who-text: var(--core-claude); }
+.core-tag--codex { --who-text: var(--core-codex); }
+.core-tag--guardian { --who-text: var(--core-guardian); }
+.agent-tag {
+  position: absolute; left: 0; top: 0; padding: 0 7px; border: 1px solid color-mix(in srgb, currentcolor 60%, transparent); border-radius: 6px;
+  background: var(--tag-bg); color: inherit;
+  font-family: var(--mono); font-size: var(--type-note); font-weight: var(--weight-strong); line-height: 18px; white-space: nowrap;
+  cursor: pointer; pointer-events: auto;
+}
+/* The pointer from a name to its core: a line, and the opening it comes from. */
+.agent-tag[data-side='right']::before, .agent-tag[data-side='left']::before {
+  content: ''; position: absolute; bottom: 3px; width: 9px; height: 7px; border-bottom: 1px solid color-mix(in srgb, currentcolor 60%, transparent);
+}
+.agent-tag[data-side='right']::before { right: 100%; transform: skewY(-28deg); transform-origin: 100% 100%; }
+.agent-tag[data-side='left']::before { left: 100%; transform: skewY(28deg); transform-origin: 0 100%; }
+.agent-tag:hover { background: var(--surface-2); }
+.agent-tag:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.core-tag.is-idle .agent-tag, .core-tag.is-stopped .agent-tag, .core-tag.is-unknown .agent-tag { font-weight: var(--weight); }
+.core-tag__state { color: var(--text-2); font-weight: var(--weight); }
+.is-quarantined .core-tag__state, .is-failed .core-tag__state, .is-critical .core-tag__state, .is-failure .core-tag__state,
+.is-containing .core-tag__state { color: var(--error-text); }
+.is-blocked .core-tag__state, .is-warning .core-tag__state, .is-contained .core-tag__state { color: var(--warning); }
+.core-tag.is-quarantined .agent-tag { border: 1px dashed var(--core-guardian); }
+/* Close up, whose number it is, written out under it. */
+.core-tag__who { display: none; position: absolute; left: 0; right: 0; top: 100%; color: var(--text-2); font-family: var(--sans, inherit); font-weight: var(--weight); text-align: center; }
+.is-close .core-tag__who { display: block; }
+/* From far away only who it is, unless there is something to say. */
+.core-tag.is-far .core-tag__state { display: none; }
+.core-card {
+  position: absolute; left: 26px; top: 26px; width: 270px; padding: var(--sp-2) var(--sp-3); z-index: var(--layer-tools); visibility: visible;
+  border: 1px solid var(--line-2); border-radius: var(--round-2); background: var(--surface); color: var(--text); font-size: var(--type-note);
+}
+.core-tag.is-left .core-card { left: auto; right: 26px; }
+.core-tag.is-up .core-card { top: auto; bottom: 26px; }
+.core-card dl { display: grid; gap: 3px; margin: 0; }
+.core-card dl > div { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: var(--sp-2); }
+.core-card dt { color: var(--text-2); }
+.core-card dd { margin: 0; overflow-wrap: anywhere; }

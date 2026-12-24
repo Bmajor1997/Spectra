@@ -42,6 +42,7 @@ describe('agents past six', () => {
       node,
       working: false,
       state: 'idle',
+      note: '',
     });
     const six = [1, 2, 3, 4, 5, 6].map((s) => at(s, 1));
     expect(marks(six)).toHaveLength(6);
