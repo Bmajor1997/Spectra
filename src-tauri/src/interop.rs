@@ -393,17 +393,34 @@ pub fn stageable(root: &Path) -> Result<Stageable, String> {
     Ok(out)
 }
 
-/// Stage exactly these files: those that were approved, whatever changed since.
-pub fn stage_files(root: &Path, files: &[String]) -> Result<(), String> {
+/// Stage exactly these files: those that were approved, whatever changed since. Gives back the new files among them
+/// that are gone by now: git has nothing to stage for those, and would stop at the first one.
+pub fn stage_files(root: &Path, files: &[String]) -> Result<Vec<String>, String> {
     at_root(root)?;
-    if files.is_empty() {
-        return Err("Nothing to stage".into());
-    }
     for path in files {
         if spectra_core::guardian::protected(path) {
             return Err("Protected path. Use independent review outside Spectra.".into());
         }
         path_ok(root, path)?;
+    }
+    let missing = |f: &String| {
+        root.join(f)
+            .symlink_metadata()
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+    };
+    // One that git knows is staged as deleted.
+    let known = if files.iter().any(missing) {
+        execute(root, "git", &["ls-files", "--cached", "-z"])?
+    } else {
+        String::new()
+    };
+    let known: std::collections::HashSet<&str> = known.split('\0').collect();
+    let (gone, files): (Vec<String>, Vec<String>) = files
+        .iter()
+        .cloned()
+        .partition(|f| missing(f) && !known.contains(f.as_str()));
+    if files.is_empty() {
+        return Err("Nothing to stage: the files are gone.".into());
     }
     // Over standard input: hundreds of names do not fit a Windows command line.
     execute_with(
@@ -411,8 +428,8 @@ pub fn stage_files(root: &Path, files: &[String]) -> Result<(), String> {
         "git",
         &["add", "--pathspec-from-file=-", "--pathspec-file-nul"],
         Some(files.join("\0").as_bytes()),
-    )
-    .map(drop)
+    )?;
+    Ok(gone)
 }
 
 /// The text of the change a hunk write would apply, for the native
@@ -1583,7 +1600,11 @@ mod tests {
         fs::remove_file(root.join("later.txt")).unwrap();
         let gone = stageable(&root).unwrap().files;
         assert_eq!(gone, ["one.txt"]);
-        stage_files(&root, &gone).unwrap();
+        // A new file that is gone since does not keep the others from being staged.
+        let approved = [gone[0].clone(), "never.txt".into()];
+        assert_eq!(stage_files(&root, &approved).unwrap(), ["never.txt"]);
+        assert_eq!(staged_files(&root).unwrap(), gone);
+        assert!(stage_files(&root, &["never.txt".into()]).is_err());
         assert!(stageable(&root).unwrap().files.is_empty());
         git(&["reset", "--hard"]);
         git(&["update-ref", "-d", "HEAD"]);

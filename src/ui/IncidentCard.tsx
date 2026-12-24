@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { stamp, useCenter } from '../guardian/center';
-import { adviceOf, standingOf, type Incident } from '../guardian/incidents';
+import { adviceOf, isPointed, standingOf, type Incident } from '../guardian/incidents';
 import { showRisk } from '../state/risks';
 import { useDiagnostics } from '../state/diagnostics';
 import { showProblems } from '../state/views';
@@ -183,7 +183,7 @@ function FindingActions({ incident: i }: { incident: Incident }) {
 
 /** One incident, whole: what happened, what it touched, what led to it, and what can be done about it. */
 export function IncidentCard({ incident: i, children }: { incident: Incident; children?: ReactNode }) {
-  const pointed = useCenter((s) => s.incident === i.id);
+  const pointed = useCenter((s) => isPointed(i, s));
   const card = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!pointed) return;

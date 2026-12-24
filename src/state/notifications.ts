@@ -400,8 +400,9 @@ export const useNotifications = create<NotificationsState>((set, get) => ({
 export const toSaved = (items: readonly Notice[]): Notice[] =>
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   items.map(({ earlier, ...n }) =>
-    // Conversations are counted from 1 in each launch: a later one would be taken for this one.
-    n.target.kind === 'guardian' && n.target.incident?.startsWith('talk-')
+    // Only what a scan found has a name of its own. Conversations are counted from 1 in each launch, and a session's
+    // name is that of its next hold too: another incident would be taken for this one.
+    n.target.kind === 'guardian' && n.target.incident && !n.target.incident.startsWith('scan:')
       ? { ...n, target: { kind: 'guardian', section: n.target.section } }
       : n,
   );

@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { useShell } from './shell';
 import { useSpectra } from './store';
 
 /** The longest excerpt the no-execution review takes (native `controlled_review`). */
@@ -20,9 +21,15 @@ export function askTask(path: string) {
   if (onScreen(path)) useAsks.setState({ task: path });
 }
 // A request that was not taken ends with its file: it must not come up when that is opened again to be read.
-useSpectra.subscribe((s) => {
+useSpectra.subscribe((s, before) => {
+  // Code of one repository is never put into another's request.
+  if (s.repoId !== before.repoId) useAsks.setState({ excerpt: null });
   const { task } = useAsks.getState();
   if (task !== null && !onScreen(task, s)) useAsks.setState({ task: null });
+});
+// Guardian's page was left before its form could take it.
+useShell.subscribe((s) => {
+  if (s.workspace !== 'guardian' && useAsks.getState().excerpt !== null) useAsks.setState({ excerpt: null });
 });
 
 /** The isolated task takes one Python file. */

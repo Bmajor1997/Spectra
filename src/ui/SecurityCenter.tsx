@@ -29,6 +29,7 @@ import { guardianStatus, refreshGuardian, useGuardianReport, type GuardianReport
 import { useSpectra } from '../state/store';
 import { useShell } from '../state/shell';
 import { EmergencyStop, Guardian, Talks } from './Relay';
+import { isPointed } from '../guardian/incidents';
 import { IncidentCard } from './IncidentCard';
 import { Block, Feed, LiveActivity, Sev } from './securityParts';
 import { Detached, DetachButton } from './Detached';
@@ -225,6 +226,7 @@ function Threats({
   const failed = useRiskFeed((s) => s.failed);
   // A link to a finding opens its card: there can be thousands, so the others are lines in a list.
   const pointed = useCenter((s) => s.incident);
+  const asOf = useCenter((s) => s.asOf);
   const [chosen, setChosen] = useState<string | null>(null);
   useEffect(() => {
     if (pointed?.startsWith('scan:')) setChosen(pointed);
@@ -235,7 +237,7 @@ function Threats({
   if (then.pointed !== pointed) setThen({ pointed, report, talksRead });
   const scansRead = useRiskFeed((s) => s.repo === repo && s.scans !== null && !s.reading && !s.failed);
   const read = scansRead && !!report && !!talksRead && report !== then.report && talksRead !== then.talksRead;
-  const gone = !!pointed && read && ![...incidents, ...findings].some((i) => i.id === pointed);
+  const gone = !!pointed && read && ![...incidents, ...findings].some((i) => isPointed(i, { incident: pointed, asOf }));
   const { error, release, blocked } = useRelease(report, repo);
   const go = useCenter((s) => s.go);
   return (

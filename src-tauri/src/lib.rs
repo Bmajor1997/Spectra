@@ -284,9 +284,12 @@ async fn interoperate(
         }
         guardian::authorize_ask(&app, &root, &op, &details, ask)?;
         if op == "stage-all" {
-            interop::stage_files(&root, &files)?;
-            let n = files.len();
-            let staged = format!("Staged {n} {}.", if n == 1 { "file" } else { "files" });
+            let gone = interop::stage_files(&root, &files)?;
+            let n = files.len() - gone.len();
+            let mut staged = format!("Staged {n} {}.", if n == 1 { "file" } else { "files" });
+            if !gone.is_empty() {
+                staged.push_str(&format!(" Gone since you were asked: {}.", some(&gone)));
+            }
             return Ok(if left.is_empty() {
                 staged
             } else {

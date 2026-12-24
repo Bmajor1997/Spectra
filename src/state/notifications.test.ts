@@ -394,7 +394,7 @@ describe('a security scan', () => {
   });
 });
 
-it('a held conversation is not remembered by its number, which the next launch gives again', () => {
+it('only a finding is remembered by its name: the next launch gives the others again', () => {
   const at = (incident: string): Notice => ({
     id: 1,
     at: 1,
@@ -404,7 +404,8 @@ it('a held conversation is not remembered by its number, which the next launch g
     title: 't',
     target: { kind: 'guardian', section: 'Threats and Incidents', incident },
   });
-  const [talk, hold] = toSaved([at('talk-1'), at('CL-01')]);
+  const [talk, hold, scan] = toSaved([at('talk-1'), at('CL-01'), at('scan:a|b|c|0')]);
   expect(talk.target).toEqual({ kind: 'guardian', section: 'Threats and Incidents' });
-  expect(hold.target).toMatchObject({ incident: 'CL-01' });
+  expect(hold.target).toEqual(talk.target);
+  expect(scan.target).toMatchObject({ incident: 'scan:a|b|c|0' });
 });

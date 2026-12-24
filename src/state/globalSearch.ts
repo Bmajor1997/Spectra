@@ -1,5 +1,5 @@
 import type { AgentKind } from '../bridge';
-import type { Incident } from '../guardian/incidents';
+import { incidentOfEvent, type Incident } from '../guardian/incidents';
 import { fuzzyScore } from '../scene/search';
 
 /**
@@ -13,7 +13,7 @@ type HitKind = 'agent' | 'conversation' | 'assignment' | 'incident';
 export type HitTarget =
   | { kind: 'session'; agent: AgentKind; slot: number }
   | { kind: 'mission' }
-  | { kind: 'incidents'; incident: string };
+  | { kind: 'incidents'; incident?: string; at?: number };
 
 export interface Hit {
   kind: HitKind;
@@ -49,6 +49,7 @@ interface AssignmentInfo {
 }
 export interface IncidentInfo {
   seq: number;
+  event: string;
   atMs: number;
   category: string;
   severity: string;
@@ -153,7 +154,7 @@ export function globalSearch(src: Sources, query: string, per = PER_KIND): Hit[]
       title: `${a.category}: ${a.outcome}`,
       detail: `${a.actor} · ${a.severity} · ${a.resource}`.slice(0, SNIPPET),
       score: 5,
-      target: { kind: 'incidents', incident: a.actor },
+      target: { kind: 'incidents', incident: incidentOfEvent(a), at: a.atMs },
     });
 
   const messages = src.messages

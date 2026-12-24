@@ -94,6 +94,10 @@ export function incidentOfEvent(a: Pick<Activity, 'event' | 'actor' | 'resource'
 /** A clock that is read twice for one event, natively and for its incident, may differ by this. */
 const SLACK_MS = 5000;
 
+/** Whether a link leads to this incident, and not to an earlier one of the same name. */
+export const isPointed = (i: Incident, link: { incident: string | null; asOf: number | null }) =>
+  i.id === link.incident && (link.asOf === null || i.since === null || i.since <= link.asOf + SLACK_MS);
+
 /**
  * The open incidents that a line of the timeline may be the beginning of. More than one when a scan said the same
  * of several places in a file: the line does not say which it is.

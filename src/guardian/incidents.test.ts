@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Conversation } from '../agents/conversation';
 import type { TalkInfo } from '../agents/talks';
 import type { Activity } from './center';
-import { changedBy, findingId, findingsOf, incidentsOfEntry, incidentOfEvent, incidentsOf } from './incidents';
+import { changedBy, findingId, findingsOf, incidentsOfEntry, isPointed, incidentOfEvent, incidentsOf } from './incidents';
 
 const file = (runId: number, text: string, path: string | null) => ({ kind: 'file', runId, text, path, at: 1, seq: 1 });
 const talking = (entries: unknown[], runs: number[]) =>
@@ -187,6 +187,14 @@ describe('the way from a notice or a line of the timeline to its incident', () =
     expect(at(90_010)?.id).toBe('CL-01');
     expect(at(10_000)).toBeUndefined();
     expect(at(200_000)).toBeUndefined();
+  });
+
+  it('does not follow a link to a later incident of the same name', () => {
+    const i = findingsOf(scan([found('Bad', 100_000)]))[0];
+    expect(isPointed(i, { incident: i.id, asOf: 100_000 })).toBe(true);
+    expect(isPointed(i, { incident: i.id, asOf: null })).toBe(true);
+    expect(isPointed(i, { incident: i.id, asOf: 50_000 })).toBe(false);
+    expect(isPointed(i, { incident: 'CL-01', asOf: null })).toBe(false);
   });
 
   it('names the incident of a Guardian event, or none', () => {
