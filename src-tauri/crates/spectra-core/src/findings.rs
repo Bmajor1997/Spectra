@@ -31,9 +31,9 @@ pub struct Found {
     pub finding: Diagnostic,
     /// When it was first reported; it keeps this for as long as it is open.
     pub since_ms: u64,
-    /// Its opening is in the timeline, so its end belongs there too.
-    #[serde(default)]
-    noted: bool,
+    /// The text its opening has in the timeline: its end belongs there too, under the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    noted: Option<String>,
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -90,9 +90,20 @@ impl Change {
     }
 }
 
+/// What a finding is about, whatever else its text says. For npm audit that is the package: the rest of the text, and
+/// the severity in the code, change when an advisory or a fix is published.
+fn about<'a>(code: Option<&'a str>, message: &'a str) -> (Option<&'a str>, &'a str) {
+    match code {
+        Some(c) if c.starts_with("npm audit") => {
+            (Some("npm audit"), message.split(' ').next().unwrap_or(""))
+        }
+        _ => (code, message),
+    }
+}
+
 /// The same finding in two scans: a line that moved does not make it a new one.
-fn same(d: &Diagnostic) -> (&str, Option<&str>, &str) {
-    (&d.path, d.code.as_deref(), &d.message)
+fn same(d: &Diagnostic) -> (&str, (Option<&str>, &str)) {
+    (&d.path, about(d.code.as_deref(), &d.message))
 }
 
 /// Put a finished scan into `scans`.
@@ -118,28 +129,31 @@ pub fn merge(scans: &mut Vec<Scan>, e: &Ended) -> Change {
         findings.push(Found {
             finding: d.clone(),
             since_ms: old.map_or(e.at_ms, |f| f.since_ms),
-            noted: old.is_some_and(|f| f.noted),
+            noted: old.and_then(|f| f.noted.clone()),
         });
     }
     fresh.sort_by_key(|i| std::cmp::Reverse(findings[*i].finding.risk));
     for i in fresh.iter().take(NOTED) {
-        findings[*i].noted = true;
+        findings[*i].noted = Some(findings[*i].finding.message.clone());
         change.opened.push(findings[*i].finding.clone());
     }
     change.opened_more = fresh.len().saturating_sub(NOTED);
     let elsewhere: HashSet<(Option<&str>, &str)> = e
         .unplaced
         .iter()
-        .map(|u| (u.code.as_deref(), u.message.as_str()))
+        .map(|u| about(u.code.as_deref(), &u.message))
         .collect();
     let mut gone: Vec<Found> = known.into_values().flatten().cloned().collect();
     gone.sort_by(|a, b| same(&a.finding).cmp(&same(&b.finding)));
     let mut left_out = 0;
     for f in gone {
-        if e.incomplete || elsewhere.contains(&(f.finding.code.as_deref(), &f.finding.message)) {
+        if e.incomplete || elsewhere.contains(&same(&f.finding).1) {
             findings.push(f);
-        } else if f.noted {
-            change.closed.push(f.finding);
+        } else if let Some(message) = f.noted {
+            change.closed.push(Diagnostic {
+                message,
+                ..f.finding
+            });
         } else {
             change.closed_more += 1;
         }
@@ -228,6 +242,15 @@ impl Findings {
             }
             Err(e) => (waiting, Some(e)),
         }
+    }
+
+    /// The scanner behind a command that gave a report before.
+    pub fn tool(&self, repo: &str, command: &str) -> Option<String> {
+        let (scans, _) = self.known(repo);
+        scans
+            .into_iter()
+            .find(|s| s.command == command)
+            .map(|s| s.tool)
     }
 
     /// What is saved. An error when there is a file that cannot be read: that is not "none".
@@ -413,6 +436,29 @@ mod tests {
             .unwrap();
         assert_eq!((c.opened, c.closed), (vec![b], vec![a]));
         assert_eq!(store.read(REPO).unwrap()[0].findings[0].since_ms, 2);
+    }
+
+    #[test]
+    fn a_vulnerable_package_is_one_finding_whatever_is_published_about_it() {
+        let audit = |level: &str, text: &str| Diagnostic {
+            code: Some(format!("npm audit: {level}")),
+            ..found("package.json", 1, text)
+        };
+        let mut scans = vec![];
+        let first = audit("high", "lodash <=4: Injection. No fix available");
+        let other = audit("high", "deep 1.0.0: Injection. No fix available");
+        merge(
+            &mut scans,
+            &ended(1, &[first.clone(), other.clone()], false),
+        );
+        let later = audit("critical", "lodash <=4: Injection. Fixed by lodash 5");
+        let c = merge(&mut scans, &ended(2, std::slice::from_ref(&later), false));
+        assert_eq!((c.opened, c.closed), (vec![], vec![other]));
+        assert_eq!(scans[0].findings[0].since_ms, 1);
+        assert_eq!(scans[0].findings[0].finding, later);
+        // The timeline has its end under the text it has its start.
+        let c = merge(&mut scans, &ended(3, &[], false));
+        assert_eq!(c.closed[0].message, first.message);
     }
 
     #[test]

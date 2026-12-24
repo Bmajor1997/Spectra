@@ -47,8 +47,8 @@ export function useRiskReader() {
       );
     };
     read();
-    // The native side has recorded the scan before it says that the check ended.
-    const off = bridge.onCheckEnded((e) => e.repoId === repoId && e.scanner && read());
+    // The native side has recorded the scan before it says that the check ended. One that failed may have no report.
+    const off = bridge.onCheckEnded((e) => e.repoId === repoId && read());
     return () => {
       live = false;
       off();

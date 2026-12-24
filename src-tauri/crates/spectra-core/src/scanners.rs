@@ -236,6 +236,11 @@ fn sarif(v: &Value, map: &dyn Fn(&str) -> Option<String>) -> Report {
                 .and_then(Value::as_array)
                 .is_some_and(|s| !s.is_empty())
                 || str_at(r, "/baselineState") == Some("absent")
+                // Nor are results that say that all is well.
+                || matches!(
+                    str_at(r, "/kind"),
+                    Some("pass" | "notApplicable" | "informational")
+                )
             {
                 continue;
             }
@@ -426,6 +431,8 @@ mod tests {
               {"ruleId": "py.weak-hash", "message": {"text": "remote"},
                "locations": [{"physicalLocation": {"artifactLocation": {"uri": "https://example.com/x.py"}}}]},
               {"ruleId": "py.weak-hash", "message": {"text": "nowhere"}},
+              {"ruleId": "py.sqli", "kind": "pass", "message": {"text": "no SQL here"},
+               "locations": [{"physicalLocation": {"artifactLocation": {"uri": "app/x.py"}}}]},
               {"ruleId": "py.sqli", "message": {"text": "suppressed"}, "suppressions": [{"kind": "inSource"}],
                "locations": [{"physicalLocation": {"artifactLocation": {"uri": "app/x.py"}}}]},
               {"ruleId": "py.sqli", "message": {"text": "fixed"}, "baselineState": "absent",

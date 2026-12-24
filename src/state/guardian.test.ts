@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { QUIET, guardianView, standing, type GuardianSignals, type GuardianSnapshot } from './guardian';
+import { QUIET, guardianView, standing, useGuardian, type GuardianSignals, type GuardianSnapshot } from './guardian';
 
 const base: GuardianSnapshot = { paused: false, monitored: false, active: [], incidents: [] };
 const cl1 = { provider: 'claude-code', slot: 1 };
@@ -90,4 +90,15 @@ describe('what Guardian says about sessions', () => {
     expect(standing(null).unknown).toBe(false);
     expect(standing(null, true).unknown).toBe(true);
   });
+});
+
+it('keeps the last report of a repository while a new one cannot be read, apart from what holds now', () => {
+  const snap = {} as GuardianSnapshot;
+  const { set } = useGuardian.getState();
+  set('r', snap);
+  set('r', null, true);
+  expect(useGuardian.getState()).toMatchObject({ snapshot: null, failed: true });
+  expect(useGuardian.getState().last).toBe(snap);
+  set('other', null);
+  expect(useGuardian.getState().last).toBeNull();
 });

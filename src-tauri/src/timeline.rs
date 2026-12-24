@@ -220,9 +220,7 @@ pub fn risks(
             "risk-found" => d.risk.map_or("moderate", |r| r.name()),
             _ => "informational",
         };
-        let mut e = entry(severity, &d.message);
-        e.path = Some(d.path.clone());
-        record(app, repo, e);
+        record(app, repo, entry(severity, &d.message).path(Some(&d.path)));
     }
     if more > 0 {
         let text = format!("and {more} more");

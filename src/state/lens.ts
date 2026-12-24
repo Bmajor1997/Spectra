@@ -19,7 +19,7 @@ import type { SceneModel } from '../scene/model';
 import { useAgents } from './agents';
 import { useCenter, type Level } from '../guardian/center';
 import { findingsOf, incidentsOf, type Incident } from '../guardian/incidents';
-import { guardianView, useGuardian, useStanding, type GuardianReport } from './guardian';
+import { guardianView, useGuardian, useStanding, type GuardianSnapshot } from './guardian';
 import { usePlaybackMarks } from './playback';
 import { useRiskFeed } from './risks';
 import { surfaces, type Operating } from '../ui/operating';
@@ -244,7 +244,7 @@ export function useGuardianView(): ReturnType<typeof guardianView> | null {
 const NONE: readonly number[] = [];
 
 /** The open repository's quarantined sessions, with what Spectra knows about each: from `own`, or the app's own report. */
-export function useIncidents(talks: readonly TalkInfo[], own?: GuardianReport | null): Incident[] {
+export function useIncidents(talks: readonly TalkInfo[], own?: GuardianSnapshot | null): Incident[] {
   const repoId = useSpectra((s) => s.repoId);
   const shared = useGuardian((s) => (s.repo === repoId ? s.snapshot : null));
   const report = own === undefined ? shared : own;
@@ -268,12 +268,15 @@ export function useOpenRisks(): readonly Incident[] {
   const mine = useRiskFeed((s) => s.repo === repoId);
   const scans = useRiskFeed((s) => s.scans);
   const talks = useRiskFeed((s) => s.talks);
-  const incidents = useIncidents(mine ? talks : NO_TALKS);
+  // While Guardian's report cannot be read, a quarantine it had is not taken for released.
+  const last = useGuardian((s) => (s.repo === repoId ? (s.snapshot ?? s.last) : null));
+  const incidents = useIncidents(mine ? talks : NO_TALKS, last);
   const findings = mine && scans?.length ? found(scans) : NO_RISKS;
   // By what they say: a new event elsewhere gives new but equal incidents, and must not redraw the map.
   const said = useMemo(() => JSON.stringify(incidents), [incidents]);
   return sorted(said, findings);
 }
+
 /** The last answer again for the same question: several components ask it, and all must get the same list. */
 function once<A extends readonly unknown[], R>(work: (...args: A) => R): (...args: A) => R {
   let last: { args: A; result: R } | null = null;

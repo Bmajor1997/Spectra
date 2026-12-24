@@ -34,6 +34,8 @@ export function useKnown() {
     ...(s.leftOut ? [`${s.leftOut} less serious ones of ${s.tool} are not kept.`] : []),
   ]);
   return {
+    /** Its report, and the conversations it holds, could be read. */
+    guardian,
     /** Something was looked at whole, and the answer and Guardian's report could be read. */
     sure: !failed && guardian && !!newest && !newest.incomplete && !newest.unplaced,
     scans: failed
@@ -56,7 +58,7 @@ export function RiskSummary({ compact = false }: { compact?: boolean }) {
   const n = all?.ids.length ?? 0;
   const parts = all ? WORST_FIRST.filter((l) => all.counts[l]) : [];
   const words = all
-    ? `${n} unresolved security ${n === 1 ? 'risk' : 'risks'}: ${parts.map((l) => `${all.counts[l]} ${l}`).join(', ')}`
+    ? `${n} unresolved security ${n === 1 ? 'risk' : 'risks'}: ${parts.map((l) => `${all.counts[l]} ${l}`).join(', ')}${sure ? '' : '. There may be more, or some may be resolved'}`
     : sure
       ? 'No open security risks in the last scan'
       : 'Security risks are not known';
@@ -85,6 +87,11 @@ export function RiskSummary({ compact = false }: { compact?: boolean }) {
             <span key="said" className="visually-hidden">
               unresolved security risks
             </span>,
+            !sure && (
+              <span key="sure" className="muted">
+                Not sure
+              </span>
+            ),
           ]
         )
       ) : (
@@ -174,7 +181,8 @@ export function RiskPanel() {
         </button>
       </div>
       <p className={known.sure && status.tone === 'ok' ? 'muted' : 'risk-panel__unsure'}>
-        Guardian: {status.label}. {known.scans}
+        Guardian: {status.label}. {!known.guardian && 'What it holds may have changed since it could last be read. '}
+        {known.scans}
       </p>
       <div className="risk-panel__counts" role="group" aria-label="In the whole repository">
         <button

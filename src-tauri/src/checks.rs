@@ -368,24 +368,21 @@ impl Checks {
                 timed_out,
                 started.elapsed().as_millis() as u64,
             );
-            if let Some((r, partial)) =
-                scanner
-                    .as_ref()
-                    .zip(crate::findings::partial(exit, failed, &diagnostics))
-            {
-                crate::findings::ended(
-                    &app,
-                    repo_id.key(),
-                    &spectra_core::findings::Ended {
-                        command: &command,
-                        tool: &r.tool,
-                        at_ms: crate::timeline::now(),
-                        findings: &diagnostics,
-                        unplaced: &unplaced,
-                        incomplete: diagnostics_incomplete || partial,
-                    },
-                );
-            }
+            crate::findings::check_ended(
+                &app,
+                repo_id.key(),
+                run_id,
+                exit,
+                failed,
+                spectra_core::findings::Ended {
+                    command: &command,
+                    tool: scanner.as_ref().map_or("", |r| &r.tool),
+                    at_ms: crate::timeline::now(),
+                    findings: &diagnostics,
+                    unplaced: &unplaced,
+                    incomplete: diagnostics_incomplete,
+                },
+            );
             let _ = app.emit(
                 "check-ended",
                 CheckEnded {

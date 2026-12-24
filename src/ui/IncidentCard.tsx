@@ -98,12 +98,18 @@ function Evidence({ of: f }: { of: NonNullable<Incident['finding']> }) {
 function FindingActions({ incident: i }: { incident: Incident }) {
   const f = i.finding!;
   const [error, setError] = useState('');
+  const here = useSpectra((s) => !!s.model?.byPath.has(f.path));
   const running = useDiagnostics((s) =>
     [...s.runs.values()].flat().some((r) => r.command === f.command && r.result === null),
   );
   return (
     <>
-      <button className="btn btn--primary" onClick={() => useDiagnostics.getState().showAt(f.path, f.line ?? 1, 1)}>
+      <button
+        className="btn btn--primary"
+        disabled={!here}
+        title={here ? undefined : 'Spectra does not show this file: it is ignored or no longer there'}
+        onClick={() => useDiagnostics.getState().showAt(f.path, f.line ?? 1, 1)}
+      >
         Open the file
       </button>
       <button
