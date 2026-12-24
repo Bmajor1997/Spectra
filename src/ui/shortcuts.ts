@@ -38,7 +38,7 @@ export const SHORTCUTS: Shortcut[] = [
   },
   { keys: 'F8 · Shift+F8', what: 'Next or previous problem', group: 'General' },
   { keys: 'Alt+1 … Alt+9', what: 'Go to a workspace, in sidebar order (new layout: 1 to 4 its views, 5 Guardian)', group: 'Workspaces' },
-  
+
   { keys: 'Alt+← · Alt+→', what: 'Back and forward', group: 'Live Explorer' },
   { keys: 'Home', what: 'Overview of the repository', group: 'Live Explorer' },
   { keys: 'Backspace', what: 'Up one folder', group: 'Live Explorer' },
@@ -53,7 +53,7 @@ export const SHORTCUTS: Shortcut[] = [
     group: 'Menus',
     command: 'menu',
   },
-  { keys: 'Right-click', what: 'Context menu: stars, Navigator, Problems, code', group: 'Menus' },
+  { keys: 'Right-click', what: 'Context menu: stars, Navigator, Problems, code, changed files, history', group: 'Menus' },
 ];
 
 interface Keys {
