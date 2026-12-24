@@ -319,7 +319,7 @@ jobs:
       - name: Coverage summary
         shell: bash # with pipefail, so a floor that is not met fails the step
         # Floors, not goals: raise them when coverage rises, never lower them to pass.
-        run: node scripts/coverage-summary.mjs "$RUNNER_TEMP/rust-coverage.json" crates=88 shell=1 | tee -a "$GITHUB_STEP_SUMMARY"
+        run: node scripts/coverage-summary.mjs "$RUNNER_TEMP/rust-coverage.json" crates=88 shell=42 | tee -a "$GITHUB_STEP_SUMMARY"
   required:
     name: Required assurance
     if: always()
