@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import type { SceneModel } from '../scene/model';
 import { starRadius } from '../scene/model';
 import { usePlaybackMarks } from '../state/playback';
-import { useShell } from '../state/shell';
+import { useReplaying } from '../state/lens';
 import { palette } from '../theme';
 
 const TONE = { observed: palette.champagne, reported: '#9aa3b5', verified: palette.verified } as const;
@@ -16,7 +16,7 @@ const TONE = { observed: palette.champagne, reported: '#9aa3b5', verified: palet
  * positions are not reconstructed.
  */
 export function ReplayMarks({ model }: { model: SceneModel }) {
-  const replaying = useShell((s) => s.workspace === 'replay');
+  const replaying = useReplaying();
   const files = usePlaybackMarks((s) => s.files);
   const current = usePlaybackMarks((s) => s.current);
   const group = useRef<THREE.Group>(null);

@@ -91,7 +91,7 @@ describe('the ribbons of trails', () => {
   const eye = new THREE.Vector3(0, 0, 9);
   const trail = (n: number) => {
     const t = new Trail(99, 1);
-    for (let i = 0; i < n; i++) t.add(new THREE.Vector3(i, 0, 0), i * 1e-3);
+    for (let i = 0; i < n; i++) t.add(new THREE.Vector3(i, 0, 0), i * 2e-2);
     return t.read(0.1);
   };
   it('are drawn while there is a trail and never beyond their room', () => {

@@ -10,8 +10,7 @@ import { Flight, Trail } from '../../scene/flight';
 import { drawnAt, joinedFolders } from '../../scene/lens';
 import { idUnit, starRadius, type SceneModel } from '../../scene/model';
 import { useAgents } from '../../state/agents';
-import { useExchanges, usePresences } from '../../state/lens';
-import { useShell } from '../../state/shell';
+import { useExchanges, usePresences, useReplaying, useShownWorkspace } from '../../state/lens';
 import { useSpectra } from '../../state/store';
 import { viewOf } from '../../state/views';
 import { core, identity } from '../../theme';
@@ -68,7 +67,7 @@ function cardOf(p: Mark, model: SceneModel, past: boolean) {
 /** The agents' names over the canvas. */
 export function AgentTags({ model }: { model: SceneModel }) {
   const { list } = useMarks(model);
-  const past = useShell((s) => s.workspace === 'replay');
+  const past = useReplaying();
   return (
     <div className="label-layer" role="group" aria-label="Agents on the map">
       {list.map((p) => {
@@ -125,8 +124,8 @@ export function AgentCores({ model }: { model: SceneModel }) {
   const still = useSpectra((s) => s.prefs.reducedMotion || s.prefs.pauseAnimation);
   const contrast = useSpectra((s) => s.prefs.highContrast);
   const glow = useSpectra((s) => s.prefs.glow);
-  const view = useShell((s) => viewOf(s.workspace).id);
-  const past = useShell((s) => s.workspace === 'replay');
+  const view = viewOf(useShownWorkspace()).id;
+  const past = useReplaying();
   const bodies = useMemo(() => new Map<string, Body>(), []);
   const was = useRef(new Map<string, Mark>());
   const marksNow = useRef<Mark[]>(list);
@@ -155,7 +154,8 @@ export function AgentCores({ model }: { model: SceneModel }) {
       }
     for (const m of list) {
       const home = place3(m.node);
-      const entries = past ? [] : (useAgents.getState().conversations.get(m.key)?.entries ?? []);
+      // Read in Replay too, so that what happens meanwhile is not news on the way back.
+      const entries = useAgents.getState().conversations.get(m.key)?.entries ?? [];
       let b = bodies.get(m.key);
       if (!b) {
         // First seen here: it did not come from anywhere, so it only appears.
@@ -182,9 +182,9 @@ export function AgentCores({ model }: { model: SceneModel }) {
         b.flight.jump(home);
         continue;
       }
-      const met = meetings.find((x) => x.from === m.id || x.to === m.id);
+      const met = past ? undefined : meetings.find((x) => x.from === m.id || x.to === m.id);
       const other = met && drawn.get(met.from === m.id ? met.to : met.from);
-      if (met && other && !m.others.length && !other.others.length) {
+      if (met && other && AGENT_LOOK[m.state].moves && !m.others.length && !other.others.length) {
         b.side = met.from === m.id ? -1 : 1;
         b.flight.go(home.clone().lerp(place3(other.node), 0.5));
         continue;
@@ -196,7 +196,7 @@ export function AgentCores({ model }: { model: SceneModel }) {
         b.trail.clear();
         continue;
       }
-      if (!m.others.length && drawnHere(m, all)) for (const n of nodes) b.flight.go(place3(n));
+      if (!past && !m.others.length && drawnHere(m, all)) for (const n of nodes) b.flight.go(place3(n));
       b.flight.go(home);
     }
     was.current = new Map(list.map((m) => [m.key, m]));

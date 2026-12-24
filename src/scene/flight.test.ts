@@ -92,7 +92,7 @@ describe('an agent on its way', () => {
 
 describe('a trail', () => {
   it('fades by itself and is gone after its time', () => {
-    const t = new Trail(10, 1);
+    const t = new Trail(20, 1);
     for (let i = 0; i < 5; i++) t.add(v(i), i * 0.1);
     const now = t.read(0.4);
     expect(now).toHaveLength(5);
@@ -104,6 +104,15 @@ describe('a trail', () => {
   it('is bounded, however fast its agent moves', () => {
     const t = new Trail(10, 1);
     for (let i = 0; i < 1000; i++) t.add(v(i), i * 1e-4);
-    expect(t.read(0.1)).toHaveLength(10);
+    expect(t.read(0.1).length).toBeLessThanOrEqual(10);
+    expect(t.read(0.1).at(-1)!.x).toBe(999);
+  });
+  it('fades to nothing at any frame rate, and is never cut off', () => {
+    for (const fps of [30, 60, 144, 240]) {
+      const t = new Trail(96, 1.9);
+      for (let i = 0; i <= 4 * fps; i++) t.add(v(i / fps), i / fps);
+      const [far] = t.read(4);
+      expect(far.strength).toBeLessThan(0.05);
+    }
   });
 });

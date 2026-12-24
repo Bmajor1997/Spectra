@@ -24,6 +24,8 @@ export interface GuardianReport {
   grants?: { operation: string; exact: boolean }[];
   /** Agent conversations Guardian held for review. */
   heldTalks?: number;
+  /** The audit journal does not match its checkpoint, until the developer accepts it. */
+  auditMismatch?: boolean;
   /** Stop all agents is in force, in every repository (read with the report). */
   stopped?: boolean;
   /** Approvals Guardian has open (read with the report). */
@@ -197,6 +199,7 @@ export interface GuardianSnapshot {
   incidents: GuardianReport['incidents'];
   /** Agent conversations Guardian held for review (see agents/talks.ts). */
   heldTalks?: number;
+  auditMismatch?: boolean;
   /** Stop all agents is in force (read separately from the worktree report). */
   stopped?: boolean;
   /** Approvals Guardian has open. */
@@ -221,7 +224,7 @@ export type GuardianLevel =
 
 export interface GuardianSignals {
   /** Guardian's activity feed (guardian/center), oldest first. */
-  feed: readonly Pick<Activity, 'event' | 'atMs' | 'repo' | 'actor'>[];
+  feed: readonly Pick<Activity, 'event' | 'atMs' | 'repo' | 'actor' | 'outcome' | 'resource'>[];
   /** The report or the feed could not be read. */
   unreadable: boolean;
   /** The developer has the incidents open. */
@@ -235,6 +238,11 @@ export const QUIET: GuardianSignals = { feed: [], unreadable: false, reviewing: 
 const WARNS = new Set(['blocked', 'sharing-blocked', 'assignment-out-of-scope', 'read-only-write']);
 const WARN_MS = 5 * 60_000;
 const RECOVERED_MS = 20_000;
+/** Agents can start again. A worktree that was only stopped, with no quarantine, logs its release as a policy change. */
+export const isRelease = (e: { event: string; outcome: string }) =>
+  e.event === 'release-hold' ||
+  e.event === 'resume-consent' ||
+  (e.event === 'policy-changed' && e.outcome === 'Holds released');
 /** Titles of the approvals that end a hold (src-tauri/src/guardian.rs, lib.rs). */
 const RECOVERY = new Set(['Release holds', 'Resume agent dispatch']);
 
@@ -252,15 +260,18 @@ export function guardianView(
   const say = (level: GuardianLevel, text: string, section: Section = 'Overview') => ({ level, text, section });
   if (!s || x.unreadable) return say('unavailable', 'status cannot be read: treat agents as unsupervised');
   const here = x.feed.filter((a) => a.repo === null || a.repo === x.repo);
-  const last = (...events: string[]) => here.reduce((at, a, i) => (events.includes(a.event) ? i : at), -1);
-  if (last('signal-unconfirmed') > last('release-hold', 'resume-consent', 'interrupt-exit'))
+  // Settled only when that very run is gone from the report. Its subject is "<repository>/<run>".
+  const unconfirmed = new Set(
+    here.flatMap((a) => (a.event === 'signal-unconfirmed' ? [Number(a.resource.split('/').at(-1))] : [])),
+  );
+  if (s.active.some(([run]) => unconfirmed.has(run)))
     return say('failure', 'a stop could not be confirmed: check the process', 'Quarantine and Recovery');
   const running = s.incidents.filter(([who]) =>
     s.active.some(([, { session }]) => session.provider === who.provider && session.slot === who.slot),
   );
   if (running.length)
     return say('containing', `stopping ${plural(running.length, 'quarantined agent')}`, 'Quarantine and Recovery');
-  if (last('audit-anchor-mismatch') > last('audit-anchor-accept'))
+  if (s.auditMismatch)
     return say('critical', 'the audit journal does not match its checkpoint', 'Audit History');
   if (s.pending?.some((p) => RECOVERY.has(p.title)))
     return say('recovering', 'waiting for you to approve the release', 'Authorizations');
@@ -277,7 +288,7 @@ export function guardianView(
   if (s.pending?.length) return say('approval', `${plural(s.pending.length, 'approval')} waiting for you`, 'Authorizations');
   if (s.stopped) return say('halted', 'all agents stopped until you resume dispatch', 'Quarantine and Recovery');
   if (s.paused) return say('halted', 'this worktree is stopped', 'Quarantine and Recovery');
-  if (here.some((a) => (a.event === 'release-hold' || a.event === 'resume-consent') && x.now - a.atMs < RECOVERED_MS))
+  if (here.some((a) => isRelease(a) && x.now - a.atMs < RECOVERED_MS))
     return say('recovered', 'released: agents can start again', 'Quarantine and Recovery');
   if (s.active.length)
     return say(

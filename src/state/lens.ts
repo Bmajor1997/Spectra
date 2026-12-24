@@ -19,7 +19,8 @@ import { useAgents } from './agents';
 import { useCenter } from '../guardian/center';
 import { guardianView, useGuardian, useStanding } from './guardian';
 import { usePlaybackMarks } from './playback';
-import { useShell } from './shell';
+import { surfaces, type Operating } from '../ui/operating';
+import { useShell, type Workspace } from './shell';
 import { useSpectra } from './store';
 import { viewOf } from './views';
 
@@ -42,7 +43,14 @@ useSpectra.subscribe((s, p) => {
   if (s.repoId !== p.repoId) useLens.setState({ filter: 'all' });
 });
 
-const useReplaying = () => useShell((s) => s.workspace === 'replay');
+const shown = (w: Workspace, op: Operating): Workspace => (surfaces(op).navigation ? w : 'explorer');
+/** The workspace on screen: Ambient and Compact show the live map, whichever workspace is open. */
+export function useShownWorkspace(): Workspace {
+  const op = useSpectra((s) => s.prefs.operating);
+  return useShell((s) => shown(s.workspace, op));
+}
+export const shownWorkspace = () => shown(useShell.getState().workspace, useSpectra.getState().prefs.operating);
+export const useReplaying = () => useShownWorkspace() === 'replay';
 
 /** Exchanges between agents that are open now, and those that just carried a message. */
 export const useExchanges = create<{ list: readonly Exchange[]; meetings: readonly Meeting[] }>(() => ({
@@ -130,7 +138,7 @@ export function useMapFilter(model: SceneModel): MapFilterState {
 
 /** Review is about the changed files: they stand out, unless there are none. */
 export function useLit(model: SceneModel): ReadonlySet<number> | null {
-  const review = useShell((s) => viewOf(s.workspace).id === 'review');
+  const review = viewOf(useShownWorkspace()).id === 'review';
   return useMemo(() => {
     const files = review ? changedFiles(model) : [];
     return files.length ? withFolders(model, files) : null;
@@ -194,7 +202,7 @@ export function useGuardianView(): Pick<ReturnType<typeof guardianView>, 'level'
   const { snapshot, failed } = useGuardian();
   const { feed, error, section } = useCenter();
   const reviewing =
-    useShell((s) => s.workspace === 'guardian') &&
+    useShownWorkspace() === 'guardian' &&
     (section === 'Threats and Incidents' || section === 'Quarantine and Recovery');
   // A warning and a recovery fade with time, not with an event.
   const [now, setNow] = useState(() => Date.now());
@@ -222,7 +230,7 @@ const useProtection = create<{ model: SceneModel | null; nodes: readonly number[
  * stands for its contents. Empty until Guardian has answered, and in the browser build.
  */
 export function useProtectedNodes(model: SceneModel | null): readonly number[] {
-  const inGuardian = useShell((s) => s.workspace === 'guardian');
+  const inGuardian = useShownWorkspace() === 'guardian';
   const known = useProtection((s) => (s.model === model ? s.nodes : NONE));
   useEffect(() => {
     if (!model || !inGuardian || bridge.kind !== 'tauri' || useProtection.getState().model === model) return;

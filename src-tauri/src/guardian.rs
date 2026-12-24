@@ -745,6 +745,10 @@ fn apply_control(
             .filter(|t| t.state == spectra_core::guardian::talk::State::Held)
             .count();
         o.insert("heldTalks".into(), held.into());
+        o.insert(
+            "auditMismatch".into(),
+            crate::audit_anchor::mismatched(app).into(),
+        );
     }
     Ok(report)
 }

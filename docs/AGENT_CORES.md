@@ -21,7 +21,7 @@ How agents and Guardian look, move and answer on the map. Code: `src/render/core
 | State | Comes from | Looks |
 |---|---|---|
 | Quarantined | Guardian's report. "Still running" is said if it is | Closed in Guardian's silver containment, lock; does not move |
-| Blocked | A message that Guardian holds in an open conversation | Dim, `!`; the card says which message |
+| Blocked | Guardian holds a reply in its conversation, its own or its partner's | Dim, `!`; the card says which message |
 | Communicating | A message was just carried between two agents | Both meet halfway, pulse in step, and return |
 | Waiting | A permission request, or its partner's turn in a conversation | Slow pulse, `…`; the card says for what |
 | Working | A run is going | Brightest |
@@ -41,9 +41,9 @@ How agents and Guardian look, move and answer on the map. Code: `src/render/core
 | State | When |
 |---|---|
 | Unavailable | The report or the feed could not be read: no light, loose dashes |
-| Failure | A stop signal was not confirmed (`signal-unconfirmed`) and nothing settled it since |
+| Failure | A stop signal was not confirmed (`signal-unconfirmed`) and that very run is still in the report |
 | Containing | A quarantined session still has a run |
-| Critical | The audit journal does not match its checkpoint, until that is accepted |
+| Critical | The audit journal does not match its checkpoint, until that is accepted (`auditMismatch` in the report) |
 | Recovering | A release or resume waits for your approval |
 | Contained | A quarantine, and none of its runs is left |
 | Investigating | The same, while you have the incidents open |
@@ -54,7 +54,7 @@ How agents and Guardian look, move and answer on the map. Code: `src/render/core
 | Monitoring | Managed runs are going. In monitored mode it says "unsandboxed, not contained" |
 | Ready | None of these |
 
-The web build has no Guardian and draws none.
+The web build has no Guardian and draws none. Ambient and Compact always show the live map, also while Replay is the open workspace.
 
 ## Movement
 

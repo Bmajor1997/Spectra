@@ -233,7 +233,9 @@ describe('exchanges between agents', () => {
   const turn = { from: 'CX-01', to: 'CL-01', talk: true, message: 'talk 3/1' };
   it('show the latest turn of open conversations only', () => {
     expect(exchanges([talk('active', 'CX-01', 'CL-01')], [], [])).toEqual([{ ...turn, held: false }]);
-    expect(exchanges([talk('held', 'CX-01', 'CL-01')], [], [])).toEqual([{ ...turn, held: true }]);
+    expect(exchanges([talk('held', 'CX-01', 'CL-01')], [], [])).toEqual([
+      { ...turn, from: 'CL-01', to: 'CX-01', held: true },
+    ]);
     expect(exchanges([talk('ended', 'CX-01', 'CL-01')], [], [])).toEqual([]);
     // Nothing was carried before the first turn.
     expect(exchanges([talk('active')], [], [])).toEqual([]);
@@ -247,6 +249,14 @@ describe('exchanges between agents', () => {
   });
   it('leave out the developer, who has no place on the map', () => {
     expect(exchanges([talk('active', 'You (the developer)', 'CL-01')], [], [])).toEqual([]);
+    // Its answer is held all the same, and it is the one that is blocked.
+    const [x] = exchanges([talk('held', 'You (the developer)', 'CL-01')], [], []);
+    expect(x).toMatchObject({ from: 'CL-01', held: true });
+    const c = session('claude-code', 7, 'b.ts');
+    expect(sessionView('CL-01', c, { ...NO_FACTS, exchanges: [x] })).toEqual({
+      state: 'blocked',
+      note: 'Guardian holds the reply of CL-01 to you',
+    });
   });
   it('include a run started from another session’s reply', () => {
     const from = session('claude-code', 7, 'b.ts');

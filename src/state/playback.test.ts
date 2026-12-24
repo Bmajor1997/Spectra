@@ -134,7 +134,7 @@ describe('agents and Guardian in Replay', () => {
     const r = [
       e({ event: 'file-reported', path: 'a.ts' }),
       e({ event: 'quarantine', category: 'Quarantine', summary: 'wrote outside' }),
-      e({ event: 'global-pause', actor: 'You' }),
+      e({ event: 'worktree-paused', actor: 'You' }),
       e({ event: 'release-hold', actor: 'You' }),
     ];
     expect(past(r, 1)).toMatchObject({
@@ -143,6 +143,35 @@ describe('agents and Guardian in Replay', () => {
     });
     expect(past(r, 3)).toMatchObject({ agents: [{ state: 'unknown' }], guardian: { level: 'ready' } });
     expect(past([r[2]], 0).guardian.level).toBe('halted');
+  });
+  it('know a release without a quarantine, and which stop it ends', () => {
+    t = 0;
+    const r = [
+      e({ event: 'worktree-paused', actor: 'You' }),
+      e({ event: 'policy-changed', actor: 'You', outcome: 'Holds released' }),
+      e({ event: 'global-pause', actor: 'You' }),
+      e({ event: 'policy-changed', actor: 'You', outcome: 'Holds released' }),
+      e({ event: 'resume-consent', actor: 'You' }),
+    ];
+    expect(r.map((_, i) => past(r, i).guardian.level)).toEqual(['halted', 'ready', 'halted', 'halted', 'ready']);
+  });
+  it('keep the runs of two launches apart, though their numbers are the same', () => {
+    t = 0;
+    const r = [
+      e({ event: 'launch-approved', summary: 'run #1 · CL-01' }),
+      e({ event: 'process-success', summary: 'run #1 · CL-01' }),
+      e({ event: 'agent-message', run: 1 }),
+      e({ event: 'launch-approved', summary: 'run #2 · CL-02', actor: 'CL-02' }),
+      e({ event: 'launch-approved', summary: 'run #1 · CX-01', actor: 'CX-01' }),
+    ];
+    expect(past(r, 2).agents[0].state).toBe('completed');
+    const now = past(r, 4);
+    expect(now.agents.map((a) => [a.id, a.state])).toEqual([
+      ['CL-01', 'completed'],
+      ['CL-02', 'unknown'],
+      ['CX-01', 'working'],
+    ]);
+    expect(now.guardian.text).toMatch(/^1 agent run open/);
   });
 });
 

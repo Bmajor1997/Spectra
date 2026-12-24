@@ -5,7 +5,7 @@
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)('playwright');
-const [base = 'http://127.0.0.1:1420', out = 'e2e/out'] = process.argv.slice(2);
+const [base = 'http://127.0.0.1:1420', out = 'test-results/cores'] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 let failed = 0;

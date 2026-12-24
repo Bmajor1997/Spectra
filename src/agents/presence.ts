@@ -69,7 +69,7 @@ export function sessionView(
   if (incident !== undefined) return { state: 'quarantined', note: working ? `still running · ${incident}` : incident };
   const open = facts.exchanges.filter((x) => partner(x, id));
   const held = open.find((x) => x.held);
-  if (held) return { state: 'blocked', note: `Guardian holds the message from ${held.from} to ${held.to}` };
+  if (held) return { state: 'blocked', note: `Guardian holds the reply of ${held.from} to ${parseLabel(held.to) ? held.to : 'you'}` };
   const met = facts.meetings.find((m) => partner(m, id));
   if (met) return { state: 'communicating', note: `with ${partner(met, id)}` };
   if (working)
@@ -260,7 +260,7 @@ export function trailOf(
 export interface Exchange {
   from: string;
   to: string;
-  /** Guardian holds the message for review: nothing is being carried. */
+  /** Guardian holds the message for review: nothing is being carried. `to` is then who it answers, maybe the developer. */
   held: boolean;
   /** A conversation that goes back and forth, and not a single handoff. */
   talk: boolean;
@@ -286,7 +286,7 @@ export function exchanges(
 ): Exchange[] {
   const out = new Map<string, Exchange>();
   const add = (from: string | undefined, to: string | undefined, held: boolean, talk: boolean, message: string) => {
-    if (!from || !to || from === to || !parseLabel(from) || !parseLabel(to)) return;
+    if (!from || !to || from === to || !parseLabel(from) || !(parseLabel(to) || held)) return;
     const key = [from, to].sort().join();
     if (!out.has(key) || held) out.set(key, { from, to, held, talk, message });
   };
@@ -294,7 +294,10 @@ export function exchanges(
     if (t.state === 'ended') continue;
     const turn = t.log.at(-1);
     // Before the first turn nothing was carried yet.
-    if (turn) add(turn.from, turn.to, t.state === 'held', true, `talk ${t.id}/${t.log.length}`);
+    if (!turn) continue;
+    // What Guardian holds is not in the log: it is the answer to the last turn that was carried.
+    const held = t.state === 'held';
+    add(held ? turn.to : turn.from, held ? turn.from : turn.to, held, true, `talk ${t.id}/${t.log.length}`);
   }
   const owner = new Map<number, string>();
   for (const [key, c] of conversations) for (const run of c.runs.keys()) owner.set(run, key.split('/').at(-1)!);

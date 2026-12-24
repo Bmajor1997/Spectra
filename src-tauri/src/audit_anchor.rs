@@ -81,6 +81,11 @@ pub fn view(app: &AppHandle) -> Option<AnchorView> {
         .clone()
 }
 
+/// The last check found that the journal does not match its checkpoint, and nobody accepted that yet.
+pub fn mismatched(app: &AppHandle) -> bool {
+    view(app).is_some_and(|v| matches!(v.state, State::Mismatch { .. }))
+}
+
 /// Spectra is exiting: check once more, but wait for the key store only briefly.
 pub fn last_check(app: &AppHandle) {
     let (tx, rx) = std::sync::mpsc::channel();

@@ -50,7 +50,7 @@ export function Rail({ onSettings, settingsOpen }: { onSettings: () => void; set
             text: [working && `${working} working`, unread && `${unread} unread`].filter(Boolean).join(', '),
           }
         : null,
-    review: changed ? { n: changed, text: `${changed} uncommitted` } : null,
+    review: changed ? { n: changed, text: `${changed > 99 ? '99+' : changed} uncommitted` } : null,
     history: null,
   };
   return (
@@ -64,12 +64,15 @@ export function Rail({ onSettings, settingsOpen }: { onSettings: () => void; set
             key={id}
             className="rail__item"
             aria-current={view === id ? 'page' : undefined}
-            aria-label={b ? `${label}, ${b.text}` : label}
             title={`${label}${b ? ` · ${b.text}` : ''} (Alt+${i + 1})`}
             onClick={() => open(id)}
           >
             <Icon id={RAIL_ICON[id as keyof typeof RAIL_ICON]} />
-            <span className="rail__text">{label}</span>
+            {/* Its name: the label is not shown in a narrow window, and the number alone says too little. */}
+            <span className="visually-hidden">{b ? `${label}, ${b.text}` : label}</span>
+            <span className="rail__text" aria-hidden="true">
+              {label}
+            </span>
             {b && (
               <span className={`rail__badge${id === 'agents' && working ? ' is-working' : ''}`} aria-hidden="true">
                 {b.n > 99 ? '99+' : b.n}

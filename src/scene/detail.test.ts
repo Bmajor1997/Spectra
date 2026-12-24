@@ -116,6 +116,13 @@ describe('visualization modes and density', () => {
     for (const i of m.trail(at(m, 'd0/s1/f0.ts'))) expect(w[i]).toBe(1);
   });
 
+  it('a filtered map still shows the file the user went to', () => {
+    const m = tree();
+    const file = at(m, 'd2/s3/f4.ts');
+    const v = visibleSet(m, { focus: 0, mode: 'focus', density: 'sparse', only: new Set([0]), selected: file });
+    for (const i of m.trail(file)) expect(v[i]).toBe(1);
+  });
+
   it('Focus mode makes everything outside the focused subtree recede', () => {
     const m = tree();
     const focus = at(m, 'd1');

@@ -2,8 +2,7 @@ import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { pickRadius, starRadius, type SceneModel } from '../../scene/model';
-import { useGuardianView } from '../../state/lens';
-import { useShell } from '../../state/shell';
+import { useGuardianView, useShownWorkspace } from '../../state/lens';
 import { useSpectra } from '../../state/store';
 import { viewOf } from '../../state/views';
 import { core, identity } from '../../theme';
@@ -48,7 +47,7 @@ export function GuardianCore({ model }: { model: SceneModel }) {
   const view = useGuardianView();
   const still = useSpectra((s) => s.prefs.reducedMotion || s.prefs.pauseAnimation);
   const contrast = useSpectra((s) => s.prefs.highContrast);
-  const front = useShell((s) => viewOf(s.workspace).id === 'guardian');
+  const front = viewOf(useShownWorkspace()).id === 'guardian';
   const { gl, size } = useThree();
   const field = useMemo(() => new CoreField(1), []);
   useEffect(() => () => field.dispose(), [field]);

@@ -34,6 +34,8 @@ describe('security center', () => {
     const kept = mergeActivity(feed, many);
     expect(kept).toHaveLength(500);
     expect(kept.at(-1)?.seq).toBe(609);
+    const stop = { ...a(4, 'moderate'), event: 'signal-unconfirmed' };
+    expect(mergeActivity([stop], many)[0]).toBe(stop);
   });
   it('filters by category and minimum severity, newest first', () => {
     const feed = [a(1, 'informational'), a(2, 'high', 'Quarantine'), a(3, 'critical', 'Quarantine'), a(4, 'moderate')];

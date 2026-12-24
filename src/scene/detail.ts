@@ -77,6 +77,8 @@ export function visibleSet(
     active?: Iterable<number>;
     /** The map is filtered: these stars and nothing else, whatever the mode (see scene/lens `withFolders`). */
     only?: ReadonlySet<number> | null;
+    /** The file the user went to: shown even when the filter leaves it out. */
+    selected?: number | null;
     /** Overrides the density budget (tests, benchmarks). */
     budget?: number;
   },
@@ -86,6 +88,7 @@ export function visibleSet(
     for (const i of opts.only) if (i < model.size) vis[i] = 1;
     // Where the user is stays on screen, so that nothing they opened disappears.
     revealPath(model, vis, opts.focus);
+    if (opts.selected != null) revealPath(model, vis, opts.selected);
     return vis;
   }
   if (opts.mode === 'detail') return new Uint8Array(model.size).fill(1);

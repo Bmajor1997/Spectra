@@ -215,6 +215,7 @@ export function SpatialScene({ model }: { model: SceneModel }) {
       expanded,
       active: marked ? [...active.current, ...marked.split(',').map(Number)] : active.current,
       only: only && marked ? new Set([...only, ...withFolders(model, marked.split(',').map(Number))]) : only,
+      selected,
     });
     const m = new THREE.Matrix4();
     for (let i = 0; i < model.size; i++) {
@@ -227,7 +228,7 @@ export function SpatialScene({ model }: { model: SceneModel }) {
     }
     pickMesh.current.instanceMatrix.needsUpdate = true;
     pickMesh.current.computeBoundingSphere();
-  }, [model, focus, mode, prefs.density, expanded, marked, only, state, attrs]);
+  }, [model, focus, selected, mode, prefs.density, expanded, marked, only, state, attrs]);
 
   useEffect(() => {
     zoomOpen.current = new Set();

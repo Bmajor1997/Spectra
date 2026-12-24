@@ -98,11 +98,17 @@ export function ReplayDock() {
   }, [playing, step, last, entries, speed]);
 
   // Marks in space and, if asked, the camera on the entry's file. Neither is recorded as navigation.
+  // Guardian and each agent as the whole record has them: choosing actors only chooses which agents are drawn.
+  const then = useMemo(() => {
+    if (!current) return undefined;
+    const { agents, guardian } = past(all, all.indexOf(current));
+    return { guardian, agents: actors.size ? agents.filter((a) => actors.has(a.id)) : agents };
+  }, [all, current, actors]);
   useEffect(() => {
-    setMarks(new Map(state.files.map((f) => [f.path, f.source])), current?.path ?? null, current ? past(entries, step) : undefined);
+    setMarks(new Map(state.files.map((f) => [f.path, f.source])), current?.path ?? null, then);
     const idx = current?.path ? model?.byPath.get(current.path) : undefined;
     if (follow && idx !== undefined) useSpectra.getState().focusNode(idx, { record: false, quiet: true });
-  }, [state, current, follow, model, setMarks, entries, step]);
+  }, [state, current, follow, model, setMarks, then]);
 
   if (!repoId) return null;
   const leave = () => {

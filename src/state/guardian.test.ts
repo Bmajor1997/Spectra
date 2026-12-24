@@ -8,7 +8,15 @@ const run = (id: number): GuardianSnapshot['active'][number] => [id, { session: 
 const held = (n = 1): GuardianSnapshot['incidents'] =>
   Array.from({ length: n }, (_, i) => [{ provider: 'codex', slot: i + 1 }, 'wrote during a read-only run']);
 const NOW = 10_000_000;
-const at = (event: string, ago: number, repo: string | null = 'r') => ({ event, atMs: NOW - ago, repo, actor: '' });
+const at = (event: string, ago: number, repo: string | null = 'r', over = {}) => ({
+  event,
+  atMs: NOW - ago,
+  repo,
+  actor: '',
+  outcome: '',
+  resource: '',
+  ...over,
+});
 const signals = (over: Partial<GuardianSignals>): GuardianSignals => ({ ...QUIET, repo: 'r', now: NOW, ...over });
 const level = (s: Partial<GuardianSnapshot> | null, x: Partial<GuardianSignals> = {}) =>
   guardianView(s && { ...base, ...s }, signals(x)).level;
@@ -31,17 +39,16 @@ describe('Guardian on the map', () => {
     expect(level({ incidents: held(), active: [run(1)] })).toBe('contained');
     expect(level({ incidents: held() }, { reviewing: true })).toBe('investigating');
   });
-  it('says that a stop was not confirmed until something settles it', () => {
-    expect(level({}, { feed: [at('signal-unconfirmed', 900_000)] })).toBe('failure');
-    expect(level({ incidents: held() }, { feed: [at('signal-unconfirmed', 9)] })).toBe('failure');
-    expect(level({}, { feed: [at('signal-unconfirmed', 900_000), at('release-hold', 800_000)] })).toBe('ready');
-    expect(level({}, { feed: [at('signal-unconfirmed', 9, 'another')] })).toBe('ready');
+  it('says that a stop was not confirmed for as long as that very run goes on', () => {
+    const feed = [at('signal-unconfirmed', 900_000, 'r', { resource: 'r/2' }), at('interrupt-exit', 9)];
+    expect(level({ active: [run(1), run(2)] }, { feed })).toBe('failure');
+    expect(level({ active: [run(2)], incidents: held(), paused: true }, { feed })).toBe('failure');
+    expect(level({ active: [run(1)] }, { feed })).toBe('monitoring');
+    expect(level({ active: [run(2)] }, { feed: [{ ...feed[0], repo: 'another' }] })).toBe('monitoring');
   });
   it('treats a journal that does not match as critical until it is accepted', () => {
-    expect(level({}, { feed: [at('audit-anchor-mismatch', 900_000, null)] })).toBe('critical');
-    expect(level({}, { feed: [at('audit-anchor-mismatch', 9, null), at('audit-anchor-accept', 8, null)] })).toBe(
-      'ready',
-    );
+    expect(level({ auditMismatch: true })).toBe('critical');
+    expect(level({ auditMismatch: false }, { feed: [at('audit-anchor-mismatch', 9, null)] })).toBe('ready');
   });
   it('warns for a held conversation, and for a while after a refusal', () => {
     expect(level({ heldTalks: 1 })).toBe('warning');
@@ -60,6 +67,9 @@ describe('Guardian on the map', () => {
     });
     expect(level({}, { feed: [at('release-hold', 5_000)] })).toBe('recovered');
     expect(level({}, { feed: [at('release-hold', 60_000)] })).toBe('ready');
+    // A stop without a quarantine logs its release as a policy change.
+    expect(level({}, { feed: [at('policy-changed', 5_000, 'r', { outcome: 'Holds released' })] })).toBe('recovered');
+    expect(level({}, { feed: [at('policy-changed', 5_000, 'r', { outcome: 'Launch ceiling changed' })] })).toBe('ready');
   });
   it('leads to the incident', () => {
     expect(guardianView({ ...base, incidents: held() }).section).toBe('Threats and Incidents');

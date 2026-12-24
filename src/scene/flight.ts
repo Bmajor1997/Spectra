@@ -139,6 +139,13 @@ export class Trail {
     const last = this.points.at(-1);
     // How far it has come, so that what it shed stays where it was.
     const along = last ? last.along + Math.hypot(p.x - last.x, p.y - last.y, p.z - last.z) : 0;
+    // No denser than it has room for, so that it fades out and is never cut off: the newest point goes along until
+    // the next one is due.
+    const before = this.points.at(-2);
+    if (last && before && last.at - before.at < this.seconds / (this.size - 2)) {
+      Object.assign(last, { x: p.x, y: p.y, z: p.z, at: now, along });
+      return;
+    }
     this.points.push({ x: p.x, y: p.y, z: p.z, at: now, along, strength: 1 });
     if (this.points.length > this.size) this.points.shift();
   }

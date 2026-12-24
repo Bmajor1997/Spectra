@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { SessionState } from '../agents/presence';
 import type { TimelineEntry, TimelineSource } from '../bridge';
+import { isRelease } from './guardian';
 
 /**
  * Replay over the activity timeline (brief §30). Everything here is derived
@@ -201,36 +202,59 @@ const RUN_TO_STATE: Record<RunState['status'], SessionState> = {
 export function past(entries: readonly TimelineEntry[], i: number): { agents: PastAgent[]; guardian: PastGuardian } {
   const path = new Map<string, string>();
   const held = new Map<string, string>();
-  const latest = new Map<string, number>();
-  let stopped = false;
+  // By agent and run: numbers start again at 1 with each launch of Spectra.
+  const runs = new Map<string, { run: number; state: SessionState; note: string }>();
+  const latest = new Map<string, string>();
+  const started = new Set<number>();
+  let everywhere = false;
+  let here = false;
   for (let k = 0; k <= Math.min(i, entries.length - 1); k++) {
     const e = entries[k];
-    if (e.event === 'global-pause' || e.event === 'worktree-paused') stopped = true;
-    if (e.event === 'resume-consent' || e.event === 'release-hold') stopped = false;
-    if (e.event === 'release-hold') held.clear();
+    if (e.event === 'global-pause') everywhere = true;
+    else if (e.event === 'resume-consent') everywhere = false;
+    else if (e.event === 'worktree-paused') here = true;
+    else if (isRelease(e)) {
+      here = false;
+      held.clear();
+    }
     if (!/^(CL|CX)-\d{2,3}$/.test(e.actor)) continue;
     if (e.event === 'quarantine') held.set(e.actor, e.summary);
     if (e.path) path.set(e.actor, e.path);
     const run = runOf(e);
-    if (run !== undefined) latest.set(e.actor, run);
+    if (run === undefined || e.category === 'Assignment' || e.category === 'Policy violation') continue;
+    if (e.event === 'launch-approved' || e.event === 'relay-approved') {
+      // The same number again: Spectra was started anew, and nothing of the launch before still runs.
+      if (started.has(run)) {
+        started.clear();
+        for (const r of runs.values())
+          if (r.state === 'working') Object.assign(r, { state: 'unknown', note: `run #${r.run}, no end in the record` });
+      }
+      started.add(run);
+    }
+    const key = `${e.actor}/${run}`;
+    const status = RUN_STATUS[e.event] ?? (e.event === 'agent-message' || e.event === 'file-reported' ? 'running' : null);
+    const known = runs.get(key);
+    // A late report does not start an ended run again.
+    if (status && !(known && !RUN_STATUS[e.event] && known.state !== 'waiting'))
+      runs.set(key, { run, state: RUN_TO_STATE[status], note: `run #${run}, ${status}, in the record` });
+    if (runs.has(key)) latest.set(e.actor, key);
   }
-  const { runs } = reconstruct(entries, i);
   const agents = [...new Set([...path.keys(), ...held.keys(), ...latest.keys()])].sort().map((id): PastAgent => {
-    const run = runs.find((r) => r.run === latest.get(id));
+    const run = runs.get(latest.get(id) ?? '');
     const why = held.get(id);
     return {
       id,
       path: path.get(id) ?? null,
-      state: why !== undefined ? 'quarantined' : run ? RUN_TO_STATE[run.status] : 'unknown',
-      note: why ?? (run ? `run #${run.run}, ${run.status}, in the record` : 'the record names no run'),
+      state: why !== undefined ? 'quarantined' : (run?.state ?? 'unknown'),
+      note: why ?? run?.note ?? 'the record names no run',
     };
   });
-  const active = runs.filter((r) => r.status === 'running').length;
+  const active = [...runs.values()].filter((r) => r.state === 'working').length;
   return {
     agents,
     guardian: held.size
       ? { level: 'warning', text: `${held.size} quarantined at this point in the record` }
-      : stopped
+      : everywhere || here
         ? { level: 'halted', text: 'agents were stopped at this point in the record' }
         : active
           ? {
