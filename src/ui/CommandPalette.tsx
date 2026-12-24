@@ -4,23 +4,23 @@ import { search } from '../scene/search';
 import { useAgents } from '../state/agents';
 import { useDiagnostics } from '../state/diagnostics';
 import { useSpectra } from '../state/store';
-import { withNavigation } from './menus';
+import { with_navigation } from './menus';
 import { OPERATING, surfaces } from './operating';
 import { useFind } from '../state/search';
-import { rank, usePalette, type Command } from './palette';
+import { rank_commands, usePalette, type Command } from './palette';
 import type { BoardView } from '../agents/assignments';
 import { AGENT_NAME } from '../agents/conversation';
 import { participant } from '../agents/participants';
 import { useCenter } from '../guardian/center';
 import { FILTERS } from '../scene/lens';
 import { useLens, useOpenRisks } from '../state/lens';
-import { locate, useRiskList } from '../state/risks';
-import { globalSearch, parseSessionKey, type HitTarget, type Sources } from '../state/globalSearch';
+import { go_to_risk, useRiskList } from '../state/risks';
+import { global_search, parse_session_key, type HitTarget, type Sources } from '../state/globalSearch';
 import { useOnboarding } from '../state/onboarding';
 import { PLANNED, useShell } from '../state/shell';
-import { placeName, showProblems, useViews } from '../state/views';
+import { place_name, show_problems, useViews } from '../state/views';
 import { WORKSPACE_ITEMS } from './Sidebar';
-import { canDetach, mainToNextDisplay, PANEL_NAME, PANELS, usePanels } from '../state/panels';
+import { canDetach, main_to_next_display, PANEL_NAME, PANELS, usePanels } from '../state/panels';
 import { useLayouts } from '../state/layouts';
 import { useShortcutsDialog } from './ShortcutsDialog';
 import { DOCK_LABEL, DOCKS } from './layout';
@@ -32,9 +32,9 @@ const HIT_GROUP = {
   incident: 'Incident',
 } as const;
 
-function goTo(t: HitTarget) {
-  withNavigation();
-  if (t.kind === 'session') useAgents.getState().openSession(t.agent, t.slot);
+function go_to(t: HitTarget) {
+  with_navigation();
+  if (t.kind === 'session') useAgents.getState().open_session(t.agent, t.slot);
   else if (t.kind === 'mission') useShell.getState().go('mission');
   else {
     useCenter.getState().go('Threats and Incidents', t.incident, t.at);
@@ -44,7 +44,7 @@ function goTo(t: HitTarget) {
 
 /** The open repository's assignments, read once when the palette opens (desktop only). */
 function useAssignments(repoId: string | null) {
-  const [items, setItems] = useState<Sources['assignments']>([]);
+  const [items, set_items] = useState<Sources['assignments']>([]);
   useEffect(() => {
     if (!repoId || bridge.kind !== 'tauri') return;
     let live = true;
@@ -53,7 +53,7 @@ function useAssignments(repoId: string | null) {
       .then(
         (b) =>
           live &&
-          setItems(b.items.map((c) => ({ id: c.id, title: c.title, objective: c.objective, status: c.status }))),
+          set_items(b.items.map((c) => ({ id: c.id, title: c.title, objective: c.objective, status: c.status }))),
       )
       .catch(() => {
         /* The board could not be read: assignments are simply not searched. */
@@ -77,7 +77,7 @@ function useSearchHits(query: string): Command[] {
     const sessions: Sources['sessions'] = [];
     const messages: Sources['messages'] = [];
     for (const [key, c] of useAgents.getState().conversations) {
-      const who = parseSessionKey(key, repoId);
+      const who = parse_session_key(key, repoId);
       if (!who) continue;
       const label = `${AGENT_NAME[who.agent]} ${participant(who.agent, who.slot)}`;
       sessions.push({ ...who, label, running: c.running().length > 0 });
@@ -93,13 +93,13 @@ function useSearchHits(query: string): Command[] {
           });
     }
     const incidents = feed.filter((a) => a.repo === repoId || a.repo === null);
-    return globalSearch({ sessions, messages, assignments, incidents, risks }, query).map(
+    return global_search({ sessions, messages, assignments, incidents, risks }, query).map(
       (h): Command => ({
         id: h.id,
         group: HIT_GROUP[h.kind],
         title: h.title,
         detail: h.detail,
-        run: () => goTo(h.target),
+        run: () => go_to(h.target),
       }),
     );
     // version: conversations change in place.
@@ -114,7 +114,7 @@ const STAR_MODES = [
 ] as const;
 
 /** Commands available right now. Files and folders come first when the query matches them. */
-function useCommands(query: string, scope: 'all' | 'files', openFile: (index: number) => void): Command[] {
+function useCommands(query: string, scope: 'all' | 'files', open_file: (index: number) => void): Command[] {
   const model = useSpectra((s) => s.model);
   const openRepo = useSpectra((s) => s.repoId);
   const selected = useSpectra((s) => s.selected);
@@ -147,7 +147,7 @@ function useCommands(query: string, scope: 'all' | 'files', openFile: (index: nu
           terms: 'parent',
           run: () => {
             const p = model.nodes[s().focus].parent;
-            if (p !== null) s().focusNode(p);
+            if (p !== null) s().focus_node(p);
           },
         },
         ...STAR_MODES.map(
@@ -155,7 +155,7 @@ function useCommands(query: string, scope: 'all' | 'files', openFile: (index: nu
             id: `stars-${m.id}`,
             group: 'View',
             title: `Stars: ${m.label}`,
-            run: () => s().setMode(m.id),
+            run: () => s().set_mode(m.id),
           }),
         ),
         ...(surf.navigation
@@ -166,7 +166,7 @@ function useCommands(query: string, scope: 'all' | 'files', openFile: (index: nu
                 title: useViews.getState().list ? 'Show the repository as a map' : 'Show the repository as a list',
                 terms: 'tree files folders accessibility 3D',
                 run: () => {
-                  useViews.getState().setList(!useViews.getState().list);
+                  useViews.getState().set_list(!useViews.getState().list);
                   useShell.getState().go('explorer');
                 },
               } satisfies Command,
@@ -178,7 +178,7 @@ function useCommands(query: string, scope: 'all' | 'files', openFile: (index: nu
             group: 'View',
             title: `Map: show ${f === 'all' ? 'everything' : f === 'changed' ? 'only changed files' : f === 'risks' ? 'only files with security risks' : 'only files agents went to'}`,
             terms: 'filter',
-            run: () => useLens.getState().setFilter(f),
+            run: () => useLens.getState().set_filter(f),
           }),
         ),
         {
@@ -202,7 +202,7 @@ function useCommands(query: string, scope: 'all' | 'files', openFile: (index: nu
                   group: 'Security',
                   title,
                   terms: 'vulnerability incident locate',
-                  run: () => void locate(risks, to),
+                  run: () => void go_to_risk(risks, to),
                 }),
               ),
               {
@@ -217,21 +217,21 @@ function useCommands(query: string, scope: 'all' | 'files', openFile: (index: nu
           id: 'labels',
           group: 'View',
           title: prefs.showLabels ? 'Hide star labels' : 'Show star labels',
-          run: () => s().setPrefs({ showLabels: !prefs.showLabels }),
+          run: () => s().set_prefs({ showLabels: !prefs.showLabels }),
         },
         {
           id: 'motion',
           group: 'View',
           title: prefs.reducedMotion ? 'Allow motion' : 'Reduce motion',
           terms: 'animation accessibility',
-          run: () => s().setPrefs({ reducedMotion: !prefs.reducedMotion }),
+          run: () => s().set_prefs({ reducedMotion: !prefs.reducedMotion }),
         },
         {
           id: 'contrast',
           group: 'View',
           title: prefs.highContrast ? 'Standard contrast' : 'High contrast',
           terms: 'accessibility',
-          run: () => s().setPrefs({ highContrast: !prefs.highContrast }),
+          run: () => s().set_prefs({ highContrast: !prefs.highContrast }),
         },
         ...useLayouts.getState().items.map(
           (l): Command => ({
@@ -253,7 +253,7 @@ function useCommands(query: string, scope: 'all' | 'files', openFile: (index: nu
           title: prefs.panels.inspectorSide === 'left' ? 'Move inspector to the right' : 'Move inspector to the left',
           terms: 'dock',
           run: () =>
-            s().setPrefs({
+            s().set_prefs({
               panels: { ...s().prefs.panels, inspectorSide: prefs.panels.inspectorSide === 'left' ? 'right' : 'left' },
             }),
         },
@@ -265,7 +265,7 @@ function useCommands(query: string, scope: 'all' | 'files', openFile: (index: nu
                   group: 'Layout',
                   title: `${key === 'consoleDock' ? 'Agent console' : 'Problems'}: ${DOCK_LABEL[d].toLowerCase()}`,
                   terms: 'dock panel',
-                  run: () => s().setPrefs({ panels: { ...s().prefs.panels, [key]: d } }),
+                  run: () => s().set_prefs({ panels: { ...s().prefs.panels, [key]: d } }),
                 }),
               ),
             )
@@ -289,7 +289,7 @@ function useCommands(query: string, scope: 'all' | 'files', openFile: (index: nu
                 title: 'Move Spectra to the next display',
                 terms: 'monitor screen multi-monitor',
                 run: () =>
-                  void mainToNextDisplay()
+                  void main_to_next_display()
                     .then((why) => why && usePanels.setState({ error: why }))
                     .catch((e: unknown) => usePanels.setState({ error: String(e) })),
               } satisfies Command,
@@ -301,7 +301,7 @@ function useCommands(query: string, scope: 'all' | 'files', openFile: (index: nu
             group: 'Layout',
             title: `Layout: ${o.label}`,
             terms: o.hint,
-            run: () => s().setPrefs({ operating: o.id }),
+            run: () => s().set_prefs({ operating: o.id }),
           }),
         ),
       );
@@ -315,7 +315,7 @@ function useCommands(query: string, scope: 'all' | 'files', openFile: (index: nu
           title: 'Open agent console',
           run: () => {
             useAgents.getState().reveal();
-            useAgents.getState().setConsole(true);
+            useAgents.getState().set_console(true);
           },
         },
         ...(['claude-code', 'codex'] as const).map(
@@ -332,7 +332,7 @@ function useCommands(query: string, scope: 'all' | 'files', openFile: (index: nu
           id: 'problems',
           group: 'Diagnostics',
           title: 'Open problems and checks',
-          run: () => showProblems(true),
+          run: () => show_problems(true),
         },
         {
           id: 'next-problem',
@@ -352,20 +352,20 @@ function useCommands(query: string, scope: 'all' | 'files', openFile: (index: nu
     }
     if (model && surf.navigation) {
       const here = useShell.getState().workspace;
-      const { views, setViews } = useShell.getState();
+      const { views, set_views } = useShell.getState();
       out.push({
         id: 'new-layout',
         group: 'Layout',
         title: views ? 'Return to the classic layout' : 'Switch to the new layout',
         terms: 'four views permanent map shell',
-        run: () => setViews(!views),
+        run: () => set_views(!views),
       });
       for (const w of WORKSPACE_ITEMS)
         if (w.id !== here && !PLANNED.has(w.id))
           out.push({
             id: `go-${w.id}`,
             group: views ? 'View' : 'Workspace',
-            title: `Go to ${views ? placeName(w.id) : w.label}`,
+            title: `Go to ${views ? place_name(w.id) : w.label}`,
             // The classic name still finds it.
             terms: w.label,
             run: () => useShell.getState().go(w.id),
@@ -399,7 +399,7 @@ function useCommands(query: string, scope: 'all' | 'files', openFile: (index: nu
         group: 'Repository',
         title: 'Open another repository…',
         terms: 'folder picker',
-        run: () => void s().openRepository(bridge.pickRepository()),
+        run: () => void s().open_repository(bridge.pick_repository()),
       });
     if (model && query.trim()) {
       const files = search(model.nodes, query, scope === 'files' ? 12 : 8).map((h): Command => {
@@ -409,9 +409,9 @@ function useCommands(query: string, scope: 'all' | 'files', openFile: (index: nu
               id: `file-${n.id}`,
               group: 'File',
               title: n.path,
-              run: () => (s().focusNode(h.index), surf.source && openFile(h.index)),
+              run: () => (s().focus_node(h.index), surf.source && open_file(h.index)),
             }
-          : { id: `dir-${n.id}`, group: 'Folder', title: n.path, run: () => s().focusNode(h.index) };
+          : { id: `dir-${n.id}`, group: 'Folder', title: n.path, run: () => s().focus_node(h.index) };
       });
       const text = query.trim();
       return [
@@ -427,23 +427,23 @@ function useCommands(query: string, scope: 'all' | 'files', openFile: (index: nu
       ];
     }
     return out;
-  }, [filter, model, selected, prefs, query, scope, openFile, openRepo, focusRisks, risks]);
+  }, [filter, model, selected, prefs, query, scope, open_file, openRepo, focusRisks, risks]);
 }
 
 /** The one search: files, text, agents, conversations, assignments, incidents and commands. */
-export function CommandPalette({ openFile }: { openFile: (index: number) => void }) {
+export function CommandPalette({ open_file }: { open_file: (index: number) => void }) {
   const scope = usePalette((s) => s.scope) ?? 'all';
-  const onClose = () => usePalette.getState().show(null);
-  const [query, setQuery] = useState('');
-  const [active, setActive] = useState(0);
+  const on_close = () => usePalette.getState().show(null);
+  const [query, set_query] = useState('');
+  const [active, set_active] = useState(0);
   const input = useRef<HTMLInputElement>(null);
-  const commands = useCommands(query, scope, openFile);
+  const commands = useCommands(query, scope, open_file);
   const hits = useSearchHits(query);
   const ranked = useMemo(() => {
     const files = commands.filter((c) => c.group === 'File' || c.group === 'Folder');
     const text = commands.filter((c) => c.group === 'Text');
     if (scope === 'files') return [...files, ...text].map((command) => ({ command, matches: [] as number[] }));
-    const rest = rank(
+    const rest = rank_commands(
       commands.filter((c) => c.group !== 'File' && c.group !== 'Folder' && c.group !== 'Text'),
       query,
     );
@@ -451,14 +451,14 @@ export function CommandPalette({ openFile }: { openFile: (index: number) => void
     // A command is a strong match when the query appears in its title as written; letters
     // scattered through a title ("parser" in "Open another repository") come after search hits.
     const q = query.trim().toLowerCase();
-    const isStrong = (r: (typeof rest)[number]) => r.score >= 20 && r.command.title.toLowerCase().includes(q);
-    const strong = rest.filter(isStrong);
+    const is_strong = (r: (typeof rest)[number]) => r.score >= 20 && r.command.title.toLowerCase().includes(q);
+    const strong = rest.filter(is_strong);
     return [
       ...strong.map((r) => ({ command: r.command, matches: r.matches })),
       ...files.map((command) => ({ command, matches: [] as number[] })),
       ...hits.map((command) => ({ command, matches: [] as number[] })),
       ...text.map((command) => ({ command, matches: [] as number[] })),
-      ...rest.filter((r) => !isStrong(r)).map((r) => ({ command: r.command, matches: r.matches })),
+      ...rest.filter((r) => !is_strong(r)).map((r) => ({ command: r.command, matches: r.matches })),
     ].slice(0, 60);
   }, [commands, hits, query, scope]);
 
@@ -472,7 +472,7 @@ export function CommandPalette({ openFile }: { openFile: (index: number) => void
       if ((!now || now === document.body) && opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };
   }, [opener]);
-  useEffect(() => setActive(0), [query, scope]);
+  useEffect(() => set_active(0), [query, scope]);
   useEffect(() => {
     document.getElementById(`palette-${active}`)?.scrollIntoView({ block: 'nearest' });
   }, [active]);
@@ -480,7 +480,7 @@ export function CommandPalette({ openFile }: { openFile: (index: number) => void
   const run = (i: number) => {
     const item = ranked[i];
     if (!item) return;
-    onClose();
+    on_close();
     item.command.run();
   };
 
@@ -490,7 +490,7 @@ export function CommandPalette({ openFile }: { openFile: (index: number) => void
       onMouseDown={(e) => {
         // A click outside dismisses without taking focus, so it returns to where it was.
         e.preventDefault();
-        onClose();
+        on_close();
       }}
     >
       <div
@@ -513,13 +513,13 @@ export function CommandPalette({ openFile }: { openFile: (index: number) => void
           } else if (e.key === 'Escape') {
             e.preventDefault();
             e.stopPropagation();
-            onClose();
+            on_close();
           } else if (e.key === 'ArrowDown') {
             e.preventDefault();
-            setActive((a) => Math.min(ranked.length - 1, a + 1));
+            set_active((a) => Math.min(ranked.length - 1, a + 1));
           } else if (e.key === 'ArrowUp') {
             e.preventDefault();
-            setActive((a) => Math.max(0, a - 1));
+            set_active((a) => Math.max(0, a - 1));
           } else if (e.key === 'Enter') {
             e.preventDefault();
             run(active);
@@ -535,7 +535,7 @@ export function CommandPalette({ openFile }: { openFile: (index: number) => void
               : 'Search files, text, agents, conversations, assignments, incidents, commands…'
           }
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => set_query(e.target.value)}
           role="combobox"
           aria-expanded="true"
           aria-controls="palette-list"
@@ -554,7 +554,7 @@ export function CommandPalette({ openFile }: { openFile: (index: number) => void
               role="option"
               aria-selected={i === active}
               className={`palette__item${i === active ? ' is-active' : ''}`}
-              onMouseMove={() => setActive(i)}
+              onMouseMove={() => set_active(i)}
               onClick={() => run(i)}
             >
               <span className="palette__group">{command.group}</span>

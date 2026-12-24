@@ -1,6 +1,6 @@
 import { useEffect, useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { create } from 'zustand';
-import { openFromEvent, type MenuItem } from '../../ui/ContextMenu';
+import { open_from_event, type MenuItem } from '../../ui/ContextMenu';
 import { core } from '../../theme';
 import { taken } from '../Labels';
 
@@ -18,16 +18,16 @@ const boxes = new Map<string, { rank: number; box: Box }>();
 export const spots = new Map<string, { x: number; y: number; r: number }>();
 /** A name's size, measured again only when it says something else: measuring makes the browser lay out the page. */
 const sizes = new WeakMap<HTMLElement, { says: string; w: number; h: number }>();
-function sizeOf(el: HTMLElement, far: boolean) {
+function size_of(el: HTMLElement, far: boolean) {
   const says = `${far}${el.textContent}`;
   let s = sizes.get(el);
   // Zero: not laid out yet.
   if (s?.says !== says || !s.w) sizes.set(el, (s = { says, w: el.offsetWidth, h: el.offsetHeight }));
   return s;
 }
-const meets = (a: Box, b: Box) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+const overlaps = (a: Box, b: Box) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
 
-export function forget(key: string) {
+export function remove_tag(key: string) {
   boxes.delete(key);
   spots.delete(key);
   taken.delete(key);
@@ -38,7 +38,7 @@ export function forget(key: string) {
  * Put a core's name under it, else beside or above it, wherever no core and no more important name is. With no room
  * anywhere it is left out, unless it `must` be read; the core and its card stay.
  */
-export function place(
+export function place_tag(
   key: string,
   at: { x: number; y: number; r: number; seen: boolean; far: boolean; must: boolean; rank: number },
   size: { width: number; height: number },
@@ -47,11 +47,11 @@ export function place(
   if (!el) return;
   const { x, y, r } = at;
   el.style.visibility = at.seen ? '' : 'hidden';
-  if (!at.seen) return forget(key);
+  if (!at.seen) return remove_tag(key);
   const name = el.firstElementChild as HTMLElement;
   el.classList.toggle('is-far', at.far);
   el.classList.toggle('is-close', r >= core.closePx);
-  const known = sizeOf(name, at.far);
+  const known = size_of(name, at.far);
   const w = known.w || 60;
   const h = known.h || 20;
   // Clear of what surrounds the core, and joined to it by a short pointer.
@@ -67,16 +67,16 @@ export function place(
   spots.set(key, { x, y, r });
   const names = [...boxes].filter(([k, b]) => k !== key && b.rank < at.rank).map(([, b]) => b.box);
   const cores = [...spots].filter(([k]) => k !== key).map(([, s]): Box => [s.x - s.r, s.y - s.r, s.x + s.r, s.y + s.r]);
-  const at_ = (s: readonly [number, number, string]): Box => [x + s[0], y + s[1], x + s[0] + w, y + s[1] + h];
+  const box_at = (s: readonly [number, number, string]): Box => [x + s[0], y + s[1], x + s[0] + w, y + s[1] + h];
   const free = tries.find((s) => {
-    const b = at_(s);
-    return b[0] > 0 && b[2] < size.width && !names.some((o) => meets(b, o)) && !cores.some((o) => meets(b, o));
+    const b = box_at(s);
+    return b[0] > 0 && b[2] < size.width && !names.some((o) => overlaps(b, o)) && !cores.some((o) => overlaps(b, o));
   });
   const spot = free ?? tries[0];
   const shown = !!free || at.must;
   name.style.visibility = at.seen && shown ? '' : 'hidden';
   name.dataset.side = spot[2];
-  const box = at_(spot);
+  const box = box_at(spot);
   if (shown) boxes.set(key, { rank: at.rank, box });
   else boxes.delete(key);
   // File labels give way to the core and to its name.
@@ -91,14 +91,14 @@ export function place(
 }
 
 /** A core's name: a real button in the layer over the canvas, so that everything on a core works from the keyboard. */
-export function CoreTag({
+export function MarkerTag({
   id,
   className,
   label,
   facts,
   menu,
-  onOpen,
-  onLocate,
+  on_open,
+  on_locate,
   children,
 }: {
   id: string;
@@ -108,18 +108,18 @@ export function CoreTag({
   /** The card: pairs of a word and what it is. */
   facts: readonly (readonly [string, ReactNode])[];
   menu: () => MenuItem[];
-  onOpen: () => void;
-  onLocate: () => void;
+  on_open: () => void;
+  on_locate: () => void;
   children: ReactNode;
 }) {
   const el = useRef<HTMLDivElement>(null);
-  const pointer = pointerActions(id, { open: onOpen, locate: onLocate, menu, label });
+  const pointer = pointer_actions(id, { open: on_open, locate: on_locate, menu, label });
   const open = useCore((s) => s.hovered === id || s.focused === id);
   useEffect(() => {
     if (el.current) elements.set(id, el.current);
     return () => {
       elements.delete(id);
-      forget(id);
+      remove_tag(id);
       const { hovered, focused } = useCore.getState();
       if (hovered === id || focused === id)
         useCore.setState({ hovered: hovered === id ? null : hovered, focused: focused === id ? null : focused });
@@ -133,15 +133,15 @@ export function CoreTag({
         aria-describedby={open ? `card ${id}`.replace(/\W/g, '-') : undefined}
         aria-haspopup="menu"
         // The keyboard has no double-click: Enter opens at once.
-        onClick={(e) => (e.detail ? pointer.onClick() : onOpen())}
-        onDoubleClick={pointer.onDoubleClick}
+        onClick={(e) => (e.detail ? pointer.on_click() : on_open())}
+        onDoubleClick={pointer.on_double_click}
         onKeyDown={(e: KeyboardEvent) => {
           if (e.key.toLowerCase() !== 'f' || e.ctrlKey || e.metaKey || e.altKey) return;
           e.preventDefault();
           e.stopPropagation();
-          onLocate();
+          on_locate();
         }}
-        onContextMenu={(e: MouseEvent<HTMLButtonElement>) => openFromEvent(e, label, menu())}
+        onContextMenu={(e: MouseEvent<HTMLButtonElement>) => open_from_event(e, label, menu())}
         onPointerEnter={() => useCore.setState({ hovered: id })}
         onPointerLeave={() => useCore.setState({ hovered: null })}
         onFocus={(e) => e.currentTarget.matches(':focus-visible') && useCore.setState({ focused: id })}
@@ -169,21 +169,21 @@ const CLICK_MS = 220;
 let click: ReturnType<typeof setTimeout> | undefined;
 
 /** Click opens, double-click goes there: opening may change the view, so it waits to see whether a second click comes. */
-export const pointerActions = (
+export const pointer_actions = (
   id: string,
   on: { open(): void; locate(): void; menu(): MenuItem[]; label: string },
 ) => ({
-  onClick() {
+  on_click() {
     clearTimeout(click);
     click = setTimeout(() => on.open(), CLICK_MS);
   },
-  onDoubleClick() {
+  on_double_click() {
     clearTimeout(click);
     on.locate();
   },
-  onContextMenu(e: { clientX: number; clientY: number; preventDefault(): void; currentTarget: Element }) {
-    openFromEvent(e, on.label, on.menu());
+  on_context_menu(e: { clientX: number; clientY: number; preventDefault(): void; currentTarget: Element }) {
+    open_from_event(e, on.label, on.menu());
   },
-  onOver: () => useCore.setState({ hovered: id }),
-  onOut: () => useCore.setState({ hovered: null }),
+  on_over: () => useCore.setState({ hovered: id }),
+  on_out: () => useCore.setState({ hovered: null }),
 });

@@ -8,11 +8,11 @@ let attached = false;
  * registered save has settled (the shell closes anyway after a few seconds).
  * Returns a function that removes `save`.
  */
-export function beforeClose(save: () => Promise<unknown>): () => void {
+export function before_close(save: () => Promise<unknown>): () => void {
   savers.add(save);
   if (!attached) {
     attached = true;
-    bridge.onClosing(() => Promise.allSettled([...savers].map((s) => s())));
+    bridge.on_closing(() => Promise.allSettled([...savers].map((s) => s())));
   }
   return () => savers.delete(save);
 }

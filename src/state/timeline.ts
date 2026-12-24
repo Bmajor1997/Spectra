@@ -21,7 +21,7 @@ export const SOURCE_LABEL: Record<TimelineSource, string> = {
 export const ALL: TimelineFilter = { categories: new Set(), sources: new Set(SOURCES), actor: '', query: '' };
 
 /** Matching entries, newest first. */
-export function filter(entries: readonly TimelineEntry[], f: TimelineFilter): TimelineEntry[] {
+export function filter_entries(entries: readonly TimelineEntry[], f: TimelineFilter): TimelineEntry[] {
   const q = f.query.trim().toLowerCase();
   const out: TimelineEntry[] = [];
   for (let i = entries.length - 1; i >= 0; i--) {
@@ -37,12 +37,12 @@ export function filter(entries: readonly TimelineEntry[], f: TimelineFilter): Ti
 }
 
 /** Distinct values of a field, sorted, for filter menus. */
-export function values(entries: readonly TimelineEntry[], key: 'category' | 'actor'): string[] {
+export function distinct_values(entries: readonly TimelineEntry[], key: 'category' | 'actor'): string[] {
   return [...new Set(entries.map((e) => e[key]))].sort();
 }
 
 /** Group label for an entry's day in the reader's locale. */
-export function day(atMs: number, today = new Date()): string {
+export function day_label(atMs: number, today = new Date()): string {
   const d = new Date(atMs);
   const same = (a: Date, b: Date) => a.toDateString() === b.toDateString();
   if (same(d, today)) return 'Today';
@@ -53,4 +53,4 @@ export function day(atMs: number, today = new Date()): string {
 }
 
 const SEVERE = new Set(['high', 'critical']);
-export const severe = (e: TimelineEntry) => SEVERE.has(e.severity);
+export const is_severe = (e: TimelineEntry) => SEVERE.has(e.severity);

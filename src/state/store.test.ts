@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { OpenedRepository, Scene, SourceFile } from '../bridge/types';
-import { useSpectra, withTab } from './store';
+import { useSpectra, with_tab } from './store';
 
 function repo(repoId: string, files: string[]): OpenedRepository {
   const nodes = [
@@ -30,7 +30,7 @@ const file = (path: string, text: string): SourceFile => ({ path, size: text.len
 
 describe('repository open', () => {
   it('does not queue a camera flight, so a restored camera pose is kept', () => {
-    useSpectra.getState().setRepository(repo('a', ['x.ts']));
+    useSpectra.getState().set_repository(repo('a', ['x.ts']));
     expect(useSpectra.getState().camera).toBeNull();
     useSpectra.getState().overview();
     expect(useSpectra.getState().camera?.kind).toBe('overview');
@@ -40,11 +40,11 @@ describe('repository open', () => {
 describe('an item number from before a rescan', () => {
   it('goes nowhere when the repository has fewer items now', () => {
     const st = useSpectra.getState;
-    st().setRepository(repo('a', ['x.ts', 'y.ts']));
-    st().setRepository(repo('a', ['x.ts']), true);
+    st().set_repository(repo('a', ['x.ts', 'y.ts']));
+    st().set_repository(repo('a', ['x.ts']), true);
     st().select(1);
     const before = st().camera;
-    expect(() => st().focusNode(2)).not.toThrow();
+    expect(() => st().focus_node(2)).not.toThrow();
     expect(st().camera).toBe(before);
     expect(st().selected).toBe(1);
     st().select(2);
@@ -54,7 +54,7 @@ describe('an item number from before a rescan', () => {
   });
 });
 
-function deferredRepo() {
+function deferred_repo() {
   let resolve!: (r: OpenedRepository | null) => void;
   let reject!: (e: Error) => void;
   const promise = new Promise<OpenedRepository | null>((res, rej) => ((resolve = res), (reject = rej)));
@@ -63,9 +63,9 @@ function deferredRepo() {
 
 describe('overlapping repository opens', () => {
   it('a slower earlier open does not replace the latest selection', async () => {
-    const slow = deferredRepo();
-    const first = useSpectra.getState().openRepository(slow.promise);
-    const second = useSpectra.getState().openRepository(Promise.resolve(repo('latest', ['a.ts'])));
+    const slow = deferred_repo();
+    const first = useSpectra.getState().open_repository(slow.promise);
+    const second = useSpectra.getState().open_repository(Promise.resolve(repo('latest', ['a.ts'])));
     await second;
     expect(useSpectra.getState().loading).toBe(false);
     slow.resolve(repo('older', ['b.ts']));
@@ -75,11 +75,11 @@ describe('overlapping repository opens', () => {
   });
 
   it('a stale failure or completion does not touch the current open', async () => {
-    useSpectra.getState().setError(null);
-    const slow = deferredRepo();
-    const latest = deferredRepo();
-    const first = useSpectra.getState().openRepository(slow.promise);
-    const second = useSpectra.getState().openRepository(latest.promise);
+    useSpectra.getState().set_error(null);
+    const slow = deferred_repo();
+    const latest = deferred_repo();
+    const first = useSpectra.getState().open_repository(slow.promise);
+    const second = useSpectra.getState().open_repository(latest.promise);
     slow.reject(new Error('stale'));
     await first;
     expect(useSpectra.getState().error).toBeNull();
@@ -91,9 +91,9 @@ describe('overlapping repository opens', () => {
   });
 
   it('a replayed open of the same request still applies its result', async () => {
-    const shared = deferredRepo();
-    const first = useSpectra.getState().openRepository(shared.promise);
-    const second = useSpectra.getState().openRepository(shared.promise);
+    const shared = deferred_repo();
+    const first = useSpectra.getState().open_repository(shared.promise);
+    const second = useSpectra.getState().open_repository(shared.promise);
     shared.resolve(repo('initial', ['i.ts']));
     await Promise.all([first, second]);
     expect(useSpectra.getState().repoId).toBe('initial');
@@ -101,67 +101,67 @@ describe('overlapping repository opens', () => {
   });
 
   it('the latest open reports its own error', async () => {
-    await useSpectra.getState().openRepository(Promise.reject(new Error('denied')));
+    await useSpectra.getState().open_repository(Promise.reject(new Error('denied')));
     expect(useSpectra.getState().error).toBe('denied');
     expect(useSpectra.getState().loading).toBe(false);
   });
 });
 
 describe('source loading', () => {
-  beforeEach(() => useSpectra.getState().setRepository(repo('a', ['x.ts', 'y.ts'])));
+  beforeEach(() => useSpectra.getState().set_repository(repo('a', ['x.ts', 'y.ts'])));
 
   it('shows what changed only until the file is opened again or closed', async () => {
-    const open = () => useSpectra.getState().openSource(1, async (_r, p) => file(p, 'ok'));
+    const open = () => useSpectra.getState().open_source(1, async (_r, p) => file(p, 'ok'));
     await open();
     useSpectra.getState().compare('x.ts');
     await open(); // already open: a problem's line is in its text
     expect(useSpectra.getState().comparing).toBeNull();
     useSpectra.getState().compare('x.ts');
-    useSpectra.getState().setSource(null);
+    useSpectra.getState().set_source(null);
     expect(useSpectra.getState().comparing).toBeNull();
   });
 
   it('applies the result of the current request', async () => {
-    await useSpectra.getState().openSource(1, async (_r, p) => file(p, 'ok'));
+    await useSpectra.getState().open_source(1, async (_r, p) => file(p, 'ok'));
     expect(useSpectra.getState().source?.file?.text).toBe('ok');
   });
 
   it('reopening the open file keeps its panel (and any unsaved edits)', async () => {
-    await useSpectra.getState().openSource(1, async (_r, p) => file(p, 'first'));
+    await useSpectra.getState().open_source(1, async (_r, p) => file(p, 'first'));
     const before = useSpectra.getState().source;
-    await useSpectra.getState().openSource(1, async (_r, p) => file(p, 'second'));
+    await useSpectra.getState().open_source(1, async (_r, p) => file(p, 'second'));
     expect(useSpectra.getState().source).toBe(before);
   });
 
   it('refreshes Git metadata without dropping active or side-by-side editors', async () => {
     const state = useSpectra.getState();
-    await state.openSource(1, async (_r, p) => file(p, 'left'));
-    state.keepBeside();
-    await state.openSource(2, async (_r, p) => file(p, 'right'));
+    await state.open_source(1, async (_r, p) => file(p, 'left'));
+    state.keep_beside();
+    await state.open_source(2, async (_r, p) => file(p, 'right'));
     const { source, beside } = useSpectra.getState();
     const scan = repo('a', ['y.ts', 'x.ts']);
     scan.scene.repo.branch = 'new-branch';
-    await state.openRepository(Promise.resolve(scan), true);
+    await state.open_repository(Promise.resolve(scan), true);
     expect(useSpectra.getState().source).toBe(source);
     expect(useSpectra.getState().beside).toBe(beside);
     expect(useSpectra.getState().model?.scene.repo.branch).toBe('new-branch');
-    state.setRepository(repo('other', ['x.ts']));
+    state.set_repository(repo('other', ['x.ts']));
     expect(useSpectra.getState().source).toBeNull();
     expect(useSpectra.getState().beside).toEqual([]);
   });
 
   it('a file kept open beside is not opened a second time', async () => {
-    await useSpectra.getState().openSource(1, async (_r, p) => file(p, 'kept'));
-    useSpectra.getState().keepBeside();
-    await useSpectra.getState().openSource(1, async (_r, p) => file(p, 'again'));
+    await useSpectra.getState().open_source(1, async (_r, p) => file(p, 'kept'));
+    useSpectra.getState().keep_beside();
+    await useSpectra.getState().open_source(1, async (_r, p) => file(p, 'again'));
     expect(useSpectra.getState().source).toBeNull();
     expect(useSpectra.getState().beside.map((b) => b.path)).toEqual(['x.ts']);
   });
 
   it('a late error does not reopen a panel the user closed', async () => {
     const d = deferred();
-    const pending = useSpectra.getState().openSource(1, () => d.promise);
-    useSpectra.getState().setSource(null);
+    const pending = useSpectra.getState().open_source(1, () => d.promise);
+    useSpectra.getState().set_source(null);
     d.reject(new Error('boom'));
     await pending;
     expect(useSpectra.getState().source).toBeNull();
@@ -169,8 +169,8 @@ describe('source loading', () => {
 
   it('a late result for an older file does not replace a newer one', async () => {
     const slow = deferred();
-    const first = useSpectra.getState().openSource(1, () => slow.promise);
-    await useSpectra.getState().openSource(2, async (_r, p) => file(p, 'newer'));
+    const first = useSpectra.getState().open_source(1, () => slow.promise);
+    await useSpectra.getState().open_source(2, async (_r, p) => file(p, 'newer'));
     slow.resolve(file('x.ts', 'older'));
     await first;
     expect(useSpectra.getState().source?.path).toBe('y.ts');
@@ -179,10 +179,10 @@ describe('source loading', () => {
 
   it('a late result from another repository is ignored even for the same path', async () => {
     const slow = deferred();
-    const first = useSpectra.getState().openSource(1, () => slow.promise);
-    useSpectra.getState().setRepository(repo('b', ['x.ts']));
+    const first = useSpectra.getState().open_source(1, () => slow.promise);
+    useSpectra.getState().set_repository(repo('b', ['x.ts']));
     const second = deferred();
-    const p2 = useSpectra.getState().openSource(1, () => second.promise);
+    const p2 = useSpectra.getState().open_source(1, () => second.promise);
     slow.resolve(file('x.ts', 'from repo a'));
     await first;
     expect(useSpectra.getState().source?.file).toBeNull();
@@ -209,23 +209,23 @@ describe('per-repository view state', () => {
   });
 
   it('restores the selected file when a repository is reopened', () => {
-    useSpectra.getState().setRepository(repo('view1', ['x.ts', 'y.ts']));
-    useSpectra.getState().focusNode(2);
-    useSpectra.getState().setRepository(repo('view2', ['z.ts']));
+    useSpectra.getState().set_repository(repo('view1', ['x.ts', 'y.ts']));
+    useSpectra.getState().focus_node(2);
+    useSpectra.getState().set_repository(repo('view2', ['z.ts']));
     expect(useSpectra.getState().selected).toBeNull();
-    useSpectra.getState().setRepository(repo('view1', ['x.ts', 'y.ts']));
+    useSpectra.getState().set_repository(repo('view1', ['x.ts', 'y.ts']));
     expect(useSpectra.getState().selected).toBe(2);
     expect(useSpectra.getState().focus).toBe(0);
     expect(useSpectra.getState().camera).toBeNull();
   });
 
   it('ignores a remembered path that no longer exists, and corrupt storage', () => {
-    useSpectra.getState().setRepository(repo('view3', ['gone.ts']));
-    useSpectra.getState().focusNode(1);
-    useSpectra.getState().setRepository(repo('view3', ['other.ts']));
+    useSpectra.getState().set_repository(repo('view3', ['gone.ts']));
+    useSpectra.getState().focus_node(1);
+    useSpectra.getState().set_repository(repo('view3', ['other.ts']));
     expect(useSpectra.getState().selected).toBeNull();
     localStorage.setItem('spectra.view.v1:/view3', '{not json');
-    useSpectra.getState().setRepository(repo('view3', ['other.ts']));
+    useSpectra.getState().set_repository(repo('view3', ['other.ts']));
     expect(useSpectra.getState().focus).toBe(0);
   });
 });
@@ -241,63 +241,63 @@ describe('per-repository mode and expanded folders', () => {
       key: () => null,
       length: 0,
     } as Storage;
-    useSpectra.getState().setRepository(repo('modes', ['x.ts']));
+    useSpectra.getState().set_repository(repo('modes', ['x.ts']));
     expect(useSpectra.getState().mode).toBe('focus');
-    useSpectra.getState().setMode('universe');
-    useSpectra.getState().toggleExpanded(1); // a file: ignored
-    useSpectra.getState().toggleExpanded(0);
+    useSpectra.getState().set_mode('universe');
+    useSpectra.getState().toggle_expanded(1); // a file: ignored
+    useSpectra.getState().toggle_expanded(0);
     expect([...useSpectra.getState().expanded]).toEqual([0]);
-    useSpectra.getState().setRepository(repo('other', ['y.ts']));
+    useSpectra.getState().set_repository(repo('other', ['y.ts']));
     expect(useSpectra.getState().mode).toBe('focus');
-    useSpectra.getState().setRepository(repo('modes', ['x.ts']));
+    useSpectra.getState().set_repository(repo('modes', ['x.ts']));
     expect(useSpectra.getState().mode).toBe('universe');
     expect([...useSpectra.getState().expanded]).toEqual([0]);
     data.set('spectra.view.v1:/modes', JSON.stringify({ focus: '', selected: null, mode: 'warp', expanded: ['nope'] }));
-    useSpectra.getState().setRepository(repo('modes', ['x.ts']));
+    useSpectra.getState().set_repository(repo('modes', ['x.ts']));
     expect(useSpectra.getState().mode).toBe('focus');
     expect(useSpectra.getState().expanded.size).toBe(0);
   });
 
   it('activity for unknown paths is ignored and is cleared on repository change', () => {
-    useSpectra.getState().setRepository(repo('act', ['x.ts']));
-    useSpectra.getState().recordActivity('missing.ts', 'error');
+    useSpectra.getState().set_repository(repo('act', ['x.ts']));
+    useSpectra.getState().record_activity('missing.ts', 'error');
     expect(useSpectra.getState().activity.problems()).toEqual([]);
-    useSpectra.getState().recordActivity('x.ts', 'error');
+    useSpectra.getState().record_activity('x.ts', 'error');
     expect(useSpectra.getState().activity.problems()).toEqual([{ node: 1, kind: 'error' }]);
-    useSpectra.getState().setRepository(repo('act2', ['x.ts']));
+    useSpectra.getState().set_repository(repo('act2', ['x.ts']));
     expect(useSpectra.getState().activity.problems()).toEqual([]);
   });
 });
 
 describe('side-by-side source panels', () => {
   it('keeps every pinned file beside the active one and resets with the repository', async () => {
-    useSpectra.getState().setRepository(repo('panels', ['a.ts', 'b.ts', 'c.ts', 'd.ts']));
+    useSpectra.getState().set_repository(repo('panels', ['a.ts', 'b.ts', 'c.ts', 'd.ts']));
     for (const [i, p] of [[1, 'a.ts'], [2, 'b.ts'], [3, 'c.ts']] as const) {
-      await useSpectra.getState().openSource(i, async () => file(p, p));
-      useSpectra.getState().keepBeside();
+      await useSpectra.getState().open_source(i, async () => file(p, p));
+      useSpectra.getState().keep_beside();
     }
     expect(useSpectra.getState().beside.map((b) => b.path)).toEqual(['a.ts', 'b.ts', 'c.ts']);
     expect(useSpectra.getState().source).toBeNull();
-    useSpectra.getState().closeBeside('b.ts');
+    useSpectra.getState().close_beside('b.ts');
     expect(useSpectra.getState().beside.map((b) => b.path)).toEqual(['a.ts','c.ts']);
-    useSpectra.getState().setRepository(repo('panels2', ['x.ts']));
+    useSpectra.getState().set_repository(repo('panels2', ['x.ts']));
     expect(useSpectra.getState().beside).toEqual([]);
   });
 });
 
-describe('withTab', () => {
+describe('with_tab', () => {
   const many = Array.from({ length: 12 }, (_, i) => `f${i}.ts`);
   it('puts the file first and drops the oldest tab past twelve', () => {
-    const next = withTab(many, 'new.ts', () => false);
+    const next = with_tab(many, 'new.ts', () => false);
     expect(next).toHaveLength(12);
     expect(next[0]).toBe('new.ts');
     expect(next).not.toContain('f11.ts');
   });
   it('never drops a tab with unsaved edits', () => {
-    const next = withTab(many, 'new.ts', (t) => t === 'f11.ts');
+    const next = with_tab(many, 'new.ts', (t) => t === 'f11.ts');
     expect(next).toContain('f11.ts');
     expect(next).not.toContain('f10.ts');
-    const all = withTab(many, 'new.ts', () => true);
+    const all = with_tab(many, 'new.ts', () => true);
     expect(all).toHaveLength(13);
   });
 });

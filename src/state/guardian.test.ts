@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { QUIET, guardianView, standing, useGuardian, type GuardianSignals, type GuardianSnapshot } from './guardian';
+import { QUIET, guardian_view, standing, useGuardian, type GuardianSignals, type GuardianSnapshot } from './guardian';
 
 const base: GuardianSnapshot = { paused: false, monitored: false, active: [], incidents: [] };
 const cl1 = { provider: 'claude-code', slot: 1 };
@@ -19,16 +19,16 @@ const at = (event: string, ago: number, repo: string | null = 'r', over = {}) =>
 });
 const signals = (over: Partial<GuardianSignals>): GuardianSignals => ({ ...QUIET, repo: 'r', now: NOW, ...over });
 const level = (s: Partial<GuardianSnapshot> | null, x: Partial<GuardianSignals> = {}) =>
-  guardianView(s && { ...base, ...s }, signals(x)).level;
+  guardian_view(s && { ...base, ...s }, signals(x)).level;
 
 describe('Guardian on the map', () => {
   it('is calm only when its report was read and has nothing to say', () => {
-    expect(guardianView(base)).toMatchObject({ level: 'ready', text: 'no managed agents running' });
-    expect(guardianView({ ...base, active: [run(1), run(2)] })).toMatchObject({
+    expect(guardian_view(base)).toMatchObject({ level: 'ready', text: 'no managed agents running' });
+    expect(guardian_view({ ...base, active: [run(1), run(2)] })).toMatchObject({
       level: 'monitoring',
       text: 'supervising 2 agent runs',
     });
-    expect(guardianView({ ...base, monitored: true, active: [run(1)] }).text).toMatch(/unsandboxed, not contained/);
+    expect(guardian_view({ ...base, monitored: true, active: [run(1)] }).text).toMatch(/unsandboxed, not contained/);
   });
   it('never looks protected without a report or a feed', () => {
     expect(level(null)).toBe('unavailable');
@@ -63,7 +63,7 @@ describe('Guardian on the map', () => {
     // Not before the last run is gone.
     expect(level({ stopped: true, active: [run(1)] })).toBe('warning');
     expect(level({ paused: true, active: [run(1)] })).toBe('warning');
-    expect(guardianView({ ...base, stopped: true })).toMatchObject({
+    expect(guardian_view({ ...base, stopped: true })).toMatchObject({
       level: 'halted',
       text: 'all agents stopped until you resume dispatch',
       section: 'Quarantine and Recovery',
@@ -75,7 +75,7 @@ describe('Guardian on the map', () => {
     expect(level({}, { feed: [at('policy-changed', 5_000, 'r', { outcome: 'Launch ceiling changed' })] })).toBe('ready');
   });
   it('leads to the incident', () => {
-    expect(guardianView({ ...base, incidents: held() }).section).toBe('Threats and Incidents');
+    expect(guardian_view({ ...base, incidents: held() }).section).toBe('Threats and Incidents');
   });
 });
 

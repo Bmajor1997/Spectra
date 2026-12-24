@@ -5,52 +5,52 @@
  * audit journal and the policy tables computed from the enforcing code.
  * Controls are the existing native ones; nothing here approves anything.
  */
-import { countsText, tally } from '../scene/risks';
+import { counts_text, count_risks } from '../scene/risks';
 import { useIncidents, useOpenRisks, useProtectedNodes } from '../state/lens';
 import { useRiskFeed } from '../state/risks';
 import { RiskRows, useKnown } from './Risks';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { TalkInfo } from '../agents/talks';
 import {
-  filterActivity,
+  filter_activity,
   GUARDIAN_GROUPS,
   SECTIONS,
   type Section,
-  stamp,
+  format_date_time,
   useCenter,
   type Activity,
   type Audit,
   type AnchorView,
-  describeAnchor,
+  describe_anchor,
   type PendingInfo,
   type Policies,
 } from '../guardian/center';
-import { guardianStatus, refreshGuardian, useGuardianReport, type GuardianReport } from '../state/guardian';
+import { guardian_status, refresh_guardian, useGuardianReport, type GuardianReport } from '../state/guardian';
 import { useSpectra } from '../state/store';
 import { useShell } from '../state/shell';
-import { EmergencyStop, Guardian, Talks } from './Relay';
-import { isPointed } from '../guardian/incidents';
+import { EmergencyStop, GuardianControls, Conversations } from './Relay';
+import { is_linked } from '../guardian/incidents';
 import { IncidentCard } from './IncidentCard';
-import { Block, Feed, LiveActivity, Sev } from './securityParts';
+import { SecurityCard, ActivityTable, LiveActivity, SeverityBadge } from './securityParts';
 import { Detached, DetachButton } from './Detached';
 
 async function invoke<T>(command: string, args?: Record<string, unknown>) {
   const api = await import('@tauri-apps/api/core');
   return api.invoke<T>(command, args);
 }
-const describe = (e: unknown) => (e instanceof Error ? e.message : typeof e === 'string' ? e : 'Native request failed');
+const error_text = (e: unknown) => (e instanceof Error ? e.message : typeof e === 'string' ? e : 'Native request failed');
 
 /** Poll a native read while mounted. */
 function usePoll<T>(command: string, args: Record<string, unknown> | undefined, everyMs: number) {
-  const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [data, set_data] = useState<T | null>(null);
+  const [error, set_error] = useState<string | null>(null);
   const key = JSON.stringify(args ?? {});
   useEffect(() => {
     let live = true;
     const read = () =>
       invoke<T>(command, JSON.parse(key) as Record<string, unknown>)
-        .then((d) => live && (setData(d), setError(null)))
-        .catch((e) => live && (setData(null), setError(describe(e))));
+        .then((d) => live && (set_data(d), set_error(null)))
+        .catch((e) => live && (set_data(null), set_error(error_text(e))));
     void read();
     const t = window.setInterval(() => void read(), everyMs);
     return () => {
@@ -61,7 +61,7 @@ function usePoll<T>(command: string, args: Record<string, unknown> | undefined, 
   return { data, error };
 }
 
-const label = (s: { provider: string; slot: number }) =>
+const session_label = (s: { provider: string; slot: number }) =>
   `${s.provider === 'codex' ? 'CX' : s.provider === 'claude-code' ? 'CL' : s.provider}-${String(s.slot).padStart(2, '0')}`;
 
 function Overview({
@@ -75,7 +75,7 @@ function Overview({
   stopped,
 }: {
   report: GuardianReport | null;
-  status: ReturnType<typeof guardianStatus>;
+  status: ReturnType<typeof guardian_status>;
   pending: PendingInfo[];
   talks: TalkInfo[];
   feed: Activity[];
@@ -87,10 +87,10 @@ function Overview({
   const go = useCenter((s) => s.go);
   const held = talks.filter((t) => t.state === 'held');
   const active = talks.filter((t) => t.state === 'active');
-  const found = tally(useOpenRisks().filter((r) => r.finding));
+  const found = count_risks(useOpenRisks().filter((r) => r.finding));
   const known = useKnown();
   const threats = (report?.incidents.length ?? 0) + held.length;
-  const recent = filterActivity(feed, '', 'high').slice(0, 5);
+  const recent = filter_activity(feed, '', 'high').slice(0, 5);
   const Item = ({ k, v, to }: { k: string; v: ReactNode; to?: (typeof SECTIONS)[number] }) => (
     <div className="sc-fact">
       <dt>{k}</dt>
@@ -106,7 +106,7 @@ function Overview({
   );
   return (
     <div className="cards cards--wide">
-      <Block title="Security overview">
+      <SecurityCard title="Security overview">
         <dl className="sc-facts">
           <Item
             k="Protection status"
@@ -134,7 +134,7 @@ function Overview({
           />
           <Item
             k="Found by scans"
-            v={found ? `${countsText(found.counts)}, unresolved` : known.sure ? 'None in the last scan' : 'Not known'}
+            v={found ? `${counts_text(found.counts)}, unresolved` : known.sure ? 'None in the last scan' : 'Not known'}
             to="Threats and Incidents"
           />
           <Item
@@ -147,7 +147,7 @@ function Overview({
             v={
               report
                 ? report.incidents.length
-                  ? report.incidents.map(([s]) => label(s)).join(', ')
+                  ? report.incidents.map(([s]) => session_label(s)).join(', ')
                   : 'None'
                 : 'Unknown'
             }
@@ -182,26 +182,26 @@ function Overview({
           />
         </dl>
         <p className="muted">{status.detail}</p>
-      </Block>
-      <Block title="Recent security incidents (this session)">
-        <Feed items={recent} empty="No high or critical events since Spectra started." />
-      </Block>
+      </SecurityCard>
+      <SecurityCard title="Recent security incidents (this session)">
+        <ActivityTable items={recent} empty="No high or critical events since Spectra started." />
+      </SecurityCard>
     </div>
   );
 }
 
 /** Ask Guardian to release this worktree's holds. */
 function useRelease(report: GuardianReport | null, repo: string) {
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [error, set_error] = useState('');
+  const [busy, set_busy] = useState(false);
   const release = () => {
     if (!report) return;
-    setBusy(true);
-    setError('');
+    set_busy(true);
+    set_error('');
     invoke('guardian_control', { repoId: repo, action: 'release', epoch: report.epoch, capacity: report.capacity })
-      .then(() => refreshGuardian())
-      .catch((e) => setError(describe(e)))
-      .finally(() => setBusy(false));
+      .then(() => refresh_guardian())
+      .catch((e) => set_error(error_text(e)))
+      .finally(() => set_busy(false));
   };
   return { error, release, blocked: busy || !!report?.active.length };
 }
@@ -227,17 +227,17 @@ function Threats({
   // A link to a finding opens its card: there can be thousands, so the others are lines in a list.
   const pointed = useCenter((s) => s.incident);
   const asOf = useCenter((s) => s.asOf);
-  const [chosen, setChosen] = useState<string | null>(null);
+  const [chosen, set_chosen] = useState<string | null>(null);
   useEffect(() => {
-    if (pointed?.startsWith('scan:')) setChosen(pointed);
+    if (pointed?.startsWith('scan:')) set_chosen(pointed);
   }, [pointed]);
   const finding = findings.find((f) => f.id === chosen);
   // A link to one that is over. Said only when all three were read since it was followed: a notice can be faster.
-  const [then, setThen] = useState({ pointed, report, talksRead });
-  if (then.pointed !== pointed) setThen({ pointed, report, talksRead });
+  const [then, set_then] = useState({ pointed, report, talksRead });
+  if (then.pointed !== pointed) set_then({ pointed, report, talksRead });
   const scansRead = useRiskFeed((s) => s.repo === repo && s.scans !== null && !s.reading && !s.failed);
   const read = scansRead && !!report && !!talksRead && report !== then.report && talksRead !== then.talksRead;
-  const gone = !!pointed && read && ![...incidents, ...findings].some((i) => isPointed(i, { incident: pointed, asOf }));
+  const gone = !!pointed && read && ![...incidents, ...findings].some((i) => is_linked(i, { incident: pointed, asOf }));
   const { error, release, blocked } = useRelease(report, repo);
   const go = useCenter((s) => s.go);
   return (
@@ -249,14 +249,14 @@ function Threats({
         </p>
       )}
       {!report && (
-        <Block title="Open incidents">
+        <SecurityCard title="Open incidents">
           <p className="muted">Guardian&apos;s state is not available.</p>
-        </Block>
+        </SecurityCard>
       )}
       {report && !incidents.length && (
-        <Block title="Held by Guardian">
+        <SecurityCard title="Held by Guardian">
           <p>No agent session is quarantined in this worktree.</p>
-        </Block>
+        </SecurityCard>
       )}
       {incidents.map((i) => (
         <IncidentCard key={i.id} incident={i}>
@@ -281,20 +281,20 @@ function Threats({
         </IncidentCard>
       ))}
       {finding && <IncidentCard key={finding.id} incident={finding} />}
-      <Block title="Found by security scans">
+      <SecurityCard title="Found by security scans">
         {failed && <p role="alert">The saved findings could not be read. There may be more than are listed here.</p>}
         {findings.length ? (
-          <RiskRows risks={findings} onOpen={(r) => useCenter.getState().go('Threats and Incidents', r.id)} />
+          <RiskRows risks={findings} on_open={(r) => useCenter.getState().go('Threats and Incidents', r.id)} />
         ) : (
           <p className="muted">
             None open that Spectra knows of. Only a scan can find them: run one in Problems. No findings is not proof
             of safety.
           </p>
         )}
-      </Block>
-      <Block title="High and critical events (this session)">
-        <Feed items={filterActivity(feed, '', 'high')} empty="None since Spectra started." />
-      </Block>
+      </SecurityCard>
+      <SecurityCard title="High and critical events (this session)">
+        <ActivityTable items={filter_activity(feed, '', 'high')} empty="None since Spectra started." />
+      </SecurityCard>
     </div>
   );
 }
@@ -310,15 +310,15 @@ function Authorizations({
   feed: Activity[];
   repo: string;
 }) {
-  const [error, setError] = useState('');
+  const [error, set_error] = useState('');
   return (
     <div className="cards cards--wide">
-      <Block title="Waiting for your decision">
+      <SecurityCard title="Waiting for your decision">
         {pending.length ? (
           <ul className="plain">
             {pending.map((p, i) => (
               <li key={`${p.title}:${i}`}>
-                <Sev s={p.risk} /> {p.title} · {p.initiator} · {Math.ceil(p.expiresInMs / 1000)} s left
+                <SeverityBadge s={p.risk} /> {p.title} · {p.initiator} · {Math.ceil(p.expiresInMs / 1000)} s left
               </li>
             ))}
           </ul>
@@ -326,8 +326,8 @@ function Authorizations({
           <p>No open requests.</p>
         )}
         <p className="muted">Requests are answered only in their own Guardian window; this list cannot approve them.</p>
-      </Block>
-      <Block title="Approved for this session">
+      </SecurityCard>
+      <SecurityCard title="Approved for this session">
         {report?.grants?.length ? (
           <>
             <ul className="plain">
@@ -342,8 +342,8 @@ function Authorizations({
               className="btn"
               onClick={() =>
                 void invoke('guardian_control', { repoId: repo, action: 'revoke-grants', epoch: 0, capacity: 1 })
-                  .then(() => refreshGuardian())
-                  .catch((e) => setError(describe(e)))
+                  .then(() => refresh_guardian())
+                  .catch((e) => set_error(error_text(e)))
               }
             >
               Ask every time again
@@ -353,18 +353,18 @@ function Authorizations({
           <p>None. Every operation asks.</p>
         )}
         {error && <p role="alert">{error}</p>}
-      </Block>
-      <Block title="Authorization history (this session)">
-        <Feed items={filterActivity(feed, 'Authorization', 'informational')} empty="No authorization events yet." />
-      </Block>
+      </SecurityCard>
+      <SecurityCard title="Authorization history (this session)">
+        <ActivityTable items={filter_activity(feed, 'Authorization', 'informational')} empty="No authorization events yet." />
+      </SecurityCard>
     </div>
   );
 }
 
 function AuditHistory() {
-  const [audit, setAudit] = useState<Audit | null>(null);
-  const [error, setError] = useState('');
-  const [anchor, setAnchor] = useState<AnchorView | null>(null);
+  const [audit, set_audit] = useState<Audit | null>(null);
+  const [error, set_error] = useState('');
+  const [anchor, set_anchor] = useState<AnchorView | null>(null);
   const loads = useRef(0);
   const load = () => {
     // Only the latest load answers, and the fresh check wins over the last
@@ -374,28 +374,28 @@ function AuditHistory() {
     invoke<Audit>('guardian_audit')
       .then((a) => {
         if (n !== loads.current) return;
-        setAudit(a);
-        if (!checked) setAnchor(a.anchor);
-        setError('');
+        set_audit(a);
+        if (!checked) set_anchor(a.anchor);
+        set_error('');
       })
-      .catch((e) => n === loads.current && (setAudit(null), setError(describe(e))));
+      .catch((e) => n === loads.current && (set_audit(null), set_error(error_text(e))));
     // The key store is checked off the main thread; it can take a moment.
     invoke<AnchorView | null>('guardian_anchor_check')
       .then((a) => {
         if (n !== loads.current || !a) return;
         checked = true;
-        setAnchor(a);
+        set_anchor(a);
       })
       .catch(() => undefined);
   };
   const accept = () =>
     invoke<AnchorView>('guardian_anchor_accept')
-      .then((a) => (setAnchor(a), load()))
-      .catch((e) => describe(e) !== 'Cancelled' && setError(describe(e)));
+      .then((a) => (set_anchor(a), load()))
+      .catch((e) => error_text(e) !== 'Cancelled' && set_error(error_text(e)));
   useEffect(() => void load(), []);
-  const checkpoint = describeAnchor(anchor);
+  const checkpoint = describe_anchor(anchor);
   return (
-    <Block title="Audit history">
+    <SecurityCard title="Audit history">
       <p className="muted">
         The latest 200 receipts from Guardian's local journal, across sessions. Each receipt is SHA-256 linked to the
         one before it; the chain is checked again each time this list loads. Receipts store a digest of the subject,
@@ -408,11 +408,11 @@ function AuditHistory() {
       </button>
       {error && (
         <p role="alert">
-          <Sev s="critical" /> {error}
+          <SeverityBadge s="critical" /> {error}
         </p>
       )}
       <p role={anchor?.state === 'mismatch' ? 'alert' : undefined}>
-        <Sev s={checkpoint.severity} /> {checkpoint.text}
+        <SeverityBadge s={checkpoint.severity} /> {checkpoint.text}
       </p>
       {anchor?.state === 'mismatch' && (
         <button className="btn" onClick={() => void accept()}>
@@ -438,9 +438,9 @@ function AuditHistory() {
             <tbody>
               {audit.receipts.map((r, i) => (
                 <tr key={`${r.atMs}:${i}`}>
-                  <td className="mono">{stamp(r.atMs)}</td>
+                  <td className="mono">{format_date_time(r.atMs)}</td>
                   <td>
-                    <Sev s={r.severity} />
+                    <SeverityBadge s={r.severity} />
                   </td>
                   <td>{r.category}</td>
                   <td>{r.outcome}</td>
@@ -452,7 +452,7 @@ function AuditHistory() {
           </table>
         </>
       )}
-    </Block>
+    </SecurityCard>
   );
 }
 
@@ -475,14 +475,14 @@ function Recovery({
   const history = feed.filter((a) => ['Quarantine', 'Recovery', 'Emergency stop', 'Incident'].includes(a.category));
   return (
     <div className="cards cards--wide">
-      {!carded && <Block title="Quarantine">
+      {!carded && <SecurityCard title="Quarantine">
         {!report && <p className="muted">Guardian's state is not available.</p>}
         {report && !holds && <p>Nothing is held in this worktree.</p>}
         <ul className="plain">
           {report?.paused && <li>This worktree is stopped: managed dispatch is refused until you release it.</li>}
           {report?.incidents.map(([s, why]) => (
-            <li key={label(s)}>
-              {label(s)}: {why}
+            <li key={session_label(s)}>
+              {session_label(s)}: {why}
             </li>
           ))}
         </ul>
@@ -500,8 +500,8 @@ function Recovery({
           </p>
         )}
         {error && <p role="alert">{error}</p>}
-      </Block>}
-      <Block title="Emergency stop">
+      </SecurityCard>}
+      <SecurityCard title="Emergency stop">
         <p>
           {stopped === null
             ? 'State unknown: it could not be read.'
@@ -513,10 +513,10 @@ function Recovery({
           <EmergencyStop />
         </div>
         <p className="muted">Stops dispatch and interrupts managed agents in every worktree. Changes are not undone.</p>
-      </Block>
-      <Block title="Stops, quarantines and recovery (this session)">
-        <Feed items={[...history].reverse()} empty="None since Spectra started." />
-      </Block>
+      </SecurityCard>
+      <SecurityCard title="Stops, quarantines and recovery (this session)">
+        <ActivityTable items={[...history].reverse()} empty="None since Spectra started." />
+      </SecurityCard>
     </div>
   );
 }
@@ -530,7 +530,7 @@ function SecurityPolicies() {
   return (
     <div className="cards cards--wide">
       {org && (
-        <Block title="Organization policy">
+        <SecurityCard title="Organization policy">
           {org.state === 'none' && (
             <p>
               None. An administrator can add one at{' '}
@@ -566,9 +566,9 @@ function SecurityPolicies() {
             Records on this computer belong to {data?.developer}: each account keeps its own journal and timeline. There
             are no shared organization records yet.
           </p>
-        </Block>
+        </SecurityCard>
       )}
-      <Block title="Operations">
+      <SecurityCard title="Operations">
         <p className="muted">
           Computed from the code that enforces it (guardian::classify and guardian::scope). Anything not listed is
           refused.
@@ -592,8 +592,8 @@ function SecurityPolicies() {
             ))}
           </tbody>
         </table>
-      </Block>
-      <Block title="Agent communication screening">
+      </SecurityCard>
+      <SecurityCard title="Agent communication screening">
         <p className="muted">
           Fixed rules applied to every message in an agent conversation. High or critical holds the conversation.
         </p>
@@ -611,18 +611,18 @@ function SecurityPolicies() {
               <tr key={r.rule}>
                 <td>{r.rule}</td>
                 <td>
-                  <Sev s={r.isolated} />
+                  <SeverityBadge s={r.isolated} />
                 </td>
                 <td>
-                  <Sev s={r.unsandboxed} />
+                  <SeverityBadge s={r.unsandboxed} />
                 </td>
                 <td className="mono">{r.examples.join(' · ')}</td>
               </tr>
             ))}
           </tbody>
         </table>
-      </Block>
-      <Block title="Protected paths">
+      </SecurityCard>
+      <SecurityCard title="Protected paths">
         <p>Saves, file creation and staging are refused for paths through:</p>
         <p className="mono">{data?.protected.join(' · ')}</p>
         <p className="muted">
@@ -631,8 +631,8 @@ function SecurityPolicies() {
           An agent in monitored mode runs under your account, so this does not stop it from writing there. Checked against
           guardian::protected; the full rule also covers Guardian's own files and drive or UNC paths.
         </p>
-      </Block>
-      <Block title="Not enforced">
+      </SecurityCard>
+      <SecurityCard title="Not enforced">
         <ul className="plain">
           <li>
             Monitored CLI sessions run unsandboxed under your account; Guardian records and can stop them but does not
@@ -642,7 +642,7 @@ function SecurityPolicies() {
           <li>Screening is fixed-rule matching; paraphrased or encoded attempts can pass it.</li>
           <li>Processes Spectra did not start are not controlled.</li>
         </ul>
-      </Block>
+      </SecurityCard>
     </div>
   );
 }
@@ -651,7 +651,7 @@ export function SecurityCenter({ repo }: { repo: string }) {
   const section = useCenter((s) => s.section);
   const go = useCenter((s) => s.go);
   const guardian = useGuardianReport(repo);
-  const status = guardianStatus(guardian.report, guardian.available, guardian.error);
+  const status = guardian_status(guardian.report, guardian.available, guardian.error);
   const feed = useCenter((s) => s.feed);
   const feedError = useCenter((s) => s.error);
   const pending = usePoll<PendingInfo[]>('guardian_pending', undefined, 2000).data ?? [];
@@ -670,7 +670,7 @@ export function SecurityCenter({ repo }: { repo: string }) {
   useEffect(() => {
     if (grouped && parts.indexOf(section) > 0) document.getElementById('sc-current')?.scrollIntoView({ block: 'start' });
   }, [grouped, parts, section]);
-  const onKey = (e: React.KeyboardEvent) => {
+  const on_key = (e: React.KeyboardEvent) => {
     const next =
       e.key === 'ArrowDown' || e.key === 'ArrowRight'
         ? current + 1
@@ -690,7 +690,7 @@ export function SecurityCenter({ repo }: { repo: string }) {
         role="tablist"
         aria-label="Guardian sections"
         aria-orientation={grouped ? 'horizontal' : 'vertical'}
-        onKeyDown={onKey}
+        onKeyDown={on_key}
       >
         {tabs.map(({ label, sections }, i) => (
           <button
@@ -739,18 +739,18 @@ export function SecurityCenter({ repo }: { repo: string }) {
             {part === 'Authorizations' && <Authorizations report={report} pending={pending} feed={feed} repo={repo} />}
             {part === 'Agent Monitoring' && (
               <div className="cards cards--wide">
-                <Block title="Managed agents and controls">
-                  <Guardian key={repo} repo={repo} open />
-                </Block>
-                <Block title="Agent conversations">
-                  <Talks repo={repo} />
+                <SecurityCard title="Managed agents and controls">
+                  <GuardianControls key={repo} repo={repo} open />
+                </SecurityCard>
+                <SecurityCard title="Agent conversations">
+                  <Conversations repo={repo} />
                   {!talks.length && (
                     <p className="muted">
                       No conversations yet. Start a pair from Relay under an agent's reply, or a group from Communication
                       (Group).
                     </p>
                   )}
-                </Block>
+                </SecurityCard>
               </div>
             )}
             {part === 'Audit History' && <AuditHistory />}

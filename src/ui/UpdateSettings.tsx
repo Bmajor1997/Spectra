@@ -9,7 +9,7 @@ type Phase =
   | { kind: 'installing'; update: AvailableUpdate }
   | { kind: 'error'; message: string; update?: AvailableUpdate };
 
-const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const error_text = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**
  * Updates (desktop only). Spectra checks only when asked, and installs only
@@ -17,31 +17,31 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
  * release key says so and offers nothing.
  */
 export function UpdateSettings() {
-  const [info, setInfo] = useState<UpdateInfo | null>(null);
-  const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
+  const [info, set_info] = useState<UpdateInfo | null>(null);
+  const [phase, set_phase] = useState<Phase>({ kind: 'idle' });
   useEffect(() => {
     let live = true;
     bridge
-      .updateInfo()
-      .then((v) => live && setInfo(v))
-      .catch(() => live && setInfo(null));
+      .update_info()
+      .then((v) => live && set_info(v))
+      .catch(() => live && set_info(null));
     return () => {
       live = false;
     };
   }, []);
   if (!info) return null;
   const check = () => {
-    setPhase({ kind: 'checking' });
+    set_phase({ kind: 'checking' });
     bridge
-      .checkUpdate()
-      .then((update) => setPhase(update ? { kind: 'available', update } : { kind: 'current' }))
-      .catch((e) => setPhase({ kind: 'error', message: message(e) }));
+      .check_update()
+      .then((update) => set_phase(update ? { kind: 'available', update } : { kind: 'current' }))
+      .catch((e) => set_phase({ kind: 'error', message: error_text(e) }));
   };
   const install = (update: AvailableUpdate) => {
-    setPhase({ kind: 'installing', update });
+    set_phase({ kind: 'installing', update });
     // On success Spectra restarts; it only comes back here on a refusal or failure.
-    bridge.installUpdate().catch((e) => {
-      const m = message(e);
+    bridge.install_update().catch((e) => {
+      const m = error_text(e);
       // A refusal (agent runs, unsaved editor edits) or a cancel keeps the
       // offer; a failed download or check uses it up, so check again.
       const kept =
@@ -49,8 +49,8 @@ export function UpdateSettings() {
         m.startsWith('Agent runs or checks') ||
         m.startsWith('An agent run or check') ||
         m.includes('unsaved changes in the editor');
-      if (m === 'Cancelled') setPhase({ kind: 'available', update });
-      else setPhase(kept ? { kind: 'error', message: m, update } : { kind: 'error', message: m });
+      if (m === 'Cancelled') set_phase({ kind: 'available', update });
+      else set_phase(kept ? { kind: 'error', message: m, update } : { kind: 'error', message: m });
     });
   };
   const update = phase.kind === 'available' || phase.kind === 'error' ? phase.update : undefined;

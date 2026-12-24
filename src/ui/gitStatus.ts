@@ -17,7 +17,7 @@ const WHAT: Record<string, string> = { M: 'modified', A: 'new file', D: 'deleted
  * with staged and later edits is in both lists, because a commit would take
  * only the staged part.
  */
-export function parseStatus(raw: string): GitStatus {
+export function parse_status(raw: string): GitStatus {
   const out: GitStatus = { conflicts: [], staged: [], unstaged: [] };
   for (const row of raw.split('\0')) {
     if (row.length < 4) continue;

@@ -307,7 +307,7 @@ Each notice says what happened and what to do next. **Show** opens the Guardian 
 **Other changes.**
 - **Held conversations are journaled.** A held conversation is now recorded as `talk-held`, with the sender and the names of the matched rules but not the message, so it appears in Audit History and the feed. Before this it was visible only in the conversation list.
 - **Activity entries carry their repository** (`repo`, parsed from the subject), so a notice knows which repository it belongs to.
-- **One poller for the launch.** Spectra reads the activity feed every two seconds for the whole launch (`connectGuardianActivity`), so notices work with the center closed. The center uses the same feed.
+- **One poller for the launch.** Spectra reads the activity feed every two seconds for the whole launch (`connect_guardian_activity`), so notices work with the center closed. The center uses the same feed.
 - **The sphere and Stop all agents.** The sphere shows "needs attention" while Stop all agents is in force, with the hover text "all agents stopped until you resume dispatch".
 
 **Tests.**

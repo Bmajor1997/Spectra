@@ -7,16 +7,16 @@ import {
   type ReactNode,
 } from "react";
 import { bridge, type AgentConnections, type AgentKind } from "../bridge";
-import { LAUNCH, facts, guidance } from "../agents/connections";
+import { LAUNCH, connection_facts, connection_steps } from "../agents/connections";
 import { AGENT_NAME } from "../agents/conversation";
 import { relay } from "../agents/relay";
 import { useAgents } from "../state/agents";
 import { useDiagnostics, type CheckRun } from "../state/diagnostics";
-import { noConversationsNote, useHistory } from "../state/history";
-import { guardianStatus, useGuardianReport } from "../state/guardian";
+import { no_conversations_note, useHistory } from "../state/history";
+import { guardian_status, useGuardianReport } from "../state/guardian";
 import { useShell, useViewsShown, type Workspace } from "../state/shell";
 import { useSpectra } from "../state/store";
-import { REVIEW_STEPS, placeName, usePageTitle, useViews } from "../state/views";
+import { REVIEW_STEPS, place_name, usePageTitle, useViews } from "../state/views";
 import { WORKSPACE_ITEMS } from "./Sidebar";
 import { AssignmentBoard } from "./AssignmentBoard";
 import { ExternalSessions } from "./ExternalSessions";
@@ -81,7 +81,7 @@ function Card({
           >
             {action.label ??
               (views
-                ? placeName(action.to)
+                ? place_name(action.to)
                 : WORKSPACE_ITEMS.find((w) => w.id === action.to)?.label)}{" "}
             →
           </button>
@@ -127,7 +127,7 @@ function useSessions(repoId: string | null) {
   }, [repoId, conversations, version]);
 }
 
-const time = (at: number) =>
+const format_time = (at: number) =>
   at
     ? new Date(at).toLocaleTimeString([], {
         hour: "2-digit",
@@ -142,16 +142,16 @@ export function Overview() {
     (s) => s.model?.nodes.filter((n) => n.change === "conflicted").length ?? 0,
   );
   const availability = useAgents((s) => s.availability);
-  const refresh = useAgents((s) => s.refreshAvailability);
+  const refresh = useAgents((s) => s.refresh_availability);
   useAgents((s) => s.version);
   const sessions = useSessions(repoId);
   const keepHistory = useHistory((s) => s.enabled);
-  const problems = useDiagnostics((s) => s.forRepo(repoId));
+  const problems = useDiagnostics((s) => s.for_repo(repoId));
   const runs = useDiagnostics((s) =>
     repoId ? (s.runs.get(repoId) ?? NO_RUNS) : NO_RUNS,
   );
   const guardian = useGuardianReport(repoId);
-  const status = guardianStatus(
+  const status = guardian_status(
     guardian.report,
     guardian.available,
     guardian.error,
@@ -222,7 +222,7 @@ export function Overview() {
           action={{
             label: "Open problems",
             to: "explorer",
-            then: () => useDiagnostics.getState().setPanel(true),
+            then: () => useDiagnostics.getState().set_panel(true),
           }}
         >
           <p className="stat-row">
@@ -338,12 +338,12 @@ export function Overview() {
                   >
                     {s.status}
                   </span>
-                  <span className="muted mono">{time(s.at)}</span>
+                  <span className="muted mono">{format_time(s.at)}</span>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="muted">{noConversationsNote(keepHistory)}</p>
+            <p className="muted">{no_conversations_note(keepHistory)}</p>
           )}
         </Card>
       </div>
@@ -362,7 +362,7 @@ export function MissionPage() {
     if (i === undefined) return;
     go("explorer");
     useSpectra.getState().select(i);
-    useSpectra.getState().focusNode(i);
+    useSpectra.getState().focus_node(i);
   };
   return (
     <Page
@@ -429,7 +429,7 @@ export function MissionPage() {
 export function ConnectionsPage() {
   const repoId = useSpectra((s) => s.repoId);
   const sessions = useSessions(repoId);
-  const [state, setState] = useState<{
+  const [state, set_state] = useState<{
     data: AgentConnections | null;
     error: string | null;
     loading: boolean;
@@ -438,18 +438,18 @@ export function ConnectionsPage() {
     error: null,
     loading: bridge.canRunAgents,
   });
-  const refreshAvailability = useAgents((s) => s.refreshAvailability);
+  const refresh_availability = useAgents((s) => s.refresh_availability);
   const rescan = useCallback(() => {
     if (!bridge.canRunAgents) return;
-    setState((s) => ({ ...s, loading: true }));
+    set_state((s) => ({ ...s, loading: true }));
     bridge
-      .agentConnections()
-      .then((data) => setState({ data, error: null, loading: false }))
+      .agent_connections()
+      .then((data) => set_state({ data, error: null, loading: false }))
       .catch((e: unknown) =>
-        setState({ data: null, error: String(e), loading: false }),
+        set_state({ data: null, error: String(e), loading: false }),
       );
-    void refreshAvailability();
-  }, [refreshAvailability]);
+    void refresh_availability();
+  }, [refresh_availability]);
   useEffect(rescan, [rescan]);
   const { data, error, loading } = state;
   return (
@@ -487,7 +487,7 @@ export function ConnectionsPage() {
               const running = sessions.filter(
                 (s) => s.agent === c.agent && s.running,
               ).length;
-              const steps = guidance(c, data);
+              const steps = connection_steps(c, data);
               const launch = LAUNCH[c.agent];
               return (
                 <article
@@ -506,7 +506,7 @@ export function ConnectionsPage() {
                     </span>
                   </header>
                   <dl className="conn-facts">
-                    {facts(c, data.offlineAvailable, running).map((f) => (
+                    {connection_facts(c, data.offlineAvailable, running).map((f) => (
                       <Fragment key={f.label}>
                         <dt>{f.label}</dt>
                         <dd
@@ -576,7 +576,7 @@ export function ConnectionsPage() {
 export function GuardianPage() {
   const repoId = useSpectra((s) => s.repoId);
   const guardian = useGuardianReport(repoId);
-  const status = guardianStatus(
+  const status = guardian_status(
     guardian.report,
     guardian.available,
     guardian.error,

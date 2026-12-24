@@ -6,7 +6,7 @@ interface Props {
   value: number;
   min: number;
   max: number;
-  onChange: (size: number) => void;
+  on_change: (size: number) => void;
   /**
    * Where that panel is: 'after' (to the right, the default), 'before' (to
    * the left) or 'below' (a horizontal splitter above a bottom panel).
@@ -18,9 +18,9 @@ interface Props {
  * Splitter that resizes one panel. Pointer drag and keyboard (arrow keys,
  * Shift for larger steps, Home/End) are both supported.
  */
-export function Splitter({ label, value, min, max, onChange, panel = 'after' }: Props) {
+export function Splitter({ label, value, min, max, on_change, panel = 'after' }: Props) {
   const drag = useRef<{ at: number; start: number } | null>(null);
-  const set = (w: number) => onChange(Math.round(Math.max(min, Math.min(max, w))));
+  const set = (w: number) => on_change(Math.round(Math.max(min, Math.min(max, w))));
   const vertical = panel !== 'below';
   const end = () => {
     drag.current = null;

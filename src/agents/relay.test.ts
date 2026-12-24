@@ -1,5 +1,5 @@
 import { it, expect, vi } from 'vitest';
-import { Relay, relay, summary, endpoints, context } from './relay';
+import { Relay, relay, summary, endpoints, scope_key } from './relay';
 import { decide, useAgents } from '../state/agents';
 import { useSpectra } from '../state/store';
 import { bridge } from '../bridge';
@@ -51,12 +51,12 @@ it('blocks suspicious content and revokes outstanding requests', () => {
 it('routes only selected evidence to the approved fresh session, once', async () => {
   const store = useAgents.getState();
   const c = store.conversation('root/CX-02');
-  const start = vi.spyOn(bridge, 'startAgentRun').mockResolvedValue(71);
+  const start = vi.spyOn(bridge, 'start_agent_run').mockResolvedValue(71);
   const original = useSpectra.getState();
   const originalAgents = useAgents.getState();
   try {
     useSpectra.setState({ repoId: 'root', model: { scene: { repo: scope } } as unknown as SceneModel });
-    c.prompt(1, 'root', 'codex', 'unrelated private detail', 100, context(scope));
+    c.prompt(1, 'root', 'codex', 'unrelated private detail', 100, scope_key(scope));
     c.apply({
       repoId: 'root',
       runId: 1,
@@ -71,10 +71,10 @@ it('routes only selected evidence to the approved fresh session, once', async ()
       },
     });
     c.end({ runId: 1, repoId: 'root', slot: 2, ok: true, agent: 'codex', detail: null });
-    store.selectSession('claude-code', 3);
-    store.setDraft('unsent context');
+    store.select_session('claude-code', 3);
+    store.set_draft('unsent context');
     expect(useAgents.getState().drafts.get('root/CL-03')).toBe('unsent context');
-    store.setDraft('');
+    store.set_draft('');
     expect(useAgents.getState().drafts.has('root/CL-03')).toBe(false);
     const a = relay.propose(scope, 'codex', 2, c.entries[1], 3, 'Diagnostics', 'Explain parsing');
     expect(start).not.toHaveBeenCalled();
@@ -95,7 +95,7 @@ it('keeps the native stop result when exit beats the IPC reply or prompt registr
   const c = state.conversation('race/CX-01');
   const event = { agent: 'codex' as const, repoId: 'race', slot: 1, runId: 80, ok: false, stopped: true, detail: null };
   c.prompt(80, 'race', 'codex', 'run');
-  const stop = vi.spyOn(bridge, 'stopAgentRun').mockImplementation(async () => {
+  const stop = vi.spyOn(bridge, 'stop_agent_run').mockImplementation(async () => {
     state.ended(event);
     return true;
   });

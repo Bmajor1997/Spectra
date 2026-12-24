@@ -18,7 +18,7 @@ export const SEVERITY: Record<Severity, { label: string; glyph: string }> = {
 /** The severities an open risk can have, lowest first. */
 export const LEVELS = ['low', 'moderate', 'high', 'critical'] as const;
 export type Level = (typeof LEVELS)[number];
-export const atLeast = (s: Severity, min: Severity) => SEVERITIES.indexOf(s) >= SEVERITIES.indexOf(min);
+export const at_least = (s: Severity, min: Severity) => SEVERITIES.indexOf(s) >= SEVERITIES.indexOf(min);
 
 export interface Activity {
   seq: number;
@@ -61,7 +61,7 @@ export interface Audit {
 }
 
 /** What Audit History says about the key-store checkpoint, and how serious it is. */
-export function describeAnchor(a: AnchorView | null): { severity: Severity; text: string } {
+export function describe_anchor(a: AnchorView | null): { severity: Severity; text: string } {
   const store = a?.store ?? 'the OS key store';
   if (!a || a.state === 'unchecked')
     return { severity: 'informational', text: 'Key-store checkpoint: not checked yet in this launch.' };
@@ -122,12 +122,12 @@ export const GUARDIAN_GROUPS: readonly { label: string; sections: readonly Secti
   { label: 'Limits and rules', sections: ['Agent Monitoring', 'Security Policies'] },
   { label: 'Audit', sections: ['Audit History'] },
 ];
-export const groupOf = (s: Section) => GUARDIAN_GROUPS.find((g) => g.sections.includes(s)) ?? GUARDIAN_GROUPS[0];
+export const group_of = (s: Section) => GUARDIAN_GROUPS.find((g) => g.sections.includes(s)) ?? GUARDIAN_GROUPS[0];
 
 const KEEP = 500;
 
 /** Merge newly read activity into the feed, by sequence number, keeping the newest. */
-export function mergeActivity(feed: Activity[], incoming: Activity[]): Activity[] {
+export function merge_activity(feed: Activity[], incoming: Activity[]): Activity[] {
   const last = feed.at(-1)?.seq ?? 0;
   const fresh = incoming.filter((a) => a.seq > last);
   if (!fresh.length) return feed;
@@ -137,8 +137,8 @@ export function mergeActivity(feed: Activity[], incoming: Activity[]): Activity[
 }
 
 /** Feed entries matching a category ('' for all) and minimum severity, newest first. */
-export function filterActivity(feed: Activity[], category: string, min: Severity): Activity[] {
-  return feed.filter((a) => (!category || a.category === category) && atLeast(a.severity, min)).reverse();
+export function filter_activity(feed: Activity[], category: string, min: Severity): Activity[] {
+  return feed.filter((a) => (!category || a.category === category) && at_least(a.severity, min)).reverse();
 }
 
 interface CenterState {
@@ -161,12 +161,12 @@ export const useCenter = create<CenterState>((set) => ({
   feed: [],
   error: null,
   go: (section, incident = null, asOf) => set({ section, incident, asOf: asOf ?? null }),
-  add: (incoming) => set((s) => ({ feed: mergeActivity(s.feed, incoming), error: null })),
+  add: (incoming) => set((s) => ({ feed: merge_activity(s.feed, incoming), error: null })),
 }));
 
-export const clock = (ms: number) =>
+export const format_time = (ms: number) =>
   new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-export const stamp = (ms: number) =>
+export const format_date_time = (ms: number) =>
   new Date(ms).toLocaleString([], {
     month: 'short',
     day: 'numeric',

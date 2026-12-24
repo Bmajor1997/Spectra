@@ -3,6 +3,18 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
+// The only function names that are not snake_case: those something outside Spectra looks up by name.
+const REQUIRED_NAMES = `^(${[
+  '[A-Z]\\w*', // React components, which JSX tells from HTML tags by the capital
+  'use[A-Z]\\w*', // React hooks, which React's lint rules and compiler find by this prefix
+  'getDerivedStateFrom(Error|Props)|componentDidCatch', // React error boundaries
+  'preventDefault|onContextMenu', // browser events
+  '(get|set|remove)Item', // browser storage
+  'getWorker|openCodeEditor|provide(Hover|Definition|References)', // Monaco
+  'configureServer|setHeader', // Vite and Node
+  'defineProperty|getOwnPropertyDescriptors', // JavaScript's own
+].join('|')})$`;
+
 export default tseslint.config(
   { ignores: ['dist', 'src-tauri', 'node_modules', 'coverage', 'test-results', 'playwright-report'] },
   {
@@ -23,12 +35,11 @@ export default tseslint.config(
       '@typescript-eslint/await-thenable': 'error',
       // `list[i]!` hides a missing item from the compiler and from `npm run indexed`.
       'no-restricted-syntax': ['error', { selector: 'TSNonNullExpression > MemberExpression[computed=true]', message: 'Check that the item exists instead of using `!`.' }],
-      // Functions are snake_case; React needs its own names for components and hooks. Functions named before the
-      // rule are counted per file in eslint-suppressions.json; a file that gains one fails.
+      // Every function is snake_case: functions, methods, callbacks, and the types that describe them.
       '@typescript-eslint/naming-convention': ['error',
-        { selector: ['function', 'variable'], modifiers: ['destructured'], format: null },
-        { selector: 'function', format: ['snake_case'], filter: { regex: '^([A-Z]|use[A-Z])', match: false } },
-        { selector: 'variable', types: ['function'], format: ['snake_case'], filter: { regex: '^([A-Z]|use[A-Z])', match: false } },
+        { selector: ['function', 'variable', 'parameter'], modifiers: ['destructured'], format: null },
+        { selector: ['function', 'classMethod', 'objectLiteralMethod', 'typeMethod'], format: ['snake_case'], leadingUnderscore: 'allow', filter: { regex: REQUIRED_NAMES, match: false } },
+        { selector: ['variable', 'parameter', 'classProperty', 'objectLiteralProperty', 'typeProperty'], types: ['function'], format: ['snake_case'], leadingUnderscore: 'allow', filter: { regex: REQUIRED_NAMES, match: false } },
       ],
     },
   },

@@ -9,7 +9,7 @@ export function DockPicker({ panel, label }: { panel: 'consoleDock' | 'problemsD
   const views = useShell((s) => s.views);
   const set = (d: Dock) => {
     const s = useSpectra.getState();
-    s.setPrefs({ panels: { ...s.prefs.panels, [panel]: d } });
+    s.set_prefs({ panels: { ...s.prefs.panels, [panel]: d } });
   };
   return (
     <select

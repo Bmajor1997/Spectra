@@ -2,17 +2,17 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { bridge, type AgentKind, type OpenedRepository } from '../bridge';
 import { AGENT_NAME } from '../agents/conversation';
 import { LEVEL_LABEL, type Card, type Level } from '../agents/assignments';
-import { GROUP_PAST, assignmentOf, byAssignment } from '../agents/grouping';
+import { GROUP_PAST, assignment_of, by_assignment } from '../agents/grouping';
 import { participant } from '../agents/participants';
-import { guardianStatus, useGuardianReport } from '../state/guardian';
+import { guardian_status, useGuardianReport } from '../state/guardian';
 import { useFacts } from '../state/lens';
-import { sessionView, stateText, type SessionState } from '../agents/presence';
-import { parseSessionKey } from '../state/globalSearch';
+import { session_view, state_text, type SessionState } from '../agents/presence';
+import { parse_session_key } from '../state/globalSearch';
 import { useAgents } from '../state/agents';
 import { useShell } from '../state/shell';
 import { useOutside } from '../state/observed';
 import { useSpectra } from '../state/store';
-import { RAIL, REVIEW_STEPS, VIEWS, WIDTHS, useViews, viewOf, type PanelWidth } from '../state/views';
+import { RAIL, REVIEW_STEPS, VIEWS, WIDTHS, useViews, view_of, type PanelWidth } from '../state/views';
 import { Attention } from './Attention';
 import { Emblem } from './Emblem';
 import { FilterSwitch } from './MapFilter';
@@ -33,8 +33,8 @@ const RAIL_ICON = {
 } as const;
 
 /** Four views and Settings. What must be seen from everywhere is in the title bar, not here. */
-export function Rail({ onSettings, settingsOpen }: { onSettings: () => void; settingsOpen: boolean }) {
-  const view = useShell((s) => viewOf(s.workspace).id);
+export function Rail({ on_settings, settingsOpen }: { on_settings: () => void; settingsOpen: boolean }) {
+  const view = useShell((s) => view_of(s.workspace).id);
   const open = useViews((s) => s.open);
   const changed = useSpectra((s) => s.model?.scene.stats.changed ?? 0);
   const unread = useAgents((s) => s.unread.size);
@@ -85,7 +85,7 @@ export function Rail({ onSettings, settingsOpen }: { onSettings: () => void; set
         );
       })}
       <span className="spacer" />
-      <button className="rail__item" aria-expanded={settingsOpen} onClick={onSettings} title="Settings (Ctrl+,)">
+      <button className="rail__item" aria-expanded={settingsOpen} onClick={on_settings} title="Settings (Ctrl+,)">
         <Icon id="settings" />
         <span className="rail__text">Settings</span>
       </button>
@@ -110,13 +110,13 @@ interface Session {
   level?: Level;
 }
 
-function Chip({ session: s }: { session: Session }) {
-  const state = stateText(s);
+function SessionChip({ session: s }: { session: Session }) {
+  const state = state_text(s);
   const level = s.level && LEVEL_LABEL[s.level];
   return (
     <button
       className={`tb-chip tb-chip--${s.agent} is-${s.state}`}
-      onClick={() => useAgents.getState().openSession(s.agent, s.slot)}
+      onClick={() => useAgents.getState().open_session(s.agent, s.slot)}
       title={`${AGENT_NAME[s.agent]} ${participant(s.agent, s.slot)} · ${state}${s.note ? ` · ${s.note}` : ''}${level ? ` · its assignment is ${level}. That holds for runs started from the Assignment Board, not for messages you type here` : ''}`}
       aria-label={`${AGENT_NAME[s.agent]} ${participant(s.agent, s.slot)}, ${state}${level ? `, assignment level ${level}` : ''}${s.unread ? ', unread' : ''}`}
     >
@@ -136,7 +136,7 @@ function Chip({ session: s }: { session: Session }) {
 
 /** Past six sessions: one chip for each assignment, which opens to its sessions. */
 function GroupedChips({ sessions, items }: { sessions: Session[]; items: readonly Card[] }) {
-  const groups = byAssignment(sessions, items);
+  const groups = by_assignment(sessions, items);
   const shown = groups.length > SHOWN ? groups.slice(0, SHOWN - 1) : groups;
   const rest = groups.slice(shown.length).flatMap((g) => g.sessions);
   const chips = [...shown, ...(rest.length ? [{ id: -1, label: 'Others', sessions: rest }] : [])];
@@ -150,7 +150,7 @@ function GroupedChips({ sessions, items }: { sessions: Session[]; items: readonl
         const unread = g.sessions.some((s) => s.unread);
         const n = `${g.sessions.length} sessions${held ? `, ${held} quarantined` : ''}${working ? `, ${working} working` : ''}${unread ? ', unread' : ''}`;
         return (
-          <Pop
+          <Popover
             key={g.id ?? 'none'}
             className="tb-group"
             summary={
@@ -173,10 +173,10 @@ function GroupedChips({ sessions, items }: { sessions: Session[]; items: readonl
           >
             <div className="tb-group__pop">
               {g.sessions.map((s) => (
-                <Chip key={s.key} session={s} />
+                <SessionChip key={s.key} session={s} />
               ))}
             </div>
-          </Pop>
+          </Popover>
         );
       })}
     </div>
@@ -199,7 +199,7 @@ function RepoChips({ repoId }: { repoId: string }) {
   void version; // conversations change in place
   const sessions = [...useAgents.getState().conversations]
     .flatMap(([key, c]): (Session & { at: number })[] => {
-      const who = parseSessionKey(key, repoId);
+      const who = parse_session_key(key, repoId);
       const at = c.entries.at(-1)?.at ?? 0;
       if (!who || !at) return [];
       const working = c.running().length > 0;
@@ -210,8 +210,8 @@ function RepoChips({ repoId }: { repoId: string }) {
           at,
           working,
           unread: unread.has(key),
-          level: assignmentOf(items, who)?.level,
-          ...sessionView(participant(who.agent, who.slot), c, facts),
+          level: assignment_of(items, who)?.level,
+          ...session_view(participant(who.agent, who.slot), c, facts),
         },
       ];
     })
@@ -233,7 +233,7 @@ function RepoChips({ repoId }: { repoId: string }) {
   return (
     <div className="tb-agents" role="group" aria-label="Agents">
       {sessions.slice(0, SHOWN).map((s) => (
-        <Chip key={s.key} session={s} />
+        <SessionChip key={s.key} session={s} />
       ))}
       {sessions.length > SHOWN && (
         <button className="tb-chip" onClick={agents} aria-label={`${sessions.length - SHOWN} more agent sessions`}>
@@ -289,15 +289,15 @@ function Branch() {
 }
 
 /** Repository, search, agents, Attention, and Guardian joined to Stop: on screen in every view and at every size. */
-export function TitleBar({ onOpenRepository }: { onOpenRepository: (p: Promise<OpenedRepository | null>) => void }) {
+export function TitleBar({ on_open_repository }: { on_open_repository: (p: Promise<OpenedRepository | null>) => void }) {
   const repoId = useSpectra((s) => s.repoId);
   const open = useViews((s) => s.open);
   const guardian = useGuardianReport(repoId);
-  const status = guardianStatus(guardian.report, guardian.available, guardian.error);
+  const status = guardian_status(guardian.report, guardian.available, guardian.error);
   const inGuardian = useShell((s) => s.workspace === 'guardian');
   return (
     <header className="titlebar">
-      <RepoSwitcher onOpen={onOpenRepository} />
+      <RepoSwitcher on_open={on_open_repository} />
       <Branch />
       <SearchBox />
       <AgentChips />
@@ -329,26 +329,26 @@ const WIDTH_LABEL: Record<PanelWidth, string> = {
 
 /** The current view's tabs, where the map is, and how much room the panel takes. */
 export function ViewBar({
-  onCommands,
+  on_commands,
   inspectorOpen,
-  onToggleInspector,
+  on_toggle_inspector,
   sizable,
 }: {
-  onCommands: () => void;
+  on_commands: () => void;
   inspectorOpen: boolean;
-  onToggleInspector: () => void;
+  on_toggle_inspector: () => void;
   /** False when the window has no room for a map beside the panel. */
   sizable: boolean;
 }) {
   const workspace = useShell((s) => s.workspace);
   const go = useShell((s) => s.go);
-  const view = viewOf(workspace);
+  const view = view_of(workspace);
   const step = useViews((s) => s.step);
-  const setStep = useViews((s) => s.setStep);
-  const width = useViews((s) => s.widths[view.id]) ?? useViews.getState().widthOf(view.id);
-  const setWidth = useViews((s) => s.setWidth);
+  const set_step = useViews((s) => s.set_step);
+  const width = useViews((s) => s.widths[view.id]) ?? useViews.getState().width_of(view.id);
+  const set_width = useViews((s) => s.set_width);
   const list = useViews((s) => s.list);
-  const setList = useViews((s) => s.setList);
+  const set_list = useViews((s) => s.set_list);
   return (
     <section className="viewbar" aria-label="Current view">
       <h1 className="viewbar__title">{view.label}</h1>
@@ -359,7 +359,7 @@ export function ViewBar({
               key={s.id}
               className="viewbar__tab"
               aria-current={s.id === step ? 'step' : undefined}
-              onClick={() => setStep(s.id)}
+              onClick={() => set_step(s.id)}
             >
               <span className="viewbar__n">{i + 1}</span> {s.label}
             </button>
@@ -382,7 +382,7 @@ export function ViewBar({
         )
       )}
       <span className="viewbar__gap" />
-      <NavButtons onCommands={onCommands} />
+      <NavButtons on_commands={on_commands} />
       <Breadcrumbs />
       {workspace === 'explorer' ? (
         <>
@@ -393,7 +393,7 @@ export function ViewBar({
                 role="radio"
                 aria-checked={l === list}
                 className={`segmented__btn${l === list ? ' is-on' : ''}`}
-                onClick={() => setList(l)}
+                onClick={() => set_list(l)}
               >
                 {l ? 'List' : 'Map'}
               </button>
@@ -402,7 +402,7 @@ export function ViewBar({
           <button
             className={`btn btn--ghost${inspectorOpen ? ' is-on' : ''}`}
             aria-pressed={inspectorOpen}
-            onClick={onToggleInspector}
+            onClick={on_toggle_inspector}
             title="Details of the selected file or folder, and the file list"
           >
             Details
@@ -417,7 +417,7 @@ export function ViewBar({
                 role="radio"
                 aria-checked={w === width}
                 className={`segmented__btn${w === width ? ' is-on' : ''}`}
-                onClick={() => setWidth(view.id, w)}
+                onClick={() => set_width(view.id, w)}
               >
                 {WIDTH_LABEL[w]}
               </button>
@@ -452,7 +452,7 @@ export function ChangesButton({ count }: { count: number }) {
     <button
       className="btn btn--ghost status-amber"
       onClick={() => {
-        useViews.getState().setStep('changes');
+        useViews.getState().set_step('changes');
         useViews.getState().open('review');
       }}
     >
@@ -462,7 +462,7 @@ export function ChangesButton({ count }: { count: number }) {
 }
 
 /** A button that opens a small panel; a click elsewhere or Escape closes it. */
-function Pop({ className, summary, children }: { className: string; summary: ReactNode; children: ReactNode }) {
+function Popover({ className, summary, children }: { className: string; summary: ReactNode; children: ReactNode }) {
   const root = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     const away = (e: PointerEvent) => {
@@ -492,12 +492,12 @@ function Pop({ className, summary, children }: { className: string; summary: Rea
 /** How the map and the window are drawn: star detail and layout, in one menu. */
 export function ViewMenu() {
   return (
-    <Pop className="viewmenu" summary={<summary className="btn btn--ghost">View</summary>}>
+    <Popover className="viewmenu" summary={<summary className="btn btn--ghost">View</summary>}>
       <div className="viewmenu__pop">
         <ModeSwitch />
         <FilterSwitch />
         <OperatingSwitch />
       </div>
-    </Pop>
+    </Popover>
   );
 }

@@ -43,12 +43,12 @@ export function ShortcutsDialog() {
     const opener = document.activeElement;
     ref.current?.focus();
     // Escape closes it even if focus has left the dialog.
-    const onKey = (e: KeyboardEvent) => {
+    const on_key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') useShortcutsDialog.getState().set(false);
     };
-    window.addEventListener('keydown', onKey);
+    window.addEventListener('keydown', on_key);
     return () => {
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', on_key);
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };
   }, [open]);

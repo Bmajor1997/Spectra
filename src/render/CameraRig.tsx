@@ -5,7 +5,7 @@ import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 type OrbitControlsImpl = React.ComponentRef<typeof OrbitControls>;
 import type { SceneModel } from '../scene/model';
-import { fieldOfView } from './framing';
+import { field_of_view } from './framing';
 import { useSpectra } from '../state/store';
 
 interface Flight {
@@ -19,7 +19,7 @@ interface Flight {
 
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
-function cameraKey(model: SceneModel) {
+function camera_key(model: SceneModel) {
   return `spectra.camera.v1:${model.scene.repo.root}`;
 }
 
@@ -35,7 +35,7 @@ export function CameraRig({ model }: { model: SceneModel }) {
   // A panel beside the map narrows it: keep what was in view across.
   useEffect(() => {
     const cam = camera as THREE.PerspectiveCamera;
-    cam.fov = fieldOfView(size.width, size.height);
+    cam.fov = field_of_view(size.width, size.height);
     cam.updateProjectionMatrix();
   }, [camera, size.width, size.height]);
   const request = useSpectra((s) => s.camera);
@@ -43,14 +43,14 @@ export function CameraRig({ model }: { model: SceneModel }) {
   const flight = useRef<Flight | null>(null);
   const radius = Math.max(8, model.scene.stats.radius);
 
-  const overviewPose = () => {
+  const overview_pose = () => {
     const dir = new THREE.Vector3(0.38, 0.42, 1).normalize();
     const { center, radius: r } = model.frame;
     const target = new THREE.Vector3(...center);
     return { pos: target.clone().add(dir.multiplyScalar(r * 2.4)), target };
   };
 
-  const flyTo = (toPos: THREE.Vector3, toTarget: THREE.Vector3) => {
+  const fly_to = (toPos: THREE.Vector3, toTarget: THREE.Vector3) => {
     const c = controls.current;
     if (!c) return;
     const dist = camera.position.distanceTo(toPos);
@@ -71,9 +71,9 @@ export function CameraRig({ model }: { model: SceneModel }) {
     const root = model.scene.repo.root;
     if (shownRoot.current === root) return;
     shownRoot.current = root;
-    let pose = overviewPose();
+    let pose = overview_pose();
     try {
-      const raw = localStorage.getItem(cameraKey(model));
+      const raw = localStorage.getItem(camera_key(model));
       if (raw) {
         const s = JSON.parse(raw);
         pose = { pos: new THREE.Vector3(...s.pos), target: new THREE.Vector3(...s.target) };
@@ -91,18 +91,18 @@ export function CameraRig({ model }: { model: SceneModel }) {
   useEffect(() => {
     if (!request) return;
     if (request.kind === 'overview') {
-      const p = overviewPose();
-      flyTo(p.pos, p.target);
+      const p = overview_pose();
+      fly_to(p.pos, p.target);
       return;
     }
     const node = model.nodes[request.index];
     const target = new THREE.Vector3(...node.pos);
     const focusIdx = node.kind === 'file' ? request.index : request.index;
-    const span = node.kind === 'file' ? 7 : Math.max(8, model.localRadius(focusIdx) * 2.2);
+    const span = node.kind === 'file' ? 7 : Math.max(8, model.local_radius(focusIdx) * 2.2);
     // Approach from the current viewing direction so the motion feels continuous.
     const dir = camera.position.clone().sub(controls.current?.target ?? new THREE.Vector3()).normalize();
     if (dir.lengthSq() < 0.5) dir.set(0.3, 0.4, 1).normalize();
-    flyTo(target.clone().add(dir.multiplyScalar(span)), target);
+    fly_to(target.clone().add(dir.multiplyScalar(span)), target);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request?.seq]);
 
@@ -114,7 +114,7 @@ export function CameraRig({ model }: { model: SceneModel }) {
       if (!c) return;
       try {
         localStorage.setItem(
-          cameraKey(model),
+          camera_key(model),
           JSON.stringify({ pos: camera.position.toArray(), target: c.target.toArray() }),
         );
       } catch {

@@ -164,7 +164,7 @@ export interface Scan {
 export interface KnownFindings {
   scans: Scan[];
   error: string | null;
-  /** Findings were lost with a damaged file. Said until `acceptLostFindings`. */
+  /** Findings were lost with a damaged file. Said until `accept_lost_findings`. */
   lost: boolean;
 }
 
@@ -373,54 +373,54 @@ export interface SpectraBridge {
   readonly kind: 'tauri' | 'dev';
   /** Whether a native folder picker is available. */
   readonly canPick: boolean;
-  openInitial(): Promise<OpenedRepository | null>;
-  pickRepository(): Promise<OpenedRepository | null>;
-  listLibrary(): Promise<LibraryItem[]>;
-  openLibrary(key: string): Promise<OpenedRepository>;
-  setFavorite(key: string, favorite: boolean): Promise<void>;
+  open_initial(): Promise<OpenedRepository | null>;
+  pick_repository(): Promise<OpenedRepository | null>;
+  list_library(): Promise<LibraryItem[]>;
+  open_library(key: string): Promise<OpenedRepository>;
+  set_favorite(key: string, favorite: boolean): Promise<void>;
   /** Remove from Spectra's list; the folder itself is never touched. */
   forget(key: string): Promise<void>;
   /** Open another git worktree of an open repository. */
-  openWorktree(repoId: string, path: string): Promise<OpenedRepository>;
+  open_worktree(repoId: string, path: string): Promise<OpenedRepository>;
   rescan(repoId: string): Promise<Scene>;
-  readSource(repoId: string, path: string): Promise<SourceFile>;
+  read_source(repoId: string, path: string): Promise<SourceFile>;
   /** Whether saving edits is possible in this build (desktop only). */
   readonly canWrite: boolean;
   /** Save an edit; rejected if the file changed since `expectedVersion`. */
-  writeSource(repoId: string, path: string, text: string, expectedVersion: string): Promise<SourceFile>;
-  sourceVersion(repoId: string, path: string): Promise<string>;
+  write_source(repoId: string, path: string, text: string, expectedVersion: string): Promise<SourceFile>;
+  source_version(repoId: string, path: string): Promise<string>;
   /** Whether agent runs are possible in this build (desktop only). */
   readonly canRunAgents: boolean;
-  agentAvailability(): Promise<AgentAvailability[]>;
+  agent_availability(): Promise<AgentAvailability[]>;
   /** Installation, version and isolation readiness per CLI; null without the desktop runtime. */
-  agentConnections(): Promise<AgentConnections | null>;
+  agent_connections(): Promise<AgentConnections | null>;
   /** Sessions started outside Spectra; null without the desktop runtime. */
-  observeStatus(): Promise<ObserveStatus | null>;
-  observeTargets(repoId: string): Promise<ObserveTargetState[]>;
-  observePlan(repoId: string, target: ObserveTarget, install: boolean): Promise<ObservePlan>;
+  observe_status(): Promise<ObserveStatus | null>;
+  observe_targets(repoId: string): Promise<ObserveTargetState[]>;
+  observe_plan(repoId: string, target: ObserveTarget, install: boolean): Promise<ObservePlan>;
   /** Write a reviewed change; Guardian asks first. */
-  observeApply(
+  observe_apply(
     repoId: string,
     target: ObserveTarget,
     install: boolean,
     fingerprint: string,
   ): Promise<ObserveTargetState>;
-  onObserved(onEvent: (e: ObservedEvent) => void): () => void;
+  on_observed(on_event: (e: ObservedEvent) => void): () => void;
   /** Start watching for Editor Genesis; null without the desktop runtime. */
-  genesisWatch(repoId: string): Promise<GenesisOverview | null>;
+  genesis_watch(repoId: string): Promise<GenesisOverview | null>;
   /** A kept version's text; null once dropped. */
-  genesisVersion(repoId: string, id: number): Promise<string | null>;
+  genesis_version(repoId: string, id: number): Promise<string | null>;
   /** A file's text in the last commit; null when untracked, binary or too large. */
-  genesisCommitted(repoId: string, path: string): Promise<string | null>;
+  genesis_committed(repoId: string, path: string): Promise<string | null>;
   /** Delete the repository's saved and in-memory Editor Genesis history, after a native confirmation. */
-  genesisClear(repoId: string): Promise<void>;
-  onGenesis(onBatch: (b: GenesisBatch) => void): () => void;
+  genesis_clear(repoId: string): Promise<void>;
+  on_genesis(on_batch: (b: GenesisBatch) => void): () => void;
   /** The repository's persistent activity timeline; null without the desktop runtime. */
   timeline(repoId: string): Promise<TimelineRead | null>;
   /** Delete the repository's timeline after a native confirmation; resolves to whether it was deleted. */
-  clearTimeline(repoId: string): Promise<boolean>;
+  clear_timeline(repoId: string): Promise<boolean>;
   /** Start an agent run with the user's prompt; resolves to the run id. */
-  startAgentRun(
+  start_agent_run(
     repoId: string,
     agent: AgentKind,
     prompt: string,
@@ -429,70 +429,70 @@ export interface SpectraBridge {
     revision?: [string | null, string | null],
     relayFrom?: number,
   ): Promise<number>;
-  stopAgentRun(runId: number): Promise<boolean>;
-  newAgentConversation(repoId: string, agent: AgentKind, slot: number): Promise<void>;
+  stop_agent_run(runId: number): Promise<boolean>;
+  new_agent_conversation(repoId: string, agent: AgentKind, slot: number): Promise<void>;
   /** Subscribe to run events; returns an unsubscribe function. */
-  onAgentEvents(onEvent: (e: RunEvent) => void, onEnded: (e: RunEnded) => void): () => void;
+  on_agent_events(on_event: (e: RunEvent) => void, on_ended: (e: RunEnded) => void): () => void;
   /** Whether verification checks can run (desktop only). */
   readonly canRunChecks: boolean;
   /** Run a command the user typed in the repository root; resolves to the run id. */
-  runCheck(repoId: string, command: string): Promise<number>;
+  run_check(repoId: string, command: string): Promise<number>;
   /** Open security findings, from this launch and earlier ones; null without the desktop app. */
-  readFindings(repoId: string): Promise<KnownFindings | null>;
+  read_findings(repoId: string): Promise<KnownFindings | null>;
   /** The scans whose findings were lost have been run again. */
-  acceptLostFindings(repoId: string): Promise<void>;
-  stopCheck(runId: number): Promise<boolean>;
-  onCheckEnded(onEnded: (e: CheckEnded) => void): () => void;
+  accept_lost_findings(repoId: string): Promise<void>;
+  stop_check(runId: number): Promise<boolean>;
+  on_check_ended(on_ended: (e: CheckEnded) => void): () => void;
   /** Whether conversation history can be kept on this device (desktop only). */
   readonly canSaveHistory: boolean;
   /** Saved conversations of a repository, keyed by conversation address. */
-  loadHistory(repoId: string): Promise<Record<string, HistoryRecord[]>>;
+  load_history(repoId: string): Promise<Record<string, HistoryRecord[]>>;
   /** Replace one conversation's saved lines. */
-  saveHistory(repoId: string, key: string, records: HistoryRecord[]): Promise<void>;
+  save_history(repoId: string, key: string, records: HistoryRecord[]): Promise<void>;
   /** Delete a repository's saved history after a native confirmation; rejects when cancelled. */
-  clearHistory(repoId: string): Promise<void>;
+  clear_history(repoId: string): Promise<void>;
   /** Whether notifications can be kept on this device (desktop only). */
   readonly canSaveNotices: boolean;
   /** Notifications saved by earlier launches, newest first. */
-  loadNotices(): Promise<SavedNotice[]>;
+  load_notices(): Promise<SavedNotice[]>;
   /** Replace the saved notifications. */
-  saveNotices(notices: SavedNotice[]): Promise<void>;
+  save_notices(notices: SavedNotice[]): Promise<void>;
   /** Delete the saved notifications after a native confirmation; rejects when cancelled. */
-  clearNotices(): Promise<void>;
+  clear_notices(): Promise<void>;
   /** Whether Relay decisions can be kept on this device (desktop only). */
   readonly canSaveRelayLog: boolean;
   /** Saved Relay decisions of a repository, newest first. */
-  loadRelayLog(repoId: string): Promise<RelayLogEntry[]>;
+  load_relay_log(repoId: string): Promise<RelayLogEntry[]>;
   /** Add or update decided Relay requests by id. */
-  recordRelayLog(repoId: string, entries: RelayLogEntry[]): Promise<void>;
+  record_relay_log(repoId: string, entries: RelayLogEntry[]): Promise<void>;
   /** Delete a repository's saved Relay decisions after a native confirmation; rejects when cancelled. */
-  clearRelayLog(repoId: string): Promise<void>;
+  clear_relay_log(repoId: string): Promise<void>;
   /**
    * Run `save` when the main window is asked to close; the close waits for it
-   * (a few seconds at most). Use `beforeClose` in state/closing.ts, which runs
+   * (a few seconds at most). Use `before_close` in state/closing.ts, which runs
    * every registered save before answering.
    */
-  onClosing(save: () => Promise<unknown>): () => void;
+  on_closing(save: () => Promise<unknown>): () => void;
   /** Whether file changes on disk are watched (desktop only). */
   readonly canWatch: boolean;
   /** Watch this repository instead of the previous one (null stops); false if the OS watcher failed. */
-  watchRepository(repoId: string | null): Promise<boolean>;
-  onRepositoryChanged(onChanged: (e: RepositoryChanged) => void): () => void;
+  watch_repository(repoId: string | null): Promise<boolean>;
+  on_repository_changed(on_changed: (e: RepositoryChanged) => void): () => void;
   /** Tell the desktop app how many files have unsaved editor edits, so quitting, closing or updating asks first (a no-op elsewhere). */
-  reportUnsaved(files: number): Promise<void>;
+  report_unsaved(files: number): Promise<void>;
   /** Show an operating-system notification while Spectra is in the background; resolves to whether one was shown. */
-  notifyDesktop(title: string, body?: string): Promise<boolean>;
+  notify_desktop(title: string, body?: string): Promise<boolean>;
   /** Resize the window to or from the compact monitor (desktop only; a no-op elsewhere). */
-  setCompactWindow(compact: boolean, alwaysOnTop: boolean): Promise<void>;
+  set_compact_window(compact: boolean, alwaysOnTop: boolean): Promise<void>;
   /** What the main window's close and minimize buttons do; null outside the desktop app. */
-  windowBehavior(): Promise<WindowBehavior | null>;
-  setWindowBehavior(choice: Pick<WindowBehavior, 'onClose' | 'onMinimize'>): Promise<WindowBehavior>;
+  window_behavior(): Promise<WindowBehavior | null>;
+  set_window_behavior(choice: Pick<WindowBehavior, 'onClose' | 'onMinimize'>): Promise<WindowBehavior>;
   /** Whether this build can update itself (desktop only; `null` elsewhere). */
-  updateInfo(): Promise<UpdateInfo | null>;
+  update_info(): Promise<UpdateInfo | null>;
   /** Ask the update server for a newer version; nothing is downloaded. */
-  checkUpdate(): Promise<AvailableUpdate | null>;
+  check_update(): Promise<AvailableUpdate | null>;
   /** Download, verify and install the update found, after a native confirmation; then restart. */
-  installUpdate(): Promise<void>;
+  install_update(): Promise<void>;
 }
 
 export interface WindowBehavior {

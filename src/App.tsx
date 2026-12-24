@@ -1,25 +1,25 @@
-import { connectObserved } from './state/observed';
-import { connectGenesis, useGenesis } from './state/genesis';
-import { sourceColumns } from './ui/layout';
+import { connect_observed } from './state/observed';
+import { connect_genesis, useGenesis } from './state/genesis';
+import { source_columns } from './ui/layout';
 import { EmergencyStop } from './ui/Relay';
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { bridge, type LibraryItem, type OpenedRepository } from './bridge';
 import { Viewport } from './render/Viewport';
 import { useSpectra } from './state/store';
 import { ErrorBoundary } from './ui/ErrorBoundary';
-import { dockSizes, gridTemplate, LIMITS, resolveColumns, type Dock } from './ui/layout';
+import { dock_sizes, grid_template, LIMITS, resolve_columns, type Dock } from './ui/layout';
 import { Splitter } from './ui/Splitter';
 import { Inspector } from './ui/Inspector';
-import { connectAgentEvents, useAgents } from './state/agents';
-import { connectHistory, useHistory } from './state/history';
-import { connectWatcher, useWatch } from './state/watch';
-import { connectNotifications } from './state/notifications';
+import { connect_agent_events, useAgents } from './state/agents';
+import { connect_history, useHistory } from './state/history';
+import { connect_watcher, useWatch } from './state/watch';
+import { connect_notifications } from './state/notifications';
 import { NotificationCenter } from './ui/NotificationCenter';
-import { connectUnsavedReport } from './state/unsavedReport';
-import { connectGuardianActivity } from './guardian/alerts';
+import { connect_unsaved_report } from './state/unsavedReport';
+import { connect_guardian_activity } from './guardian/alerts';
 import { AgentConsole } from './ui/AgentConsole';
 import { Problems } from './ui/Problems';
-import { connectDiagnostics, useDiagnostics } from './state/diagnostics';
+import { connect_diagnostics, useDiagnostics } from './state/diagnostics';
 import { ModeSwitch } from './ui/ModeSwitch';
 import { OperatingSwitch } from './ui/OperatingSwitch';
 import { surfaces } from './ui/operating';
@@ -39,20 +39,20 @@ import { RiskPanel } from './ui/Risks';
 import { DecisionsPage, FileHistoryPage, PastConversationsPage } from './ui/HistoryPages';
 import { ReplayDock } from './ui/ReplayWorkspace';
 import { ConnectionsPage, GuardianPage, MissionPage, Overview, PlannedPage, SourceControlPage } from './ui/Workspaces';
-import { PLANNED, hidesConsole, isPage, useShell, type Workspace } from './state/shell';
+import { PLANNED, hides_console, is_page, useShell, type Workspace } from './state/shell';
 import { Notifications } from './ui/Notifications';
 import { Onboarding, SetupGuideButton } from './ui/Onboarding';
 import { CommandPalette } from './ui/CommandPalette';
-import { paletteShortcut, usePalette } from './ui/palette';
+import { palette_shortcut, usePalette } from './ui/palette';
 import { ContextMenu, useContextMenu } from './ui/ContextMenu';
-import { nodeMenu } from './ui/menus';
-import { commandFor } from './ui/shortcuts';
+import { node_menu } from './ui/menus';
+import { command_for } from './ui/shortcuts';
 import { ShortcutsDialog, useShortcutsDialog } from './ui/ShortcutsDialog';
 import { WORKSPACE_ITEMS } from './ui/Sidebar';
 import { ChangesButton, LiveState, Rail, TitleBar, ViewBar, ViewMenu } from './ui/ViewShell';
-import { NUMBERED, ONE_AT_A_TIME, mapBeside, panelPixels, showProblems, useViews, viewOf } from './state/views';
+import { NUMBERED, ONE_AT_A_TIME, map_beside, panel_pixels, show_problems, useViews, view_of } from './state/views';
 import { PanelNotice } from './ui/Detached';
-import { connectPanels } from './state/panels';
+import { connect_panels } from './state/panels';
 
 const SourcePanel = lazy(() => import('./ui/SourcePanel'));
 const GenesisPage = lazy(() => import('./ui/Genesis'));
@@ -60,15 +60,15 @@ import { FindInFiles } from './ui/FindInFiles';
 import { useFind } from './state/search';
 
 function Welcome({
-  onOpen,
+  on_open,
   error,
   library,
-  onChoose,
+  on_choose,
 }: {
-  onOpen: () => void;
+  on_open: () => void;
   error: string | null;
   library: LibraryItem[];
-  onChoose: (key: string) => void;
+  on_choose: (key: string) => void;
 }) {
   return (
     <main className="welcome">
@@ -78,7 +78,7 @@ function Welcome({
       <p className="welcome__position">Your AI development command center.</p>
       <p className="welcome__support">Communicate. Collaborate. Observe. Control.</p>
       {bridge.canPick && (
-        <button className="btn btn--primary" onClick={onOpen}>
+        <button className="btn btn--primary" onClick={on_open}>
           Open repository…
         </button>
       )}
@@ -92,7 +92,7 @@ function Welcome({
                 <button
                   className="btn welcome__repo"
                   disabled={!c.available}
-                  onClick={() => onChoose(c.key)}
+                  onClick={() => on_choose(c.key)}
                   title={c.path}
                 >
                   {c.favorite && <span aria-label="favorite">★ </span>}
@@ -114,12 +114,12 @@ function Welcome({
 }
 
 /** Open or close the console; from a workspace that does not show it, go where it does. */
-function toggleConsole() {
+function toggle_console() {
   const agents = useAgents.getState();
   const shell = useShell.getState();
-  const away = surfaces(useSpectra.getState().prefs.operating).navigation && hidesConsole(shell.workspace);
+  const away = surfaces(useSpectra.getState().prefs.operating).navigation && hides_console(shell.workspace);
   if (away) shell.go(shell.views ? 'communication' : 'explorer');
-  agents.setConsole(away || !agents.consoleOpen);
+  agents.set_console(away || !agents.consoleOpen);
 }
 
 export default function App() {
@@ -133,19 +133,19 @@ export default function App() {
   const source = useSpectra((s) => s.source);
   const beside = useSpectra((s) => s.beside);
   const st = useSpectra.getState;
-  const [fps, setFps] = useState(0);
+  const [fps, set_fps] = useState(0);
   const mapList = useViews((s) => s.list);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [library, setLibrary] = useState<LibraryItem[]>([]);
+  const [settingsOpen, set_settings_open] = useState(false);
+  const [library, set_library] = useState<LibraryItem[]>([]);
   const panels = useSpectra((s) => s.prefs.panels);
-  const setPrefs = useSpectra((s) => s.setPrefs);
+  const set_prefs = useSpectra((s) => s.set_prefs);
   const workspaceRef = useRef<HTMLElement>(null);
-  const [workspaceWidth, setWorkspaceWidth] = useState(() => window.innerWidth);
-  const [workspaceHeight, setWorkspaceHeight] = useState(() => window.innerHeight);
-  const [inspectorOverlay, setInspectorOverlay] = useState(false);
+  const [workspaceWidth, set_workspace_width] = useState(() => window.innerWidth);
+  const [workspaceHeight, set_workspace_height] = useState(() => window.innerHeight);
+  const [inspectorOverlay, set_inspector_overlay] = useState(false);
   const unread = useAgents((s) => s.unread.size);
   const consoleOpen = useAgents((s) => s.consoleOpen);
-  const setConsole = useAgents((s) => s.setConsole);
+  const set_console = useAgents((s) => s.set_console);
   const runningAgents = useAgents(
     (s) => (
       s.version,
@@ -156,38 +156,38 @@ export default function App() {
   );
 
   // Agent run events (desktop only) drive the transcript, activity and the agents' cores.
-  useEffect(() => connectAgentEvents(), []);
+  useEffect(() => connect_agent_events(), []);
   // Sessions started outside Spectra, through hooks the developer installed (observation only).
-  useEffect(() => connectObserved(), []);
+  useEffect(() => connect_observed(), []);
   // Transcripts are kept on this device (desktop only, can be turned off in the console).
   useEffect(
     () =>
-      connectHistory(
+      connect_history(
         (changed) => useAgents.subscribe((s, p) => s.version !== p.version && changed()),
         () => useAgents.getState().conversations,
       ),
     [],
   );
   // Editor Genesis: the repository on screen is walked for created, changed, renamed and deleted files.
-  useEffect(() => connectGenesis(), []);
+  useEffect(() => connect_genesis(), []);
   useEffect(() => {
     if (repoId) void useGenesis.getState().watch(repoId);
     if (repoId) useHistory.getState().load(repoId).catch(() => {});
   }, [repoId]);
   // Check results and git conflicts drive the problems list and star states.
-  useEffect(() => connectDiagnostics(), []);
+  useEffect(() => connect_diagnostics(), []);
   // Files changed on disk rescan the open repository (desktop only).
-  useEffect(() => connectWatcher(), []);
+  useEffect(() => connect_watcher(), []);
   const watch = useWatch((s) => s.state);
   // Finished runs and checks become in-app notifications (desktop only).
-  useEffect(() => connectNotifications(), []);
-  useEffect(() => connectGuardianActivity(), []);
+  useEffect(() => connect_notifications(), []);
+  useEffect(() => connect_guardian_activity(), []);
   // Quitting, closing or updating asks before unsaved editor edits are lost.
-  useEffect(() => connectUnsavedReport(), []);
+  useEffect(() => connect_unsaved_report(), []);
   const problemsOpen = useDiagnostics((s) => s.panelOpen);
-  const setProblems = useDiagnostics((s) => s.setPanel);
+  const set_problems = useDiagnostics((s) => s.set_panel);
   const problemCounts = useDiagnostics((s) => {
-    const list = s.forRepo(repoId);
+    const list = s.for_repo(repoId);
     return `${list.filter((p) => p.severity === 'error').length}/${list.filter((p) => p.severity === 'warning').length}`;
   });
   const checking = useDiagnostics((s) => (repoId ? (s.runs.get(repoId) ?? []).some((r) => r.result === null) : false));
@@ -201,26 +201,26 @@ export default function App() {
   const communication = workspace === 'communication';
   // The new layout: the map stays on screen, and every other workspace is a panel beside it.
   const views = useShell((s) => s.views) && surf.navigation;
-  const view = viewOf(workspace).id;
-  const panelWidth = useViews((s) => s.widths[view]) ?? useViews.getState().widthOf(view);
+  const view = view_of(workspace).id;
+  const panelWidth = useViews((s) => s.widths[view]) ?? useViews.getState().width_of(view);
   // Without room for both, Replay's controls sit over the map: the map is what it replays on.
   const replayOver = workspace === 'replay' && (!views || workspaceWidth < ONE_AT_A_TIME);
-  const panel = views && workspace !== 'explorer' && !replayOver ? panelPixels(panelWidth, workspaceWidth) : 0;
+  const panel = views && workspace !== 'explorer' && !replayOver ? panel_pixels(panelWidth, workspaceWidth) : 0;
   const panelFull = panel > 0 && panel >= workspaceWidth;
   // Source Control keeps its draft commit message, review and pending confirmation (and shows
   // the result of a running push or pull) after you leave it: once opened for a repository, its
   // page stays mounted and is only hidden.
-  const [keptSourceControl, keepSourceControl] = useState<string | null>(null);
+  const [keptSourceControl, keep_source_control] = useState<string | null>(null);
   const sourceControlShown = workspace === 'source-control';
   useEffect(() => {
-    if (sourceControlShown && repoId) keepSourceControl(repoId);
+    if (sourceControlShown && repoId) keep_source_control(repoId);
   }, [sourceControlShown, repoId]);
   const sourceControlMounted = !!repoId && (sourceControlShown || keptSourceControl === repoId);
   // In Ambient and Compact the footer "Git" button shows this same page (mounting it on first
   // use), so there is never a second panel with its own draft and confirmation.
-  const [gitOverPage, setGitOverPage] = useState(false);
+  const [gitOverPage, set_git_over_page] = useState(false);
   // Another repository has no kept page to show: the next one starts with it hidden.
-  useEffect(() => setGitOverPage(false), [repoId]);
+  useEffect(() => set_git_over_page(false), [repoId]);
   // High contrast reaches everything on the page, menus and dialogs outside the app frame included.
   const highContrast = useSpectra((s) => s.prefs.highContrast);
   useEffect(() => {
@@ -233,13 +233,13 @@ export default function App() {
   // Detached panels follow the open repository; the timeline panel's file links land here.
   useEffect(() => {
     if (!repoId) return;
-    return connectPanels(repoId, (from, path) => {
+    return connect_panels(repoId, (from, path) => {
       const st = useSpectra.getState();
       const i = from === st.repoId ? st.model?.byPath.get(path) : undefined;
       if (i === undefined) return;
       useShell.getState().go('explorer');
       st.select(i);
-      st.focusNode(i);
+      st.focus_node(i);
     });
   }, [repoId]);
   /** Whether a workspace hides the map (in the new layout, only a full-width panel does). */
@@ -251,29 +251,29 @@ export default function App() {
     // Communication is the agent console at full size: entering it opens the console, and
     // closing the console there returns to Live Explorer instead of leaving an empty page.
     if (communication && wasOpen.current && !consoleOpen) useShell.getState().go('explorer');
-    else if (communication && !consoleOpen) setConsole(true);
+    else if (communication && !consoleOpen) set_console(true);
     wasOpen.current = consoleOpen;
-  }, [communication, consoleOpen, setConsole]);
+  }, [communication, consoleOpen, set_console]);
   // Lines that arrived while a page or the layout hid the console stay unread until it shows again.
   useEffect(() => {
     const agents = useAgents.getState();
-    if (agents.shown()) agents.selectSession(agents.agent, agents.slot);
+    if (agents.shown()) agents.select_session(agents.agent, agents.slot);
   }, [workspace, consoleOpen, operating]);
   useEffect(() => {
-    void bridge.setCompactWindow(operating === 'compact', alwaysOnTop).catch(() => {});
+    void bridge.set_compact_window(operating === 'compact', alwaysOnTop).catch(() => {});
   }, [operating, alwaysOnTop]);
   const previousOp = useRef(operating);
   useEffect(() => {
     // Entering Focus brings agents and diagnostics forward (once; the user can close them).
     if (operating === 'focus' && previousOp.current !== 'focus') {
-      setConsole(true);
-      setProblems(true);
+      set_console(true);
+      set_problems(true);
     }
     previousOp.current = operating;
-  }, [operating, setConsole, setProblems]);
-  const setPanels = useCallback(
-    (p: Partial<typeof panels>) => setPrefs({ panels: { ...st().prefs.panels, ...p } }),
-    [setPrefs, st],
+  }, [operating, set_console, set_problems]);
+  const set_panels = useCallback(
+    (p: Partial<typeof panels>) => set_prefs({ panels: { ...st().prefs.panels, ...p } }),
+    [set_prefs, st],
   );
 
   // Track the workspace width so columns can be resolved to fit the window.
@@ -281,29 +281,29 @@ export default function App() {
     const el = workspaceRef.current;
     if (!el) return;
     const ro = new ResizeObserver(([e]) => {
-      setWorkspaceWidth(e.target.clientWidth);
-      setWorkspaceHeight(e.contentRect.height);
+      set_workspace_width(e.target.clientWidth);
+      set_workspace_height(e.contentRect.height);
     });
     ro.observe(el);
     return () => ro.disconnect();
   }, [model]);
 
-  const run = useCallback((p: Promise<OpenedRepository | null>) => st().openRepository(p), [st]);
+  const run = useCallback((p: Promise<OpenedRepository | null>) => st().open_repository(p), [st]);
 
   useEffect(() => {
-    void run(bridge.openInitial());
+    void run(bridge.open_initial());
   }, [run]);
   // The welcome screen lists the library; refresh it whenever it is shown.
   useEffect(() => {
     if (!model)
       bridge
-        .listLibrary()
-        .then(setLibrary)
+        .list_library()
+        .then(set_library)
         .catch(() => {});
   }, [model]);
 
-  const openSource = useCallback(
-    (index: number) => st().openSource(index, (repoId, path) => bridge.readSource(repoId, path)),
+  const open_source = useCallback(
+    (index: number) => st().open_source(index, (repoId, path) => bridge.read_source(repoId, path)),
     [st],
   );
 
@@ -317,14 +317,14 @@ export default function App() {
   useEffect(() => {
     if (!camera || (camera.kind === 'focus' && camera.quiet)) return;
     if (!surfaces(st().prefs.operating).navigation) {
-      setGitOverPage(false);
+      set_git_over_page(false);
       return;
     }
     const shell = useShell.getState();
     if (shell.workspace === 'explorer') return;
     // In the new layout the map is beside the panel: a folder moves it there. A file opens, which Explorer shows.
     const folder = camera.kind === 'overview' || st().model?.nodes[camera.index]?.kind !== 'file';
-    if (mapBeside() && folder) return;
+    if (map_beside() && folder) return;
     shell.go('explorer');
   }, [camera, st]);
   useEffect(() => {
@@ -333,7 +333,7 @@ export default function App() {
     if (!surfaces(st().prefs.operating).source) return;
     const { kind, path } = model.nodes[selected];
     // One that is on screen stays as it is: whoever moved the camera may have opened it to show what changed.
-    if (kind === 'file' && camera.index === selected && st().source?.path !== path) void openSource(selected);
+    if (kind === 'file' && camera.index === selected && st().source?.path !== path) void open_source(selected);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [camera?.seq]);
 
@@ -341,10 +341,10 @@ export default function App() {
   // where it starts the editor's own chords.
   const palette = usePalette((s) => s.scope !== null);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
+    const on_key = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       const typing = !!target?.closest?.('input, textarea, select, [contenteditable="true"], .monaco-editor');
-      const scope = paletteShortcut(e, typing);
+      const scope = palette_shortcut(e, typing);
       // Without an open repository there is nothing to run (and it must not open later on its own).
       if (!scope || !st().model) return;
       if (e.key.toLowerCase() === 'k' && target?.closest?.('.monaco-editor')) return;
@@ -355,8 +355,8 @@ export default function App() {
       const { scope: open, show } = usePalette.getState();
       show(open === scope ? null : scope);
     };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
+    window.addEventListener('keydown', on_key, true);
+    return () => window.removeEventListener('keydown', on_key, true);
   }, [st]);
   useEffect(() => {
     if (!model) usePalette.getState().show(null);
@@ -364,26 +364,26 @@ export default function App() {
 
   // Keyboard shortcuts (ui/shortcuts.ts lists them all; ? or Ctrl+/ shows the list).
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
+    const on_key = (e: KeyboardEvent) => {
       // Modal surfaces keep their keys: the palette, the setup guide and an open menu.
       if (e.defaultPrevented || document.querySelector('.palette, .ob, .ctx')) return;
       const target = e.target as HTMLElement | null;
       const typing = !!target?.closest?.('input, textarea, select, [contenteditable="true"], .monaco-editor');
-      const command = commandFor(e, typing);
+      const command = command_for(e, typing);
       if (!command) return;
       const s = st();
       const surf = surfaces(s.prefs.operating);
       let handled = true;
       if (command === 'shortcuts') useShortcutsDialog.getState().set(true);
-      else if (command === 'settings') setSettingsOpen((o) => !o);
+      else if (command === 'settings') set_settings_open((o) => !o);
       else if (!s.model) handled = false;
-      else if (command === 'console') toggleConsole();
-      else if (command === 'problems') showProblems(
+      else if (command === 'console') toggle_console();
+      else if (command === 'problems') show_problems(
           // Open but covered counts as closed: the key shows it.
           !useDiagnostics.getState().panelOpen || (surf.navigation && useViews.getState().mapHidden),
         );
       else if (command === 'sidebar' && surf.navigation)
-        useShell.getState().setCollapsed(!useShell.getState().collapsed);
+        useShell.getState().set_collapsed(!useShell.getState().collapsed);
       else if (command === 'emergency') {
         // Focus only: Stop all agents acts at once, so a stray chord must not press it.
         const stop = [...document.querySelectorAll<HTMLButtonElement>('.emergency__stop')].find(
@@ -411,7 +411,7 @@ export default function App() {
               (box?.left ?? 0) + (box?.width ?? 0) / 2,
               (box?.top ?? 0) + (box?.height ?? 0) / 2,
               n.path || n.name,
-              nodeMenu(s.selected),
+              node_menu(s.selected),
             );
         } else handled = false;
       } else if (command.startsWith('workspace-') && surf.navigation && useShell.getState().views) {
@@ -429,13 +429,13 @@ export default function App() {
         e.stopPropagation();
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', on_key);
+    return () => window.removeEventListener('keydown', on_key);
   }, [st]);
 
   // Global keyboard navigation.
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
+    const on_key = (e: KeyboardEvent) => {
       const s = st();
       if (!s.model || document.querySelector('.palette')) return;
       const shell = useShell.getState();
@@ -448,12 +448,12 @@ export default function App() {
       if (e.key === 'F8') {
         e.preventDefault();
         if (elsewhere && useViews.getState().mapHidden) shell.go('explorer');
-        useDiagnostics.getState().setPanel(true);
+        useDiagnostics.getState().set_panel(true);
         return useDiagnostics.getState().step(e.shiftKey ? -1 : 1);
       }
       // Its panel opens over any view.
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'f')
-        return (e.preventDefault(), useFind.getState().setOpen(true));
+        return (e.preventDefault(), useFind.getState().set_open(true));
       // Scene keys only act on Live Explorer, never on a workspace drawn over it.
       if (away) return;
       const typing = (e.target as HTMLElement)?.closest('input, textarea, select, .monaco-editor');
@@ -469,12 +469,12 @@ export default function App() {
           break;
         case 'Escape':
           // Beside a panel the open file is out of sight: leave it.
-          if (s.source && !elsewhere) s.setSource(null);
+          if (s.source && !elsewhere) s.set_source(null);
           else s.select(null);
           break;
         case 'Backspace': {
           const p = m.nodes[s.focus].parent;
-          if (p !== null) s.focusNode(p);
+          if (p !== null) s.focus_node(p);
           break;
         }
         case 'Enter':
@@ -484,8 +484,8 @@ export default function App() {
           if (s.selected !== null && !target?.closest?.('button, a, summary, [role="button"]')) {
             if (m.nodes[s.selected].kind === 'file') {
               if (elsewhere) shell.go('explorer');
-              void openSource(s.selected);
-            } else s.focusNode(s.selected);
+              void open_source(s.selected);
+            } else s.focus_node(s.selected);
           }
           break;
         case '[':
@@ -500,23 +500,23 @@ export default function App() {
           break;
         }
         case 'f':
-          if (s.selected !== null) s.focusNode(s.selected);
+          if (s.selected !== null) s.focus_node(s.selected);
           break;
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [st, openSource]);
+    window.addEventListener('keydown', on_key);
+    return () => window.removeEventListener('keydown', on_key);
+  }, [st, open_source]);
 
-  const onboarding = <Onboarding onOpenRepository={() => void run(bridge.pickRepository())} />;
+  const onboarding = <Onboarding on_open_repository={() => void run(bridge.pick_repository())} />;
   if (!model) {
     return (
       <>
         <Welcome
-          onOpen={() => void run(bridge.pickRepository())}
+          on_open={() => void run(bridge.pick_repository())}
           error={error}
           library={library}
-          onChoose={(key) => void run(bridge.openLibrary(key))}
+          on_choose={(key) => void run(bridge.open_library(key))}
         />
         {onboarding}
       </>
@@ -526,13 +526,13 @@ export default function App() {
   const { stats } = model.scene;
   // Each open file gets the preferred source width; the resolver shrinks them together if needed.
   const sourcePanels = beside.length + (source ? 1 : 0);
-  const columns = resolveColumns(
+  const columns = resolve_columns(
     panelFull ? workspaceWidth : workspaceWidth - panel,
     {
       ...panels,
       inspectorCollapsed:
         panels.inspectorCollapsed || !surf.inspector || communication || workspace === 'replay' || panel > 0,
-      sourceWidth: panels.sourceWidth * sourceColumns(sourcePanels),
+      sourceWidth: panels.sourceWidth * source_columns(sourcePanels),
     },
     sourcePanels > 0 && surf.source && !communication && panel === 0 && !(views && workspace === 'replay'),
   );
@@ -551,21 +551,21 @@ export default function App() {
         ? 'bottom'
         : panels.problemsDock
       : 'float';
-  const docks = dockSizes(columns.stage, workspaceHeight, panels, [consoleHidden ? 'float' : consoleDock, problemsDock]);
-  const agentConsole = (dock: Dock) =>
+  const docks = dock_sizes(columns.stage, workspaceHeight, panels, [consoleHidden ? 'float' : consoleDock, problemsDock]);
+  const agent_console = (dock: Dock) =>
     !views &&
     consoleDock === dock && (
-      <ErrorBoundary region="agent console" onClose={() => setConsole(false)}>
+      <ErrorBoundary region="agent console" on_close={() => set_console(false)}>
         <AgentConsole docked={dock !== 'float'} dockable={docking} hidden={consoleHidden} />
       </ErrorBoundary>
     );
-  const problemsPanel = (dock: Dock) =>
+  const problems_panel = (dock: Dock) =>
     problemsDock === dock && (
-      <ErrorBoundary region="problems" onClose={() => setProblems(false)}>
+      <ErrorBoundary region="problems" on_close={() => set_problems(false)}>
         <Problems docked={dock !== 'float'} />
       </ErrorBoundary>
     );
-  const sideDock = (dock: 'left' | 'right') =>
+  const side_dock = (dock: 'left' | 'right') =>
     (docks[dock] > 0 || (consoleHidden && consoleDock === dock)) && (
       <div
         className={`dock dock--${dock}`}
@@ -573,11 +573,11 @@ export default function App() {
         aria-label={`${dock} dock`}
         role="region"
       >
-        {agentConsole(dock)}
-        {problemsPanel(dock)}
+        {agent_console(dock)}
+        {problems_panel(dock)}
       </div>
     );
-  const sideSplitter = (dock: 'left' | 'right') =>
+  const side_splitter = (dock: 'left' | 'right') =>
     docks[dock] > 0 && (
       <Splitter
         label={`Resize ${dock} dock`}
@@ -585,30 +585,30 @@ export default function App() {
         value={docks[dock]}
         min={LIMITS.dockMin}
         max={Math.max(LIMITS.dockMin, columns.stage - LIMITS.stageMin)}
-        onChange={(w) => setPanels({ sideDock: w })}
+        on_change={(w) => set_panels({ sideDock: w })}
       />
     );
   const inspectorLeft = panels.inspectorSide === 'left';
   const inspectorHidden = columns.inspector === 0;
-  const toggleInspector = () => {
-    if (columns.inspectorAutoHidden) setInspectorOverlay((v) => !v);
+  const toggle_inspector = () => {
+    if (columns.inspectorAutoHidden) set_inspector_overlay((v) => !v);
     else {
-      setInspectorOverlay(false);
-      setPanels({ inspectorCollapsed: !panels.inspectorCollapsed });
+      set_inspector_overlay(false);
+      set_panels({ inspectorCollapsed: !panels.inspectorCollapsed });
     }
   };
   const inspector = (
     <ErrorBoundary region="inspector" resetKey={repoId}>
-      <Inspector onOpenSource={(index) => void openSource(index)} />
+      <Inspector on_open_source={(index) => void open_source(index)} />
     </ErrorBoundary>
   );
-  const covered = views ? panelFull : (isPage(workspace) && !sourceControlShown) || sourceControlVisible;
+  const covered = views ? panelFull : (is_page(workspace) && !sourceControlShown) || sourceControlVisible;
   // Replay plays on the map itself, so there the map is shown.
   const listShown = mapList && surf.navigation && workspace !== 'replay';
   const panelStyle = views && !panelFull ? { left: 'auto', width: panel } : undefined;
   const pageClass = `ws-page${views ? ' ws-page--panel' : ''}`;
   const page =
-    isPage(workspace) && !sourceControlShown ? (
+    is_page(workspace) && !sourceControlShown ? (
       <div className={pageClass} style={panelStyle}>
         <ErrorBoundary region={workspace} resetKey={`${repoId}/${workspace}`}>
           {workspace === 'overview' && <Overview />}
@@ -639,38 +639,38 @@ export default function App() {
   // Conversations stay mounted behind the other views, with what was typed.
   const conversations = views && consoleOpen && (
     <div className={`${pageClass} ws-page--console`} style={communication ? panelStyle : { display: 'none' }}>
-      <ErrorBoundary region="agent console" onClose={() => setConsole(false)}>
+      <ErrorBoundary region="agent console" on_close={() => set_console(false)}>
         <AgentConsole docked hidden={!communication} />
       </ErrorBoundary>
     </div>
   );
-  const settingsButton = () => setSettingsOpen((o) => !o);
+  const settings_button = () => set_settings_open((o) => !o);
   return (
     <div className={`shell${views ? ' shell--views' : ''}${surf.navigation ? '' : ' shell--bare'}${st().prefs.highContrast ? ' app--hc' : ''}`}>
       {views ? (
-        <Rail onSettings={settingsButton} settingsOpen={settingsOpen} />
+        <Rail on_settings={settings_button} settingsOpen={settingsOpen} />
       ) : (
-        surf.navigation && <Sidebar onSettings={settingsButton} settingsOpen={settingsOpen} />
+        surf.navigation && <Sidebar on_settings={settings_button} settingsOpen={settingsOpen} />
       )}
       <div className={`app app--op-${operating} ${views ? 'app--views' : `app--ws-${workspace}`}${st().prefs.highContrast ? ' app--hc' : ''}`}>
         {views ? (
-          <TitleBar onOpenRepository={(p) => void run(p)} />
+          <TitleBar on_open_repository={(p) => void run(p)} />
         ) : (
           <TopBar
             tools={surf.topbarTools}
-            onOpenRepository={(p) => void run(p)}
+            on_open_repository={(p) => void run(p)}
             inspectorOpen={!inspectorHidden || inspectorOverlay}
-            onToggleInspector={toggleInspector}
-            onCommands={() => usePalette.getState().show('all')}
+            on_toggle_inspector={toggle_inspector}
+            on_commands={() => usePalette.getState().show('all')}
           />
         )}
         <RiskPanel />
         <GuardianBanner repoId={repoId} />
         {views && (
           <ViewBar
-            onCommands={() => usePalette.getState().show('all')}
+            on_commands={() => usePalette.getState().show('all')}
             inspectorOpen={!inspectorHidden || inspectorOverlay}
-            onToggleInspector={toggleInspector}
+            on_toggle_inspector={toggle_inspector}
             sizable={workspaceWidth >= ONE_AT_A_TIME}
           />
         )}
@@ -678,7 +678,7 @@ export default function App() {
           ref={workspaceRef}
           className={`workspace${views && workspace === 'replay' ? ' workspace--past' : ''}`}
           style={{
-            gridTemplateColumns: gridTemplate(columns, panels.inspectorSide),
+            gridTemplateColumns: grid_template(columns, panels.inspectorSide),
             paddingRight: panelFull ? 0 : panel,
           }}
         >
@@ -699,7 +699,7 @@ export default function App() {
                   value={columns.inspector}
                   min={LIMITS.inspectorMin}
                   max={LIMITS.inspectorMax}
-                  onChange={(w) => setPanels({ inspectorWidth: w })}
+                  on_change={(w) => set_panels({ inspectorWidth: w })}
                 />
               </>
             )}
@@ -707,15 +707,15 @@ export default function App() {
               className={`stage${surf.overlays ? '' : ' stage--bare'}${consoleDock === 'float' && problemsDock === 'float' && consoleOpen && !consoleHidden && problemsOpen ? ' stage--both' : ''}`}
             >
               <div className="stage__row">
-                {sideDock('left')}
-                {sideSplitter('left')}
+                {side_dock('left')}
+                {side_splitter('left')}
                 <div className={`stage__view${listShown ? ' stage__view--list' : ''}`}>
                   <ErrorBoundary
                     region="3D view"
                     resetKey={repoId}
-                    instead={surf.navigation ? { label: 'Show the list', run: () => useViews.getState().setList(true) } : undefined}
+                    instead={surf.navigation ? { label: 'Show the list', run: () => useViews.getState().set_list(true) } : undefined}
                   >
-                    <Viewport key={repoId} model={model} onFps={setFps} paused={covered || listShown} />
+                    <Viewport key={repoId} model={model} on_fps={set_fps} paused={covered || listShown} />
                   </ErrorBoundary>
                   {listShown && <MapList key={repoId} model={model} />}
                   <FilterNote model={model} />
@@ -725,8 +725,8 @@ export default function App() {
                       {error}
                     </p>
                   )}
-                  {agentConsole('float')}
-                  {problemsPanel('float')}
+                  {agent_console('float')}
+                  {problems_panel('float')}
                   {surf.ticker && <Ticker />}
                   {replayOver && (
                     <ErrorBoundary region="replay" resetKey={repoId}>
@@ -734,8 +734,8 @@ export default function App() {
                     </ErrorBoundary>
                   )}
                 </div>
-                {sideSplitter('right')}
-                {sideDock('right')}
+                {side_splitter('right')}
+                {side_dock('right')}
               </div>
               {(docks.bottom > 0 || (consoleHidden && consoleDock === 'bottom')) && (
                 <>
@@ -746,7 +746,7 @@ export default function App() {
                       value={docks.bottom}
                       min={LIMITS.bottomDockMin}
                       max={Math.max(LIMITS.bottomDockMin, workspaceHeight - LIMITS.stageMinHeight)}
-                      onChange={(h) => setPanels({ bottomDock: h })}
+                      on_change={(h) => set_panels({ bottomDock: h })}
                     />
                   )}
                   <div
@@ -755,8 +755,8 @@ export default function App() {
                     aria-label="bottom dock"
                     role="region"
                   >
-                    {agentConsole('bottom')}
-                    {problemsPanel('bottom')}
+                    {agent_console('bottom')}
+                    {problems_panel('bottom')}
                   </div>
                 </>
               )}
@@ -769,12 +769,12 @@ export default function App() {
                     value={columns.source}
                     min={LIMITS.sourceMin}
                     max={Math.max(LIMITS.sourceMin, workspaceWidth - LIMITS.stageMin - columns.inspector)}
-                    onChange={(w) => setPanels({ sourceWidth: Math.round(w / sourceColumns(sourcePanels)) })}
+                    on_change={(w) => set_panels({ sourceWidth: Math.round(w / source_columns(sourcePanels)) })}
                   />
                 )}
                 {/* Kept mounted while hidden (other operating modes), so unsaved edits survive. */}
                 <div className="source-col" style={showSource ? undefined : { display: 'none' }}>
-                  <ErrorBoundary region="source view" resetKey={source?.path} onClose={() => st().setSource(null)}>
+                  <ErrorBoundary region="source view" resetKey={source?.path} on_close={() => st().set_source(null)}>
                     <Suspense fallback={<div className="source" />}>
                       <SourcePanel />
                     </Suspense>
@@ -789,7 +789,7 @@ export default function App() {
                   value={columns.inspector}
                   min={LIMITS.inspectorMin}
                   max={LIMITS.inspectorMax}
-                  onChange={(w) => setPanels({ inspectorWidth: w })}
+                  on_change={(w) => set_panels({ inspectorWidth: w })}
                 />
                 {inspector}
               </>
@@ -843,7 +843,7 @@ export default function App() {
             className={`btn btn--ghost problems-toggle${checking ? ' is-live' : ''}`}
             onClick={() => {
               // Problems shows over Live Explorer only (pages and Communication cover it).
-              showProblems(mapHidden || !problemsOpen);
+              show_problems(mapHidden || !problemsOpen);
             }}
             aria-expanded={problemsOpen}
             title="Problems and checks (F8 next problem)"
@@ -861,8 +861,8 @@ export default function App() {
               onClick={() => {
                 // One Source Control per repository: its draft, review and confirmation
                 // stay when the layout changes, whichever layout it was opened in.
-                keepSourceControl(repoId);
-                setGitOverPage((v) => !v);
+                keep_source_control(repoId);
+                set_git_over_page((v) => !v);
               }}
             >
               Git
@@ -872,8 +872,8 @@ export default function App() {
           {!views && (bridge.canRunAgents || bridge.canRunChecks) && <Notifications />}
           {!views && <button
             className={`btn btn--ghost agents-toggle${runningAgents ? ' is-live' : ''}`}
-            onClick={toggleConsole}
-            aria-expanded={consoleOpen && !(surf.navigation && hidesConsole(workspace))}
+            onClick={toggle_console}
+            aria-expanded={consoleOpen && !(surf.navigation && hides_console(workspace))}
           >
             Agents{unread ? ` · ${unread} unread` : ''}
             {runningAgents ? ` · ${runningAgents} working` : ''}
@@ -882,13 +882,13 @@ export default function App() {
           {views ? <ViewMenu /> : <OperatingSwitch />}
           {/* The sidebar shows the runtime and Settings; minimal modes keep them here. */}
           {!surf.navigation && (
-            <button className="btn btn--ghost" onClick={() => setSettingsOpen((o) => !o)} aria-expanded={settingsOpen}>
+            <button className="btn btn--ghost" onClick={() => set_settings_open((o) => !o)} aria-expanded={settingsOpen}>
               View
             </button>
           )}
         </footer>
-        {settingsOpen && <Settings sheet={views} onClose={() => setSettingsOpen(false)} />}
-        {palette && <CommandPalette openFile={(index) => void openSource(index)} />}
+        {settingsOpen && <Settings sheet={views} on_close={() => set_settings_open(false)} />}
+        {palette && <CommandPalette open_file={(index) => void open_source(index)} />}
         <ContextMenu />
         <PanelNotice />
         <ShortcutsDialog />

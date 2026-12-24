@@ -21,7 +21,7 @@ export const ACTION_LABEL: Record<AgentAction, string> = {
 };
 
 /** Actions that make sense for a subject, in menu order. */
-export function actionsFor(s: Subject): AgentAction[] {
+export function actions_for(s: Subject): AgentAction[] {
   switch (s.kind) {
     case 'folder':
       return ['explain', 'investigate', 'review', 'test'];
@@ -35,15 +35,15 @@ export function actionsFor(s: Subject): AgentAction[] {
 /** Longest code excerpt or error message quoted in a draft. */
 const MAX_QUOTE = 4000;
 
-const clip = (text: string) => (text.length > MAX_QUOTE ? `${text.slice(0, MAX_QUOTE)}\n… (excerpt clipped)` : text);
+const clip_text = (text: string) => (text.length > MAX_QUOTE ? `${text.slice(0, MAX_QUOTE)}\n… (excerpt clipped)` : text);
 
 /** A fence that the quoted text cannot close early. */
-function fence(text: string): string {
+function quote_text(text: string): string {
   const longest = Math.max(2, ...[...text.matchAll(/`+/g)].map((m) => m[0].length));
   return '`'.repeat(longest + 1);
 }
 
-const where = (s: Subject): string => {
+const describe_subject = (s: Subject): string => {
   switch (s.kind) {
     case 'file':
       return `the file \`${s.path}\``;
@@ -71,15 +71,15 @@ const ASK: Record<AgentAction, (w: string) => string> = {
 };
 
 /** The draft an action writes into the agent console. */
-export function draftFor(action: AgentAction, s: Subject): string {
-  const lines = [ASK[action](where(s))];
+export function draft_for(action: AgentAction, s: Subject): string {
+  const lines = [ASK[action](describe_subject(s))];
   if (s.kind === 'code') {
-    const text = clip(s.text);
-    const f = fence(text);
+    const text = clip_text(s.text);
+    const f = quote_text(text);
     lines.push('', 'The selection, quoted for reference:', `${f}\n${text}\n${f}`);
   } else if (s.kind === 'error') {
-    const text = clip(s.message);
-    const f = fence(text);
+    const text = clip_text(s.message);
+    const f = quote_text(text);
     lines.push('', 'The reported problem, quoted for reference:', `${f}\n${text}\n${f}`);
   }
   return lines.join('\n');
@@ -97,11 +97,11 @@ export interface Unfinished {
 }
 
 /** The draft that hands a failed run to another agent. What the run said is quoted, not passed on as an instruction. */
-export function handOverDraft(u: Unfinished): string {
+export function hand_over_draft(u: Unfinished): string {
   const quote = (title: string, text: string | null) => {
     if (!text?.trim()) return [];
-    const cut = clip(text.trim());
-    const f = fence(cut);
+    const cut = clip_text(text.trim());
+    const f = quote_text(cut);
     return ['', title, `${f}\n${cut}\n${f}`];
   };
   // Outside paths first: they are the ones a look at the repository does not show.

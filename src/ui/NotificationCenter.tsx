@@ -5,8 +5,8 @@ import {
   ANY,
   CATEGORIES,
   CATEGORY_LABEL,
-  byCategory,
-  filterNotices,
+  by_category,
+  filter_notices,
   useNotifications,
   type Category,
   type Notice,
@@ -14,14 +14,14 @@ import {
 } from '../state/notifications';
 import { useSpectra } from '../state/store';
 import { NotificationPrefs } from './NotificationPrefs';
-import { show } from './Notifications';
+import { go_to_notice } from './Notifications';
 
-const time = (at: number) =>
+const format_time = (at: number) =>
   new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 /** Waiting authorizations, read from Guardian while the caller is on screen. */
 export function usePending() {
-  const [pending, setPending] = useState<PendingInfo[] | null>(null);
+  const [pending, set_pending] = useState<PendingInfo[] | null>(null);
   useEffect(() => {
     if (bridge.kind !== 'tauri') return;
     let live = true;
@@ -29,9 +29,9 @@ export function usePending() {
       try {
         const { invoke } = await import('@tauri-apps/api/core');
         const p = await invoke<PendingInfo[]>('guardian_pending');
-        if (live) setPending(p);
+        if (live) set_pending(p);
       } catch {
-        if (live) setPending(null);
+        if (live) set_pending(null);
       }
     };
     void read();
@@ -44,8 +44,8 @@ export function usePending() {
   return pending;
 }
 
-function Row({ n, here }: { n: Notice; here: boolean }) {
-  const markRead = useNotifications((s) => s.markRead);
+function NoticeRow({ n, here }: { n: Notice; here: boolean }) {
+  const mark_read = useNotifications((s) => s.mark_read);
   return (
     <li className={`notice notice--${n.tone}${n.read ? '' : ' notice--unread'}`}>
       <span className="notice__dot" aria-hidden="true" />
@@ -61,15 +61,15 @@ function Row({ n, here }: { n: Notice; here: boolean }) {
           {n.earlier && ' · earlier launch'}
         </span>
       </div>
-      <time className="muted">{time(n.at)}</time>
+      <time className="muted">{format_time(n.at)}</time>
       <span className="nc-actions">
         {!n.read && (
-          <button className="btn btn--ghost" onClick={() => markRead(n.id)}>
+          <button className="btn btn--ghost" onClick={() => mark_read(n.id)}>
             Mark read
           </button>
         )}
         {here ? (
-          <button className="btn btn--ghost" onClick={() => show(n)}>
+          <button className="btn btn--ghost" onClick={() => go_to_notice(n)}>
             Show
           </button>
         ) : (
@@ -86,15 +86,15 @@ function Row({ n, here }: { n: Notice; here: boolean }) {
 export function NotificationCenter() {
   const items = useNotifications((s) => s.items);
   const unread = useNotifications((s) => s.unread);
-  const markRead = useNotifications((s) => s.markRead);
-  const clearAll = useNotifications((s) => s.clearAll);
+  const mark_read = useNotifications((s) => s.mark_read);
+  const clear_all = useNotifications((s) => s.clear_all);
   const saveError = useNotifications((s) => s.saveError);
   const repoId = useSpectra((s) => s.repoId);
   const pending = usePending();
-  const [f, setF] = useState<NoticeFilter>(ANY);
-  const [grouped, setGrouped] = useState(false);
+  const [f, set_f] = useState<NoticeFilter>(ANY);
+  const [grouped, set_grouped] = useState(false);
   const shown = useMemo(
-    () => filterNotices(items, { ...f, repoId: f.repoId === null ? null : repoId }),
+    () => filter_notices(items, { ...f, repoId: f.repoId === null ? null : repoId }),
     [items, f, repoId],
   );
   const here = (n: Notice) => n.repoId === repoId || (!n.repoId && n.target.kind === 'guardian');
@@ -148,7 +148,7 @@ export function NotificationCenter() {
                 className="tl-input"
                 aria-label="Category"
                 value={f.category}
-                onChange={(e) => setF({ ...f, category: e.target.value as Category | '' })}
+                onChange={(e) => set_f({ ...f, category: e.target.value as Category | '' })}
               >
                 <option value="">All categories</option>
                 {CATEGORIES.map((c) => (
@@ -161,7 +161,7 @@ export function NotificationCenter() {
                 <input
                   type="checkbox"
                   checked={f.unreadOnly}
-                  onChange={(e) => setF({ ...f, unreadOnly: e.target.checked })}
+                  onChange={(e) => set_f({ ...f, unreadOnly: e.target.checked })}
                 />{' '}
                 Unread only
               </label>
@@ -169,24 +169,24 @@ export function NotificationCenter() {
                 <input
                   type="checkbox"
                   checked={f.repoId !== null}
-                  onChange={(e) => setF({ ...f, repoId: e.target.checked ? '' : null })}
+                  onChange={(e) => set_f({ ...f, repoId: e.target.checked ? '' : null })}
                 />{' '}
                 This repository
               </label>
               <label className="tl-check">
-                <input type="checkbox" checked={grouped} onChange={(e) => setGrouped(e.target.checked)} /> Group by
+                <input type="checkbox" checked={grouped} onChange={(e) => set_grouped(e.target.checked)} /> Group by
                 category
               </label>
               <span className="spacer" />
               <span className="muted">
                 {unread} unread of {items.length}
               </span>
-              <button className="btn btn--ghost" onClick={() => markRead()} disabled={!unread}>
+              <button className="btn btn--ghost" onClick={() => mark_read()} disabled={!unread}>
                 Mark all read
               </button>
               <button
                 className="btn btn--ghost"
-                onClick={() => void clearAll().catch(() => {})}
+                onClick={() => void clear_all().catch(() => {})}
                 disabled={!items.length && !saveError}
               >
                 Clear
@@ -198,14 +198,14 @@ export function NotificationCenter() {
                 {items.length ? 'No notice matches these filters.' : 'Nothing has needed you yet.'}
               </p>
             ) : grouped ? (
-              byCategory(shown).map(([c, list]) => (
+              by_category(shown).map(([c, list]) => (
                 <section key={c} className="nc-group" aria-label={CATEGORY_LABEL[c]}>
                   <h2 className="nc-h">
                     {CATEGORY_LABEL[c]} <span className="muted">{list.length}</span>
                   </h2>
                   <ol className="notices__list nc-list">
                     {list.map((n) => (
-                      <Row key={n.id} n={n} here={here(n)} />
+                      <NoticeRow key={n.id} n={n} here={here(n)} />
                     ))}
                   </ol>
                 </section>
@@ -213,7 +213,7 @@ export function NotificationCenter() {
             ) : (
               <ol className="notices__list nc-list">
                 {shown.map((n) => (
-                  <Row key={n.id} n={n} here={here(n)} />
+                  <NoticeRow key={n.id} n={n} here={here(n)} />
                 ))}
               </ol>
             )}

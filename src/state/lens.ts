@@ -2,10 +2,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { create } from 'zustand';
 import {
   exchanges,
-  newMeetings,
-  pastPresences,
+  new_meetings,
+  past_presences,
   presences,
-  trailOf,
+  recent_files,
   type Exchange,
   type Facts,
   type Meeting,
@@ -13,19 +13,19 @@ import {
 } from '../agents/presence';
 import type { TalkInfo } from '../agents/talks';
 import { bridge } from '../bridge';
-import { changedFiles, outermost, withFolders, type MapFilter } from '../scene/lens';
-import { byWorst, filesOf, nodeAt, riskMarks, type RiskMark } from '../scene/risks';
+import { changed_files, outermost, with_folders, type MapFilter } from '../scene/lens';
+import { by_worst, files_of, node_at, risk_marks, type RiskMark } from '../scene/risks';
 import type { SceneModel } from '../scene/model';
 import { useAgents } from './agents';
 import { useCenter, type Level } from '../guardian/center';
-import { findingsOf, incidentsOf, type Incident } from '../guardian/incidents';
-import { guardianView, useGuardian, useStanding, type GuardianSnapshot } from './guardian';
+import { findings_of, incidents_of, type Incident } from '../guardian/incidents';
+import { guardian_view, useGuardian, useStanding, type GuardianSnapshot } from './guardian';
 import { usePlaybackMarks } from './playback';
 import { useRiskFeed, type RisksAt } from './risks';
 import { surfaces, type Operating } from '../ui/operating';
 import { useShell, type Workspace } from './shell';
 import { useSpectra } from './store';
-import { viewOf } from './views';
+import { view_of } from './views';
 
 /**
  * What the map shows for the open view (docs/VIEWS.md): the filter, the changed files in Review,
@@ -36,7 +36,7 @@ interface LensState {
   /** Not saved: a map that starts with most of the repository missing would mislead. */
   filter: MapFilter;
   /** With `risks`: only those of this severity, and only these. */
-  setFilter(filter: MapFilter, level?: Level | null, only?: RisksAt | null): void;
+  set_filter(filter: MapFilter, level?: Level | null, only?: RisksAt | null): void;
   level: Level | null;
   only: RisksAt | null;
   /** Security focus: files with open risks stand out and everything else recedes. */
@@ -44,7 +44,7 @@ interface LensState {
 }
 export const useLens = create<LensState>((set) => ({
   filter: 'all',
-  setFilter: (filter, level = null, only = null) => set({ filter, level, only }),
+  set_filter: (filter, level = null, only = null) => set({ filter, level, only }),
   level: null,
   only: null,
   focusRisks: false,
@@ -55,16 +55,16 @@ useSpectra.subscribe((s, p) => {
 });
 
 /** The risks the filter `risks` is narrowed to. */
-export const chosen = (risks: readonly Incident[], level: Level | null, only: RisksAt | null): readonly Incident[] =>
+export const filter_risks = (risks: readonly Incident[], level: Level | null, only: RisksAt | null): readonly Incident[] =>
   risks.filter((r) => (!level || r.severity === level) && (!only || only.ids.includes(r.id)));
 
-const shown = (w: Workspace, op: Operating): Workspace => (surfaces(op).navigation ? w : 'explorer');
+const visible_workspace = (w: Workspace, op: Operating): Workspace => (surfaces(op).navigation ? w : 'explorer');
 /** The workspace on screen: Ambient and Compact show the live map, whichever workspace is open. */
 export function useShownWorkspace(): Workspace {
   const op = useSpectra((s) => s.prefs.operating);
-  return useShell((s) => shown(s.workspace, op));
+  return useShell((s) => visible_workspace(s.workspace, op));
 }
-export const shownWorkspace = () => shown(useShell.getState().workspace, useSpectra.getState().prefs.operating);
+export const shown_workspace = () => visible_workspace(useShell.getState().workspace, useSpectra.getState().prefs.operating);
 export const useReplaying = () => useShownWorkspace() === 'replay';
 
 /** Exchanges between agents that are open now, and those that just carried a message. */
@@ -95,7 +95,7 @@ export function usePresences(model: SceneModel): Presence[] {
   return useMemo(
     () =>
       replaying
-        ? pastPresences(past, repoId, model.byPath)
+        ? past_presences(past, repoId, model.byPath)
         : // `facts` is new whenever a conversation changed: they are updated in place.
           presences(useAgents.getState().conversations, repoId, model.byPath, facts),
     [facts, repoId, replaying, past, model],
@@ -108,13 +108,13 @@ interface Trail {
 }
 
 /** Where each agent on the map has been in its latest run. */
-function useTrails(model: SceneModel): Trail[] {
+function useRecentFiles(model: SceneModel): Trail[] {
   const list = usePresences(model);
   return useMemo(() => {
     const { conversations } = useAgents.getState();
     return list.flatMap((presence) => {
       const c = conversations.get(presence.key);
-      return c ? [{ presence, nodes: trailOf(c, model.byPath) }] : [];
+      return c ? [{ presence, nodes: recent_files(c, model.byPath) }] : [];
     });
   }, [list, model]);
 }
@@ -124,7 +124,7 @@ function useTrails(model: SceneModel): Trail[] {
  * agents rest, and what Guardian protects while its view is open. A file with a security risk is not among them: a
  * folder that is drawn stands for it (`useRiskMarks`).
  */
-export function useMarkedStars(model: SceneModel): string {
+export function usePinnedNodes(model: SceneModel): string {
   const agents = usePresences(model);
   const guarded = useProtectedNodes(model);
   return [...new Set([...agents.map((p) => p.node), ...guarded])].join();
@@ -144,7 +144,7 @@ export function useMapFilter(model: SceneModel): MapFilterState {
   const only = useLens((s) => s.only);
   const risks = useMapRisks();
   const replaying = useReplaying();
-  const trails = useTrails(model);
+  const trails = useRecentFiles(model);
   // As text: agents report often, and the map is only rebuilt when the files differ.
   const agentFiles =
     filter === 'agents' ? [...new Set(trails.flatMap((t) => [t.presence.node, ...t.nodes]))].join() : '';
@@ -152,24 +152,24 @@ export function useMapFilter(model: SceneModel): MapFilterState {
     if (replaying || filter === 'all') return { filter: 'all', files: null, only: null };
     const files =
       filter === 'changed'
-        ? changedFiles(model)
+        ? changed_files(model)
         : filter === 'risks'
-          ? riskNodes(model, chosen(risks, level, only))
+          ? risk_nodes(model, filter_risks(risks, level, only))
           : agentFiles
             ? agentFiles.split(',').map(Number)
             : [];
-    return { filter, files, only: withFolders(model, files) };
+    return { filter, files, only: with_folders(model, files) };
   }, [model, filter, level, only, risks, replaying, agentFiles]);
 }
 
 /** Security focus is about the files with risks, Review about the changed ones: they stand out, unless there are none. */
-export function useLit(model: SceneModel): ReadonlySet<number> | null {
-  const review = viewOf(useShownWorkspace()).id === 'review';
+export function useEmphasized(model: SceneModel): ReadonlySet<number> | null {
+  const review = view_of(useShownWorkspace()).id === 'review';
   const focus = useLens((s) => s.focusRisks);
   const risks = useMapRisks();
   return useMemo(() => {
-    const files = focus ? riskNodes(model, risks) : review ? changedFiles(model) : [];
-    return files.length ? withFolders(model, files) : null;
+    const files = focus ? risk_nodes(model, risks) : review ? changed_files(model) : [];
+    return files.length ? with_folders(model, files) : null;
   }, [model, review, focus, risks]);
 }
 
@@ -197,7 +197,7 @@ export function useExchangeFeed() {
       const here = [...useAgents.getState().conversations].filter(([k]) => k.startsWith(repoId + '/'));
       const list = exchanges(talks, active, here);
       const since = Date.now() - MEET_MS;
-      const met = newMeetings(seen, list, (run) => here.some(([, c]) => (c.runs.get(run)?.startedAt ?? 0) > since));
+      const met = new_meetings(seen, list, (run) => here.some(([, c]) => (c.runs.get(run)?.startedAt ?? 0) > since));
       seen = new Set([...(seen ?? []), ...list.map((x) => x.message)]);
       const before = useExchanges.getState();
       if (JSON.stringify(before.list) === JSON.stringify(list) && !met.length) return;
@@ -223,7 +223,7 @@ export function useExchangeFeed() {
 }
 
 /** Guardian on the map: from its report and feed, or in Replay from the record. Null where there is no Guardian. */
-export function useGuardianView(): ReturnType<typeof guardianView> | null {
+export function useGuardianView(): ReturnType<typeof guardian_view> | null {
   const repoId = useSpectra((s) => s.repoId);
   const replaying = useReplaying();
   const past = usePlaybackMarks((s) => s.guardian);
@@ -234,17 +234,17 @@ export function useGuardianView(): ReturnType<typeof guardianView> | null {
     useShownWorkspace() === 'guardian' &&
     (section === 'Threats and Incidents' || section === 'Quarantine and Recovery');
   // A warning and a recovery fade with time, not with an event.
-  const [now, setNow] = useState(() => Date.now());
+  const [now, set_now] = useState(() => Date.now());
   useEffect(() => {
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 5000);
+    set_now(Date.now());
+    const timer = setInterval(() => set_now(Date.now()), 5000);
     return () => clearInterval(timer);
   }, [feed]);
   return useMemo(() => {
     if (replaying) return past && { ...past, section: 'Audit History' as const };
     // Not read yet: nothing is claimed either way.
     if (!mine || (!snapshot && !failed)) return null;
-    return guardianView(snapshot, { feed, unreadable: failed || !!error, reviewing, repo: repoId, now });
+    return guardian_view(snapshot, { feed, unreadable: failed || !!error, reviewing, repo: repoId, now });
   }, [replaying, past, mine, snapshot, failed, feed, error, reviewing, repoId, now]);
 }
 
@@ -259,7 +259,7 @@ export function useIncidents(talks: readonly TalkInfo[], own?: GuardianSnapshot 
   const version = useAgents((s) => s.version);
   return useMemo(
     () =>
-      repoId ? incidentsOf({ repoId, report, talks, feed, conversations: useAgents.getState().conversations }) : [],
+      repoId ? incidents_of({ repoId, report, talks, feed, conversations: useAgents.getState().conversations }) : [],
     // version: conversations change in place.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [repoId, report, talks, feed, version],
@@ -285,19 +285,19 @@ export function useOpenRisks(): readonly Incident[] {
 }
 
 /** The last answer again for the same question: several components ask it, and all must get the same list. */
-function once<A extends readonly unknown[], R>(work: (...args: A) => R): (...args: A) => R {
+function remember_last<A extends readonly unknown[], R>(work: (...args: A) => R): (...args: A) => R {
   let last: { args: A; result: R } | null = null;
   return (...args) => {
     if (!last || last.args.some((a, i) => a !== args[i])) last = { args, result: work(...args) };
     return last.result;
   };
 }
-const found = once(findingsOf);
-const sorted = once((incidents: string, findings: readonly Incident[]): readonly Incident[] =>
-  [...(JSON.parse(incidents) as Incident[]), ...findings].sort(byWorst),
+const found = remember_last(findings_of);
+const sorted = remember_last((incidents: string, findings: readonly Incident[]): readonly Incident[] =>
+  [...(JSON.parse(incidents) as Incident[]), ...findings].sort(by_worst),
 );
-const marked = once((model: SceneModel, risks: readonly Incident[], drawn: Float32Array) =>
-  riskMarks(model, risks, (i) => drawn[i] > 0),
+const marked = remember_last((model: SceneModel, risks: readonly Incident[], drawn: Float32Array) =>
+  risk_marks(model, risks, (i) => drawn[i] > 0),
 );
 
 /** The risks to mark on the map: those open now, or in Replay those open at its cursor, from the record. */
@@ -310,8 +310,8 @@ const NO_TALKS: readonly TalkInfo[] = [];
 const NO_RISKS: readonly Incident[] = [];
 const NO_MARKS: readonly RiskMark[] = [];
 
-const riskNodes = (model: SceneModel, risks: readonly Incident[]) => [
-  ...new Set(risks.flatMap(filesOf).map((p) => nodeAt(model, p))),
+const risk_nodes = (model: SceneModel, risks: readonly Incident[]) => [
+  ...new Set(risks.flatMap(files_of).map((p) => node_at(model, p))),
 ];
 
 /** What the map draws now, from render/SpatialScene. */
@@ -320,7 +320,7 @@ export const useDrawn = create<{ model: SceneModel | null; drawn: Float32Array |
   drawn: null,
 }));
 
-const carried = once((now: SceneModel, before: SceneModel, drawn: Float32Array) =>
+const carried = remember_last((now: SceneModel, before: SceneModel, drawn: Float32Array) =>
   Float32Array.from(now.nodes, (n) => drawn[before.byPath.get(n.path) ?? -1] ?? 0),
 );
 
@@ -328,7 +328,7 @@ const carried = once((now: SceneModel, before: SceneModel, drawn: Float32Array) 
  * What is drawn of `model`. After a rescan, until the map says so itself, what it drew before, by path: without that
  * every mark would go out and start again. Null for a repository that was not drawn yet.
  */
-export function drawnOf(model: SceneModel, s: { model: SceneModel | null; drawn: Float32Array | null }) {
+export function drawn_of(model: SceneModel, s: { model: SceneModel | null; drawn: Float32Array | null }) {
   if (!s.model || !s.drawn || s.model.scene.repo.root !== model.scene.repo.root) return null;
   return s.model === model ? s.drawn : carried(model, s.model, s.drawn);
 }
@@ -336,7 +336,7 @@ export function drawnOf(model: SceneModel, s: { model: SceneModel | null; drawn:
 /** Where the risks are marked, with what is drawn now: files, and folders for the files in them that are not. */
 export function useRiskMarks(model: SceneModel): readonly RiskMark[] {
   const risks = useMapRisks();
-  const drawn = useDrawn((s) => drawnOf(model, s));
+  const drawn = useDrawn((s) => drawn_of(model, s));
   return risks.length && drawn ? marked(model, risks, drawn) : NO_MARKS;
 }
 

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
-import { hardenPrototypes } from './hardening';
+import { harden_prototypes } from './hardening';
 
 /** A fresh JavaScript realm, so hardening never touches the test runner's own prototypes. */
 function realm() {
@@ -13,7 +13,7 @@ function realm() {
 describe('prototype hardening (black-screen regression)', () => {
   it('lets objects define their own toString, as Monaco does, after hardening', () => {
     const { g, run } = realm();
-    hardenPrototypes(g);
+    harden_prototypes(g);
     // The exact Monaco pattern (KeyCodeUtils) that threw under Tauri's plain freeze, in strict mode.
     const result = run(
       `'use strict';
@@ -33,7 +33,7 @@ describe('prototype hardening (black-screen regression)', () => {
 
   it('still blocks prototype pollution and replacement', () => {
     const { g, run } = realm();
-    hardenPrototypes(g);
+    harden_prototypes(g);
     expect(() => run(`'use strict'; Object.prototype.polluted = 1;`)).toThrow();
     expect(() => run(`'use strict'; Object.prototype.toString = function () { return 'x'; };`)).toThrow();
     expect(() => run(`'use strict'; ({}).__proto__.isAdmin = true;`)).toThrow();
@@ -46,8 +46,8 @@ describe('prototype hardening (black-screen regression)', () => {
 
   it('keeps inherited methods working and is idempotent', () => {
     const { g, run } = realm();
-    expect(hardenPrototypes(g)).toBe(true);
-    expect(hardenPrototypes(g)).toBe(false);
+    expect(harden_prototypes(g)).toBe(true);
+    expect(harden_prototypes(g)).toBe(false);
     expect(run(`({a:1}).hasOwnProperty('a') && Object.prototype.toString.call([]) === '[object Array]'`)).toBe(true);
   });
 

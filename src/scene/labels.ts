@@ -13,7 +13,7 @@ import type { SceneModel } from './model';
  *
  * The cap keeps the overlay calm; interaction and problems are never capped.
  */
-export function labelPriority(
+export function label_priority(
   model: SceneModel,
   opts: {
     focus: number;
@@ -49,13 +49,13 @@ export function labelPriority(
   const f = model.nodes[opts.focus];
   add(0);
   for (const i of model.trail(opts.focus).slice(1)) if (room()) add(i);
-  const bySize = (a: number, b: number) =>
+  const by_size = (a: number, b: number) =>
     model.nodes[b].files - model.nodes[a].files || model.nodes[a].name.localeCompare(model.nodes[b].name);
   // At the overview, folders carry the structure; inside a folder, files matter too.
-  const kids = f.children.filter((c) => opts.focus !== 0 || model.nodes[c].kind !== 'file').sort(bySize);
+  const kids = f.children.filter((c) => opts.focus !== 0 || model.nodes[c].kind !== 'file').sort(by_size);
   for (const c of kids) if (room()) add(c);
   for (const p of opts.expanded ?? []) {
-    for (const c of [...(model.nodes[p]?.children ?? [])].sort(bySize)) if (room()) add(c);
+    for (const c of [...(model.nodes[p]?.children ?? [])].sort(by_size)) if (room()) add(c);
   }
   // A filtered map is small: name what it was filtered to.
   if (opts.only) for (const i of opts.only) if (model.nodes[i]?.kind === 'file' && room()) add(i);

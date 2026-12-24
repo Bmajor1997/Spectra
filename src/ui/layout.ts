@@ -59,22 +59,22 @@ export const DEFAULT_PANELS: PanelPrefs = {
   bottomDock: 360,
 };
 
-const num = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
-const isDock = (v: unknown): v is Dock => typeof v === 'string' && (DOCKS as readonly string[]).includes(v);
+const number_or = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
+const is_dock = (v: unknown): v is Dock => typeof v === 'string' && (DOCKS as readonly string[]).includes(v);
 
 /** Saved panel preferences, with anything missing or invalid at its default. */
-export function parsePanels(v: unknown): PanelPrefs {
+export function parse_panels(v: unknown): PanelPrefs {
   const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
   const d = DEFAULT_PANELS;
   return {
-    inspectorWidth: num(o.inspectorWidth, d.inspectorWidth),
+    inspectorWidth: number_or(o.inspectorWidth, d.inspectorWidth),
     inspectorCollapsed: typeof o.inspectorCollapsed === 'boolean' ? o.inspectorCollapsed : d.inspectorCollapsed,
-    sourceWidth: num(o.sourceWidth, d.sourceWidth),
+    sourceWidth: number_or(o.sourceWidth, d.sourceWidth),
     inspectorSide: o.inspectorSide === 'left' ? 'left' : 'right',
-    consoleDock: isDock(o.consoleDock) ? o.consoleDock : d.consoleDock,
-    problemsDock: isDock(o.problemsDock) ? o.problemsDock : d.problemsDock,
-    sideDock: num(o.sideDock, d.sideDock),
-    bottomDock: num(o.bottomDock, d.bottomDock),
+    consoleDock: is_dock(o.consoleDock) ? o.consoleDock : d.consoleDock,
+    problemsDock: is_dock(o.problemsDock) ? o.problemsDock : d.problemsDock,
+    sideDock: number_or(o.sideDock, d.sideDock),
+    bottomDock: number_or(o.bottomDock, d.bottomDock),
   };
 }
 
@@ -89,7 +89,7 @@ export interface DockSizes {
  * view keeps at least its minimum (a dock that would not fit is shrunk, never
  * below its own minimum).
  */
-export function dockSizes(stageW: number, stageH: number, prefs: PanelPrefs, docked: Dock[]): DockSizes {
+export function dock_sizes(stageW: number, stageH: number, prefs: PanelPrefs, docked: Dock[]): DockSizes {
   const has = (d: Dock) => docked.includes(d);
   const side = clamp(prefs.sideDock, LIMITS.dockMin, Math.max(LIMITS.dockMin, stageW));
   let left = has('left') ? side : 0;
@@ -108,7 +108,7 @@ export function dockSizes(stageW: number, stageH: number, prefs: PanelPrefs, doc
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
-export function resolveColumns(viewport: number, prefs: PanelPrefs, sourceOpen: boolean): Columns {
+export function resolve_columns(viewport: number, prefs: PanelPrefs, sourceOpen: boolean): Columns {
   const width = Math.max(0, Math.floor(viewport));
   let inspector = prefs.inspectorCollapsed ? 0 : clamp(prefs.inspectorWidth, LIMITS.inspectorMin, LIMITS.inspectorMax);
   let source = sourceOpen ? Math.max(LIMITS.sourceMin, prefs.sourceWidth) : 0;
@@ -139,7 +139,7 @@ export function resolveColumns(viewport: number, prefs: PanelPrefs, sourceOpen: 
 }
 
 /** CSS grid-template-columns for resolved columns (splitters included), in DOM order. */
-export function gridTemplate(c: Columns, inspectorSide: 'left' | 'right' = 'right'): string {
+export function grid_template(c: Columns, inspectorSide: 'left' | 'right' = 'right'): string {
   const cols: string[] = [];
   if (c.inspector && inspectorSide === 'left') cols.push(`${c.inspector}px`, `${LIMITS.splitter}px`);
   cols.push(`minmax(0, 1fr)`);
@@ -149,6 +149,6 @@ export function gridTemplate(c: Columns, inspectorSide: 'left' | 'right' = 'righ
 }
 
 /** One row up to three, then two rows, then scroll four columns. */
-export function sourceColumns(count: number) {
+export function source_columns(count: number) {
   return count <= 3 ? Math.max(1, count) : Math.min(4, Math.ceil(count / 2));
 }

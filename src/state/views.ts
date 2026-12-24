@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { WORKSPACES, useShell, useViewsShown, viewsShown, type Workspace } from './shell';
+import { WORKSPACES, useShell, useViewsShown, views_shown, type Workspace } from './shell';
 import { surfaces } from '../ui/operating';
 import { useDiagnostics } from './diagnostics';
 import { useSpectra } from './store';
@@ -58,11 +58,11 @@ export const RAIL: readonly View[] = ['explorer', 'agents', 'review', 'history']
 /** Alt+1 … Alt+5. */
 export const NUMBERED: readonly View[] = [...RAIL, 'guardian'];
 
-export const viewOf = (w: Workspace): ViewDef => VIEWS.find((v) => v.tabs.some((t) => t.workspace === w)) ?? VIEWS[0];
+export const view_of = (w: Workspace): ViewDef => VIEWS.find((v) => v.tabs.some((t) => t.workspace === w)) ?? VIEWS[0];
 
 /** What a workspace is called in the new layout, such as "Agents · Connections". */
-export function placeName(w: Workspace): string {
-  const v = viewOf(w);
+export function place_name(w: Workspace): string {
+  const v = view_of(w);
   const tab = v.tabs.find((t) => t.workspace === w);
   return v.tabs.length > 1 && tab ? `${v.label} · ${tab.label}` : v.label;
 }
@@ -71,7 +71,7 @@ export function placeName(w: Workspace): string {
 export function usePageTitle(classic: string): string {
   const views = useViewsShown();
   const workspace = useShell((s) => s.workspace);
-  const { tabs } = viewOf(workspace);
+  const { tabs } = view_of(workspace);
   return (views && tabs.length > 1 && tabs.find((t) => t.workspace === workspace)?.label) || classic;
 }
 
@@ -91,7 +91,7 @@ const DEFAULT_WIDTH: Record<View, PanelWidth> = {
 export const ONE_AT_A_TIME = 820;
 
 /** The panel's width in pixels, in a window area `room` pixels wide. */
-export function panelPixels(width: PanelWidth, room: number): number {
+export function panel_pixels(width: PanelWidth, room: number): number {
   if (width === 'full' || room < ONE_AT_A_TIME) return room;
   return width === 'half' ? Math.round(room * 0.52) : room < 1120 ? 360 : 400;
 }
@@ -115,7 +115,7 @@ interface Saved {
 
 const KEY = 'spectra.views.v1';
 
-export function parseViews(raw: string | null): Saved {
+export function parse_views(raw: string | null): Saved {
   const out: Saved = { widths: {}, tabs: {}, list: false };
   try {
     const v = JSON.parse(raw ?? '{}') as { widths?: Record<string, unknown>; tabs?: Record<string, unknown>; list?: unknown };
@@ -135,12 +135,12 @@ export function parseViews(raw: string | null): Saved {
 interface ViewsState extends Saved {
   /** Not saved: a new launch starts a review at its first step. */
   step: ReviewStep;
-  setStep(step: ReviewStep): void;
+  set_step(step: ReviewStep): void;
   /** Whether what is on screen covers the map; the app sets it. */
   mapHidden: boolean;
-  setList(list: boolean): void;
-  setWidth(view: View, width: PanelWidth): void;
-  widthOf(view: View): PanelWidth;
+  set_list(list: boolean): void;
+  set_width(view: View, width: PanelWidth): void;
+  width_of(view: View): PanelWidth;
   /** Open a view on the tab it was left on. */
   open(view: View): void;
 }
@@ -156,12 +156,12 @@ export const useViews = create<ViewsState>((set, get) => {
   // However a workspace was reached, its view remembers it.
   useShell.subscribe((s, p) => {
     if (s.workspace === p.workspace) return;
-    set({ tabs: { ...get().tabs, [viewOf(s.workspace).id]: s.workspace } });
+    set({ tabs: { ...get().tabs, [view_of(s.workspace).id]: s.workspace } });
     save();
   });
   let saved: Saved = { widths: {}, tabs: {}, list: false };
   try {
-    saved = parseViews(globalThis.localStorage?.getItem(KEY) ?? null);
+    saved = parse_views(globalThis.localStorage?.getItem(KEY) ?? null);
   } catch {
     /* Storage unavailable. */
   }
@@ -169,16 +169,16 @@ export const useViews = create<ViewsState>((set, get) => {
     ...saved,
     step: 'changes',
     mapHidden: false,
-    setStep: (step) => set({ step }),
-    setList(list) {
+    set_step: (step) => set({ step }),
+    set_list(list) {
       set({ list });
       save();
     },
-    setWidth(view, width) {
+    set_width(view, width) {
       set({ widths: { ...get().widths, [view]: width } });
       save();
     },
-    widthOf: (view) => get().widths[view] ?? DEFAULT_WIDTH[view],
+    width_of: (view) => get().widths[view] ?? DEFAULT_WIDTH[view],
     open(view) {
       const def = VIEWS.find((v) => v.id === view)!;
       useShell.getState().go(get().tabs[view] ?? def.tabs[0].workspace);
@@ -187,11 +187,11 @@ export const useViews = create<ViewsState>((set, get) => {
 });
 
 /** The new layout shows the map beside the open panel: something can move it without leaving the view. */
-export const mapBeside = () => viewsShown() && !useViews.getState().mapHidden;
+export const map_beside = () => views_shown() && !useViews.getState().mapHidden;
 
 /** Show or hide Problems. It sits by the map, so it is opened where the map is on screen. */
-export function showProblems(open: boolean) {
+export function show_problems(open: boolean) {
   const navigation = surfaces(useSpectra.getState().prefs.operating).navigation;
   if (open && navigation && useViews.getState().mapHidden) useShell.getState().go('explorer');
-  useDiagnostics.getState().setPanel(open);
+  useDiagnostics.getState().set_panel(open);
 }

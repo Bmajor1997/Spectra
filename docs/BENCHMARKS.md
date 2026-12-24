@@ -32,9 +32,9 @@ Columns:
 - **Index / Layout ms** — reported by the core (`scene.stats`). **Indexer
   wall ms** adds process start, git status and JSON serialisation.
 - **Model ms** — building the frontend `SceneModel` from the scene.
-- **Visibility ms** — `visibleSet` (Focus mode, balanced density). Runs only
+- **Visibility ms** — `visible_set` (Focus mode, balanced density). Runs only
   when focus, mode, density, expansion or the camera-opened set changes.
-- **Zoom check ms** — `zoomExpansion`, run at most 5 times per second.
+- **Zoom check ms** — `zoom_expansion`, run at most 5 times per second.
 - **Emphasis ms** — contextual prominence; runs on focus/selection change.
 - **Silk build ms** — filament geometry, once per opened repository.
 

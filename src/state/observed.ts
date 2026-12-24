@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { bridge, type AgentKind, type ObservedEvent, type ObserveStatus } from '../bridge';
-import { actorOf, AGENT_NAME } from '../agents/conversation';
+import { actor_of, AGENT_NAME } from '../agents/conversation';
 import { useGenesis } from './genesis';
 import { comets } from './agents';
 import { useSpectra } from './store';
@@ -26,20 +26,20 @@ export const useObserved = create<ObservedState>((set) => ({
 }));
 
 /** The file an observed event lights, if it is in the repository on screen. */
-export function litPath(e: ObservedEvent, repoId: string | null): string | null {
+export function observed_path(e: ObservedEvent, repoId: string | null): string | null {
   if (e.kind !== 'fileTouched' || !e.relPath || !repoId || e.repoId !== repoId) return null;
   return e.relPath;
 }
 
-function ingestObserved(e: ObservedEvent) {
+function ingest_observed(e: ObservedEvent) {
   useObserved.getState().note(e);
   if (e.kind === 'fileTouched' && e.relPath && e.repoId && e.op && ['create', 'write', 'edit', 'delete'].includes(e.op))
     useGenesis.getState().touched(e.repoId, e.relPath, `${AGENT_NAME[e.agent]} (session outside Spectra)`);
   const spectra = useSpectra.getState();
-  const path = litPath(e, spectra.repoId);
+  const path = observed_path(e, spectra.repoId);
   if (!path || !spectra.model) return;
-  const actor = actorOf(e.agent);
-  spectra.recordActivity(path, 'touch', actor);
+  const actor = actor_of(e.agent);
+  spectra.record_activity(path, 'touch', actor);
   const target = spectra.model.byPath.get(path);
   // As for runs Spectra started: every file the agent touches gets its comet.
   if (target !== undefined && !spectra.prefs.reducedMotion) {
@@ -49,8 +49,8 @@ function ingestObserved(e: ObservedEvent) {
 }
 
 /** Connect observed hook events to the scene (call once). */
-export function connectObserved(): () => void {
-  return bridge.onObserved(ingestObserved);
+export function connect_observed(): () => void {
+  return bridge.on_observed(ingest_observed);
 }
 
 /** A session that said nothing for this long is not shown as here any more: its end may not have been reported. */
@@ -63,7 +63,7 @@ export interface Outside {
 }
 
 /** Agents at work in a repository that Spectra did not start, one line for each kind. */
-export function outsideOf(sessions: ObserveStatus['sessions'], repoId: string, now: number): Outside[] {
+export function outside_agents(sessions: ObserveStatus['sessions'], repoId: string, now: number): Outside[] {
   const out = new Map<AgentKind, Outside>();
   for (const s of sessions) {
     if (s.repoId !== repoId || s.state === 'ended' || now - s.lastAt > QUIET_MS) continue;
@@ -76,14 +76,14 @@ export function outsideOf(sessions: ObserveStatus['sessions'], repoId: string, n
 /** The same, kept up to date for the open repository. */
 export function useOutside(repoId: string | null): Outside[] {
   const version = useObserved((s) => s.version);
-  const [seen, setSeen] = useState<{ repoId: string; list: Outside[] } | null>(null);
+  const [seen, set_seen] = useState<{ repoId: string; list: Outside[] } | null>(null);
   useEffect(() => {
     if (!repoId) return;
     let live = true;
     const read = () =>
-      bridge.observeStatus().then(
-        (s) => live && setSeen({ repoId, list: outsideOf(s?.sessions ?? [], repoId, Date.now()) }),
-        () => live && setSeen(null),
+      bridge.observe_status().then(
+        (s) => live && set_seen({ repoId, list: outside_agents(s?.sessions ?? [], repoId, Date.now()) }),
+        () => live && set_seen(null),
       );
     void read();
     const t = setInterval(() => void read(), 60_000);

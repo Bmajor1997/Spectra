@@ -1,5 +1,5 @@
 import type { SceneModel } from './model';
-import { idUnit } from './model';
+import { stable_number } from './model';
 
 /**
  * Geometry for the Radiant Amber Silk web.
@@ -23,26 +23,26 @@ export interface SilkBuffers {
   edgeCount: number;
 }
 
-export function segmentsFor(kind: string): number {
+export function link_segments(kind: string): number {
   return kind === 'file' ? 10 : 18;
 }
 
-function filamentWidth(parentDepth: number, childKind: string): number {
+function link_width(parentDepth: number, childKind: string): number {
   if (childKind === 'file') return 0.028;
   return Math.max(0.04, 0.095 * Math.pow(0.78, parentDepth));
 }
 
-function cubic(p0: number, p1: number, p2: number, p3: number, t: number) {
+function curve_point(p0: number, p1: number, p2: number, p3: number, t: number) {
   const u = 1 - t;
   return u * u * u * p0 + 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t * p3;
 }
-function cubicD(p0: number, p1: number, p2: number, p3: number, t: number) {
+function curve_slope(p0: number, p1: number, p2: number, p3: number, t: number) {
   const u = 1 - t;
   return 3 * u * u * (p1 - p0) + 6 * u * t * (p2 - p1) + 3 * t * t * (p3 - p2);
 }
 
 /** Control points for the filament ending at `child`. */
-function controlPoints(model: SceneModel, child: number): number[][] {
+function control_points(model: SceneModel, child: number): number[][] {
   const n = model.nodes[child];
   const a = model.nodes[n.parent!].pos;
   const b = n.pos;
@@ -59,9 +59,9 @@ function controlPoints(model: SceneModel, child: number): number[][] {
   const tl = Math.hypot(t1[0], t1[1], t1[2]) || 1;
   const u = t1.map((v) => v / tl);
   const v = [dir[1] * u[2] - dir[2] * u[1], dir[2] * u[0] - dir[0] * u[2], dir[0] * u[1] - dir[1] * u[0]];
-  const ang = idUnit(n.id, 7) * Math.PI * 2;
-  const bend = (0.1 + 0.18 * idUnit(n.id, 8)) * len;
-  const twist = (idUnit(n.id, 9) - 0.5) * 0.6;
+  const ang = stable_number(n.id, 7) * Math.PI * 2;
+  const bend = (0.1 + 0.18 * stable_number(n.id, 8)) * len;
+  const twist = (stable_number(n.id, 9) - 0.5) * 0.6;
   const off = (s: number) => [
     (Math.cos(ang + s) * u[0] + Math.sin(ang + s) * v[0]) * bend,
     (Math.cos(ang + s) * u[1] + Math.sin(ang + s) * v[1]) * bend,
@@ -77,12 +77,12 @@ function controlPoints(model: SceneModel, child: number): number[][] {
   ];
 }
 
-export function buildSilk(model: SceneModel): SilkBuffers {
+export function build_links(model: SceneModel): SilkBuffers {
   let samples = 0;
   let edges = 0;
   for (const n of model.nodes) {
     if (n.parent === null) continue;
-    samples += segmentsFor(n.kind) + 1;
+    samples += link_segments(n.kind) + 1;
     edges++;
   }
   const vcount = samples * 2;
@@ -95,15 +95,15 @@ export function buildSilk(model: SceneModel): SilkBuffers {
   let ii = 0;
   model.nodes.forEach((n, child) => {
     if (n.parent === null) return;
-    const [p0, p1, p2, p3] = controlPoints(model, child);
-    const segs = segmentsFor(n.kind);
-    const seed = idUnit(n.id, 3);
-    const width = filamentWidth(model.nodes[n.parent].depth, n.kind);
+    const [p0, p1, p2, p3] = control_points(model, child);
+    const segs = link_segments(n.kind);
+    const seed = stable_number(n.id, 3);
+    const width = link_width(model.nodes[n.parent].depth, n.kind);
     const base = vi;
     for (let s = 0; s <= segs; s++) {
       const t = s / segs;
-      const pos = [0, 1, 2].map((k) => cubic(p0[k], p1[k], p2[k], p3[k], t));
-      const tan = [0, 1, 2].map((k) => cubicD(p0[k], p1[k], p2[k], p3[k], t));
+      const pos = [0, 1, 2].map((k) => curve_point(p0[k], p1[k], p2[k], p3[k], t));
+      const tan = [0, 1, 2].map((k) => curve_slope(p0[k], p1[k], p2[k], p3[k], t));
       for (const side of [-1, 1]) {
         position.set(pos, vi * 3);
         tangent.set(tan, vi * 3);

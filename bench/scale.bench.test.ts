@@ -13,17 +13,17 @@ import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { it } from 'vitest';
 import type { Scene } from '../src/bridge/types';
-import { emphasis, visibleSet, zoomExpansion } from '../src/scene/detail';
-import { labelPriority } from '../src/scene/labels';
+import { node_emphasis, visible_set, zoom_expansion } from '../src/scene/detail';
+import { label_priority } from '../src/scene/labels';
 import { SceneModel } from '../src/scene/model';
-import { buildSilk } from '../src/scene/silk';
+import { build_links } from '../src/scene/silk';
 
 const SIZES = (process.env.SPECTRA_BENCH_SIZES ?? '100,1000,10000,50000,100000,150000').split(',').map(Number);
 const ROOT = path.resolve(__dirname, '..');
 const BIN = path.join(ROOT, 'src-tauri', 'target', 'release', process.platform === 'win32' ? 'spectra-index.exe' : 'spectra-index');
 
 /** Deterministic synthetic tree: breadth-first folders of 12 files, up to 6 subfolders each. */
-function makeFixture(files: number): string {
+function make_fixture(files: number): string {
   const dir = path.join(os.tmpdir(), `spectra-synthetic-${files}`);
   // The marker lives beside the tree so it is not counted as a file.
   const marker = `${dir}.complete`;
@@ -58,7 +58,7 @@ it('scales', () => {
   });
   const rows: string[] = [];
   for (const n of SIZES) {
-    const dir = makeFixture(n);
+    const dir = make_fixture(n);
     const t0 = performance.now();
     const json = execFileSync(BIN, ['scene', dir], { maxBuffer: 1 << 30 }).toString();
     const wall = performance.now() - t0;
@@ -66,14 +66,14 @@ it('scales', () => {
     let model!: SceneModel;
     const tModel = median(() => (model = new SceneModel(scene)));
     const focus = model.nodes.findIndex((x) => x.path === 'mod0');
-    const tVis = median(() => visibleSet(model, { focus: Math.max(0, focus), mode: 'focus', density: 'balanced' }));
-    const shown = visibleSet(model, { focus: 0, mode: 'focus', density: 'balanced' });
-    model.localRadiusCached(0);
+    const tVis = median(() => visible_set(model, { focus: Math.max(0, focus), mode: 'focus', density: 'balanced' }));
+    const shown = visible_set(model, { focus: 0, mode: 'focus', density: 'balanced' });
+    model.local_radius_cached(0);
     const cam = model.nodes[Math.max(0, focus)].pos;
-    const tZoom = median(() => zoomExpansion(model, [cam[0], cam[1], cam[2] + 2], new Set(), shown));
-    const tEmph = median(() => emphasis(model, { focus: Math.max(0, focus), selected: null, mode: 'focus' }));
-    const tLabels = median(() => labelPriority(model, { focus: 0, selected: null, hovered: null, showLabels: true }));
-    const tSilk = median(() => buildSilk(model), 3);
+    const tZoom = median(() => zoom_expansion(model, [cam[0], cam[1], cam[2] + 2], new Set(), shown));
+    const tEmph = median(() => node_emphasis(model, { focus: Math.max(0, focus), selected: null, mode: 'focus' }));
+    const tLabels = median(() => label_priority(model, { focus: 0, selected: null, hovered: null, showLabels: true }));
+    const tSilk = median(() => build_links(model), 3);
     const s = scene.stats;
     rows.push(
       `| ${n.toLocaleString('en-US')} | ${s.files.toLocaleString('en-US')}${s.truncated ? ' (capped)' : ''} | ${s.indexMs.toFixed(0)} | ${s.layoutMs.toFixed(0)} | ${wall.toFixed(0)} | ${(json.length / 1e6).toFixed(1)} | ${tModel.toFixed(1)} | ${tVis.toFixed(1)} | ${tZoom.toFixed(1)} | ${tEmph.toFixed(1)} | ${tLabels.toFixed(2)} | ${tSilk.toFixed(0)} |`,

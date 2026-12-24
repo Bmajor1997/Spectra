@@ -1,20 +1,20 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { stamp, useCenter } from '../guardian/center';
-import { adviceOf, isPointed, standingOf, type Incident } from '../guardian/incidents';
-import { showRisk } from '../state/risks';
+import { format_date_time, useCenter } from '../guardian/center';
+import { advice_of, is_linked, standing_of, type Incident } from '../guardian/incidents';
+import { show_risk } from '../state/risks';
 import { useDiagnostics } from '../state/diagnostics';
-import { showProblems } from '../state/views';
-import { agentItems, openFromEvent } from './ContextMenu';
+import { show_problems } from '../state/views';
+import { agent_items, open_from_event } from './ContextMenu';
 import { RiskWord } from './Risks';
 import { useAgents } from '../state/agents';
-import { refreshGuardian } from '../state/guardian';
+import { refresh_guardian } from '../state/guardian';
 import { useSpectra } from '../state/store';
-import { mapBeside } from '../state/views';
-import { openFile } from './menus';
+import { map_beside } from '../state/views';
+import { open_file } from './menus';
 
 const SHOWN = 12;
 
-function Files({ incident: i }: { incident: Incident }) {
+function IncidentFiles({ incident: i }: { incident: Incident }) {
   const model = useSpectra((s) => s.model);
   if (i.kind === 'conversation') return <p>None: the message was not delivered.</p>;
   if (!i.changed) return <p>Not known: Spectra has no transcript of it from this launch. Look in Review.</p>;
@@ -26,8 +26,8 @@ function Files({ incident: i }: { incident: Incident }) {
   const show = (path: string) => {
     const at = model?.byPath.get(path);
     if (at === undefined) return;
-    if (mapBeside()) useSpectra.getState().focusNode(at, { quiet: true });
-    else openFile(at);
+    if (map_beside()) useSpectra.getState().focus_node(at, { quiet: true });
+    else open_file(at);
   };
   return (
     <>
@@ -59,7 +59,7 @@ function Files({ incident: i }: { incident: Incident }) {
   );
 }
 
-function Where({ incident: i }: { incident: Incident }) {
+function FindingLocation({ incident: i }: { incident: Incident }) {
   const model = useSpectra((s) => s.model);
   const { path, line } = i.finding!;
   if (!model?.byPath.has(path))
@@ -69,14 +69,14 @@ function Where({ incident: i }: { incident: Incident }) {
       </p>
     );
   return (
-    <button className="tl-link mono" title="Show on the map" onClick={() => showRisk(i)}>
+    <button className="tl-link mono" title="Show on the map" onClick={() => show_risk(i)}>
       {path}
       {line ? `:${line}` : ''}
     </button>
   );
 }
 
-function Evidence({ of: f }: { of: NonNullable<Incident['finding']> }) {
+function FindingEvidence({ of: f }: { of: NonNullable<Incident['finding']> }) {
   return (
     <>
       <p>
@@ -86,7 +86,7 @@ function Evidence({ of: f }: { of: NonNullable<Incident['finding']> }) {
             , rule <code>{f.rule}</code>
           </>
         )}
-        , in the scan of {stamp(f.at)}: <code>{f.command}</code>
+        , in the scan of {format_date_time(f.at)}: <code>{f.command}</code>
       </p>
       <p className="muted">
         Which agent or person wrote it is not known. A scan reports; Guardian has not contained anything for it.
@@ -96,8 +96,8 @@ function Evidence({ of: f }: { of: NonNullable<Incident['finding']> }) {
 }
 
 /** The scanner's own words, marked as such: text to read, never something Spectra checked or follows. */
-function Advice({ of: a }: { of: NonNullable<NonNullable<Incident['finding']>['advice']> }) {
-  const [copied, setCopied] = useState(false);
+function FindingAdvice({ of: a }: { of: NonNullable<NonNullable<Incident['finding']>['advice']> }) {
+  const [copied, set_copied] = useState(false);
   const link = a.link;
   return (
     <>
@@ -116,7 +116,7 @@ function Advice({ of: a }: { of: NonNullable<NonNullable<Incident['finding']>['a
             onClick={() =>
               void navigator.clipboard
                 ?.writeText(link)
-                .then(() => setCopied(true))
+                .then(() => set_copied(true))
                 .catch(() => {})
             }
           >
@@ -131,7 +131,7 @@ function Advice({ of: a }: { of: NonNullable<NonNullable<Incident['finding']>['a
 
 function FindingActions({ incident: i }: { incident: Incident }) {
   const f = i.finding!;
-  const [error, setError] = useState('');
+  const [error, set_error] = useState('');
   const here = useSpectra((s) => !!s.model?.byPath.has(f.path));
   const running = useDiagnostics((s) =>
     [...s.runs.values()].flat().some((r) => r.command === f.command && r.result === null),
@@ -142,7 +142,7 @@ function FindingActions({ incident: i }: { incident: Incident }) {
         className="btn btn--primary"
         disabled={!here}
         title={here ? undefined : 'Spectra does not show this file: it is ignored or no longer there'}
-        onClick={() => useDiagnostics.getState().showAt(f.path, f.line ?? 1, 1)}
+        onClick={() => useDiagnostics.getState().show_at(f.path, f.line ?? 1, 1)}
       >
         Open the file
       </button>
@@ -150,10 +150,10 @@ function FindingActions({ incident: i }: { incident: Incident }) {
         className="btn"
         aria-haspopup="menu"
         onClick={(e) =>
-          openFromEvent(
+          open_from_event(
             e,
             f.path,
-            agentItems({ kind: 'error', message: i.title, path: f.path, line: f.line ?? undefined, source: 'check' }),
+            agent_items({ kind: 'error', message: i.title, path: f.path, line: f.line ?? undefined, source: 'check' }),
           )
         }
       >
@@ -163,12 +163,12 @@ function FindingActions({ incident: i }: { incident: Incident }) {
         className="btn"
         disabled={running}
         onClick={() => {
-          setError('');
-          showProblems(true);
+          set_error('');
+          show_problems(true);
           useDiagnostics
             .getState()
-            .runCheck(f.command)
-            .catch((e: unknown) => setError(String(e)));
+            .run_check(f.command)
+            .catch((e: unknown) => set_error(String(e)));
         }}
       >
         {running ? 'Scan running…' : 'Run the scan again'}
@@ -183,7 +183,7 @@ function FindingActions({ incident: i }: { incident: Incident }) {
 
 /** One incident, whole: what happened, what it touched, what led to it, and what can be done about it. */
 export function IncidentCard({ incident: i, children }: { incident: Incident; children?: ReactNode }) {
-  const pointed = useCenter((s) => isPointed(i, s));
+  const pointed = useCenter((s) => is_linked(i, s));
   const card = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!pointed) return;
@@ -207,23 +207,23 @@ export function IncidentCard({ incident: i, children }: { incident: Incident; ch
         <dd>{i.why.length ? i.why.map((w) => <p key={w}>{w}</p>) : <p>Guardian gave no reason.</p>}</dd>
         <dt>Status</dt>
         <dd>
-          <p>{standingOf(i)}</p>
+          <p>{standing_of(i)}</p>
           <p className="muted">
-            {i.since ? `First seen ${stamp(i.since)}. ` : 'When it began is not known. '}
-            {adviceOf(i)}
+            {i.since ? `First seen ${format_date_time(i.since)}. ` : 'When it began is not known. '}
+            {advice_of(i)}
           </p>
         </dd>
         <dt>{i.finding ? 'File' : 'Files it changed'}</dt>
-        <dd>{i.finding ? <Where incident={i} /> : <Files incident={i} />}</dd>
+        <dd>{i.finding ? <FindingLocation incident={i} /> : <IncidentFiles incident={i} />}</dd>
         <dt>{i.finding ? 'Evidence' : 'What led to it'}</dt>
         <dd>
           {i.finding ? (
-            <Evidence of={i.finding} />
+            <FindingEvidence of={i.finding} />
           ) : i.events.length ? (
             <ol className="plain">
               {i.events.map((e) => (
                 <li key={e.seq}>
-                  <span className="mono muted">{stamp(e.atMs)}</span> {e.category}: {e.outcome} ·{' '}
+                  <span className="mono muted">{format_date_time(e.atMs)}</span> {e.category}: {e.outcome} ·{' '}
                   <span className="muted">{e.resource}</span>
                 </li>
               ))}
@@ -236,7 +236,7 @@ export function IncidentCard({ incident: i, children }: { incident: Incident; ch
           <>
             <dt>What the scanner says</dt>
             <dd>
-              <Advice of={i.finding.advice} />
+              <FindingAdvice of={i.finding.advice} />
             </dd>
           </>
         )}
@@ -247,13 +247,13 @@ export function IncidentCard({ incident: i, children }: { incident: Incident; ch
             <button
               key={run}
               className="btn btn--primary"
-              onClick={() => void useAgents.getState().stop(run).finally(refreshGuardian)}
+              onClick={() => void useAgents.getState().stop(run).finally(refresh_guardian)}
             >
               Stop run #{run}
             </button>
           ))}
           {i.session && (
-            <button className="btn" onClick={() => useAgents.getState().openSession(i.session!.agent, i.session!.slot)}>
+            <button className="btn" onClick={() => useAgents.getState().open_session(i.session!.agent, i.session!.slot)}>
               Open its session
             </button>
           )}

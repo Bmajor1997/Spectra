@@ -1,6 +1,6 @@
 /**
  * Keyboard shortcuts (master brief §34). One list drives both the global
- * handler (`commandFor`) and the shortcuts reference, so the reference
+ * handler (`command_for`) and the shortcuts reference, so the reference
  * cannot drift from what the keys do. Ctrl means Cmd on macOS.
  */
 export type ShortcutCommand =
@@ -69,7 +69,7 @@ interface Keys {
  * The command for a key press, or null. `typing`: focus is in a text field or
  * the editor, where only modifier shortcuts apply.
  */
-export function commandFor(e: Keys, typing: boolean): ShortcutCommand | null {
+export function command_for(e: Keys, typing: boolean): ShortcutCommand | null {
   const mod = e.ctrlKey || e.metaKey;
   const k = e.key.toLowerCase();
   if (mod && !e.altKey && !e.shiftKey && k === '/') return 'shortcuts';

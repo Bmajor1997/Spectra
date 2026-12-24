@@ -14,7 +14,7 @@ const check = (name, ok, detail = '') => {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail && !ok ? ` · ${detail}` : ''}`);
 };
 
-async function open(options = {}) {
+async function open_page(options = {}) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, ...options });
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -61,7 +61,7 @@ async function open(options = {}) {
 
 const pixels = await browser.newPage();
 /** The colour of the brightest red near a label's star, and how much red light there is around it. */
-async function light(page, name) {
+async function measure_red(page, name) {
   const el = page.locator('.risk-tag', { has: page.getByRole('button', { name }) });
   const [x, y] = (await el.evaluate((e) => e.style.transform)).match(/-?[\d.]+(?=px)/g).map(Number);
   const box = await page.locator('canvas').first().boundingBox();
@@ -85,12 +85,12 @@ async function light(page, name) {
 }
 
 /** Files that are drawn far enough apart to be told apart: one of each of four folders, else any. */
-const four = () => t.files.filter((f, i, all) => i % Math.max(1, Math.floor(all.length / 4)) === 0).slice(0, 4);
+const pick_files = () => t.files.filter((f, i, all) => i % Math.max(1, Math.floor(all.length / 4)) === 0).slice(0, 4);
 /**
  * Seconds on the pulse's own clock (render/SpatialScene), which goes on by 0.1 at most for each frame: on a slow machine
  * a pulse takes longer than the clock on the wall says.
  */
-const startClock = () => {
+const start_clock = () => {
   window.pulseClock = 0;
   let last = performance.now();
   const tick = (now) => {
@@ -102,13 +102,13 @@ const startClock = () => {
 };
 const LEVELS = ['Low', 'Moderate', 'High', 'Critical'];
 
-async function pulse() {
-  const { page, errors } = await open();
+async function check_marks() {
+  const { page, errors } = await open_page();
   check(
     'with no scan, the overview says that risks are not known',
     /not known/.test(await page.locator('.risk-summary').textContent()),
   );
-  await page.evaluate(startClock);
+  await page.evaluate(start_clock);
   const clock = () => page.evaluate(() => window.pulseClock);
   // One file alone, so that nothing else is near it: each severity in turn on the same star.
   const seen = {};
@@ -122,7 +122,7 @@ async function pulse() {
     const sums = [];
     let top = [0, 0, 0];
     while ((await clock()) < from + 6.5) {
-      const l = await light(page, name);
+      const l = await measure_red(page, name);
       sums.push(l.sum);
       if (l.top[0] > top[0]) top = l.top;
       await page.waitForTimeout(120);
@@ -166,8 +166,8 @@ async function pulse() {
   await page.close();
 }
 
-async function use() {
-  const { page, errors } = await open();
+async function check_controls() {
+  const { page, errors } = await open_page();
   await page.evaluate((f) => {
     const [a, b, c, d] = new Function(`return (${f})()`)();
     t.find([
@@ -177,7 +177,7 @@ async function use() {
       [c, 'moderate'],
       [d, 'low'],
     ]);
-  }, String(four));
+  }, String(pick_files));
   await page.locator('.risk-tag__label').first().waitFor();
   await page.waitForTimeout(1500);
   const summary = page.locator('.risk-summary');
@@ -243,7 +243,7 @@ async function use() {
   } else check('a folder stands for files that are not drawn', false, shown);
   await page.screenshot({ path: `${out}/filtered.png` });
   await page.evaluate(() => {
-    t.useLens.getState().setFilter('all');
+    t.useLens.getState().set_filter('all');
     t.useLens.setState({ focusRisks: false });
     t.useSpectra.getState().overview();
   });
@@ -286,10 +286,10 @@ async function use() {
   await page.close();
 }
 
-async function still() {
-  const { page, errors } = await open({ reducedMotion: 'reduce' });
+async function check_reduced_motion() {
+  const { page, errors } = await open_page({ reducedMotion: 'reduce' });
   await page.evaluate(() => {
-    t.useSpectra.getState().setPrefs({ reducedMotion: true });
+    t.useSpectra.getState().set_prefs({ reducedMotion: true });
     t.find([[t.files[0], 'critical']]);
   });
   const name = /Security Risk: Critical/;
@@ -297,7 +297,7 @@ async function still() {
   await page.waitForTimeout(1200);
   const sums = [];
   for (let i = 0; i < 8; i++) {
-    sums.push((await light(page, name)).sum);
+    sums.push((await measure_red(page, name)).sum);
     await page.waitForTimeout(250);
   }
   check(
@@ -310,7 +310,7 @@ async function still() {
   await page.close();
 }
 
-await Promise.all([pulse(), use(), still()]);
+await Promise.all([check_marks(), check_controls(), check_reduced_motion()]);
 await browser.close();
 console.log(failed ? `${failed} FAILED` : 'RISKS OK');
 process.exit(failed ? 1 : 0);

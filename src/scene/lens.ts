@@ -8,12 +8,12 @@ export const FILTERS = ['all', 'changed', 'agents', 'risks'] as const;
 export type MapFilter = (typeof FILTERS)[number];
 
 /** Files with uncommitted changes. */
-export function changedFiles(model: SceneModel): number[] {
+export function changed_files(model: SceneModel): number[] {
   return model.nodes.flatMap((n, i) => (n.change && n.kind === 'file' ? [i] : []));
 }
 
 /** These stars with every folder above them, so that each can be reached along the silk. */
-export function withFolders(model: SceneModel, nodes: Iterable<number>): Set<number> {
+export function with_folders(model: SceneModel, nodes: Iterable<number>): Set<number> {
   const out = new Set<number>([0]);
   for (const i of nodes) {
     let at: number | null = model.nodes[i] ? i : null;
@@ -35,13 +35,13 @@ export function outermost(model: SceneModel, nodes: readonly number[]): number[]
 export const JOIN_PX = { near: 76, far: 96 } as const;
 
 /**
- * Folders whose agents are so close together on screen that one sphere stands for them. `perPixel` is the
+ * Folders whose agents are so close together on screen that one sphere stands for them. `per_pixel` is the
  * world size of a pixel at a star. The gap between the two limits stops spheres from flickering between both.
  */
-export function joinedFolders(
+export function joined_folders(
   model: SceneModel,
   agentsAt: readonly number[],
-  perPixel: (node: number) => number,
+  per_pixel: (node: number) => number,
   was: ReadonlySet<number>,
 ): Set<number> {
   const spread = new Map<number, { count: number; far: number }>();
@@ -59,12 +59,12 @@ export function joinedFolders(
   }
   const out = new Set<number>();
   for (const [folder, s] of spread)
-    if (s.count > 1 && s.far / perPixel(folder) < (was.has(folder) ? JOIN_PX.far : JOIN_PX.near)) out.add(folder);
+    if (s.count > 1 && s.far / per_pixel(folder) < (was.has(folder) ? JOIN_PX.far : JOIN_PX.near)) out.add(folder);
   return out;
 }
 
 /** Where an agent is drawn: at the outermost joined folder it is in, or its own star. */
-export function drawnAt(model: SceneModel, joined: ReadonlySet<number>, node: number): number {
+export function drawn_at(model: SceneModel, joined: ReadonlySet<number>, node: number): number {
   if (!joined.size) return node;
   return model.trail(node).find((i) => joined.has(i)) ?? node;
 }

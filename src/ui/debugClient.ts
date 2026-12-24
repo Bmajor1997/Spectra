@@ -94,13 +94,13 @@ interface DebugState {
   control(command: "continue" | "next" | "stepIn" | "stepOut" | "pause"): void;
   stop(): Promise<void>;
   dismiss(): void;
-  selectFrame(id: number): void;
+  select_frame(id: number): void;
   expand(ref: number): void;
 }
 
 const REQUEST_MS = 15_000;
 const MAX_OUTPUT = 2000;
-export const bpKey = (repoId: string, path: string) => `${repoId}/${path}`;
+export const bp_key = (repoId: string, path: string) => `${repoId}/${path}`;
 
 async function invoke<T>(
   cmd: string,
@@ -145,24 +145,24 @@ function request<T>(
   });
 }
 
-const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const error_text = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export const useDebug = create<DebugState>((set, get) => {
-  const patch = (s: Partial<DebugSession>) => {
+  const update_session = (s: Partial<DebugSession>) => {
     const cur = get().session;
     if (cur) set({ session: { ...cur, ...s } });
   };
-  const live = () => {
+  const active_session = () => {
     const s = get().session;
     return s &&
       ["authorizing", "starting", "running", "paused"].includes(s.status)
       ? s
       : null;
   };
-  const sendBreakpoints = (s: DebugSession, path: string) =>
+  const send_breakpoints = (s: DebugSession, path: string) =>
     request(s.id, "setBreakpoints", {
       source: { path },
-      breakpoints: (get().breakpoints.get(bpKey(s.repoId, path)) ?? []).map(
+      breakpoints: (get().breakpoints.get(bp_key(s.repoId, path)) ?? []).map(
         (line) => ({ line }),
       ),
     }).catch(() => {});
@@ -197,7 +197,7 @@ export const useDebug = create<DebugState>((set, get) => {
       });
     },
     toggle(repoId, path, line) {
-      const k = bpKey(repoId, path);
+      const k = bp_key(repoId, path);
       const lines = new Set(get().breakpoints.get(k) ?? []);
       if (!lines.delete(line)) lines.add(line);
       const breakpoints = new Map(get().breakpoints);
@@ -208,12 +208,12 @@ export const useDebug = create<DebugState>((set, get) => {
         );
       else breakpoints.delete(k);
       set({ breakpoints });
-      const s = live();
+      const s = active_session();
       if (s && s.repoId === repoId && s.status !== "starting")
-        void sendBreakpoints(s, path);
+        void send_breakpoints(s, path);
     },
     async start(repoId, program, kind = "python") {
-      if (live()) return;
+      if (active_session()) return;
       await listen();
       set({
         session: {
@@ -233,10 +233,10 @@ export const useDebug = create<DebugState>((set, get) => {
         try {
           id = await invoke<number>("debug_start", { repoId, program, kind });
         } catch (e) {
-          const m = message(e);
+          const m = error_text(e);
           // Guardian's decision, not a failure of the debugger.
           if (m === "Cancelled" || m === "Authorization expired") {
-            patch({
+            update_session({
               status: "denied",
               error:
                 m === "Cancelled"
@@ -247,7 +247,7 @@ export const useDebug = create<DebugState>((set, get) => {
           }
           throw e;
         }
-        patch({ id, status: "starting" });
+        update_session({ id, status: "starting" });
         const ready = new Promise<void>((resolve) => (initialized = resolve));
         await request(id, "initialize", {
           clientName: "Spectra",
@@ -255,11 +255,11 @@ export const useDebug = create<DebugState>((set, get) => {
           columnsStartAt1: true,
           supportsVariableType: true,
         });
-        const breakpoints = async () => {
+        const send_all_breakpoints = async () => {
           const s = get().session!;
           for (const [k] of get().breakpoints) {
             if (k.startsWith(`${repoId}/`))
-              await sendBreakpoints(s, k.slice(repoId.length + 1));
+              await send_breakpoints(s, k.slice(repoId.length + 1));
           }
         };
         let launched: Promise<unknown>;
@@ -275,7 +275,7 @@ export const useDebug = create<DebugState>((set, get) => {
               ),
             ),
           ]);
-          await breakpoints();
+          await send_all_breakpoints();
           launched = request(id, "launch", {}, 60_000);
           launched.catch(() => {});
         } else {
@@ -284,41 +284,41 @@ export const useDebug = create<DebugState>((set, get) => {
           launched = request(id, "launch", {}, 60_000);
           launched.catch(() => {});
           await Promise.race([ready, launched.then(() => {})]);
-          await breakpoints();
+          await send_all_breakpoints();
         }
         // GDB 15 answers these two with "notStopped" while the program it has
         // already started runs; that is not a failure of the session.
-        const running = (e: unknown) => {
-          if (kind === "gdb" && message(e) === "notStopped") return;
+        const ignore_already_running = (e: unknown) => {
+          if (kind === "gdb" && error_text(e) === "notStopped") return;
           throw e;
         };
         await request(id, "setExceptionBreakpoints", {
           filters: kind === "python" || kind === "node" ? ["uncaught"] : [],
-        }).catch(running);
-        await request(id, "configurationDone").catch(running);
+        }).catch(ignore_already_running);
+        await request(id, "configurationDone").catch(ignore_already_running);
         await launched;
-        if (get().session?.status === "starting") patch({ status: "running" });
+        if (get().session?.status === "starting") update_session({ status: "running" });
       } catch (e) {
         if (id)
           await invoke("debug_stop", { repoId, session: id }).catch(() => {});
-        patch({ status: "failed", error: message(e) });
+        update_session({ status: "failed", error: error_text(e) });
       } finally {
         initialized = null;
       }
     },
     control(command) {
-      const s = live();
+      const s = active_session();
       if (!s?.id || s.status === "starting" || s.status === "authorizing")
         return;
       if (command !== "pause" && s.status !== "paused") return;
       if (command === "pause" && s.status !== "running") return;
       // DAP: continue and the steps take the thread; pause takes any thread (0 is not one).
       void request(s.id, command, { threadId: s.threadId ?? 1 }).catch((e) =>
-        patch({ error: message(e) }),
+        update_session({ error: error_text(e) }),
       );
     },
     async stop() {
-      const s = live();
+      const s = active_session();
       if (!s) return;
       if (s.id) {
         await request(
@@ -331,19 +331,19 @@ export const useDebug = create<DebugState>((set, get) => {
           () => {},
         );
       }
-      patch({ status: "ended", frames: [], scopes: [], frame: undefined });
+      update_session({ status: "ended", frames: [], scopes: [], frame: undefined });
     },
     dismiss() {
-      if (!live()) set({ session: null, variables: new Map(), output: [] });
+      if (!active_session()) set({ session: null, variables: new Map(), output: [] });
     },
-    selectFrame(frameId) {
+    select_frame(frameId) {
       const s = get().session;
       const f = s?.frames.find((x) => x.id === frameId);
       if (!s || !f) return;
-      patch({ frame: frameId, scopes: [] });
+      update_session({ frame: frameId, scopes: [] });
       set({ variables: new Map() });
       if (f.path)
-        useDiagnostics.getState().showAt(f.path, f.line, f.column, false);
+        useDiagnostics.getState().show_at(f.path, f.line, f.column, false);
       void request<{
         scopes: {
           name: string;
@@ -360,7 +360,7 @@ export const useDebug = create<DebugState>((set, get) => {
             ref: x.variablesReference,
             expensive: !!x.expensive,
           }));
-          patch({ scopes });
+          update_session({ scopes });
           // The first scope (locals) opens by default.
           if (scopes[0] && !scopes[0].expensive) get().expand(scopes[0].ref);
         })
@@ -397,7 +397,7 @@ export const useDebug = create<DebugState>((set, get) => {
 });
 
 /** The selected frame's location inside the repository, for the editor's current-line marker. */
-export function currentLine(
+export function current_line(
   s: DebugSession | null,
 ): { repoId: string; path: string; line: number } | null {
   if (!s || s.status !== "paused") return null;
@@ -414,7 +414,7 @@ interface Message {
   event?: string;
 }
 
-function onMessage(session: number, m: Message) {
+function on_message(session: number, m: Message) {
   const state = useDebug.getState();
   if (m.type === "response") {
     const slot = `${session}:${m.request_seq}`;
@@ -473,7 +473,7 @@ function onMessage(session: number, m: Message) {
           }));
           set({ frames });
           const top = frames.find((f) => f.path) ?? frames[0];
-          if (top) useDebug.getState().selectFrame(top.id);
+          if (top) useDebug.getState().select_frame(top.id);
         })
         .catch(() => {});
       break;
@@ -503,7 +503,7 @@ function listen(): Promise<void> {
   listening ??= (async () => {
     const { listen: on } = await import("@tauri-apps/api/event");
     await on<{ session: number; message: Message }>("dap-message", (e) =>
-      onMessage(e.payload.session, e.payload.message),
+      on_message(e.payload.session, e.payload.message),
     );
     await on<{ session: number; detail: string | null }>("dap-exit", (e) => {
       const { session: id, detail } = e.payload;

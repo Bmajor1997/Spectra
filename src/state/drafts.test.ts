@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SourceFile } from '../bridge/types';
-import { clearDraft, draftKey, draftsVersion, getDraft, keepDraft } from './drafts';
+import { clear_draft, draft_key, drafts_version, get_draft, keep_draft } from './drafts';
 
 const file = (text: string): SourceFile => ({
   path: 'a.ts',
@@ -15,31 +15,31 @@ const file = (text: string): SourceFile => ({
 describe('unsaved drafts', () => {
   it('survive until saved, discarded or closed, per repository and path', () => {
     const base = file('old');
-    const k = draftKey('repo', 'a.ts');
-    keepDraft(k, base, 'edited');
-    expect(getDraft(k)).toEqual({ base, text: 'edited' });
-    expect(getDraft(draftKey('other', 'a.ts'))).toBeUndefined();
-    keepDraft(k, base, 'old'); // back to the base text: nothing to keep
-    expect(getDraft(k)).toBeUndefined();
-    keepDraft(k, base, 'again');
-    clearDraft(k);
-    expect(getDraft(k)).toBeUndefined();
+    const k = draft_key('repo', 'a.ts');
+    keep_draft(k, base, 'edited');
+    expect(get_draft(k)).toEqual({ base, text: 'edited' });
+    expect(get_draft(draft_key('other', 'a.ts'))).toBeUndefined();
+    keep_draft(k, base, 'old'); // back to the base text: nothing to keep
+    expect(get_draft(k)).toBeUndefined();
+    keep_draft(k, base, 'again');
+    clear_draft(k);
+    expect(get_draft(k)).toBeUndefined();
   });
 
   it('signals when a file gains or loses unsaved edits, not on every keystroke', () => {
-    const key = draftKey('r', 'v.ts');
+    const key = draft_key('r', 'v.ts');
     const base = file('one');
-    const v0 = draftsVersion();
-    keepDraft(key, base, 'one!');
-    expect(draftsVersion()).toBe(v0 + 1); // became unsaved
-    keepDraft(key, base, 'one!!');
-    expect(draftsVersion()).toBe(v0 + 1); // still unsaved: no change
-    keepDraft(key, base, 'one');
-    expect(draftsVersion()).toBe(v0 + 2); // back to the saved text
-    keepDraft(key, base, 'two');
-    clearDraft(key);
-    expect(draftsVersion()).toBe(v0 + 4);
-    clearDraft(key);
-    expect(draftsVersion()).toBe(v0 + 4); // nothing to clear
+    const v0 = drafts_version();
+    keep_draft(key, base, 'one!');
+    expect(drafts_version()).toBe(v0 + 1); // became unsaved
+    keep_draft(key, base, 'one!!');
+    expect(drafts_version()).toBe(v0 + 1); // still unsaved: no change
+    keep_draft(key, base, 'one');
+    expect(drafts_version()).toBe(v0 + 2); // back to the saved text
+    keep_draft(key, base, 'two');
+    clear_draft(key);
+    expect(drafts_version()).toBe(v0 + 4);
+    clear_draft(key);
+    expect(drafts_version()).toBe(v0 + 4); // nothing to clear
   });
 });

@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { AGENT_NAME } from '../agents/conversation';
-import { stateText } from '../agents/presence';
+import { state_text } from '../agents/presence';
 import { useMapFilter, useMapRisks, usePresences } from '../state/lens';
-import { labelOf, riskMarks } from '../scene/risks';
-import { lineFor, listRows, type SceneModel } from '../scene/model';
+import { label_of, risk_marks } from '../scene/risks';
+import { line_for, list_rows, type SceneModel } from '../scene/model';
 import { useAgents } from '../state/agents';
 import { useDiagnostics } from '../state/diagnostics';
 import { useSpectra } from '../state/store';
-import { openFromEvent } from './ContextMenu';
-import { nodeMenu, openFile } from './menus';
+import { open_from_event } from './ContextMenu';
+import { node_menu, open_file } from './menus';
 
 const ROW = 28;
 /** Rows kept ready above and below what is on screen. */
@@ -22,19 +22,19 @@ export function MapList({ model }: { model: SceneModel }) {
   const selected = useSpectra((s) => s.selected);
   const focus = useSpectra((s) => s.focus);
   const repoId = useSpectra((s) => s.repoId);
-  const problems = useDiagnostics((s) => s.forRepo(repoId));
+  const problems = useDiagnostics((s) => s.for_repo(repoId));
   const agents = usePresences(model);
   const risks = useMapRisks();
   const active = selected ?? focus;
   const activePath = model.nodes[active]?.path ?? '';
   // By path: a rescan gives nodes new numbers.
-  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(['']));
+  const [open, set_open] = useState<ReadonlySet<string>>(() => new Set(['']));
   const box = useRef<HTMLDivElement>(null);
-  const [view, setView] = useState({ top: 0, height: 800 });
+  const [view, set_view] = useState({ top: 0, height: 800 });
 
   // What is selected anywhere (search, breadcrumbs, a link) is in view here: its folders open.
   useEffect(() => {
-    setOpen((now) => {
+    set_open((now) => {
       const above = model.ancestors(active).map((i) => model.nodes[i].path);
       return above.every((p) => now.has(p)) ? now : new Set([...now, ...above]);
     });
@@ -42,10 +42,10 @@ export function MapList({ model }: { model: SceneModel }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activePath]);
   const { only } = useMapFilter(model);
-  const rows = useMemo(() => listRows(model.nodes, open, only), [model, open, only]);
+  const rows = useMemo(() => list_rows(model.nodes, open, only), [model, open, only]);
   // What is inside a closed folder is shown on the folder, the selection too: there is always an active line.
   const listed = useMemo(() => new Set(rows.map((r) => r.node)), [rows]);
-  const line = lineFor(model.nodes, listed, active);
+  const line = line_for(model.nodes, listed, active);
   const at = rows.findIndex((r) => r.node === line);
   useEffect(() => {
     const el = box.current;
@@ -58,7 +58,7 @@ export function MapList({ model }: { model: SceneModel }) {
   useEffect(() => {
     const el = box.current;
     if (!el) return;
-    const measure = () => setView({ top: el.scrollTop, height: el.clientHeight });
+    const measure = () => set_view({ top: el.scrollTop, height: el.clientHeight });
     measure();
     const seen = new ResizeObserver(measure);
     seen.observe(el);
@@ -70,19 +70,19 @@ export function MapList({ model }: { model: SceneModel }) {
     for (const p of problems) {
       const node = p.severity === 'error' && !p.security ? model.byPath.get(p.path) : undefined;
       if (node === undefined) continue;
-      const line = lineFor(model.nodes, listed, node);
+      const line = line_for(model.nodes, listed, node);
       n.set(line, (n.get(line) ?? 0) + 1);
     }
     return n;
   }, [problems, model, listed]);
   const riskAt = useMemo(
-    () => new Map(riskMarks(model, risks, (i) => listed.has(i)).map((m) => [m.node, m])),
+    () => new Map(risk_marks(model, risks, (i) => listed.has(i)).map((m) => [m.node, m])),
     [model, risks, listed],
   );
   const agentsAt = useMemo(() => {
     const at = new Map<number, typeof agents>();
     for (const a of agents) {
-      const line = lineFor(model.nodes, listed, a.node);
+      const line = line_for(model.nodes, listed, a.node);
       at.set(line, [...(at.get(line) ?? []), a]);
     }
     return at;
@@ -90,7 +90,7 @@ export function MapList({ model }: { model: SceneModel }) {
 
   const st = useSpectra.getState;
   const toggle = (path: string, on: boolean) =>
-    setOpen((now) => {
+    set_open((now) => {
       const next = new Set(now);
       if (on) next.add(path);
       else next.delete(path);
@@ -98,11 +98,11 @@ export function MapList({ model }: { model: SceneModel }) {
     });
   const enter = (i: number) => {
     const n = model.nodes[i];
-    if (n.kind === 'file') return openFile(i);
+    if (n.kind === 'file') return open_file(i);
     toggle(n.path, !open.has(n.path));
-    st().focusNode(i);
+    st().focus_node(i);
   };
-  const onKeyDown = (e: KeyboardEvent) => {
+  const on_key_down = (e: KeyboardEvent) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const row = rows[at];
     const n = row && model.nodes[row.node];
@@ -139,8 +139,8 @@ export function MapList({ model }: { model: SceneModel }) {
       aria-activedescendant={at >= first && at < last ? id(rows[at].node) : undefined}
       tabIndex={0}
       ref={box}
-      onScroll={(e) => setView({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight })}
-      onKeyDown={onKeyDown}
+      onScroll={(e) => set_view({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight })}
+      onKeyDown={on_key_down}
     >
       <div className="maplist__rows" role="presentation" style={{ height: rows.length * ROW }}>
         {rows.slice(first, last).map((r, i) => {
@@ -162,16 +162,16 @@ export function MapList({ model }: { model: SceneModel }) {
               onClick={(e) => {
                 // The arrow opens and closes; the rest of the line goes there, as a star does.
                 if ((e.target as HTMLElement).closest('.maplist__twist') && r.open !== null) toggle(n.path, !r.open);
-                else if (n.kind === 'file') openFile(r.node);
+                else if (n.kind === 'file') open_file(r.node);
                 else {
                   if (!r.open) toggle(n.path, true);
-                  st().focusNode(r.node);
+                  st().focus_node(r.node);
                 }
               }}
               data-ctx
               onContextMenu={(e) => {
                 st().select(r.node);
-                openFromEvent(e, n.path || n.name, nodeMenu(r.node));
+                open_from_event(e, n.path || n.name, node_menu(r.node));
               }}
             >
               <span className="maplist__twist" aria-hidden="true">
@@ -189,15 +189,15 @@ export function MapList({ model }: { model: SceneModel }) {
                     title={`${AGENT_NAME[a.agent]} was last seen at ${model.nodes[a.node].path || n.name}. Open the session.`}
                     onClick={(e) => {
                       e.stopPropagation();
-                      useAgents.getState().openSession(a.agent, a.slot);
+                      useAgents.getState().open_session(a.agent, a.slot);
                     }}
                   >
-                    {a.id} {stateText(a)}
+                    {a.id} {state_text(a)}
                   </button>
                 ))}
                 {risk && (
                   <span className={`risk-word risk--${risk.worst}`}>
-                    <span className="risk-dot" aria-hidden="true" /> {labelOf(risk, true)}
+                    <span className="risk-dot" aria-hidden="true" /> {label_of(risk, true)}
                   </span>
                 )}
                 {bad && <span className="tone-error">{bad === 1 ? '1 error' : `${bad} errors`}</span>}

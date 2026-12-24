@@ -30,7 +30,7 @@ const ZOOM_REVEAL_CAP = 6000;
  * previous result. Only folders whose own star is already shown can open, so
  * the reveal grows outward along the hierarchy as the camera approaches.
  */
-export function zoomExpansion(
+export function zoom_expansion(
   model: SceneModel,
   camera: readonly [number, number, number],
   previous: ReadonlySet<number>,
@@ -42,7 +42,7 @@ export function zoomExpansion(
     const n = model.nodes[i];
     if (n.kind === 'file' || n.children.length === 0) continue;
     if (!(shown[i] > 0)) continue;
-    const r = model.localRadiusCached(i);
+    const r = model.local_radius_cached(i);
     const d = Math.hypot(n.pos[0] - cx, n.pos[1] - cy, n.pos[2] - cz);
     const limit = (previous.has(i) ? ZOOM.exit : ZOOM.enter) * r;
     if (d < limit) candidates.push({ i, score: d / r });
@@ -66,7 +66,7 @@ export function zoomExpansion(
  * folders, folders the user expanded, and nodes with live activity. Anything
  * shown keeps its ancestors shown, so every star is reachable along the silk.
  */
-export function visibleSet(
+export function visible_set(
   model: SceneModel,
   opts: {
     focus: number;
@@ -75,7 +75,7 @@ export function visibleSet(
     zoomOpen?: ReadonlySet<number>;
     expanded?: ReadonlySet<number>;
     active?: Iterable<number>;
-    /** The map is filtered: these stars and nothing else, whatever the mode (see scene/lens `withFolders`). */
+    /** The map is filtered: these stars and nothing else, whatever the mode (see scene/lens `with_folders`). */
     only?: ReadonlySet<number> | null;
     /** The file the user went to: shown even when the filter leaves it out. */
     selected?: number | null;
@@ -87,8 +87,8 @@ export function visibleSet(
     const vis = new Uint8Array(model.size);
     for (const i of opts.only) if (i < model.size) vis[i] = 1;
     // Where the user is stays on screen, so that nothing they opened disappears.
-    revealPath(model, vis, opts.focus);
-    if (opts.selected != null) revealPath(model, vis, opts.selected);
+    reveal_path(model, vis, opts.focus);
+    if (opts.selected != null) reveal_path(model, vis, opts.selected);
     return vis;
   }
   if (opts.mode === 'detail') return new Uint8Array(model.size).fill(1);
@@ -101,13 +101,13 @@ export function visibleSet(
   };
   if (opts.mode !== 'universe') open(opts.zoomOpen);
   open(opts.expanded);
-  if (opts.active) for (const i of opts.active) revealPath(model, vis, i);
+  if (opts.active) for (const i of opts.active) reveal_path(model, vis, i);
   // Children of opened folders keep their trail.
-  for (const set of [opts.zoomOpen, opts.expanded]) if (set) for (const p of set) revealPath(model, vis, p);
+  for (const set of [opts.zoomOpen, opts.expanded]) if (set) for (const p of set) reveal_path(model, vis, p);
   return vis;
 }
 
-function revealPath(model: SceneModel, vis: Uint8Array, i: number) {
+function reveal_path(model: SceneModel, vis: Uint8Array, i: number) {
   let j: number | null = i;
   while (j !== null && j < model.size) {
     vis[j] = 1;
@@ -121,13 +121,13 @@ function revealPath(model: SceneModel, vis: Uint8Array, i: number) {
  * recedes — strongly in Focus mode, gently otherwise. Overview keeps the
  * hierarchy readable by fading deep filaments slightly.
  */
-export function emphasis(
+export function node_emphasis(
   model: SceneModel,
   opts: {
     focus: number;
     selected: number | null;
     mode: VizMode;
-    /** What the open view is about: these stand out and the rest recedes (see scene/lens `withFolders`). */
+    /** What the open view is about: these stand out and the rest recedes (see scene/lens `with_folders`). */
     lit?: ReadonlySet<number> | null;
   },
 ): Float32Array {

@@ -165,7 +165,7 @@ await page.keyboard.press('Control+k');
 await page.keyboard.type('new layout');
 await page.keyboard.press('Enter');
 await page.waitForSelector('.titlebar');
-const mapShown = () => page.evaluate(() => {
+const map_shown = () => page.evaluate(() => {
   const r = document.querySelector('canvas').getBoundingClientRect();
   const panel = [...document.querySelectorAll('.ws-page')].find((e) => e.offsetParent);
   return r.width > 300 && (!panel || panel.getBoundingClientRect().left >= r.right - 2);
@@ -175,7 +175,7 @@ for (const [key, title] of [['2', 'Agents'], ['3', 'Review'], ['4', 'History'], 
   await page.keyboard.press(`Alt+${key}`);
   await page.waitForFunction((t) => document.querySelector('.viewbar__title')?.textContent === t, title);
   await page.waitForTimeout(400);
-  if (await mapShown()) seen.push(title);
+  if (await map_shown()) seen.push(title);
 }
 check('new layout: the map stays beside all five views', seen.length === 5, seen.join(', '));
 await page.keyboard.press('Alt+3');
@@ -200,7 +200,7 @@ for (const width of [1100, 700]) {
   check(`new layout: nothing is cut off at ${width} px, with Guardian and Attention in reach`, !cut.length && controls, cut.join(' | '));
 }
 // Small window (700 px): the panel covers the map, so what lives by the map must bring it back.
-const onTop = (sel) => page.evaluate((q) => {
+const on_top = (sel) => page.evaluate((q) => {
   const e = document.querySelector(q);
   if (!e) return false;
   const r = e.getBoundingClientRect();
@@ -208,18 +208,18 @@ const onTop = (sel) => page.evaluate((q) => {
 }, sel);
 await page.keyboard.press('Control+Shift+M');
 await page.waitForTimeout(300);
-check('new layout: Problems opened from a covering panel is on screen', await onTop('.problems'));
+check('new layout: Problems opened from a covering panel is on screen', await on_top('.problems'));
 await page.keyboard.press('Control+Shift+M');
 await page.keyboard.press('Alt+4');
 await page.getByRole('button', { name: 'Replay', exact: true }).click();
 await page.waitForTimeout(400);
-check('new layout: Replay keeps its map in a small window', (await onTop('.rp-dock')) && (await page.evaluate(() => !document.querySelector('.workspace__explorer').inert)));
+check('new layout: Replay keeps its map in a small window', (await on_top('.rp-dock')) && (await page.evaluate(() => !document.querySelector('.workspace__explorer').inert)));
 await page.setViewportSize({ width: 1280, height: 800 });
 await page.keyboard.press('Alt+3');
 await page.locator('.titlebar .search').click();
 await page.keyboard.type('silkMaterial');
 await page.locator('#palette-list').getByText('in the text of files').click();
-check('new layout: the search box finds text, over the panel', await onTop('.find'));
+check('new layout: the search box finds text, over the panel', await on_top('.find'));
 await page.waitForSelector('.find__match');
 check('new layout: and looks for it at once', true);
 await page.getByRole('button', { name: 'Close search' }).click();
@@ -234,7 +234,7 @@ await page.keyboard.press('Control+k');
 await page.keyboard.type('Open problems and checks');
 await page.keyboard.press('Enter');
 await page.waitForTimeout(300);
-check('new layout: the palette opens Problems where it can be seen', await onTop('.problems'));
+check('new layout: the palette opens Problems where it can be seen', await on_top('.problems'));
 await page.keyboard.press('Control+Shift+M');
 await page.keyboard.press('Alt+3');
 await page.getByRole('radio', { name: 'Half' }).click();
@@ -273,7 +273,7 @@ await page.locator('.viewmenu > summary').click();
 await page.getByRole('radio', { name: 'Agents', exact: true }).click();
 await page.keyboard.press('Escape');
 const filtered = await mapTree.locator('[role="treeitem"]').count();
-check('the filter shows only what agents went to, and says so', filtered < total && (await onTop('.mapfilter')), `${total} to ${filtered} rows, ${(await page.textContent('.mapfilter'))?.slice(0, 40)}`);
+check('the filter shows only what agents went to, and says so', filtered < total && (await on_top('.mapfilter')), `${total} to ${filtered} rows, ${(await page.textContent('.mapfilter'))?.slice(0, 40)}`);
 await page.getByRole('button', { name: 'Show everything' }).click();
 check('the whole repository comes back', (await mapTree.locator('[role="treeitem"]').count()) === total && (await page.locator('.mapfilter').count()) === 0);
 await page.reload();

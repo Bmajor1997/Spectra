@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "lint": "eslint . --max-warnings 0 --pass-on-unpruned-suppressions",
+    "lint": "eslint . --max-warnings 0",
     "check": "npm run lint && npm run tokens && npm run typecheck && npm run indexed && npm run test:coverage && npm run deadcode && npm run build",
     "typecheck": "tsc -b --noEmit",
     "indexed": "node scripts/check-indexed-access.mjs",

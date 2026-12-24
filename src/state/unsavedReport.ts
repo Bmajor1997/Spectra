@@ -1,24 +1,24 @@
 import { bridge } from '../bridge';
-import { draftCount, watchDrafts } from './drafts';
+import { draft_count, watch_drafts } from './drafts';
 
 /**
  * Keep the desktop app told how many files have unsaved editor edits, so that
  * quitting, closing the window or restarting for an update asks before
  * discarding them. Returns a function that stops reporting.
  */
-export function connectUnsavedReport(): () => void {
+export function connect_unsaved_report(): () => void {
   let last = -1;
   const report = () => {
-    const files = draftCount();
+    const files = draft_count();
     if (files === last) return;
     last = files;
     // Not delivered: report again on the next change.
-    bridge.reportUnsaved(files).catch(() => {
+    bridge.report_unsaved(files).catch(() => {
       last = -1;
     });
   };
   report();
-  const stop = watchDrafts(report);
+  const stop = watch_drafts(report);
   return () => {
     stop();
   };

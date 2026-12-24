@@ -26,7 +26,7 @@ export interface AttentionInput {
 const plural = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
 /** Most pressing first: approvals expire, then what Guardian stopped, then what waits quietly. */
-export function decisions(i: AttentionInput): Decision[] {
+export function pending_decisions(i: AttentionInput): Decision[] {
   return [
     ...[...(i.approvals ?? [])]
       .sort((a, b) => a.expiresInMs - b.expiresInMs)

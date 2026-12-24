@@ -34,7 +34,7 @@ const INSTALL: Record<AgentKind, { install: string; signIn: string }> = {
 };
 
 /** The rows shown for one CLI. Every value comes from the native check; nothing is assumed. */
-export function facts(c: AgentConnection, offlineAvailable: boolean, running: number): Fact[] {
+export function connection_facts(c: AgentConnection, offlineAvailable: boolean, running: number): Fact[] {
   if (!c.found)
     return [
       { label: 'Installation', value: 'Not found on PATH', tone: 'warning' },
@@ -77,7 +77,7 @@ export function facts(c: AgentConnection, offlineAvailable: boolean, running: nu
 }
 
 /** Steps for what is missing, for the person to carry out. Spectra installs and signs in nothing. */
-export function guidance(c: AgentConnection, all: AgentConnections): string[] {
+export function connection_steps(c: AgentConnection, all: AgentConnections): string[] {
   const steps: string[] = [];
   const how = INSTALL[c.agent];
   if (!c.found) {

@@ -62,7 +62,7 @@ export interface TurnStarted {
 }
 
 /** Who, what, why, where, how and what's next, from the native record only. */
-export function talkSummary(t: TalkInfo): [string, string][] {
+export function talk_summary(t: TalkInfo): [string, string][] {
   const flagged = t.log.flatMap((l) => l.findings);
   const next =
     t.state === 'active'
@@ -88,7 +88,7 @@ export function talkSummary(t: TalkInfo): [string, string][] {
 }
 
 /** "CL-01" → Claude Code slot 1. */
-export function parseLabel(label: string): { agent: AgentKind; slot: number } | null {
+export function parse_label(label: string): { agent: AgentKind; slot: number } | null {
   const m = /^(CL|CX)-(\d{2,3})$/.exec(label);
   if (!m) return null;
   return { agent: m[1] === 'CX' ? 'codex' : 'claude-code', slot: Number(m[2]) };
@@ -113,15 +113,15 @@ export type ThreadItem =
  * then each agent's turn with what it replied. Replies come from that agent's
  * own transcript (`reply(label, run)`); nothing is invented.
  */
-export function groupThread(
+export function group_thread(
   t: TalkInfo,
   reply: (label: string, run: number) => { texts: string[]; running: boolean },
 ): ThreadItem[] {
   const out: ThreadItem[] = [];
-  const notesAt = (i: number) =>
+  const notes_at = (i: number) =>
     t.notes.filter(([at]) => at === i).forEach(([, text]) => out.push({ kind: 'developer', text }));
   t.log.forEach((turn, i) => {
-    notesAt(i);
+    notes_at(i);
     const r = reply(turn.to, turn.run);
     out.push({
       kind: 'turn',
@@ -133,12 +133,12 @@ export function groupThread(
       state: r.running ? 'working' : r.texts.length ? 'answered' : 'silent',
     });
   });
-  notesAt(t.log.length);
+  notes_at(t.log.length);
   return out;
 }
 
 /** The next free slot numbers for a new group's members, avoiding `taken` labels. */
-export function freeSlots(agents: AgentKind[], taken: Set<string>): { agent: AgentKind; slot: number }[] {
+export function free_slots(agents: AgentKind[], taken: Set<string>): { agent: AgentKind; slot: number }[] {
   const used = new Set(taken);
   return agents.map((agent) => {
     let slot = 1;

@@ -24,7 +24,7 @@ export interface Touch {
 }
 
 /** Who wrote a change, from the file writes Spectra saw reported: the latest report before it. */
-export function attribute(r: GenesisRecord, touches: readonly Touch[]): string | null {
+export function likely_author(r: GenesisRecord, touches: readonly Touch[]): string | null {
   const paths = new Set([r.path, ...(r.from ? [r.from] : [])]);
   let best: Touch | null = null;
   for (const t of touches) {
@@ -36,14 +36,14 @@ export function attribute(r: GenesisRecord, touches: readonly Touch[]): string |
 }
 
 /** Whether a batch changes the repository's structure (so Live Explorer should rescan). */
-export const structural = (records: readonly GenesisRecord[]) => records.some((r) => r.kind !== 'modified');
+export const changes_structure = (records: readonly GenesisRecord[]) => records.some((r) => r.kind !== 'modified');
 
 /**
  * Whether Editor Genesis should rescan the explorer for these changes. When the
  * operating system watches the open repository, its watcher already rescans.
  */
-export const rescans = (records: readonly GenesisRecord[], watch: 'off' | 'on' | 'failed') =>
-  structural(records) && watch !== 'on';
+export const needs_rescan = (records: readonly GenesisRecord[], watch: 'off' | 'on' | 'failed') =>
+  changes_structure(records) && watch !== 'on';
 
 interface RepoGenesis {
   records: GenesisRecord[];
@@ -73,7 +73,7 @@ interface GenesisState {
   touched(repoId: string, path: string, who: string): void;
 }
 
-const empty = (): RepoGenesis => ({ records: [], overview: null, pausedAt: null });
+const empty_record = (): RepoGenesis => ({ records: [], overview: null, pausedAt: null });
 
 export const useGenesis = create<GenesisState>((set, get) => ({
   repos: {},
@@ -83,14 +83,14 @@ export const useGenesis = create<GenesisState>((set, get) => ({
   error: null,
   async watch(repoId) {
     try {
-      const o = await bridge.genesisWatch(repoId);
+      const o = await bridge.genesis_watch(repoId);
       if (!o) {
         set({ error: 'Editor Genesis needs the Spectra desktop app.' });
         return;
       }
       const { records, ...overview } = o;
       set((s) => {
-        const cur = s.repos[repoId] ?? empty();
+        const cur = s.repos[repoId] ?? empty_record();
         // Keep anything that arrived as an event while the call was in flight.
         const seen = new Set(records.map((r) => r.seq));
         const merged = [...records, ...cur.records.filter((r) => !seen.has(r.seq))].sort((a, b) => a.seq - b.seq);
@@ -105,7 +105,7 @@ export const useGenesis = create<GenesisState>((set, get) => ({
   },
   receive(b) {
     set((s) => {
-      const cur = s.repos[b.repoId] ?? empty();
+      const cur = s.repos[b.repoId] ?? empty_record();
       return {
         version: s.version + 1,
         repos: {
@@ -121,20 +121,20 @@ export const useGenesis = create<GenesisState>((set, get) => ({
   },
   pause(repoId) {
     set((s) => {
-      const cur = s.repos[repoId] ?? empty();
+      const cur = s.repos[repoId] ?? empty_record();
       return { repos: { ...s.repos, [repoId]: { ...cur, pausedAt: cur.records.at(-1)?.seq ?? 0 } } };
     });
   },
   live(repoId) {
     set((s) => {
-      const cur = s.repos[repoId] ?? empty();
+      const cur = s.repos[repoId] ?? empty_record();
       return { selected: null, repos: { ...s.repos, [repoId]: { ...cur, pausedAt: null } } };
     });
   },
   select: (seq) => set({ selected: seq }),
   async clear(repoId) {
     try {
-      await bridge.genesisClear(repoId);
+      await bridge.genesis_clear(repoId);
     } catch (e) {
       const m = e instanceof Error ? e.message : String(e);
       return m === 'Cancelled' ? null : `Not cleared: ${m}`;
@@ -144,7 +144,7 @@ export const useGenesis = create<GenesisState>((set, get) => ({
   },
   cleared(repoId) {
     set((s) => {
-      const cur = s.repos[repoId] ?? empty();
+      const cur = s.repos[repoId] ?? empty_record();
       return {
         selected: null,
         repos: {
@@ -170,7 +170,7 @@ export const useGenesis = create<GenesisState>((set, get) => ({
 }));
 
 /** The records a view shows: all of them while live, those up to the pause point while paused. */
-export function shown(g: RepoGenesis | undefined): { records: GenesisRecord[]; waiting: number } {
+export function visible_records(g: RepoGenesis | undefined): { records: GenesisRecord[]; waiting: number } {
   if (!g) return { records: [], waiting: 0 };
   if (g.pausedAt === null) return { records: g.records, waiting: 0 };
   const records = g.records.filter((r) => r.seq <= g.pausedAt!);
@@ -180,23 +180,23 @@ export function shown(g: RepoGenesis | undefined): { records: GenesisRecord[]; w
 let rescan: ReturnType<typeof setTimeout> | undefined;
 
 /** Connect Genesis events (call once): records, and a rescan so Live Explorer shows new and removed files. */
-export function connectGenesis(): () => void {
-  const off = bridge.onGenesis((b) => {
+export function connect_genesis(): () => void {
+  const off = bridge.on_genesis((b) => {
     useGenesis.getState().receive(b);
     const spectra = useSpectra.getState();
-    if (rescans(b.records, useWatch.getState().state) && spectra.repoId === b.repoId) {
+    if (needs_rescan(b.records, useWatch.getState().state) && spectra.repoId === b.repoId) {
       clearTimeout(rescan);
       rescan = setTimeout(() => {
         const now = useSpectra.getState();
         if (now.repoId !== b.repoId || now.loading) return;
-        void now.openRepository(
+        void now.open_repository(
           bridge.rescan(b.repoId).then((scene) => ({ repoId: b.repoId, scene })),
           true,
         );
       }, 1200);
     }
     if (spectra.repoId === b.repoId && spectra.model)
-      for (const r of b.records) if (!r.dir && r.kind !== 'deleted') spectra.recordActivity(r.path, 'touch');
+      for (const r of b.records) if (!r.dir && r.kind !== 'deleted') spectra.record_activity(r.path, 'touch');
   });
   return () => {
     clearTimeout(rescan);

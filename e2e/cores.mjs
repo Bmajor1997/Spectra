@@ -14,7 +14,7 @@ const check = (name, ok, detail = '') => {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail && !ok ? ` · ${detail}` : ''}`);
 };
 
-async function open(options = {}) {
+async function open_page(options = {}) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, ...options });
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -75,17 +75,17 @@ async function open(options = {}) {
   return { page, errors };
 }
 const tag = (page, id) => page.locator('.agent-tag', { hasText: id });
-const where = (page, id) =>
+const tag_position = (page, id) =>
   page.evaluate(
     (x) => [...document.querySelectorAll('.core-tag')].find((e) => e.textContent.includes(x))?.style.transform,
     id,
   );
 /** Where it is once it no longer moves: how long a flight takes depends on how fast this computer draws. */
-async function settled(page, id) {
+async function wait_until_still(page, id) {
   let was = '';
   let same = 0;
   for (let i = 0; i < 100 && same < 5; i++) {
-    const now = await where(page, id);
+    const now = await tag_position(page, id);
     same = now === was ? same + 1 : 0;
     was = now;
     await page.waitForTimeout(200);
@@ -94,8 +94,8 @@ async function settled(page, id) {
 }
 const label = (page, id) => tag(page, id).getAttribute('aria-label');
 
-async function live() {
-  const { page, errors } = await open();
+async function check_agents() {
+  const { page, errors } = await open_page();
   await page.evaluate(() => {
     t.guard();
     t.run('CL-01', 1, t.files[3]);
@@ -105,19 +105,19 @@ async function live() {
   check('each agent and Guardian has a name on the map', (await page.locator('.agent-tag').count()) === 3);
   check('a name says who, what and where', /Claude Code CL-01, working, at /.test(await label(page, 'CL-01')));
 
-  const before = await where(page, 'CL-01');
+  const before = await tag_position(page, 'CL-01');
   await page.waitForTimeout(400);
-  check('an agent at rest stays put', before === (await where(page, 'CL-01')));
+  check('an agent at rest stays put', before === (await tag_position(page, 'CL-01')));
   await page.evaluate(() => t.touch('CL-01', 1, t.files.at(-2)));
   const path = [];
   for (let i = 0; i < 6; i++) {
-    path.push(await where(page, 'CL-01'));
+    path.push(await tag_position(page, 'CL-01'));
     await page.waitForTimeout(180);
   }
   check('it travels to the file it reports', new Set(path).size >= 3, path.join(' '));
-  const there = await settled(page, 'CL-01');
+  const there = await wait_until_still(page, 'CL-01');
   await page.waitForTimeout(400);
-  check('and rests there', there !== before && there === (await where(page, 'CL-01')));
+  check('and rests there', there !== before && there === (await tag_position(page, 'CL-01')));
 
   await page.evaluate(() =>
     t.useExchanges.setState({
@@ -125,14 +125,14 @@ async function live() {
       meetings: [{ from: 'CL-01', to: 'CX-01', message: 'm' }],
     }),
   );
-  await settled(page, 'CL-01');
+  await wait_until_still(page, 'CL-01');
   check('agents that exchange a message say so', /communicating \(with CX-01\)/.test(await label(page, 'CL-01')));
-  const at = async (id) => (await where(page, id)).match(/-?[\d.]+(?=px)/g).map(Number);
+  const at = async (id) => (await tag_position(page, id)).match(/-?[\d.]+(?=px)/g).map(Number);
   const [a, b] = [await at('CL-01'), await at('CX-01')];
   check('and meet side by side', Math.abs(a[1] - b[1]) < 12 && Math.abs(a[0] - b[0]) < 140, `${a} ${b}`);
   await page.screenshot({ path: `${out}/meeting.png` });
   await page.evaluate(() => t.useExchanges.setState({ list: [], meetings: [] }));
-  const back = await settled(page, 'CL-01');
+  const back = await wait_until_still(page, 'CL-01');
   check('and return', back === there, `${there} ${back}`);
 
   // What can be done with a core, first on the canvas and then from the keyboard.
@@ -222,8 +222,8 @@ async function live() {
   await page.close();
 }
 
-async function many() {
-  const { page, errors } = await open();
+async function check_many_agents() {
+  const { page, errors } = await open_page();
   const ids = await page.evaluate(() => {
     const out = [];
     t.guard({ incidents: [[{ provider: 'codex', slot: 3 }, 'wrote outside']] });
@@ -280,10 +280,10 @@ async function many() {
   await page.close();
 }
 
-async function still() {
-  const { page, errors } = await open({ reducedMotion: 'reduce' });
+async function check_reduced_motion() {
+  const { page, errors } = await open_page({ reducedMotion: 'reduce' });
   await page.evaluate(() => {
-    t.useSpectra.getState().setPrefs?.({ reducedMotion: true, highContrast: true });
+    t.useSpectra.getState().set_prefs?.({ reducedMotion: true, highContrast: true });
     t.guard();
     t.run('CL-01', 1, t.files[3]);
     t.run('CX-01', 2, t.files.at(-9));
@@ -304,7 +304,7 @@ async function still() {
   await page.waitForTimeout(700);
   const places = await page.evaluate(() => window.places);
   check('reduced motion: an agent is at its next file at once', places.length === 2, places.join(' '));
-  const first = await where(page, 'CL-01');
+  const first = await tag_position(page, 'CL-01');
   await page.evaluate(() =>
     t.useExchanges.setState({ list: [], meetings: [{ from: 'CL-01', to: 'CX-01', message: 'm' }] }),
   );
@@ -316,7 +316,7 @@ async function still() {
   await page.waitForTimeout(300);
   check(
     'an exchange is said without travelling',
-    /communicating/.test(await label(page, 'CL-01')) && first === (await where(page, 'CL-01')),
+    /communicating/.test(await label(page, 'CL-01')) && first === (await tag_position(page, 'CL-01')),
   );
   await page.screenshot({ path: `${out}/still.png` });
 
@@ -341,8 +341,8 @@ async function still() {
 }
 
 /** An incident on the map and in Guardian: what it touched, and the way to its card. */
-async function incident() {
-  const { page, errors } = await open();
+async function check_incident() {
+  const { page, errors } = await open_page();
   const touched = await page.evaluate(() => {
     t.run('CL-01', 3, t.files[4]);
     t.touch('CL-01', 3, t.files.at(-3));
@@ -381,8 +381,8 @@ async function incident() {
   await page.close();
 }
 
-await Promise.all([live(), many(), still()]);
-await incident();
+await Promise.all([check_agents(), check_many_agents(), check_reduced_motion()]);
+await check_incident();
 await browser.close();
 console.log(failed ? `${failed} FAILED` : 'CORES OK');
 process.exit(failed ? 1 : 0);

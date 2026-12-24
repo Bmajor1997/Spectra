@@ -4,9 +4,9 @@ import { createRoot } from 'react-dom/client';
 import { ErrorBoundary } from '../ui/ErrorBoundary';
 import Panel from './Panel';
 import '../styles.css';
-import { followDisplayPrefs } from '../state/displayPrefs';
+import { follow_display_prefs } from '../state/displayPrefs';
 
-followDisplayPrefs();
+follow_display_prefs();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

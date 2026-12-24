@@ -5,9 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Scene, SceneNode } from '../bridge/types';
 import { NavHistory } from './history';
-import { SceneModel, idUnit, lineFor, listRows, starRadius } from './model';
-import { fuzzyScore, search } from './search';
-import { buildSilk, segmentsFor } from './silk';
+import { SceneModel, stable_number, line_for, list_rows, node_radius } from './model';
+import { fuzzy_score, search } from './search';
+import { build_links, link_segments } from './silk';
 
 /** Small synthetic tree used only as unit-test input. */
 function fixture(): Scene {
@@ -45,7 +45,7 @@ function fixture(): Scene {
 
 describe('the map as a list', () => {
   const lines = (open: string[]) =>
-    listRows(new SceneModel(fixture()).nodes, new Set(open)).map((r) => `${r.level} ${r.at}/${r.of} ${r.node}`);
+    list_rows(new SceneModel(fixture()).nodes, new Set(open)).map((r) => `${r.level} ${r.at}/${r.of} ${r.node}`);
   it('lists open folders only, folders first, each with its place', () => {
     expect(lines([])).toEqual(['1 1/1 0']);
     // docs, src, README.md; then src holds ui before app.tsx.
@@ -57,7 +57,7 @@ describe('the map as a list', () => {
   it('shows what is inside a closed folder on that folder', () => {
     const { nodes } = new SceneModel(fixture());
     const at = (open: string[], node: number) =>
-      lineFor(nodes, new Set(listRows(nodes, new Set(open)).map((r) => r.node)), node);
+      line_for(nodes, new Set(list_rows(nodes, new Set(open)).map((r) => r.node)), node);
     expect(at([], 4)).toBe(0);
     expect(at([''], 4)).toBe(1);
     expect(at(['', 'src', 'src/ui'], 4)).toBe(4);
@@ -89,15 +89,15 @@ describe('SceneModel', () => {
 
   it('star radius is hierarchical and constant per node', () => {
     const m = new SceneModel(fixture());
-    expect(starRadius(m.nodes[0])).toBeGreaterThan(starRadius(m.nodes[1]));
-    expect(starRadius(m.nodes[1])).toBeGreaterThan(starRadius(m.nodes[2]));
+    expect(node_radius(m.nodes[0])).toBeGreaterThan(node_radius(m.nodes[1]));
+    expect(node_radius(m.nodes[1])).toBeGreaterThan(node_radius(m.nodes[2]));
   });
 
   it('idUnit is deterministic and in range', () => {
-    expect(idUnit('abc', 1)).toBe(idUnit('abc', 1));
-    expect(idUnit('abc', 1)).not.toBe(idUnit('abc', 2));
+    expect(stable_number('abc', 1)).toBe(stable_number('abc', 1));
+    expect(stable_number('abc', 1)).not.toBe(stable_number('abc', 2));
     for (let i = 0; i < 200; i++) {
-      const u = idUnit(i.toString(16), i);
+      const u = stable_number(i.toString(16), i);
       expect(u).toBeGreaterThanOrEqual(0);
       expect(u).toBeLessThan(1);
     }
@@ -109,7 +109,7 @@ describe('search', () => {
     const m = new SceneModel(fixture());
     const hits = search(m.nodes, 'star');
     expect(m.nodes[hits[0].index].path).toBe('src/ui/star.tsx');
-    expect(fuzzyScore('zz', 'src/app.tsx')).toBeNull();
+    expect(fuzzy_score('zz', 'src/app.tsx')).toBeNull();
     expect(search(m.nodes, '   ')).toEqual([]);
   });
 });
@@ -134,9 +134,9 @@ describe('NavHistory', () => {
 describe('silk geometry', () => {
   it('emits one ribbon per connection with consistent buffer sizes', () => {
     const m = new SceneModel(fixture());
-    const s = buildSilk(m);
+    const s = build_links(m);
     expect(s.edgeCount).toBe(m.size - 1);
-    const samples = m.nodes.filter((n) => n.parent !== null).reduce((a, n) => a + segmentsFor(n.kind) + 1, 0);
+    const samples = m.nodes.filter((n) => n.parent !== null).reduce((a, n) => a + link_segments(n.kind) + 1, 0);
     expect(s.position.length).toBe(samples * 2 * 3);
     expect(s.params.length).toBe(samples * 2 * 4);
     expect(Math.max(...s.index)).toBeLessThan(samples * 2);
@@ -145,12 +145,12 @@ describe('silk geometry', () => {
 
   it('is deterministic and starts/ends exactly at the stars', () => {
     const m = new SceneModel(fixture());
-    const a = buildSilk(m);
-    const b = buildSilk(m);
+    const a = build_links(m);
+    const b = build_links(m);
     expect(Array.from(a.position)).toEqual(Array.from(b.position));
     // First filament (child 1) starts at the root and ends at child 1.
     expect(Array.from(a.position.slice(0, 3)).map((v) => v + 0)).toEqual(m.nodes[0].pos.map((v) => v + 0));
-    const last = (segmentsFor(m.nodes[1].kind) * 2 + 1) * 3;
+    const last = (link_segments(m.nodes[1].kind) * 2 + 1) * 3;
     expect(Array.from(a.position.slice(last, last + 3)).map((v) => +v.toFixed(4))).toEqual(m.nodes[1].pos);
   });
 });
@@ -195,6 +195,6 @@ describe.skipIf(!bin && process.env.SPECTRA_REQUIRE_INDEXER !== '1')('Rust core 
     });
     expect(m.byPath.get('src/model.ts')).toBeDefined();
     expect(m.byPath.has('ignored/sentinel.txt')).toBe(false);
-    expect(buildSilk(m).edgeCount).toBe(scene.nodes.length - 1);
+    expect(build_links(m).edgeCount).toBe(scene.nodes.length - 1);
   }, 20_000);
 });

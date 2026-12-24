@@ -13,33 +13,33 @@ const RULES = {
   layer: /z-index:\s*-?\d+/g,
 };
 
-const sheet = (file) =>
+const read_sheet = (file) =>
   readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, (c) =>
     c.replace(/[^\n]/g, ' '),
   );
-const rules = (file) => sheet(file).replace(/:root(?:\.hc)?\s*\{[^}]*\}/g, (c) => c.replace(/[^\n]/g, ' '));
-const defined = (text) => [...text.matchAll(/(--[\w-]+)['"]?\]?\s*:/g)].map((m) => m[1]);
+const read_rules = (file) => read_sheet(file).replace(/:root(?:\.hc)?\s*\{[^}]*\}/g, (c) => c.replace(/[^\n]/g, ' '));
+const defined_tokens = (text) => [...text.matchAll(/(--[\w-]+)['"]?\]?\s*:/g)].map((m) => m[1]);
 const SRC = fileURLToPath(new URL('../src', import.meta.url));
 /** Set on an element by the code. */
 const inline = readdirSync(SRC, { recursive: true }).flatMap((f) => {
   if (!/\.tsx?$/.test(f)) return [];
   const code = readFileSync(join(SRC, f), 'utf8');
-  return [...defined(code), ...[...code.matchAll(/setProperty\(\s*['"](--[\w-]+)/g)].map((m) => m[1])];
+  return [...defined_tokens(code), ...[...code.matchAll(/setProperty\(\s*['"](--[\w-]+)/g)].map((m) => m[1])];
 });
 const LOADED = { 'shell.css': ['styles.css', 'shell.css'], 'styles.css': ['styles.css'] };
-const find = (css, re) =>
+const find_matches = (css, re) =>
   css.split('\n').flatMap((line, i) => (line.match(re) ?? []).map((value) => ({ line: i + 1, value })));
 
 let failed = false;
 for (const file of ['shell.css', 'styles.css']) {
-  const css = rules(file);
+  const css = read_rules(file);
   for (const [name, re] of Object.entries(RULES))
-    for (const { line, value } of find(css, re)) {
+    for (const { line, value } of find_matches(css, re)) {
       failed = true;
       console.log(`src/${file}:${line}  raw ${name} "${value}": use a token from :root`);
     }
-  const known = new Set([...inline, ...LOADED[file].flatMap((f) => defined(sheet(f)))]);
-  for (const { line, value } of find(sheet(file), /var\(--[\w-]+(?=\s*\))/g))
+  const known = new Set([...inline, ...LOADED[file].flatMap((f) => defined_tokens(read_sheet(f)))]);
+  for (const { line, value } of find_matches(read_sheet(file), /var\(--[\w-]+(?=\s*\))/g))
     if (!known.has(value.slice(4))) {
       failed = true;
       console.log(`src/${file}:${line}  ${value.slice(4)} is not defined where this sheet is loaded`);

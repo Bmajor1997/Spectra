@@ -33,18 +33,18 @@ export interface CheckRun {
 
 /** Most saved check commands per repository. */
 const MAX_COMMANDS = 8;
-const commandsKey = (root: string) => `spectra.checks.v1:${root}`;
+const commands_key = (root: string) => `spectra.checks.v1:${root}`;
 
-function loadCommands(root: string): string[] {
+function load_commands(root: string): string[] {
   try {
-    const v = JSON.parse(localStorage.getItem(commandsKey(root)) ?? '[]');
+    const v = JSON.parse(localStorage.getItem(commands_key(root)) ?? '[]');
     return Array.isArray(v) ? v.filter((c): c is string => typeof c === 'string').slice(0, MAX_COMMANDS) : [];
   } catch {
     return [];
   }
 }
 
-const problemId = (p: Omit<Problem, 'id' | 'at'>) =>
+const problem_id = (p: Omit<Problem, 'id' | 'at'>) =>
   [
     p.source.kind === 'check'
       ? `check:${p.source.command}`
@@ -66,12 +66,12 @@ const problemId = (p: Omit<Problem, 'id' | 'at'>) =>
  * Returns the new list and the paths whose problems from this command went
  * away (a re-run that no longer reports them is a verified resolution).
  */
-export function mergeCheck(prev: Problem[], result: CheckEnded, at = Date.now()): { next: Problem[]; cleared: string[] } {
+export function merge_check(prev: Problem[], result: CheckEnded, at = Date.now()): { next: Problem[]; cleared: string[] } {
   const mine = (p: Problem) => p.source.kind === 'check' && p.source.command === result.command;
   const before = new Set(prev.filter((p) => mine(p) && !p.security).map((p) => p.path));
   const fresh: Problem[] = result.diagnostics.map((d) => {
     const base = { ...d, source: { kind: 'check' as const, command: result.command, runId: result.runId } };
-    return { ...base, id: problemId(base), at };
+    return { ...base, id: problem_id(base), at };
   });
   // A stopped or timed-out run proves nothing: keep what was known.
   if (result.timedOut || result.exitCode === null || (result.exitCode !== 0 && fresh.length === 0)) return { next: prev, cleared: [] };
@@ -89,11 +89,11 @@ export function mergeCheck(prev: Problem[], result: CheckEnded, at = Date.now())
  * reports, GitHub CI verified on that commit. While any check is still
  * queued or running, new findings are added and nothing is cleared.
  */
-export function mergeCi(prev: Problem[], report: CiReport, at = Date.now()): { next: Problem[]; cleared: string[] } {
+export function merge_ci(prev: Problem[], report: CiReport, at = Date.now()): { next: Problem[]; cleared: string[] } {
   const ci = (p: Problem) => p.source.kind === 'ci';
   const fresh: Problem[] = report.diagnostics.map((d) => {
     const base = { ...d, source: { kind: 'ci' as const, repo: report.repo, sha: report.sha } };
-    return { ...base, id: problemId(base), at };
+    return { ...base, id: problem_id(base), at };
   });
   if (report.pending > 0 || report.total === 0) {
     const have = new Set(prev.map((p) => p.id));
@@ -105,7 +105,7 @@ export function mergeCi(prev: Problem[], report: CiReport, at = Date.now()): { n
 }
 
 /** Errors first, then warnings, then notes; by path and line within each. */
-export function sortProblems(list: Problem[]): Problem[] {
+export function sort_problems(list: Problem[]): Problem[] {
   const rank = { error: 0, warning: 1, note: 2 } as const;
   return [...list].sort(
     (a, b) =>
@@ -117,10 +117,10 @@ export function sortProblems(list: Problem[]): Problem[] {
 }
 
 /** A note is not shown on the map, and a security finding is shown as a risk (state/risks), not as an error. */
-const marksStar = (p: Problem) => p.severity !== 'note' && !p.security;
+const shows_on_map = (p: Problem) => p.severity !== 'note' && !p.security;
 
 /** Worst problem per folder above each problem's star. */
-export function problemsBelow(model: SceneModel, list: Problem[]): Map<number, 'warning' | 'error'> {
+export function problems_below(model: SceneModel, list: Problem[]): Map<number, 'warning' | 'error'> {
   const out = new Map<number, 'warning' | 'error'>();
   for (const p of list) {
     if (p.severity === 'note' || p.security) continue;
@@ -141,7 +141,7 @@ interface DiagnosticsState {
   /** The last GitHub CI report per repository. */
   ci: Map<string, CiReport>;
   /** Load GitHub CI results for HEAD (Guardian asks first). */
-  loadCi(): Promise<void>;
+  load_ci(): Promise<void>;
   /** Check runs per repository: the running ones and the last result per command. */
   runs: Map<string, CheckRun[]>;
   commands: string[];
@@ -151,21 +151,21 @@ interface DiagnosticsState {
   /** `mark: false` moves to the line without the highlight (the debugger marks its own line). */
   reveal: { path: string; line: number; column: number; seq: number; mark?: boolean } | null;
 
-  setPanel(open: boolean): void;
-  forRepo(repoId: string | null): Problem[];
-  runCheck(command: string): Promise<void>;
-  stopCheck(runId: number): Promise<void>;
-  forgetCommand(command: string): void;
-  checkEnded(e: CheckEnded): void;
-  agentFailed(repoId: string, path: string, agent: AgentKind, runId: number, tool: string): void;
-  agentResolved(repoId: string, path: string, agent: AgentKind, tool: string, runId: number): void;
+  set_panel(open: boolean): void;
+  for_repo(repoId: string | null): Problem[];
+  run_check(command: string): Promise<void>;
+  stop_check(runId: number): Promise<void>;
+  forget_command(command: string): void;
+  check_ended(e: CheckEnded): void;
+  agent_failed(repoId: string, path: string, agent: AgentKind, runId: number, tool: string): void;
+  agent_resolved(repoId: string, path: string, agent: AgentKind, tool: string, runId: number): void;
   /** Re-read git conflicts and re-apply problems to the stars (repository opened or rescanned). */
-  syncRepository(): void;
+  sync_repository(): void;
   dismiss(id: string): void;
   /** Fly to the problem's star, open the file and highlight the location. */
-  goTo(p: Problem): void;
+  go_to(p: Problem): void;
   /** Open a file and reveal a line (search results and other jumps). */
-  showAt(path: string, line: number, column: number, mark?: boolean): void;
+  show_at(path: string, line: number, column: number, mark?: boolean): void;
   /** Move through problems in order (F8 / Shift+F8). */
   step(dir: 1 | -1): void;
 }
@@ -178,44 +178,44 @@ const NONE: Problem[] = [];
  * native process, so a higher ID is always the newer run.
  *  - `latest`: the newest run started per repository and command. A result
  *    from an older run of the same command is superseded and ignored.
- *  - `early`: results that arrived before `runCheck` learned their run ID
+ *  - `early`: results that arrived before `run_check` learned their run ID
  *    (a fast check can end before the start call returns).
  */
 const latest = new Map<string, number>();
 const early = new Map<number, CheckEnded>();
 const MAX_EARLY = 32;
-const runKey = (repoId: string, command: string) => `${repoId}\n${command}`;
+const run_key = (repoId: string, command: string) => `${repoId}\n${command}`;
 
 /** Whether a newer run of the same check has started, so this result is stale. */
-export function isSuperseded(e: Pick<CheckEnded, 'repoId' | 'command' | 'runId'>): boolean {
-  const newest = latest.get(runKey(e.repoId, e.command));
+export function is_superseded(e: Pick<CheckEnded, 'repoId' | 'command' | 'runId'>): boolean {
+  const newest = latest.get(run_key(e.repoId, e.command));
   return newest !== undefined && e.runId < newest;
 }
 
 export const useDiagnostics = create<DiagnosticsState>((set, get) => {
   /** Update star states for `paths` from the remaining problems. */
-  function applyToStars(repoId: string, paths: Iterable<string>, resolved: Iterable<string> = []) {
+  function update_map(repoId: string, paths: Iterable<string>, resolved: Iterable<string> = []) {
     const spectra = useSpectra.getState();
     if (spectra.repoId !== repoId || !spectra.model) return;
     const list = get().problems.get(repoId) ?? [];
     for (const path of paths) {
-      const mine = list.filter((p) => p.path === path && marksStar(p));
-      if (mine.length) spectra.recordActivity(path, mine.some((p) => p.severity === 'error') ? 'error' : 'warning');
+      const mine = list.filter((p) => p.path === path && shows_on_map(p));
+      if (mine.length) spectra.record_activity(path, mine.some((p) => p.severity === 'error') ? 'error' : 'warning');
     }
-    for (const path of resolved) if (!list.some((p) => p.path === path && marksStar(p))) spectra.recordActivity(path, 'resolved');
-    spectra.activity.setBelow(problemsBelow(spectra.model, list));
+    for (const path of resolved) if (!list.some((p) => p.path === path && shows_on_map(p))) spectra.record_activity(path, 'resolved');
+    spectra.activity.set_below(problems_below(spectra.model, list));
     useSpectra.setState((s) => ({ activityVersion: s.activityVersion + 1 }));
   }
 
   function update(repoId: string, next: Problem[]) {
     const problems = new Map(get().problems);
-    problems.set(repoId, sortProblems(next));
+    problems.set(repoId, sort_problems(next));
     set((s) => ({ problems, version: s.version + 1 }));
   }
 
   return {
     ci: new Map(),
-    async loadCi() {
+    async load_ci() {
       const repoId = useSpectra.getState().repoId;
       if (!repoId) return;
       const api = await import('@tauri-apps/api/core');
@@ -223,9 +223,9 @@ export const useDiagnostics = create<DiagnosticsState>((set, get) => {
       const ci = new Map(get().ci);
       ci.set(repoId, report);
       set({ ci });
-      const { next, cleared } = mergeCi(get().forRepo(repoId), report);
+      const { next, cleared } = merge_ci(get().for_repo(repoId), report);
       update(repoId, next);
-      applyToStars(
+      update_map(
         repoId,
         report.diagnostics.map((d) => d.path),
         cleared,
@@ -239,42 +239,42 @@ export const useDiagnostics = create<DiagnosticsState>((set, get) => {
     selected: null,
     reveal: null,
 
-    setPanel: (panelOpen) => set({ panelOpen }),
-    forRepo: (repoId) => (repoId ? (get().problems.get(repoId) ?? NONE) : NONE),
+    set_panel: (panelOpen) => set({ panelOpen }),
+    for_repo: (repoId) => (repoId ? (get().problems.get(repoId) ?? NONE) : NONE),
 
-    async runCheck(command) {
+    async run_check(command) {
       const { repoId, model } = useSpectra.getState();
       const cmd = command.trim();
       if (!repoId || !model) throw new Error('Open a repository first.');
-      const runId = await bridge.runCheck(repoId, cmd);
+      const runId = await bridge.run_check(repoId, cmd);
       const root = model.scene.repo.root;
       const commands = [cmd, ...get().commands.filter((c) => c !== cmd)].slice(0, MAX_COMMANDS);
-      localStorage.setItem(commandsKey(root), JSON.stringify(commands));
+      localStorage.setItem(commands_key(root), JSON.stringify(commands));
       const runs = new Map(get().runs);
       const mine = (runs.get(repoId) ?? []).filter((r) => r.command !== cmd);
       runs.set(repoId, [{ runId, command: cmd, startedAt: Date.now(), result: null }, ...mine]);
-      latest.set(runKey(repoId, cmd), Math.max(runId, latest.get(runKey(repoId, cmd)) ?? 0));
+      latest.set(run_key(repoId, cmd), Math.max(runId, latest.get(run_key(repoId, cmd)) ?? 0));
       set({ runs, commands });
       const ended = early.get(runId);
       if (ended) {
         early.delete(runId);
-        get().checkEnded(ended);
+        get().check_ended(ended);
       }
     },
-    async stopCheck(runId) {
-      await bridge.stopCheck(runId);
+    async stop_check(runId) {
+      await bridge.stop_check(runId);
     },
-    forgetCommand(command) {
+    forget_command(command) {
       const root = useSpectra.getState().model?.scene.repo.root;
       const commands = get().commands.filter((c) => c !== command);
-      if (root) localStorage.setItem(commandsKey(root), JSON.stringify(commands));
+      if (root) localStorage.setItem(commands_key(root), JSON.stringify(commands));
       set({ commands });
     },
-    checkEnded(e) {
+    check_ended(e) {
       // Superseded by a newer run of the same command: its result is stale.
-      if (isSuperseded(e)) return;
+      if (is_superseded(e)) return;
       if (!(get().runs.get(e.repoId) ?? []).some((r) => r.runId === e.runId)) {
-        // Not registered yet: keep it until runCheck records this run ID.
+        // Not registered yet: keep it until run_check records this run ID.
         early.set(e.runId, e);
         if (early.size > MAX_EARLY) early.delete(early.keys().next().value as number);
         return;
@@ -285,15 +285,15 @@ export const useDiagnostics = create<DiagnosticsState>((set, get) => {
         (runs.get(e.repoId) ?? []).map((r) => (r.runId === e.runId ? { ...r, result: e } : r)),
       );
       set({ runs });
-      const { next, cleared } = mergeCheck(get().forRepo(e.repoId), e);
+      const { next, cleared } = merge_check(get().for_repo(e.repoId), e);
       update(e.repoId, next);
-      applyToStars(
+      update_map(
         e.repoId,
         e.diagnostics.map((d) => d.path),
         cleared,
       );
     },
-    agentFailed(repoId, path, agent, runId, tool) {
+    agent_failed(repoId, path, agent, runId, tool) {
       const base = {
         path,
         line: null,
@@ -303,23 +303,23 @@ export const useDiagnostics = create<DiagnosticsState>((set, get) => {
         code: null,
         source: { kind: 'agent' as const, agent, runId, tool },
       };
-      const p: Problem = { ...base, id: problemId(base), at: Date.now() };
+      const p: Problem = { ...base, id: problem_id(base), at: Date.now() };
       update(repoId, [
         ...get()
-          .forRepo(repoId)
+          .for_repo(repoId)
           .filter((q) => q.id !== p.id),
         p,
       ]);
-      applyToStars(repoId, [path]);
+      update_map(repoId, [path]);
     },
-    agentResolved(repoId, path, agent, tool, runId) {
-      const prev = get().forRepo(repoId);
+    agent_resolved(repoId, path, agent, tool, runId) {
+      const prev = get().for_repo(repoId);
       const next = prev.filter((p) => !(p.path === path && p.source.kind === 'agent' && p.source.agent === agent && p.source.tool === tool && p.source.runId === runId));
       if (next.length === prev.length) return;
       update(repoId, next);
-      applyToStars(repoId, [], [path]);
+      update_map(repoId, [], [path]);
     },
-    syncRepository() {
+    sync_repository() {
       const { repoId, model } = useSpectra.getState();
       if (!repoId || !model) return;
       const conflicts: Problem[] = model.nodes
@@ -334,14 +334,14 @@ export const useDiagnostics = create<DiagnosticsState>((set, get) => {
             code: null,
             source: { kind: 'git' as const },
           };
-          return { ...base, id: problemId(base), at: Date.now() };
+          return { ...base, id: problem_id(base), at: Date.now() };
         });
-      const prev = get().forRepo(repoId);
+      const prev = get().for_repo(repoId);
       const gone = prev.filter((p) => p.source.kind === 'git' && !conflicts.some((c) => c.path === p.path)).map((p) => p.path);
       update(repoId, [...prev.filter((p) => p.source.kind !== 'git'), ...conflicts]);
-      set({ commands: loadCommands(model.scene.repo.root) });
-      const list = get().forRepo(repoId);
-      applyToStars(
+      set({ commands: load_commands(model.scene.repo.root) });
+      const list = get().for_repo(repoId);
+      update_map(
         repoId,
         list.map((p) => p.path),
         gone,
@@ -350,7 +350,7 @@ export const useDiagnostics = create<DiagnosticsState>((set, get) => {
     dismiss(id) {
       const repoId = useSpectra.getState().repoId;
       if (!repoId) return;
-      const prev = get().forRepo(repoId);
+      const prev = get().for_repo(repoId);
       const p = prev.find((q) => q.id === id);
       if (!p) return;
       update(
@@ -363,60 +363,60 @@ export const useDiagnostics = create<DiagnosticsState>((set, get) => {
       if (
         i !== undefined &&
         !get()
-          .forRepo(repoId)
-          .some((q) => q.path === p.path && marksStar(q))
+          .for_repo(repoId)
+          .some((q) => q.path === p.path && shows_on_map(q))
       )
         spectra.activity.forget(i);
-      applyToStars(repoId, [p.path]);
+      update_map(repoId, [p.path]);
     },
-    goTo(p) {
+    go_to(p) {
       // Problems are shown in space: leave any workspace page for Live Explorer.
       if (useShell.getState().workspace !== 'explorer') useShell.getState().go('explorer');
       const spectra = useSpectra.getState();
       const i = spectra.model?.byPath.get(p.path);
       set({ selected: p.id });
       if (i === undefined) return;
-      spectra.focusNode(i);
+      spectra.focus_node(i);
       spectra.select(i);
-      void spectra.openSource(i, (repoId, path) => bridge.readSource(repoId, path));
+      void spectra.open_source(i, (repoId, path) => bridge.read_source(repoId, path));
       if (p.line) set({ reveal: { path: p.path, line: p.line, column: p.column ?? 1, seq: ++revealSeq } });
     },
-    showAt(path, line, column, mark = true) {
+    show_at(path, line, column, mark = true) {
       const spectra = useSpectra.getState();
       const i = spectra.model?.byPath.get(path);
       if (i === undefined) return;
       // Ambient and Compact hide the source column: switch to Workspace so the result shows.
-      if (!surfaces(spectra.prefs.operating).source) spectra.setPrefs({ operating: 'workspace' });
+      if (!surfaces(spectra.prefs.operating).source) spectra.set_prefs({ operating: 'workspace' });
       // Pages and Communication hide the source: a jump the user asked for leaves them. The debugger
       // (`mark: false`) also comes here when a program pauses, which must not take a page away.
       if (mark && useShell.getState().workspace !== 'explorer') useShell.getState().go('explorer');
       spectra.select(i);
-      void spectra.openSource(i, (repoId, file) => bridge.readSource(repoId, file));
+      void spectra.open_source(i, (repoId, file) => bridge.read_source(repoId, file));
       set({ reveal: { path, line, column, seq: ++revealSeq, mark } });
     },
     step(dir) {
-      const list = get().forRepo(useSpectra.getState().repoId);
+      const list = get().for_repo(useSpectra.getState().repoId);
       if (!list.length) return;
       const at = list.findIndex((p) => p.id === get().selected);
       const next = list[(at + dir + list.length) % list.length] ?? list[0];
-      get().goTo(next);
+      get().go_to(next);
     },
   };
 });
 
 /** Connect check results and repository changes to the diagnostics store (call once). */
-export function connectDiagnostics(): () => void {
-  const offCheck = bridge.onCheckEnded((e) => useDiagnostics.getState().checkEnded(e));
+export function connect_diagnostics(): () => void {
+  const off_check = bridge.on_check_ended((e) => useDiagnostics.getState().check_ended(e));
   let model = useSpectra.getState().model;
-  const offModel = useSpectra.subscribe((s) => {
+  const off_model = useSpectra.subscribe((s) => {
     if (s.model !== model) {
       model = s.model;
-      useDiagnostics.getState().syncRepository();
+      useDiagnostics.getState().sync_repository();
     }
   });
-  useDiagnostics.getState().syncRepository();
+  useDiagnostics.getState().sync_repository();
   return () => {
-    offCheck();
-    offModel();
+    off_check();
+    off_model();
   };
 }

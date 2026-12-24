@@ -2,7 +2,7 @@
 export const PREF_KEY = 'spectra.preferences.v1';
 
 /** The display preferences a window outside the main one should follow. */
-export function readDisplayPrefs(
+export function read_display_prefs(
   raw: string | null,
   systemReduced: boolean,
 ): { highContrast: boolean; reducedMotion: boolean } {
@@ -24,10 +24,10 @@ export function readDisplayPrefs(
  * (detached panels, Guardian's window) and follow changes made in the main
  * window while it is open.
  */
-export function followDisplayPrefs() {
+export function follow_display_prefs() {
   const apply = () => {
     const systemReduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const p = readDisplayPrefs(localStorage.getItem(PREF_KEY), systemReduced);
+    const p = read_display_prefs(localStorage.getItem(PREF_KEY), systemReduced);
     document.documentElement.classList.toggle('hc', p.highContrast);
     document.documentElement.classList.toggle('reduce-motion', p.reducedMotion);
   };

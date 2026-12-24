@@ -102,7 +102,7 @@ export const LEVEL_LABEL: Record<Level, string> = {
 };
 
 /** Execution and communication rules, stated separately (they are authorized separately). */
-export function levelFacts(l: LevelInfo): { execution: string; communication: string } {
+export function level_facts(l: LevelInfo): { execution: string; communication: string } {
   const execution = l.readOnly
     ? 'Read-only runs: launched with the CLI’s own read-only setting and stopped if one reports changing a file.'
     : l.isolatedOnly
@@ -116,18 +116,18 @@ export function levelFacts(l: LevelInfo): { execution: string; communication: st
   return { execution: `${execution} Each run is approved by you.`, communication };
 }
 
-export const label = (p: Participant) => `${p.provider === 'codex' ? 'CX' : 'CL'}-${String(p.slot).padStart(2, '0')}`;
-const same = (a: Participant, b: Participant) => a.provider === b.provider && a.slot === b.slot;
+export const session_label = (p: Participant) => `${p.provider === 'codex' ? 'CX' : 'CL'}-${String(p.slot).padStart(2, '0')}`;
+const same_session = (a: Participant, b: Participant) => a.provider === b.provider && a.slot === b.slot;
 
 /** Cards of one column, most urgent first, then most recently changed. */
-export function inColumn(items: readonly Card[], column: Column) {
+export function in_column(items: readonly Card[], column: Column) {
   return items
     .filter((c) => c.column === column)
     .sort((a, b) => PRIORITY[a.priority].rank - PRIORITY[b.priority].rank || b.updatedMs - a.updatedMs);
 }
 
 /** Parse "CX-01, CL-2" into participants; returns an error for anything else. */
-export function parseParticipants(text: string): Participant[] | string {
+export function parse_participants(text: string): Participant[] | string {
   const out: Participant[] = [];
   for (const raw of text.split(/[\s,]+/).filter(Boolean)) {
     const m = /^(CX|CL)-?(\d{1,3})$/i.exec(raw);
@@ -137,7 +137,7 @@ export function parseParticipants(text: string): Participant[] | string {
       provider: m[1].toUpperCase() === 'CX' ? 'codex' : 'claude-code',
       slot,
     };
-    if (out.some((o) => same(o, p))) return `${label(p)} is listed twice.`;
+    if (out.some((o) => same_session(o, p))) return `${session_label(p)} is listed twice.`;
     out.push(p);
   }
   if (!out.length) return 'Name at least one session, such as CX-01.';
@@ -146,7 +146,7 @@ export function parseParticipants(text: string): Participant[] | string {
 }
 
 /** One path per line or comma; "." is the whole repository. */
-export function parseScope(text: string): string[] | string {
+export function parse_scope(text: string): string[] | string {
   const out = [
     ...new Set(
       text
@@ -187,11 +187,11 @@ export function actions(c: Card): { action: Action; label: string }[] {
 }
 
 /** Mirrors `Assignment::did_work`: a participant now, or any session that ran work here. */
-export function didWork(c: Card, who: Participant) {
+export function did_work(c: Card, who: Participant) {
   return (
-    c.participants.some((p) => same(p, who)) ||
-    (c.workers ?? []).some((p) => same(p, who)) ||
-    c.runs.some((r) => r.role === 'work' && same(r.who, who))
+    c.participants.some((p) => same_session(p, who)) ||
+    (c.workers ?? []).some((p) => same_session(p, who)) ||
+    c.runs.some((r) => r.role === 'work' && same_session(r.who, who))
   );
 }
 
@@ -201,7 +201,7 @@ export function verification(c: Card) {
   const done = c.completedMs;
   return [...c.runs]
     .reverse()
-    .find((r) => r.role === 'verify' && r.outcome === 'succeeded' && r.startedMs >= done && !didWork(c, r.who));
+    .find((r) => r.role === 'verify' && r.outcome === 'succeeded' && r.startedMs >= done && !did_work(c, r.who));
 }
 
 /** Who may start a run of this role now, or why nobody can. */

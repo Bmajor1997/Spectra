@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Conversation } from '../agents/conversation';
 import { bridge } from '../bridge';
-import { beforeClose } from './closing';
-import { connectHistory, useHistory } from './history';
+import { before_close } from './closing';
+import { connect_history, useHistory } from './history';
 
 describe('closing the window', () => {
   afterEach(() => {
@@ -15,17 +15,17 @@ describe('closing the window', () => {
     vi.useFakeTimers();
     vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} });
     Object.defineProperty(bridge, 'canSaveHistory', { value: true, configurable: true });
-    vi.spyOn(bridge, 'loadHistory').mockResolvedValue({});
-    const write = vi.spyOn(bridge, 'saveHistory').mockResolvedValue();
+    vi.spyOn(bridge, 'load_history').mockResolvedValue({});
+    const write = vi.spyOn(bridge, 'save_history').mockResolvedValue();
     let closing: (() => Promise<unknown>) | null = null;
-    vi.spyOn(bridge, 'onClosing').mockImplementation((save) => ((closing = save), () => {}));
+    vi.spyOn(bridge, 'on_closing').mockImplementation((save) => ((closing = save), () => {}));
     useHistory.setState({ enabled: true, off: [], saved: new Map(), written: new Map(), error: null });
 
     const other = vi.fn().mockResolvedValue(undefined);
-    const removeOther = beforeClose(other);
+    const remove_other = before_close(other);
     const c = new Conversation();
     const listeners = new Set<() => void>();
-    const stop = connectHistory(
+    const stop = connect_history(
       (l) => (listeners.add(l), () => listeners.delete(l)),
       () => new Map([['r0123456789abcdef/CX-01', c]]),
     );
@@ -37,7 +37,7 @@ describe('closing the window', () => {
     expect(write.mock.calls.at(-1)![2].map((r) => r.text)).toEqual(['final result']);
     expect(other).toHaveBeenCalledTimes(1);
     // A removed save no longer runs.
-    removeOther();
+    remove_other();
     await closing!();
     expect(other).toHaveBeenCalledTimes(1);
     stop();

@@ -1,6 +1,6 @@
 import type { AgentKind } from '../bridge';
-import { incidentOfEvent, type Incident } from '../guardian/incidents';
-import { fuzzyScore } from '../scene/search';
+import { incident_of_event, type Incident } from '../guardian/incidents';
+import { fuzzy_score } from '../scene/search';
 
 /**
  * Global search (master brief §34) across what Spectra already holds for the
@@ -73,7 +73,7 @@ const SNIPPET = 110;
 
 const words = (q: string) => q.toLowerCase().split(/\s+/).filter(Boolean);
 /** Every word of the query appears in the text (case ignored). */
-const allWords = (text: string, ws: string[]) => {
+const all_words = (text: string, ws: string[]) => {
   const t = text.toLowerCase();
   return ws.every((w) => t.includes(w));
 };
@@ -88,17 +88,17 @@ export function snippet(text: string, query: string, max = SNIPPET): string {
 }
 
 /** Incidents are Guardian events that are severe or about containment. */
-export const isIncident = (a: Pick<IncidentInfo, 'severity' | 'category'>) =>
+export const is_incident = (a: Pick<IncidentInfo, 'severity' | 'category'>) =>
   a.severity === 'high' || a.severity === 'critical' || /incident|quarantine|emergency|violation/i.test(a.category);
 
-export function globalSearch(src: Sources, query: string, per = PER_KIND): Hit[] {
+export function global_search(src: Sources, query: string, per = PER_KIND): Hit[] {
   const q = query.trim();
   if (!q) return [];
   const ws = words(q);
   const out: Hit[] = [];
 
   const sessions = src.sessions
-    .map((s) => ({ s, m: fuzzyScore(q, s.label) }))
+    .map((s) => ({ s, m: fuzzy_score(q, s.label) }))
     .filter((x) => x.m)
     .sort((a, b) => b.m!.score - a.m!.score)
     .slice(0, per);
@@ -114,8 +114,8 @@ export function globalSearch(src: Sources, query: string, per = PER_KIND): Hit[]
 
   const assignments = src.assignments
     .map((a) => {
-      const onTitle = fuzzyScore(q, a.title);
-      const inText = allWords(`${a.title} ${a.objective}`, ws);
+      const onTitle = fuzzy_score(q, a.title);
+      const inText = all_words(`${a.title} ${a.objective}`, ws);
       return { a, score: onTitle ? onTitle.score + 10 : inText ? 5 : 0 };
     })
     .filter((x) => x.score > 0)
@@ -126,12 +126,12 @@ export function globalSearch(src: Sources, query: string, per = PER_KIND): Hit[]
       kind: 'assignment',
       id: `assignment-${a.id}`,
       title: `Assignment ${a.id}: ${a.title}`,
-      detail: allWords(a.objective, ws) && !allWords(a.title, ws) ? snippet(a.objective, q) : a.status,
+      detail: all_words(a.objective, ws) && !all_words(a.title, ws) ? snippet(a.objective, q) : a.status,
       score,
       target: { kind: 'mission' },
     });
 
-  const risks = src.risks.filter((r) => allWords(`${r.title} ${r.severity} risk ${(r.changed ?? []).join(' ')}`, ws));
+  const risks = src.risks.filter((r) => all_words(`${r.title} ${r.severity} risk ${(r.changed ?? []).join(' ')}`, ws));
   for (const r of risks.slice(0, per))
     out.push({
       kind: 'incident',
@@ -143,8 +143,8 @@ export function globalSearch(src: Sources, query: string, per = PER_KIND): Hit[]
     });
 
   const incidents = src.incidents
-    .filter(isIncident)
-    .filter((a) => allWords(`${a.category} ${a.outcome} ${a.actor} ${a.resource} ${a.severity}`, ws))
+    .filter(is_incident)
+    .filter((a) => all_words(`${a.category} ${a.outcome} ${a.actor} ${a.resource} ${a.severity}`, ws))
     .sort((a, b) => b.atMs - a.atMs)
     .slice(0, per);
   for (const a of incidents)
@@ -154,11 +154,11 @@ export function globalSearch(src: Sources, query: string, per = PER_KIND): Hit[]
       title: `${a.category}: ${a.outcome}`,
       detail: `${a.actor} · ${a.severity} · ${a.resource}`.slice(0, SNIPPET),
       score: 5,
-      target: { kind: 'incidents', incident: incidentOfEvent(a), at: a.atMs },
+      target: { kind: 'incidents', incident: incident_of_event(a), at: a.atMs },
     });
 
   const messages = src.messages
-    .filter((m) => allWords(m.text, ws))
+    .filter((m) => all_words(m.text, ws))
     .sort((a, b) => b.at - a.at)
     .slice(0, per);
   for (const m of messages)
@@ -175,7 +175,7 @@ export function globalSearch(src: Sources, query: string, per = PER_KIND): Hit[]
 }
 
 /** `r0123…/CL-02` → Claude Code slot 2 (the agent console's own conversation keys). */
-export function parseSessionKey(key: string, repoId: string): { agent: AgentKind; slot: number } | null {
+export function parse_session_key(key: string, repoId: string): { agent: AgentKind; slot: number } | null {
   if (!key.startsWith(repoId + '/')) return null;
   const m = /^(CL|CX)-(\d{1,3})$/.exec(key.slice(repoId.length + 1));
   if (!m) return null;

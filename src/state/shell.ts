@@ -29,14 +29,14 @@ export type Workspace = (typeof WORKSPACES)[number];
 export const PLANNED: ReadonlySet<Workspace> = new Set<Workspace>();
 
 /** Workspaces drawn over Live Explorer instead of using its stage. */
-export const isPage = (w: Workspace) => w !== 'explorer' && w !== 'communication' && w !== 'replay';
+export const is_page = (w: Workspace) => w !== 'explorer' && w !== 'communication' && w !== 'replay';
 
 /**
  * Workspaces that do not show the agent console: pages cover it, and Replay shows the past,
  * where nothing can be sent. In the new layout conversations have one place, the Agents view.
  */
-export const hidesConsole = (w: Workspace, views = useShell.getState().views) =>
-  views ? w !== 'communication' : isPage(w) || w === 'replay';
+export const hides_console = (w: Workspace, views = useShell.getState().views) =>
+  views ? w !== 'communication' : is_page(w) || w === 'replay';
 
 interface ShellPrefs {
   workspace: Workspace;
@@ -49,7 +49,7 @@ const KEY = 'spectra.shell.v1';
 const DEFAULTS: ShellPrefs = { workspace: 'explorer', collapsed: false, views: true };
 
 /** Validate stored preferences; anything unknown falls back to the defaults. */
-export function parseShell(raw: string | null): ShellPrefs {
+export function parse_shell(raw: string | null): ShellPrefs {
   try {
     const v = JSON.parse(raw ?? '{}') as Partial<Record<keyof ShellPrefs, unknown>>;
     return {
@@ -65,7 +65,7 @@ export function parseShell(raw: string | null): ShellPrefs {
 
 function load(): ShellPrefs {
   try {
-    return parseShell(globalThis.localStorage?.getItem(KEY) ?? null);
+    return parse_shell(globalThis.localStorage?.getItem(KEY) ?? null);
   } catch {
     return DEFAULTS;
   }
@@ -73,8 +73,8 @@ function load(): ShellPrefs {
 
 interface ShellState extends ShellPrefs {
   go(workspace: Workspace): void;
-  setCollapsed(collapsed: boolean): void;
-  setViews(views: boolean): void;
+  set_collapsed(collapsed: boolean): void;
+  set_views(views: boolean): void;
 }
 
 export const useShell = create<ShellState>((set, get) => {
@@ -92,11 +92,11 @@ export const useShell = create<ShellState>((set, get) => {
       set({ workspace });
       save();
     },
-    setCollapsed(collapsed) {
+    set_collapsed(collapsed) {
       set({ collapsed });
       save();
     },
-    setViews(views) {
+    set_views(views) {
       set({ views });
       save();
     },
@@ -104,7 +104,7 @@ export const useShell = create<ShellState>((set, get) => {
 });
 
 /** The new layout is on screen: chosen, and not replaced by Ambient or Compact, which have neither views nor panels. */
-export const viewsShown = () => useShell.getState().views && surfaces(useSpectra.getState().prefs.operating).navigation;
+export const views_shown = () => useShell.getState().views && surfaces(useSpectra.getState().prefs.operating).navigation;
 export function useViewsShown(): boolean {
   const navigation = useSpectra((s) => surfaces(s.prefs.operating).navigation);
   return useShell((s) => s.views) && navigation;

@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { stamp, LEVELS, type Level } from '../guardian/center';
-import { standingOf, type Incident } from '../guardian/incidents';
-import { cap, filesOf, tally } from '../scene/risks';
-import { guardianStatus, useGuardian, useGuardianReport } from '../state/guardian';
+import { format_date_time, LEVELS, type Level } from '../guardian/center';
+import { standing_of, type Incident } from '../guardian/incidents';
+import { capitalize, files_of, count_risks } from '../scene/risks';
+import { guardian_status, useGuardian, useGuardianReport } from '../state/guardian';
 import { useLens, useOpenRisks } from '../state/lens';
-import { acceptLost, locate, showRisk, toMap, useRiskFeed, useRiskList } from '../state/risks';
+import { accept_lost, go_to_risk, show_risk, go_to_map, useRiskFeed, useRiskList } from '../state/risks';
 import { useSpectra } from '../state/store';
-import { showProblems } from '../state/views';
-import { openGuardian } from './menus';
+import { show_problems } from '../state/views';
+import { open_guardian } from './menus';
 
 const WORST_FIRST = [...LEVELS].reverse();
 /** Rows drawn at first, and added each time more are asked for; the counts are of all. */
@@ -16,7 +16,7 @@ const ROWS = 100;
 export function RiskWord({ level }: { level: Level }) {
   return (
     <span className={`risk-word risk--${level}`}>
-      <span className="risk-dot" aria-hidden="true" /> {cap(level)}
+      <span className="risk-dot" aria-hidden="true" /> {capitalize(level)}
     </span>
   );
 }
@@ -45,13 +45,13 @@ export function useKnown() {
         ? 'Security scans need the desktop app.'
         : last === null
           ? 'No security scan has been run here, so nothing is known about its code. Run a scanner in Problems.'
-          : `Last scan ${stamp(last)}: ${[...new Set(scans.map((s) => s.tool))].join(', ')}. ${holes.length ? `${holes.join(' ')} ` : ''}It says nothing about later changes.`,
+          : `Last scan ${format_date_time(last)}: ${[...new Set(scans.map((s) => s.tool))].join(', ')}. ${holes.length ? `${holes.join(' ')} ` : ''}It says nothing about later changes.`,
   };
 }
 
 /** Beside Guardian, in every view: how many risks are open in the whole repository, whatever the map shows. */
 export function RiskSummary({ compact = false }: { compact?: boolean }) {
-  const all = tally(useOpenRisks());
+  const all = count_risks(useOpenRisks());
   const { sure } = useKnown();
   const open = useRiskList((s) => s.open);
   const repoId = useSpectra((s) => s.repoId);
@@ -105,26 +105,26 @@ export function RiskSummary({ compact = false }: { compact?: boolean }) {
   );
 }
 
-export function RiskRows({ risks, onOpen }: { risks: readonly Incident[]; onOpen: (i: Incident) => void }) {
+export function RiskRows({ risks, on_open }: { risks: readonly Incident[]; on_open: (i: Incident) => void }) {
   const current = useRiskList((s) => s.current);
-  const [rows, setRows] = useState(ROWS);
+  const [rows, set_rows] = useState(ROWS);
   return (
     <ul className="plain risk-rows">
       {risks.slice(0, rows).map((r) => (
         <li key={r.id} className={r.id === current ? 'is-current' : undefined}>
-          <button className="risk-row" onClick={() => onOpen(r)} title="Open the incident in Guardian">
+          <button className="risk-row" onClick={() => on_open(r)} title="Open the incident in Guardian">
             <RiskWord level={r.severity} />
             <span className="risk-row__title">{r.title}</span>
             <span className="risk-row__facts">
-              <span className="mono">{filesOf(r)[0] ?? 'no file known'}</span> · {standingOf(r)}
-              {r.since && ` · since ${stamp(r.since)}`}
+              <span className="mono">{files_of(r)[0] ?? 'no file known'}</span> · {standing_of(r)}
+              {r.since && ` · since ${format_date_time(r.since)}`}
             </span>
           </button>
-          {filesOf(r).length > 0 && (
+          {files_of(r).length > 0 && (
             <button
               className="btn btn--ghost"
-              aria-label={`Show on the map: ${filesOf(r)[0]}`}
-              onClick={() => showRisk(r)}
+              aria-label={`Show on the map: ${files_of(r)[0]}`}
+              onClick={() => show_risk(r)}
             >
               Show
             </button>
@@ -133,7 +133,7 @@ export function RiskRows({ risks, onOpen }: { risks: readonly Incident[]; onOpen
       ))}
       {risks.length > rows && (
         <li>
-          <button className="btn" onClick={() => setRows(rows + ROWS)}>
+          <button className="btn" onClick={() => set_rows(rows + ROWS)}>
             Show {Math.min(ROWS, risks.length - rows)} more of {risks.length - rows}
           </button>
         </li>
@@ -148,10 +148,10 @@ export function RiskPanel() {
   const risks = useOpenRisks();
   const repoId = useSpectra((s) => s.repoId);
   const guardian = useGuardianReport(open ? repoId : null);
-  const status = guardianStatus(guardian.report, guardian.available, guardian.error);
+  const status = guardian_status(guardian.report, guardian.available, guardian.error);
   const known = useKnown();
-  const { filter, level: mapLevel, only: mapOnly, focusRisks, setFilter } = useLens();
-  const [error, setError] = useState('');
+  const { filter, level: mapLevel, only: mapOnly, focusRisks, set_filter } = useLens();
+  const [error, set_error] = useState('');
   const box = useRef<HTMLElement>(null);
   const before = useRef<Element | null>(null);
   useEffect(() => {
@@ -162,11 +162,11 @@ export function RiskPanel() {
   }, [open]);
   if (!open || !repoId) return null;
   const close = () => useRiskList.setState({ open: false });
-  const all = tally(risks);
+  const all = count_risks(risks);
   const ids = only && new Set(only.ids);
   const here = ids ? risks.filter((r) => ids.has(r.id)) : risks;
   const shown = level ? here.filter((r) => r.severity === level) : here;
-  const placed = shown.some((r) => filesOf(r).length);
+  const placed = shown.some((r) => files_of(r).length);
   const filtered = filter === 'risks' && mapLevel === level && mapOnly?.ids.join() === only?.ids.join();
   return (
     <section
@@ -197,8 +197,8 @@ export function RiskPanel() {
           <button
             className="tl-link"
             onClick={() => {
-              setError('');
-              acceptLost(repoId).catch((e: unknown) => setError(String(e)));
+              set_error('');
+              accept_lost(repoId).catch((e: unknown) => set_error(String(e)));
             }}
           >
             I have run my scans again
@@ -226,20 +226,20 @@ export function RiskPanel() {
         ))}
       </div>
       <div className="risk-panel__do" role="group" aria-label="On the map">
-        <button className="btn" disabled={!placed} onClick={() => locate(shown, 'worst')}>
+        <button className="btn" disabled={!placed} onClick={() => go_to_risk(shown, 'worst')}>
           Most serious
         </button>
-        <button className="btn" disabled={!placed} onClick={() => locate(shown, -1)}>
+        <button className="btn" disabled={!placed} onClick={() => go_to_risk(shown, -1)}>
           Previous
         </button>
-        <button className="btn" disabled={!placed} onClick={() => locate(shown, 1)}>
+        <button className="btn" disabled={!placed} onClick={() => go_to_risk(shown, 1)}>
           Next
         </button>
         <button
           className="btn"
           disabled={!placed}
           onClick={() => {
-            toMap();
+            go_to_map();
             useSpectra.getState().overview();
           }}
         >
@@ -258,9 +258,9 @@ export function RiskPanel() {
           aria-pressed={filtered}
           title="Draw only the files with these risks and their folders"
           onClick={() => {
-            toMap();
-            if (filtered) setFilter('all');
-            else setFilter('risks', level, only);
+            go_to_map();
+            if (filtered) set_filter('all');
+            else set_filter('risks', level, only);
           }}
         >
           Only these on the map
@@ -274,9 +274,9 @@ export function RiskPanel() {
       {shown.length ? (
         <RiskRows
           risks={shown}
-          onOpen={(r) => {
+          on_open={(r) => {
             close();
-            openGuardian('Threats and Incidents', r.id);
+            open_guardian('Threats and Incidents', r.id);
           }}
         />
       ) : (
@@ -286,7 +286,7 @@ export function RiskPanel() {
             : known.sure
               ? 'The last scan reported none, and Guardian holds nothing. That does not prove that there are none.'
               : 'None are known, which does not mean that there are none.'}{' '}
-          <button className="tl-link" onClick={() => (close(), showProblems(true))}>
+          <button className="tl-link" onClick={() => (close(), show_problems(true))}>
             Open Problems to run a scan
           </button>
         </p>

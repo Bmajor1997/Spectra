@@ -21,10 +21,10 @@ function Shield({ size = 28 }: { size?: number }) {
 }
 
 export default function Authorization() {
-  const [ask, setAsk] = useState<Ask | null>(null);
-  const [left, setLeft] = useState(0);
-  const [error, setError] = useState<string | null>(null);
-  const [sent, setSent] = useState(false);
+  const [ask, set_ask] = useState<Ask | null>(null);
+  const [left, set_left] = useState(0);
+  const [error, set_error] = useState<string | null>(null);
+  const [sent, set_sent] = useState(false);
   const deny = useRef<HTMLButtonElement>(null);
   const deadline = useRef(0);
 
@@ -32,33 +32,33 @@ export default function Authorization() {
     invoke<{ ask: Ask; expiresInMs: number }>('guardian_request')
       .then((r) => {
         deadline.current = Date.now() + r.expiresInMs;
-        setLeft(r.expiresInMs);
-        setAsk(r.ask);
+        set_left(r.expiresInMs);
+        set_ask(r.ask);
       })
-      .catch((e) => setError(String(e)));
+      .catch((e) => set_error(String(e)));
   }, []);
   useEffect(() => {
     if (!ask) return;
     // Without scrolling: a long request opens at its title and risk, not at its buttons.
     deny.current?.focus({ preventScroll: true });
-    const t = window.setInterval(() => setLeft(deadline.current - Date.now()), 500);
+    const t = window.setInterval(() => set_left(deadline.current - Date.now()), 500);
     return () => window.clearInterval(t);
   }, [ask]);
 
   const decide = (choice: 'deny' | 'once' | 'session') => {
     if (sent) return;
-    setSent(true);
+    set_sent(true);
     invoke('guardian_decide', { choice }).catch((e) => {
-      setSent(false);
-      setError(String(e));
+      set_sent(false);
+      set_error(String(e));
     });
   };
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
+    const on_key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') decide('deny');
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', on_key);
+    return () => window.removeEventListener('keydown', on_key);
   });
 
   if (!ask)

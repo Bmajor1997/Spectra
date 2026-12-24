@@ -19,7 +19,7 @@ const drafts = new Map<string, Draft>();
 // Bumped only when a file gains or loses its draft, not on every keystroke.
 let version = 0;
 const listeners = new Set<() => void>();
-const changed = () => {
+const notify_listeners = () => {
   version++;
   listeners.forEach((l) => l());
 };
@@ -28,37 +28,37 @@ const subscribe = (l: () => void) => {
   return () => listeners.delete(l);
 };
 /** Changes whenever any file gains or loses unsaved edits. */
-export const draftsVersion = () => version;
+export const drafts_version = () => version;
 /** Re-render when any file gains or loses unsaved edits. */
-export const useDraftsVersion = () => useSyncExternalStore(subscribe, draftsVersion);
+export const useDraftsVersion = () => useSyncExternalStore(subscribe, drafts_version);
 
-export const draftKey = (repoId: string, path: string) => `${repoId}\u0000${path}`;
+export const draft_key = (repoId: string, path: string) => `${repoId}\u0000${path}`;
 
-export function getDraft(key: string): Draft | undefined {
+export function get_draft(key: string): Draft | undefined {
   return drafts.get(key);
 }
 
 /** Remember edits; text equal to the base clears the draft. */
-export function keepDraft(key: string, base: SourceFile, text: string) {
+export function keep_draft(key: string, base: SourceFile, text: string) {
   const had = drafts.has(key);
   if (text === base.text) drafts.delete(key);
   else drafts.set(key, { base, text });
-  if (had !== drafts.has(key)) changed();
+  if (had !== drafts.has(key)) notify_listeners();
 }
 
-export function clearDraft(key: string) {
-  if (drafts.delete(key)) changed();
+export function clear_draft(key: string) {
+  if (drafts.delete(key)) notify_listeners();
 }
 
 /** How many files, in any repository, have unsaved edits. */
-export const draftCount = () => drafts.size;
+export const draft_count = () => drafts.size;
 
-/** Call `onChange` whenever a file gains or loses unsaved edits; returns an unsubscribe function. */
-export const watchDrafts = (onChange: () => void) => subscribe(onChange);
+/** Call `on_change` whenever a file gains or loses unsaved edits; returns an unsubscribe function. */
+export const watch_drafts = (on_change: () => void) => subscribe(on_change);
 
-export const hasDrafts = (repoId: string) =>
+export const has_drafts = (repoId: string) =>
   [...drafts.keys()].some(key => key.startsWith(repoId + '\u0000'));
 
 /** Unsaved edits in any repository or worktree other than `repoId`. */
-export const hasOtherDrafts = (repoId: string) =>
+export const has_other_drafts = (repoId: string) =>
   [...drafts.keys()].some(key => !key.startsWith(repoId + '\u0000'));

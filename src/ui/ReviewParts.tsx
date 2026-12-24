@@ -3,7 +3,7 @@ import { useAgents } from '../state/agents';
 import { useDiagnostics, type CheckRun } from '../state/diagnostics';
 import { readiness, type Fact } from '../state/readiness';
 import { useSpectra } from '../state/store';
-import { showProblems, useViews } from '../state/views';
+import { show_problems, useViews } from '../state/views';
 
 const NONE: CheckRun[] = [];
 const WORD: Record<Fact['state'], [string, string]> = {
@@ -12,13 +12,13 @@ const WORD: Record<Fact['state'], [string, string]> = {
   unknown: ['Unknown', 'muted'],
 };
 
-const outcome = (r: CheckRun) =>
+const run_outcome = (r: CheckRun) =>
   r.result === null ? 'running' : r.result.exitCode === 0 ? 'passed' : r.result.exitCode === null ? 'stopped' : `failed · exit ${r.result.exitCode}`;
 
 /** Review, step 2: what ran here, and the way to run more. The Problems drawer does the work, beside the map. */
 export function ReviewChecks({ repoId }: { repoId: string }) {
   const runs = useDiagnostics((s) => s.runs.get(repoId) ?? NONE);
-  const problems = useDiagnostics((s) => s.forRepo(repoId));
+  const problems = useDiagnostics((s) => s.for_repo(repoId));
   const open = useDiagnostics((s) => s.panelOpen);
   // Open behind a panel that covers the map is not shown.
   const covered = useViews((s) => s.mapHidden);
@@ -33,7 +33,7 @@ export function ReviewChecks({ repoId }: { repoId: string }) {
             <li key={r.runId} className="list__row">
               <code className="list__main">{r.command}</code>
               <span className={r.result === null ? 'muted' : r.result.exitCode === 0 ? 'tone-ok' : 'tone-error'}>
-                {outcome(r)}
+                {run_outcome(r)}
               </span>
             </li>
           ))}
@@ -44,7 +44,7 @@ export function ReviewChecks({ repoId }: { repoId: string }) {
       <p>
         {count('error')} errors · {count('warning')} warnings
       </p>
-      <button className="btn" aria-expanded={shown} onClick={() => showProblems(!shown)}>
+      <button className="btn" aria-expanded={shown} onClick={() => show_problems(!shown)}>
         {shown ? 'Hide problems and checks' : 'Open problems and checks'}
       </button>
     </section>
@@ -71,13 +71,13 @@ export function ReadyToMerge({
   const conflicts = Math.max(scanned, listed ?? 0) || (listed === null ? null : 0);
   const changed = Math.max(count, files ?? 0) || (files === null ? null : 0);
   const runs = useDiagnostics((s) => s.runs.get(repoId) ?? NONE);
-  const problems = useDiagnostics((s) => s.forRepo(repoId));
+  const problems = useDiagnostics((s) => s.for_repo(repoId));
   useAgents((s) => s.version);
   const running = [...useAgents.getState().conversations].reduce(
     (n, [k, c]) => n + (k.startsWith(repoId + '/') ? c.running().length : 0),
     0,
   );
-  const setStep = useViews((s) => s.setStep);
+  const set_step = useViews((s) => s.set_step);
   return (
     <>
       <section className="review__card" aria-label="On this computer">
@@ -89,7 +89,7 @@ export function ReadyToMerge({
               <span>
                 {f.text}{' '}
                 {f.state !== 'yes' && (
-                  <button className="btn btn--ghost" onClick={() => setStep(f.step)}>
+                  <button className="btn btn--ghost" onClick={() => set_step(f.step)}>
                     Go to {f.step === 'checks' ? 'Checks' : 'Changes'}
                   </button>
                 )}

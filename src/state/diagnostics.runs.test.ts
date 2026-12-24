@@ -2,19 +2,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CheckEnded } from '../bridge/types';
 
 let nextRunId = 0;
-let onStart: ((runId: number) => void) | null = null;
+let on_start: ((runId: number) => void) | null = null;
 vi.mock('../bridge', () => ({
   bridge: {
-    runCheck: async () => {
+    run_check: async () => {
       const id = ++nextRunId;
-      onStart?.(id);
+      on_start?.(id);
       return id;
     },
-    stopCheck: async () => {},
+    stop_check: async () => {},
   },
 }));
 
-const { isSuperseded, useDiagnostics } = await import('./diagnostics');
+const { is_superseded, useDiagnostics } = await import('./diagnostics');
 const { useSpectra } = await import('./store');
 
 const ended = (runId: number, path: string, exitCode = 1): CheckEnded => ({
@@ -32,7 +32,7 @@ const ended = (runId: number, path: string, exitCode = 1): CheckEnded => ({
 const paths = () =>
   useDiagnostics
     .getState()
-    .forRepo('r')
+    .for_repo('r')
     .map((p) => p.path);
 const run = (id: number) =>
   useDiagnostics
@@ -45,7 +45,7 @@ beforeEach(() => {
   vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) });
   // A repository with no stars: results are recorded, no star is drawn.
   useSpectra.setState({ repoId: 'r', model: { scene: { repo: { root: '/r' } }, byPath: new Map(), nodes: [] } as never });
-  onStart = null;
+  on_start = null;
 });
 afterEach(() => {
   useSpectra.setState({ repoId: null, model: null });
@@ -54,35 +54,35 @@ afterEach(() => {
 
 describe('check runs', () => {
   it('ignore results from a run superseded by a newer run of the same command', async () => {
-    await useDiagnostics.getState().runCheck('tsc');
+    await useDiagnostics.getState().run_check('tsc');
     const older = nextRunId;
-    await useDiagnostics.getState().runCheck('tsc');
+    await useDiagnostics.getState().run_check('tsc');
     const newer = nextRunId;
-    useDiagnostics.getState().checkEnded(ended(newer, 'new.ts'));
-    useDiagnostics.getState().checkEnded(ended(older, 'old.ts'));
+    useDiagnostics.getState().check_ended(ended(newer, 'new.ts'));
+    useDiagnostics.getState().check_ended(ended(older, 'old.ts'));
     expect(paths()).toEqual(['new.ts']);
     expect(run(newer)?.result?.runId).toBe(newer);
   });
 
   it('keep a result that arrives before the start call returns', async () => {
-    onStart = (id) => {
-      useDiagnostics.getState().checkEnded(ended(id, 'fast.ts'));
+    on_start = (id) => {
+      useDiagnostics.getState().check_ended(ended(id, 'fast.ts'));
     };
-    await useDiagnostics.getState().runCheck('tsc');
+    await useDiagnostics.getState().run_check('tsc');
     expect(run(nextRunId)?.result?.runId).toBe(nextRunId);
     expect(paths()).toContain('fast.ts');
   });
 });
 
-describe('isSuperseded', () => {
+describe('is_superseded', () => {
   it('marks a result stale once a newer run of the same command has started', async () => {
-    await useDiagnostics.getState().runCheck('tsc');
+    await useDiagnostics.getState().run_check('tsc');
     const older = nextRunId;
-    expect(isSuperseded(ended(older, 'a.ts'))).toBe(false);
-    await useDiagnostics.getState().runCheck('tsc');
-    expect(isSuperseded(ended(older, 'a.ts'))).toBe(true);
-    expect(isSuperseded(ended(nextRunId, 'a.ts'))).toBe(false);
-    expect(isSuperseded({ ...ended(older, 'a.ts'), command: 'eslint' })).toBe(false);
+    expect(is_superseded(ended(older, 'a.ts'))).toBe(false);
+    await useDiagnostics.getState().run_check('tsc');
+    expect(is_superseded(ended(older, 'a.ts'))).toBe(true);
+    expect(is_superseded(ended(nextRunId, 'a.ts'))).toBe(false);
+    expect(is_superseded({ ...ended(older, 'a.ts'), command: 'eslint' })).toBe(false);
   });
 });
 
@@ -91,14 +91,14 @@ describe('jumping to a line', () => {
     const { useShell } = await import('./shell');
     useSpectra.setState({
       model: { scene: { repo: { root: '/r' } }, byPath: new Map([['a.ts', 0]]), nodes: [{ path: 'a.ts', kind: 'file' }] } as never,
-      openSource: async () => {},
+      open_source: async () => {},
       select: () => {},
     });
     for (const workspace of ['guardian', 'communication'] as const) {
       useShell.setState({ workspace });
-      useDiagnostics.getState().showAt('a.ts', 3, 1, false);
+      useDiagnostics.getState().show_at('a.ts', 3, 1, false);
       expect(useShell.getState().workspace).toBe(workspace);
-      useDiagnostics.getState().showAt('a.ts', 3, 1);
+      useDiagnostics.getState().show_at('a.ts', 3, 1);
       expect(useShell.getState().workspace).toBe('explorer');
       expect(useDiagnostics.getState().reveal).toMatchObject({ path: 'a.ts', line: 3 });
     }

@@ -1,16 +1,16 @@
 import { expect, test } from 'vitest';
-import { canIsolate, excerptOf, MAX_EXCERPT } from './asks';
+import { can_isolate, excerpt_of, MAX_EXCERPT } from './asks';
 
 test('an excerpt is taken whole or not at all', () => {
-  expect(excerptOf('def f():\n\treturn 1\r\n')).toBe('def f():\n\treturn 1\r\n');
-  expect(excerptOf('x'.repeat(MAX_EXCERPT))).toHaveLength(MAX_EXCERPT);
-  expect(excerptOf('x'.repeat(MAX_EXCERPT + 1))).toBe('');
-  expect(excerptOf('naïve')).toBe('');
+  expect(excerpt_of('def f():\n\treturn 1\r\n')).toBe('def f():\n\treturn 1\r\n');
+  expect(excerpt_of('x'.repeat(MAX_EXCERPT))).toHaveLength(MAX_EXCERPT);
+  expect(excerpt_of('x'.repeat(MAX_EXCERPT + 1))).toBe('');
+  expect(excerpt_of('naïve')).toBe('');
 });
 
 test('only a Python file can be isolated', () => {
-  expect(canIsolate('a/b.py')).toBe(true);
-  expect([canIsolate('a.ts'), canIsolate(''), canIsolate(null), canIsolate(undefined)]).toEqual([
+  expect(can_isolate('a/b.py')).toBe(true);
+  expect([can_isolate('a.ts'), can_isolate(''), can_isolate(null), can_isolate(undefined)]).toEqual([
     false,
     false,
     false,

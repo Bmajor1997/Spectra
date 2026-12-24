@@ -3,9 +3,9 @@
  * also shows (src/panel). Everything shown comes from Guardian's native feed.
  */
 import { useState, type ReactNode } from 'react';
-import { clock, filterActivity, SEVERITIES, SEVERITY, type Activity, type Severity } from '../guardian/center';
+import { format_time, filter_activity, SEVERITIES, SEVERITY, type Activity, type Severity } from '../guardian/center';
 
-export function Sev({ s }: { s: Severity }) {
+export function SeverityBadge({ s }: { s: Severity }) {
   return (
     <span className={`sev sev--${s}`}>
       <span aria-hidden="true">{SEVERITY[s].glyph}</span> {SEVERITY[s].label}
@@ -13,7 +13,7 @@ export function Sev({ s }: { s: Severity }) {
   );
 }
 
-export function Block({ title, children }: { title: string; children: ReactNode }) {
+export function SecurityCard({ title, children }: { title: string; children: ReactNode }) {
   return (
     <article className="card">
       <header className="card__head">
@@ -24,7 +24,7 @@ export function Block({ title, children }: { title: string; children: ReactNode 
   );
 }
 
-export function Feed({ items, empty }: { items: Activity[]; empty: string }) {
+export function ActivityTable({ items, empty }: { items: Activity[]; empty: string }) {
   if (!items.length) return <p className="muted">{empty}</p>;
   return (
     <table className="sc-table">
@@ -41,9 +41,9 @@ export function Feed({ items, empty }: { items: Activity[]; empty: string }) {
       <tbody>
         {items.map((a) => (
           <tr key={a.seq}>
-            <td className="mono">{clock(a.atMs)}</td>
+            <td className="mono">{format_time(a.atMs)}</td>
             <td>
-              <Sev s={a.severity} />
+              <SeverityBadge s={a.severity} />
             </td>
             <td>{a.category}</td>
             <td>{a.actor}</td>
@@ -65,11 +65,11 @@ export function LiveActivity({
   error: string | null;
   actions?: ReactNode;
 }) {
-  const [category, setCategory] = useState('');
-  const [min, setMin] = useState<Severity>('informational');
+  const [category, set_category] = useState('');
+  const [min, set_min] = useState<Severity>('informational');
   const categories = [...new Set(feed.map((a) => a.category))].sort();
   return (
-    <Block title="Live security activity">
+    <SecurityCard title="Live security activity">
       <p className="muted">
         Every Guardian event since Spectra started, newest first, read from the native journal every two seconds. Kept
         in memory only; previews that look sensitive are withheld.
@@ -77,7 +77,7 @@ export function LiveActivity({
       <div className="sc-filters">
         <label>
           Category{' '}
-          <select value={category} onChange={(e) => setCategory(e.target.value)}>
+          <select value={category} onChange={(e) => set_category(e.target.value)}>
             <option value="">All</option>
             {categories.map((c) => (
               <option key={c}>{c}</option>
@@ -86,7 +86,7 @@ export function LiveActivity({
         </label>
         <label>
           At least{' '}
-          <select value={min} onChange={(e) => setMin(e.target.value as Severity)}>
+          <select value={min} onChange={(e) => set_min(e.target.value as Severity)}>
             {SEVERITIES.map((s) => (
               <option key={s} value={s}>
                 {SEVERITY[s].label}
@@ -98,8 +98,8 @@ export function LiveActivity({
       </div>
       {error && <p role="alert">{error}</p>}
       <div aria-live="polite" aria-relevant="additions">
-        <Feed items={filterActivity(feed, category, min)} empty="No matching events yet." />
+        <ActivityTable items={filter_activity(feed, category, min)} empty="No matching events yet." />
       </div>
-    </Block>
+    </SecurityCard>
   );
 }

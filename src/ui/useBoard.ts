@@ -3,14 +3,14 @@ import type { BoardView } from '../agents/assignments';
 
 /** The repository's assignments, read from the native board and again whenever it changes (desktop only). */
 export function useBoard(repo: string) {
-  const [board, setBoard] = useState<BoardView | null>(null);
-  const [error, setError] = useState('');
+  const [board, set_board] = useState<BoardView | null>(null);
+  const [error, set_error] = useState('');
   const read = useCallback(
     () =>
       import('@tauri-apps/api/core')
         .then(({ invoke }) => invoke<BoardView>('assignments_list', { repoId: repo }))
-        .then((b) => (setBoard(b), setError('')))
-        .catch((e) => setError(e instanceof Error ? e.message : typeof e === 'string' ? e : 'Native request failed')),
+        .then((b) => (set_board(b), set_error('')))
+        .catch((e) => set_error(e instanceof Error ? e.message : typeof e === 'string' ? e : 'Native request failed')),
     [repo],
   );
   useEffect(() => {

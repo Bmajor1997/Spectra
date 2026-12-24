@@ -4,7 +4,7 @@
  * the activity feed, not a notice. Pending authorizations are not repeated
  * here; their own Guardian window is already the interruption.
  */
-import { incidentOfEvent } from './incidents';
+import { incident_of_event } from './incidents';
 import { bridge } from '../bridge';
 import { useNotifications, type Category, type Notice } from '../state/notifications';
 import { useCenter, type Activity, type Section } from './center';
@@ -89,7 +89,7 @@ const ASSIGNMENT = /^assignment (\d+) in r[0-9a-f]{16}: (\w+)$/;
  * even when you did them yourself, but then arrive read and are never sent to
  * the desktop: you already know.
  */
-function assignmentNotice(a: Activity): Notice | null {
+function assignment_notice(a: Activity): Notice | null {
   const m = ASSIGNMENT.exec(a.resource);
   if (!m) return null;
   const verified = a.event === 'assignment-verified';
@@ -111,12 +111,12 @@ function assignmentNotice(a: Activity): Notice | null {
 }
 
 /** A notice for an activity entry, or null when it should only be recorded. */
-export function fromActivity(a: Activity): Notice | null {
-  if (a.event === 'assignment-state' || a.event === 'assignment-verified') return assignmentNotice(a);
+export function activity_notice(a: Activity): Notice | null {
+  if (a.event === 'assignment-state' || a.event === 'assignment-verified') return assignment_notice(a);
   const rule = RULES[a.event];
   if (!rule || a.actor === 'You') return null;
   const who = a.actor === 'Spectra' ? 'an agent' : a.actor;
-  const incident = incidentOfEvent(a);
+  const incident = incident_of_event(a);
   return {
     id: 0,
     at: a.atMs,
@@ -132,7 +132,7 @@ export function fromActivity(a: Activity): Notice | null {
 }
 
 /** Losing, then regaining, the desktop shell's Guardian activity feed. */
-export function feedNotice(lost: boolean, at = Date.now()): Notice {
+export function feed_notice(lost: boolean, at = Date.now()): Notice {
   return {
     id: 0,
     at,
@@ -153,7 +153,7 @@ export function feedNotice(lost: boolean, at = Date.now()): Notice {
  * security center has it when opened and notices are raised while it is
  * closed. Call once.
  */
-export function connectGuardianActivity(everyMs = 2000): () => void {
+export function connect_guardian_activity(everyMs = 2000): () => void {
   if (bridge.kind !== 'tauri') return () => {};
   let live = true;
   let busy = false;
@@ -171,18 +171,18 @@ export function connectGuardianActivity(everyMs = 2000): () => void {
       if (!live) return;
       center.add(incoming);
       const push = useNotifications.getState().push;
-      for (const a of incoming) if (a.seq > last) push(fromActivity(a));
+      for (const a of incoming) if (a.seq > last) push(activity_notice(a));
       failures = 0;
       if (lost) {
         lost = false;
-        push(feedNotice(false));
+        push(feed_notice(false));
       }
     } catch (e) {
       if (!live) return;
       useCenter.setState({ error: e instanceof Error ? e.message : String(e) });
       if (++failures === 3 && !lost) {
         lost = true;
-        useNotifications.getState().push(feedNotice(true));
+        useNotifications.getState().push(feed_notice(true));
       }
     } finally {
       busy = false;

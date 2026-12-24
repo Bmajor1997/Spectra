@@ -16,9 +16,9 @@
  * does. Assigning through the prototype itself still throws.
  */
 
-const PROTOTYPES = (realm: typeof globalThis) => [realm.Object.prototype];
+const realm_prototypes = (realm: typeof globalThis) => [realm.Object.prototype];
 
-function tameOverrides(proto: object, realm: typeof globalThis) {
+function tame_overrides(proto: object, realm: typeof globalThis) {
   const { defineProperty, getOwnPropertyDescriptors } = realm.Object;
   const descriptors = getOwnPropertyDescriptors(proto) as Record<string | symbol, PropertyDescriptor>;
   for (const key of Reflect.ownKeys(descriptors)) {
@@ -43,11 +43,11 @@ function tameOverrides(proto: object, realm: typeof globalThis) {
 }
 
 /** Harden a realm's prototypes. Idempotent; returns true if it ran. */
-export function hardenPrototypes(realm: typeof globalThis = globalThis): boolean {
+export function harden_prototypes(realm: typeof globalThis = globalThis): boolean {
   let changed = false;
-  for (const proto of PROTOTYPES(realm)) {
+  for (const proto of realm_prototypes(realm)) {
     if (realm.Object.isFrozen(proto)) continue;
-    tameOverrides(proto, realm);
+    tame_overrides(proto, realm);
     realm.Object.freeze(proto);
     changed = true;
   }

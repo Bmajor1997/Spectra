@@ -1,10 +1,10 @@
-import { findingId } from '../guardian/incidents';
+import { finding_id } from '../guardian/incidents';
 import { create } from 'zustand';
 import { bridge, type AgentKind, type CheckEnded, type RunEnded, type RunEvent } from '../bridge';
 import { AGENT_NAME } from '../agents/conversation';
 import { participant } from '../agents/participants';
-import { isSuperseded } from './diagnostics';
-import { beforeClose } from './closing';
+import { is_superseded } from './diagnostics';
+import { before_close } from './closing';
 import { LEVELS, type Section } from '../guardian/center';
 
 /**
@@ -12,7 +12,7 @@ import { LEVELS, type Section } from '../guardian/center';
  * agent runs that ended, permissions an agent was refused, verification checks,
  * Guardian activity and launches refused at the ceiling. Nothing is inferred or
  * invented. While Spectra is in the background a short summary is also shown as
- * an operating-system notification (see desktopText). On the desktop the list
+ * an operating-system notification (see desktop_text). On the desktop the list
  * is also kept on this device (see the native `notices` store), so notices from
  * earlier launches come back after a restart, marked as such.
  */
@@ -87,7 +87,7 @@ const RANK: Record<Notice['tone'], number> = {
  * new list and whether it deserves attention (a new notice, or a repeat that
  * raised the tone); a plain repeat only updates the count.
  */
-export function addNotice(items: Notice[], n: Notice): { items: Notice[]; fresh: boolean } {
+export function add_notice(items: Notice[], n: Notice): { items: Notice[]; fresh: boolean } {
   // A notice from an earlier launch is history: a new one is never folded into it.
   const i = n.group ? items.findIndex((o) => !o.earlier && o.group === n.group && n.at - o.at < GROUP_MS) : -1;
   if (i < 0) return { items: [n, ...items].slice(0, MAX_NOTICES), fresh: true };
@@ -109,7 +109,7 @@ let seq = 0;
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-export function fromRun(e: RunEnded, at = Date.now()): Notice | null {
+export function run_notice(e: RunEnded, at = Date.now()): Notice | null {
   if (!e.slot) return null;
   const who = `${AGENT_NAME[e.agent]} ${participant(e.agent, e.slot)}`;
   const [tone, verb]: [Notice['tone'], string] = e.stopped
@@ -134,7 +134,7 @@ const TEST = /\b(test|tests|pytest|unittest|jest|vitest|mocha|rspec|ctest|nextes
 const BUILD = /\b(build|compile|tsc|make|cmake|gradle|mvn|msbuild|webpack|rollup|esbuild|check)\b/;
 
 /** Whether a check command looks like tests or a build. Tests win: `make test` is a test run. */
-export function checkKind(command: string): 'test' | 'build' | 'check' {
+export function check_kind(command: string): 'test' | 'build' | 'check' {
   const c = command.toLowerCase();
   return TEST.test(c) ? 'test' : BUILD.test(c) ? 'build' : 'check';
 }
@@ -144,7 +144,7 @@ export function checkKind(command: string): 'test' | 'build' | 'check' {
  * the same command in this repository failed, so a pass now is a resolution
  * that the check itself verified.
  */
-export function fromCheck(e: CheckEnded, at = Date.now(), failedBefore = false): Notice {
+export function check_notice(e: CheckEnded, at = Date.now(), failedBefore = false): Notice {
   const errors = e.diagnostics.filter((d) => d.severity === 'error').length;
   const warnings = e.diagnostics.filter((d) => d.severity === 'warning').length;
   const found = [errors && plural(errors, 'error'), warnings && plural(warnings, 'warning')].filter(Boolean).join(', ');
@@ -162,7 +162,7 @@ export function fromCheck(e: CheckEnded, at = Date.now(), failedBefore = false):
     .filter(Boolean)
     .join(' · ');
   const passed = e.exitCode === 0 && !errors && !e.timedOut;
-  const category: Category = passed && failedBefore ? 'resolution' : checkKind(e.command);
+  const category: Category = passed && failedBefore ? 'resolution' : check_kind(e.command);
   // What a security scan found is Guardian's to show: it stays open there until a later scan no longer reports it.
   const risks = e.diagnostics.filter((d) => d.security);
   // One that was stopped or timed out is not kept (native `findings::partial`): that is what its notice says.
@@ -181,7 +181,7 @@ export function fromCheck(e: CheckEnded, at = Date.now(), failedBefore = false):
       category: 'security',
       title: `${e.scanner.tool} reports ${plural(risks.length, 'security risk')}`,
       detail: counts.map(([n, l]) => `${n} ${l}`).join(', '),
-      target: { kind: 'guardian', section: 'Threats and Incidents', incident: worst && findingId(worst) },
+      target: { kind: 'guardian', section: 'Threats and Incidents', incident: worst && finding_id(worst) },
     };
   }
   return {
@@ -197,7 +197,7 @@ export function fromCheck(e: CheckEnded, at = Date.now(), failedBefore = false):
 }
 
 /** A check that ended in failure (for `failedBefore`). A stopped check says nothing either way. */
-const checkFailed = (e: CheckEnded) =>
+const check_failed = (e: CheckEnded) =>
   e.timedOut || (e.exitCode !== null && (e.exitCode !== 0 || e.diagnostics.some((d) => d.severity === 'error')));
 
 /**
@@ -205,7 +205,7 @@ const checkFailed = (e: CheckEnded) =>
  * notification (Claude Code hooks; print mode's `permission_denials`). Only the
  * tool's name is kept, never its input.
  */
-export function fromAgentEvent(e: RunEvent, at = Date.now()): Notice | null {
+export function agent_event_notice(e: RunEvent, at = Date.now()): Notice | null {
   if (!e.slot) return null;
   const k = e.event.kind;
   const who = `${AGENT_NAME[e.event.agent]} ${participant(e.event.agent, e.slot)}`;
@@ -231,7 +231,7 @@ export function fromAgentEvent(e: RunEvent, at = Date.now()): Notice | null {
 }
 
 /** A handoff the desktop shell refused because the concurrent run ceiling was reached. */
-export function fromLaunchRefused(repoId: string, who: string, message: string, at = Date.now()): Notice | null {
+export function launch_refused_notice(repoId: string, who: string, message: string, at = Date.now()): Notice | null {
   if (!/^Launch ceiling reached/.test(message)) return null;
   return {
     id: ++seq,
@@ -253,7 +253,7 @@ const DESKTOP_KEY = 'spectra.desktopNotices';
  * history, so check commands (which can hold tokens) and agent exit reports
  * stay in the app: only the outcome and, for checks, exit code and duration.
  */
-export function desktopText(n: Notice): { title: string; body?: string } {
+export function desktop_text(n: Notice): { title: string; body?: string } {
   if (n.target.kind === 'problems') return { title: n.title.split(':')[0], body: n.detail };
   if (n.category === 'assistance')
     return {
@@ -278,7 +278,7 @@ const defaults = (): Prefs =>
   Object.fromEntries(CATEGORIES.map((c) => [c, { show: true, desktop: !QUIET_DESKTOP.has(c) }])) as Prefs;
 
 /** Validate stored preferences; unknown or malformed entries fall back to the defaults. */
-export function parsePrefs(raw: string | null): Prefs {
+export function parse_prefs(raw: string | null): Prefs {
   const out = defaults();
   try {
     const v = JSON.parse(raw ?? '{}') as Record<string, Partial<CategoryPref>>;
@@ -294,17 +294,17 @@ export function parsePrefs(raw: string | null): Prefs {
   return out;
 }
 
-function loadPrefs(): Prefs {
+function load_prefs(): Prefs {
   try {
-    return parsePrefs(localStorage.getItem(PREFS_KEY));
+    return parse_prefs(localStorage.getItem(PREFS_KEY));
   } catch {
     return defaults();
   }
 }
 
-const unreadOf = (items: readonly Notice[]) => items.filter((n) => !n.read).length;
+const unread_of = (items: readonly Notice[]) => items.filter((n) => !n.read).length;
 
-function loadDesktop(): boolean {
+function load_desktop(): boolean {
   try {
     return localStorage.getItem(DESKTOP_KEY) !== 'off';
   } catch {
@@ -316,18 +316,18 @@ interface NotificationsState {
   items: Notice[];
   /** Also show notices as operating-system notifications while Spectra is in the background. */
   desktop: boolean;
-  setDesktop(on: boolean): void;
+  set_desktop(on: boolean): void;
   prefs: Prefs;
-  setPref(category: Category, pref: Partial<CategoryPref>): void;
+  set_pref(category: Category, pref: Partial<CategoryPref>): void;
   /** Notices not yet read. */
   unread: number;
   open: boolean;
   push(n: Notice | null): void;
-  setOpen(open: boolean): void;
-  markRead(id?: number): void;
+  set_open(open: boolean): void;
+  mark_read(id?: number): void;
   clear(): void;
   /** Clear the list and, on the desktop, the saved copy (after a native confirmation). */
-  clearAll(): Promise<void>;
+  clear_all(): Promise<void>;
   /** Why notices are not being saved, if they are not. */
   saveError: string | null;
   /** Notices from earlier launches were read (or there is nothing to read). */
@@ -340,9 +340,9 @@ export const useNotifications = create<NotificationsState>((set, get) => ({
   items: [],
   unread: 0,
   open: false,
-  desktop: loadDesktop(),
-  prefs: loadPrefs(),
-  setPref(category, pref) {
+  desktop: load_desktop(),
+  prefs: load_prefs(),
+  set_pref(category, pref) {
     const next = { ...get().prefs[category], ...pref };
     if (CRITICAL.has(category)) next.show = true;
     const prefs = { ...get().prefs, [category]: next };
@@ -353,7 +353,7 @@ export const useNotifications = create<NotificationsState>((set, get) => ({
     }
     set({ prefs });
   },
-  setDesktop(on) {
+  set_desktop(on) {
     try {
       localStorage.setItem(DESKTOP_KEY, on ? 'on' : 'off');
     } catch {
@@ -367,23 +367,23 @@ export const useNotifications = create<NotificationsState>((set, get) => ({
     // Turned off by the developer: not listed and not sent (critical security always is).
     if (!pref.show && !CRITICAL.has(n.category)) return;
     if (!n.id) n = { ...n, id: ++seq };
-    const { items, fresh } = addNotice(get().items, n);
+    const { items, fresh } = add_notice(get().items, n);
     // The desktop shell decides: only while its window is not focused, rate limited.
     if (fresh && !n.read && get().desktop && pref.desktop) {
-      const d = desktopText(n);
-      void bridge.notifyDesktop(d.title, d.body).catch(() => false);
+      const d = desktop_text(n);
+      void bridge.notify_desktop(d.title, d.body).catch(() => false);
     }
-    set({ items, unread: unreadOf(items) });
+    set({ items, unread: unread_of(items) });
   },
-  setOpen: (open) => set({ open }),
-  markRead(id) {
+  set_open: (open) => set({ open }),
+  mark_read(id) {
     const items = get().items.map((n) => (id === undefined || n.id === id ? { ...n, read: true } : n));
-    set({ items, unread: unreadOf(items) });
+    set({ items, unread: unread_of(items) });
   },
   clear: () => set({ items: [], unread: 0 }),
-  async clearAll() {
+  async clear_all() {
     // Rejects when the developer cancels the native confirmation: nothing is cleared then.
-    if (bridge.canSaveNotices) await bridge.clearNotices();
+    if (bridge.canSaveNotices) await bridge.clear_notices();
     // The saved file is gone, so saving starts again, also after a read failure.
     set({ items: [], unread: 0, saveError: null, restored: true });
   },
@@ -392,12 +392,12 @@ export const useNotifications = create<NotificationsState>((set, get) => ({
   restore(saved) {
     const earlier = saved.map((n) => ({ ...n, id: ++seq, earlier: true }));
     const items = [...get().items, ...earlier].sort((a, b) => b.at - a.at).slice(0, MAX_NOTICES);
-    set({ items, unread: unreadOf(items), restored: true });
+    set({ items, unread: unread_of(items), restored: true });
   },
 }));
 
 /** What is written to disk: the notices themselves, without this launch's bookkeeping. */
-export const toSaved = (items: readonly Notice[]): Notice[] =>
+export const to_saved = (items: readonly Notice[]): Notice[] =>
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   items.map(({ earlier, ...n }) =>
     // Only what a scan found has a name of its own. Conversations are counted from 1 in each launch, and a session's
@@ -416,17 +416,17 @@ const SAVE_DELAY_MS = 1000;
  * is saved after a read failed (the native store refuses to overwrite a file it
  * cannot read; clearing deletes it).
  */
-function keepOnDevice(): () => void {
+function keep_on_device(): () => void {
   if (!bridge.canSaveNotices) return () => {};
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
   let inflight: Promise<unknown> = Promise.resolve();
-  const saveNow = () => {
+  const save_now = () => {
     clearTimeout(timer);
     timer = undefined;
     const s = useNotifications.getState();
     if (!s.restored || s.saveError) return inflight;
-    inflight = bridge.saveNotices(toSaved(s.items)).catch((e: unknown) =>
+    inflight = bridge.save_notices(to_saved(s.items)).catch((e: unknown) =>
       useNotifications.setState({
         saveError: e instanceof Error ? e.message : String(e),
       }),
@@ -434,7 +434,7 @@ function keepOnDevice(): () => void {
     return inflight;
   };
   bridge
-    .loadNotices()
+    .load_notices()
     .then((saved) => {
       if (!stopped) useNotifications.getState().restore(saved);
     })
@@ -448,12 +448,12 @@ function keepOnDevice(): () => void {
   const unsubscribe = useNotifications.subscribe((s, prev) => {
     if (s.items === prev.items || !s.restored || s.saveError) return;
     clearTimeout(timer);
-    timer = setTimeout(() => void saveNow(), SAVE_DELAY_MS);
+    timer = setTimeout(() => void save_now(), SAVE_DELAY_MS);
   });
   // Closing the window does not unmount the page: a change still waiting for
   // the timer is written (and a write in flight finished) before it closes.
-  const unclose = beforeClose(async () => {
-    if (timer) await saveNow();
+  const unclose = before_close(async () => {
+    if (timer) await save_now();
     await inflight;
   });
   return () => {
@@ -461,33 +461,33 @@ function keepOnDevice(): () => void {
     unsubscribe();
     unclose();
     // A change waiting to be written is written now, not lost.
-    if (timer) void saveNow();
+    if (timer) void save_now();
   };
 }
 
 /** Collect notices from run and check events (desktop only). Call once. */
-export function connectNotifications(): () => void {
+export function connect_notifications(): () => void {
   const { push } = useNotifications.getState();
-  const offSaved = keepOnDevice();
-  const offRuns = bridge.onAgentEvents(
-    (e) => push(fromAgentEvent(e)),
-    (e) => push(fromRun(e)),
+  const off_saved = keep_on_device();
+  const off_runs = bridge.on_agent_events(
+    (e) => push(agent_event_notice(e)),
+    (e) => push(run_notice(e)),
   );
   // Whether the last finished run of each command failed, per repository.
   const failed = new Map<string, boolean>();
   // A result the Problems panel ignores (a newer run of the same check started) gets no notice either.
-  const offChecks = bridge.onCheckEnded((e) => {
-    if (isSuperseded(e)) return;
+  const off_checks = bridge.on_check_ended((e) => {
+    if (is_superseded(e)) return;
     const key = `${e.repoId}\n${e.command}`;
     const before = failed.get(key) ?? false;
     // A stopped check proves nothing: keep the earlier outcome.
-    if (e.timedOut || e.exitCode !== null) failed.set(key, checkFailed(e));
-    push(fromCheck(e, Date.now(), before));
+    if (e.timedOut || e.exitCode !== null) failed.set(key, check_failed(e));
+    push(check_notice(e, Date.now(), before));
   });
   return () => {
-    offSaved();
-    offRuns();
-    offChecks();
+    off_saved();
+    off_runs();
+    off_checks();
   };
 }
 
@@ -504,7 +504,7 @@ export const ANY: NoticeFilter = {
   repoId: null,
 };
 
-export const filterNotices = (items: readonly Notice[], f: NoticeFilter) =>
+export const filter_notices = (items: readonly Notice[], f: NoticeFilter) =>
   items.filter(
     (n) =>
       (!f.category || n.category === f.category) &&
@@ -513,13 +513,13 @@ export const filterNotices = (items: readonly Notice[], f: NoticeFilter) =>
   );
 
 /** Notices by category, in CATEGORIES order, newest first within each. */
-export function byCategory(items: readonly Notice[]): [Category, Notice[]][] {
+export function by_category(items: readonly Notice[]): [Category, Notice[]][] {
   return CATEGORIES.map((c) => [c, items.filter((n) => n.category === c)] as [Category, Notice[]]).filter(
     ([, list]) => list.length > 0,
   );
 }
 
 /** Unread critical security notices: shown in every layout, including Compact and Ambient. */
-export const criticalUnread = (items: readonly Notice[]) =>
+export const critical_unread = (items: readonly Notice[]) =>
   items.filter((n) => !n.read && (CRITICAL.has(n.category) || (n.category === 'security' && n.tone === 'error')))
     .length;

@@ -7,18 +7,18 @@ import type { CiReport } from '../bridge';
 import { useGuardian } from '../state/guardian';
 import { useSpectra } from '../state/store';
 import { DockPicker } from './DockPicker';
-import { openFromEvent } from './ContextMenu';
-import { mayHandOn, problemMenu } from './menus';
+import { open_from_event } from './ContextMenu';
+import { may_share_run, problem_menu } from './menus';
 
 const NO_RUNS: CheckRun[] = [];
 const SEVERITY_LABEL = { error: 'Error', warning: 'Warning', note: 'Note' } as const;
 
-function location(p: Problem) {
+function location_text(p: Problem) {
   return `${p.path}${p.line ? `:${p.line}${p.column ? `:${p.column}` : ''}` : ''}`;
 }
 
 /** What the problem rests on, in words. Never an inference from who edited last. */
-function evidence(p: Problem) {
+function problem_evidence(p: Problem) {
   switch (p.source.kind) {
     case 'check':
       return p.security
@@ -39,16 +39,16 @@ const NO_CI: CiReport | null = null;
 function CiSection() {
   const repoId = useSpectra((s) => s.repoId);
   const report = useDiagnostics((s) => (repoId ? s.ci.get(repoId) : null) ?? NO_CI);
-  const loadCi = useDiagnostics((s) => s.loadCi);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [open, setOpen] = useState<number | null>(null);
+  const load_ci = useDiagnostics((s) => s.load_ci);
+  const [busy, set_busy] = useState(false);
+  const [error, set_error] = useState<string | null>(null);
+  const [open, set_open] = useState<number | null>(null);
   const load = () => {
-    setBusy(true);
-    setError(null);
-    loadCi()
-      .catch((e: unknown) => setError(String((e as { message?: string })?.message ?? e)))
-      .finally(() => setBusy(false));
+    set_busy(true);
+    set_error(null);
+    load_ci()
+      .catch((e: unknown) => set_error(String((e as { message?: string })?.message ?? e)))
+      .finally(() => set_busy(false));
   };
   return (
     <div className="ci" aria-label="GitHub CI">
@@ -90,7 +90,7 @@ function CiSection() {
                 <button
                   className="btn btn--ghost"
                   aria-expanded={open === j.id}
-                  onClick={() => setOpen(open === j.id ? null : j.id)}
+                  onClick={() => set_open(open === j.id ? null : j.id)}
                 >
                   Log
                 </button>
@@ -122,19 +122,19 @@ function CiSection() {
 }
 
 /** Prefill the agent composer. Nothing is sent until the user presses Send. */
-function askAgent(agent: AgentKind, p: Problem, review: boolean) {
+function ask_agent(agent: AgentKind, p: Problem, review: boolean) {
   const ask = review ? 'Please review this independently and suggest a fix' : 'Please fix this';
-  const text = `${ask}. ${SEVERITY_LABEL[p.severity]} at \`${location(p)}\`${p.code ? ` (${p.code})` : ''}: ${p.message}\n${evidence(p)}.`;
-  useAgents.getState().askAbout(agent, text);
+  const text = `${ask}. ${SEVERITY_LABEL[p.severity]} at \`${location_text(p)}\`${p.code ? ` (${p.code})` : ''}: ${p.message}\n${problem_evidence(p)}.`;
+  useAgents.getState().ask_about(agent, text);
 }
 
-const other = (a: AgentKind): AgentKind => (a === 'codex' ? 'claude-code' : 'codex');
+const other_agent = (a: AgentKind): AgentKind => (a === 'codex' ? 'claude-code' : 'codex');
 
 function ProblemRow({ p, open }: { p: Problem; open: boolean }) {
-  const goTo = useDiagnostics((s) => s.goTo);
+  const go_to = useDiagnostics((s) => s.go_to);
   const dismiss = useDiagnostics((s) => s.dismiss);
-  const runCheck = useDiagnostics((s) => s.runCheck);
-  const [error, setError] = useState<string | null>(null);
+  const run_check = useDiagnostics((s) => s.run_check);
+  const [error, set_error] = useState<string | null>(null);
   const output = useDiagnostics((s) => {
     if (p.source.kind !== 'check') return null;
     const runs = s.runs.get(useSpectra.getState().repoId ?? '') ?? NO_RUNS;
@@ -145,14 +145,14 @@ function ProblemRow({ p, open }: { p: Problem; open: boolean }) {
   // What Guardian holds is not handed on, nor anything while its report is missing.
   useGuardian((s) => s.snapshot);
   const repoId = useSpectra((s) => s.repoId);
-  const mayHand = p.source.kind === 'agent' && !!repoId && mayHandOn(repoId, p.source.runId);
+  const mayHand = p.source.kind === 'agent' && !!repoId && may_share_run(repoId, p.source.runId);
   return (
     <li className={`problem problem--${p.severity}${open ? ' is-open' : ''}`}>
       <button
         className="problem__head"
-        onClick={() => goTo(p)}
+        onClick={() => go_to(p)}
         aria-expanded={open}
-        onContextMenu={(e) => openFromEvent(e, 'Problem', problemMenu(p))}
+        onContextMenu={(e) => open_from_event(e, 'Problem', problem_menu(p))}
         data-ctx
       >
         <span className="problem__sev" aria-label={SEVERITY_LABEL[p.severity]} />
@@ -160,12 +160,12 @@ function ProblemRow({ p, open }: { p: Problem; open: boolean }) {
           {p.security && <span className="problem__tag">Security</span>}
           {p.message || SEVERITY_LABEL[p.severity]}
         </span>
-        <span className="problem__loc mono">{location(p)}</span>
+        <span className="problem__loc mono">{location_text(p)}</span>
       </button>
       {open && (
         <div className="problem__body">
           <div className="problem__evidence">
-            {evidence(p)}
+            {problem_evidence(p)}
             {p.code ? ` · ${p.code}` : ''}.
           </div>
           {output && (
@@ -180,7 +180,7 @@ function ProblemRow({ p, open }: { p: Problem; open: boolean }) {
           <div className="problem__actions">
             <button
               className="btn btn--ghost"
-              onClick={() => goTo(p)}
+              onClick={() => go_to(p)}
               title="Open the file at this location; press Edit to change it"
             >
               Fix manually
@@ -190,7 +190,7 @@ function ProblemRow({ p, open }: { p: Problem; open: boolean }) {
                 <button
                   key={a}
                   className={`btn btn--ghost agent-pick--${a}`}
-                  onClick={() => askAgent(a, p, false)}
+                  onClick={() => ask_agent(a, p, false)}
                   disabled={!bridge.canRunAgents}
                 >
                   <span className="agent-dot" /> {original === a ? 'Ask the original agent' : `Ask ${AGENT_NAME[a]}`}
@@ -199,7 +199,7 @@ function ProblemRow({ p, open }: { p: Problem; open: boolean }) {
                 <button
                   key={a}
                   className={`btn btn--ghost agent-pick--${a}`}
-                  onClick={() => askAgent(a, p, true)}
+                  onClick={() => ask_agent(a, p, true)}
                   disabled={!bridge.canRunAgents}
                 >
                   <span className="agent-dot" /> Independent review ({AGENT_NAME[a]})
@@ -209,11 +209,11 @@ function ProblemRow({ p, open }: { p: Problem; open: boolean }) {
             {mayHand && original && (
               <button
                 className="btn btn--ghost"
-                onClick={() => askAgent(other(original), p, false)}
+                onClick={() => ask_agent(other_agent(original), p, false)}
                 disabled={!bridge.canRunAgents}
                 title="Writes a draft for it. Nothing is sent."
               >
-                Hand to {AGENT_NAME[other(original)]}…
+                Hand to {AGENT_NAME[other_agent(original)]}…
               </button>
             )}
             {p.source.kind === 'check' && (
@@ -221,7 +221,7 @@ function ProblemRow({ p, open }: { p: Problem; open: boolean }) {
                 className="btn btn--ghost"
                 onClick={() => {
                   if (p.source.kind === 'check')
-                    void runCheck(p.source.command).catch((e) => setError(String(e?.message ?? e)));
+                    void run_check(p.source.command).catch((e) => set_error(String(e?.message ?? e)));
                 }}
               >
                 Re-run check
@@ -246,27 +246,27 @@ function ProblemRow({ p, open }: { p: Problem; open: boolean }) {
 /** `docked`: shown in a dock at the view's edge rather than floating over it. */
 export function Problems({ docked = false }: { docked?: boolean }) {
   const open = useDiagnostics((s) => s.panelOpen);
-  const setPanel = useDiagnostics((s) => s.setPanel);
+  const set_panel = useDiagnostics((s) => s.set_panel);
   const repoId = useSpectra((s) => s.repoId);
-  const problems = useDiagnostics((s) => (s.version, s.forRepo(repoId)));
+  const problems = useDiagnostics((s) => (s.version, s.for_repo(repoId)));
   const selected = useDiagnostics((s) => s.selected);
   const runs = useDiagnostics((s) => (repoId ? (s.runs.get(repoId) ?? NO_RUNS) : NO_RUNS));
   const commands = useDiagnostics((s) => s.commands);
-  const runCheck = useDiagnostics((s) => s.runCheck);
-  const stopCheck = useDiagnostics((s) => s.stopCheck);
-  const forgetCommand = useDiagnostics((s) => s.forgetCommand);
-  const [command, setCommand] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const run_check = useDiagnostics((s) => s.run_check);
+  const stop_check = useDiagnostics((s) => s.stop_check);
+  const forget_command = useDiagnostics((s) => s.forget_command);
+  const [command, set_command] = useState('');
+  const [error, set_error] = useState<string | null>(null);
   /** Run whose captured output is shown (also when nothing was located). */
-  const [shown, setShown] = useState<number | null>(null);
-  const [securityOnly, setSecurityOnly] = useState(false);
+  const [shown, set_shown] = useState<number | null>(null);
+  const [securityOnly, set_security_only] = useState(false);
   if (!open) return null;
 
   const start = (cmd: string) => {
-    setError(null);
-    runCheck(cmd).then(
-      () => setCommand(''),
-      (e) => setError(String(e?.message ?? e)),
+    set_error(null);
+    run_check(cmd).then(
+      () => set_command(''),
+      (e) => set_error(String(e?.message ?? e)),
     );
   };
   const errors = problems.filter((p) => p.severity === 'error').length;
@@ -285,7 +285,7 @@ export function Problems({ docked = false }: { docked?: boolean }) {
           <button
             className={`btn btn--ghost problems__filter${securityOnly ? ' is-on' : ''}`}
             aria-pressed={securityOnly}
-            onClick={() => setSecurityOnly(!securityOnly)}
+            onClick={() => set_security_only(!securityOnly)}
             title="Show only security scanner findings"
           >
             Security {security}
@@ -294,7 +294,7 @@ export function Problems({ docked = false }: { docked?: boolean }) {
         <span className="spacer" />
         <span className="muted problems__keys">F8 next · Shift+F8 previous</span>
         <DockPicker panel="problemsDock" label="Problems" />
-        <button className="icon-btn" onClick={() => setPanel(false)} aria-label="Close problems">
+        <button className="icon-btn" onClick={() => set_panel(false)} aria-label="Close problems">
           ×
         </button>
       </header>
@@ -308,7 +308,7 @@ export function Problems({ docked = false }: { docked?: boolean }) {
         <input
           className="search__input mono"
           value={command}
-          onChange={(e) => setCommand(e.target.value)}
+          onChange={(e) => set_command(e.target.value)}
           placeholder={
             bridge.canRunChecks ? 'Check command, e.g. npx tsc --noEmit' : 'Checks need the Spectra desktop app'
           }
@@ -342,7 +342,7 @@ export function Problems({ docked = false }: { docked?: boolean }) {
               {r.result === null ? (
                 <>
                   <span className="muted">running…</span>
-                  <button className="btn btn--ghost" onClick={() => void stopCheck(r.runId)}>
+                  <button className="btn btn--ghost" onClick={() => void stop_check(r.runId)}>
                     Stop
                   </button>
                 </>
@@ -361,7 +361,7 @@ export function Problems({ docked = false }: { docked?: boolean }) {
                   </span>
                   <button
                     className="btn btn--ghost"
-                    onClick={() => setShown(shown === r.runId ? null : r.runId)}
+                    onClick={() => set_shown(shown === r.runId ? null : r.runId)}
                     aria-expanded={shown === r.runId}
                     disabled={!r.result.output}
                     title={r.result.output ? 'Show what the check printed' : 'The check printed nothing'}
@@ -390,7 +390,7 @@ export function Problems({ docked = false }: { docked?: boolean }) {
                 <button className="btn btn--ghost" onClick={() => start(c)} disabled={!bridge.canRunChecks}>
                   Run
                 </button>
-                <button className="icon-btn" onClick={() => forgetCommand(c)} aria-label={`Forget ${c}`}>
+                <button className="icon-btn" onClick={() => forget_command(c)} aria-label={`Forget ${c}`}>
                   ×
                 </button>
               </li>

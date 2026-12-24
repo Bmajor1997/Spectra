@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { create } from 'zustand';
 import { bridge, type AgentKind } from '../bridge';
-import { ACTION_LABEL, actionsFor, draftFor, type Subject } from '../agents/contextual';
+import { ACTION_LABEL, actions_for, draft_for, type Subject } from '../agents/contextual';
 import { AGENT_NAME } from '../agents/conversation';
 import { useAgents } from '../state/agents';
 
@@ -27,7 +27,7 @@ export const useContextMenu = create<MenuState>((set) => ({
  * or the Menu key), the event has no pointer position: the menu opens at the
  * element instead.
  */
-export function openFromEvent(
+export function open_from_event(
   e: { clientX: number; clientY: number; preventDefault(): void; currentTarget: Element },
   label: string,
   items: MenuItem[],
@@ -49,25 +49,25 @@ const AGENTS: AgentKind[] = ['claude-code', 'codex'];
  * draft in the agent console; nothing is sent until the developer presses Send.
  * An agent whose CLI was not found is listed but disabled.
  */
-export function agentItems(subject: Subject): MenuItem[] {
+export function agent_items(subject: Subject): MenuItem[] {
   const found = useAgents.getState().availability;
   const out: MenuItem[] = [];
   for (const agent of AGENTS) {
     const missing = found !== null && !found.some((a) => a.agent === agent && a.found);
     const why = !bridge.canRunAgents ? 'needs the desktop app' : missing ? 'not installed' : undefined;
     out.push({ separator: true }, { heading: `Ask ${AGENT_NAME[agent]}` });
-    for (const action of actionsFor(subject))
+    for (const action of actions_for(subject))
       out.push({
         label: `${ACTION_LABEL[action]}…`,
         disabled: !!why,
         hint: why,
-        run: () => useAgents.getState().askAbout(agent, draftFor(action, subject)),
+        run: () => useAgents.getState().ask_about(agent, draft_for(action, subject)),
       });
   }
   return out;
 }
 
-export const copyItem = (label: string, text: string): MenuItem => ({
+export const copy_item = (label: string, text: string): MenuItem => ({
   label,
   run: () => void navigator.clipboard?.writeText(text).catch(() => {}),
 });
@@ -77,12 +77,12 @@ export function ContextMenu() {
   const menu = useContextMenu((s) => s.menu);
   const close = useContextMenu((s) => s.close);
   const ref = useRef<HTMLUListElement>(null);
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const [pos, set_pos] = useState<{ left: number; top: number } | null>(null);
 
   useLayoutEffect(() => {
-    if (!menu || !ref.current) return setPos(null);
+    if (!menu || !ref.current) return set_pos(null);
     const r = ref.current.getBoundingClientRect();
-    setPos({
+    set_pos({
       left: Math.max(4, Math.min(menu.x, window.innerWidth - r.width - 4)),
       top: Math.max(4, Math.min(menu.y, window.innerHeight - r.height - 4)),
     });

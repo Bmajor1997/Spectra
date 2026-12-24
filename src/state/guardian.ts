@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { useEffect, useMemo, useState } from 'react';
 import { bridge } from '../bridge';
-import { CLEAR, sessionId, type Standing } from '../agents/presence';
+import { CLEAR, session_id, type Standing } from '../agents/presence';
 import type { Activity, PendingInfo, Section } from '../guardian/center';
 import { useSpectra } from './store';
 
@@ -39,11 +39,11 @@ export type GuardianTone = 'neutral' | 'ok' | 'warning' | 'error';
  * the CLI unsandboxed under the user's account, so they are never labelled
  * protected; only the offline profile has an enforced OS boundary (Linux).
  */
-export function guardianStatus(
+export function guardian_status(
   report: GuardianReport | null | undefined,
   available: boolean,
   error?: string | null,
-  linux = isLinux(),
+  linux = is_linux(),
 ): { label: string; detail: string; tone: GuardianTone } {
   if (!available) return { label: 'Unavailable', detail: 'Guardian runs in the desktop app only.', tone: 'neutral' };
   // A failed read never falls back to an older report: the state is unknown.
@@ -91,17 +91,17 @@ export interface GuardianAlert {
 }
 
 /** Runs of quarantined sessions that are still in Guardian's report. */
-const stillRunning = (s: Pick<GuardianReport, 'active' | 'incidents'>) =>
+const still_running = (s: Pick<GuardianReport, 'active' | 'incidents'>) =>
   s.active.flatMap(([run, { session }]) =>
     s.incidents.some(([who]) => who.provider === session.provider && who.slot === session.slot)
-      ? [{ run, id: sessionId(session.provider, session.slot) ?? `${session.provider} ${session.slot}` }]
+      ? [{ run, id: session_id(session.provider, session.slot) ?? `${session.provider} ${session.slot}` }]
       : [],
   );
 
 /** The incident to look at first: one that still runs, else the first. */
-const firstIncident = (s: Pick<GuardianReport, 'active' | 'incidents'>) => {
+const first_incident = (s: Pick<GuardianReport, 'active' | 'incidents'>) => {
   const who = s.incidents[0]?.[0];
-  return stillRunning(s)[0]?.id ?? (who && (sessionId(who.provider, who.slot) ?? `${who.provider} ${who.slot}`));
+  return still_running(s)[0]?.id ?? (who && (session_id(who.provider, who.slot) ?? `${who.provider} ${who.slot}`));
 };
 
 /**
@@ -109,7 +109,7 @@ const firstIncident = (s: Pick<GuardianReport, 'active' | 'incidents'>) => {
  * bar. All that apply are listed: a quarantine never hides that everything is
  * stopped, nor the other way round.
  */
-export function guardianAlerts(
+export function guardian_alerts(
   report: GuardianReport | null | undefined,
   available: boolean,
   error?: string | null,
@@ -128,8 +128,8 @@ export function guardianAlerts(
           {
             tone: 'error' as const,
             text: `${n} agent session${n === 1 ? ' is' : 's are'} quarantined and need${n === 1 ? 's' : ''} your review.`,
-            incident: firstIncident(report),
-            running: stillRunning(report),
+            incident: first_incident(report),
+            running: still_running(report),
           },
         ]
       : []),
@@ -141,13 +141,13 @@ export function guardianAlerts(
 }
 
 /** The desktop webview's OS, for status wording only (enforcement is decided natively). */
-const isLinux = () => /Linux/.test(globalThis.navigator?.userAgent ?? '') && !/Android/.test(globalThis.navigator?.userAgent ?? '');
+const is_linux = () => /Linux/.test(globalThis.navigator?.userAgent ?? '') && !/Android/.test(globalThis.navigator?.userAgent ?? '');
 
 const listeners = new Set<() => void>();
 /** Ask every Guardian status view to re-read now (after a pause, resume or release). */
-export const refreshGuardian = () => listeners.forEach((f) => f());
+export const refresh_guardian = () => listeners.forEach((f) => f());
 
-async function status(repoId: string) {
+async function read_status(repoId: string) {
   const { invoke } = await import('@tauri-apps/api/core');
   const [report, stop, pending] = await Promise.all([
     invoke<GuardianReport>('guardian_control', { repoId, action: 'status', epoch: 0, capacity: 1 }),
@@ -162,45 +162,45 @@ async function status(repoId: string) {
 const LIMITS_AT_ONCE = [1, 2, 3, 6] as const;
 
 /** The next limit that would admit a launch refused at the ceiling; null for any other message. */
-export function nextLimit(message: string): number | null {
+export function next_limit(message: string): number | null {
   const m = /^Launch ceiling reached: (\d+) of \d+ /.exec(message);
   return m ? (LIMITS_AT_ONCE.find((n) => n > Number(m[1])) ?? null) : null;
 }
 
 /** Ask Guardian to raise the limit; resolves once its window approved it, and rejects otherwise. */
-export async function raiseLimit(repoId: string, capacity: number) {
-  const { epoch } = await status(repoId);
+export async function raise_limit(repoId: string, capacity: number) {
+  const { epoch } = await read_status(repoId);
   const { invoke } = await import('@tauri-apps/api/core');
   await invoke('guardian_control', { repoId, action: 'capacity', epoch, capacity });
-  refreshGuardian();
+  refresh_guardian();
 }
 
 /** Poll Guardian's status for a repository (desktop only). */
 export function useGuardianReport(repoId: string | null, everyMs = 5000) {
-  const [report, setReport] = useState<GuardianReport | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [report, set_report] = useState<GuardianReport | null>(null);
+  const [error, set_error] = useState<string | null>(null);
   const available = bridge.kind === 'tauri';
   useEffect(() => {
-    setReport(null);
-    setError(null);
+    set_report(null);
+    set_error(null);
     if (!available || !repoId) return;
     let live = true;
     // Only the newest request may update the view, so a slow reply never overwrites a fresher one.
     let latest = 0;
     const refresh = () => {
       const id = ++latest;
-      status(repoId)
+      read_status(repoId)
         .then((r) => {
           if (live && id === latest) {
-            setReport(r);
-            setError(null);
+            set_report(r);
+            set_error(null);
           }
         })
         .catch((e) => {
           if (!live || id !== latest) return;
           // Drop the last report so a stale status is never shown as current.
-          setReport(null);
-          setError(e instanceof Error ? e.message : String(e));
+          set_report(null);
+          set_error(e instanceof Error ? e.message : String(e));
         });
     };
     refresh();
@@ -236,7 +236,7 @@ export interface GuardianSnapshot {
   pending?: Pick<PendingInfo, 'title' | 'initiator'>[];
 }
 
-/** Guardian's state on the map. Only `ready` and `monitoring` are calm; see `guardianView` for what each rests on. */
+/** Guardian's state on the map. Only `ready` and `monitoring` are calm; see `guardian_view` for what each rests on. */
 export type GuardianLevel =
   | 'ready'
   | 'monitoring'
@@ -269,7 +269,7 @@ const WARNS = new Set(['blocked', 'sharing-blocked', 'assignment-out-of-scope', 
 const WARN_MS = 5 * 60_000;
 const RECOVERED_MS = 20_000;
 /** Agents can start again. A worktree that was only stopped, with no quarantine, logs its release as a policy change. */
-export const isRelease = (e: { event: string; outcome: string }) =>
+export const is_release = (e: { event: string; outcome: string }) =>
   e.event === 'release-hold' ||
   e.event === 'resume-consent' ||
   (e.event === 'policy-changed' && e.outcome === 'Holds released');
@@ -283,7 +283,7 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
  * unavailable, a stop signal that was not confirmed is a failure, and a quarantine is contained only once the
  * report shows no run of that session.
  */
-export function guardianView(
+export function guardian_view(
   s: GuardianSnapshot | null,
   x: GuardianSignals = QUIET,
 ): { level: GuardianLevel; text: string; section: Section; incident?: string } {
@@ -301,9 +301,9 @@ export function guardianView(
   );
   if (s.active.some(([run]) => unconfirmed.has(run)))
     return say('failure', 'a stop could not be confirmed: check the process', 'Quarantine and Recovery');
-  const running = new Set(stillRunning(s).map((r) => r.id)).size;
+  const running = new Set(still_running(s).map((r) => r.id)).size;
   if (running)
-    return say('containing', `stopping ${plural(running, 'quarantined agent')}`, 'Threats and Incidents', firstIncident(s));
+    return say('containing', `stopping ${plural(running, 'quarantined agent')}`, 'Threats and Incidents', first_incident(s));
   if (s.auditMismatch)
     return say('critical', 'the audit journal does not match its checkpoint', 'Audit History');
   if (s.pending?.some((p) => RECOVERY.has(p.title)))
@@ -311,8 +311,8 @@ export function guardianView(
   if (s.incidents.length) {
     const n = `${s.incidents.length} quarantined`;
     return x.reviewing
-      ? say('investigating', `${n} · you are reviewing it`, 'Threats and Incidents', firstIncident(s))
-      : say('contained', `${n}, none running · needs your review`, 'Threats and Incidents', firstIncident(s));
+      ? say('investigating', `${n} · you are reviewing it`, 'Threats and Incidents', first_incident(s))
+      : say('contained', `${n}, none running · needs your review`, 'Threats and Incidents', first_incident(s));
   }
   if ((s.heldTalks ?? 0) > 0)
     return say('warning', 'an agent conversation is held for your review', 'Threats and Incidents');
@@ -324,7 +324,7 @@ export function guardianView(
     return say('warning', `${plural(s.active.length, 'agent run')} still going after the stop`, 'Quarantine and Recovery');
   if (s.stopped) return say('halted', 'all agents stopped until you resume dispatch', 'Quarantine and Recovery');
   if (s.paused) return say('halted', 'this worktree is stopped', 'Quarantine and Recovery');
-  if (here.some((a) => isRelease(a) && x.now - a.atMs < RECOVERED_MS))
+  if (here.some((a) => is_release(a) && x.now - a.atMs < RECOVERED_MS))
     return say('recovered', 'released: agents can start again', 'Quarantine and Recovery');
   if (s.active.length)
     return say(
@@ -361,7 +361,7 @@ export function standing(s: GuardianSnapshot | null, failed = false): Standing {
   return {
     quarantined: new Map(
       s.incidents.flatMap(([who, why]) => {
-        const id = sessionId(who.provider, who.slot);
+        const id = session_id(who.provider, who.slot);
         return id ? [[id, why] as const] : [];
       }),
     ),
@@ -390,7 +390,7 @@ export function useGuardianSnapshot(everyMs = 5000) {
     const read = () => {
       const id = ++latest;
       const current = () => live && id === latest;
-      status(repoId)
+      read_status(repoId)
         .then((r) => current() && set(repoId, r))
         .catch(() => current() && set(repoId, null, true));
     };

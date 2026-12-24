@@ -1,17 +1,17 @@
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { emphasis, visibleSet, zoomExpansion } from '../scene/detail';
-import { withFolders } from '../scene/lens';
-import { SceneModel, idUnit, pickRadius, starRadius } from '../scene/model';
-import { buildSilk } from '../scene/silk';
+import { node_emphasis, visible_set, zoom_expansion } from '../scene/detail';
+import { with_folders } from '../scene/lens';
+import { SceneModel, stable_number, pick_radius, node_radius } from '../scene/model';
+import { build_links } from '../scene/silk';
 import { useSpectra } from '../state/store';
 import { palette } from '../theme';
-import { useDrawn, useLit, useMapFilter, useMarkedStars, useRiskMarks } from '../state/lens';
-import { RiskLights, riskUniforms } from './shaders/risk';
+import { useDrawn, useEmphasized, useMapFilter, usePinnedNodes, useRiskMarks } from '../state/lens';
+import { RiskLights, risk_uniforms } from './shaders/risk';
 import { haloFragment, haloVertex, starFragment, starVertex } from './shaders/star';
 import { useContextMenu } from '../ui/ContextMenu';
-import { nodeMenu } from '../ui/menus';
+import { node_menu } from '../ui/menus';
 import { silkFragment, silkVertex } from './shaders/silk';
 
 const TEX_WIDTH = 1024;
@@ -50,7 +50,7 @@ function useNodeState(model: SceneModel) {
   }, [model]);
 }
 
-function sphereGeometry(count: number) {
+function node_geometry(count: number) {
   // Fewer facets for very large repositories; stars are small on screen.
   // Non-indexed icosphere vertex counts: detail 1 = 240, 2 = 960, 3 = 3840.
   return new THREE.IcosahedronGeometry(1, count > 1500 ? 1 : count > 400 ? 2 : 3);
@@ -75,9 +75,9 @@ export function SpatialScene({ model }: { model: SceneModel }) {
     const period = new Float32Array(n);
     const tier = new Float32Array(n);
     model.nodes.forEach((node, i) => {
-      radius[i] = starRadius(node);
-      phase[i] = idUnit(node.id, 21) * Math.PI * 2;
-      period[i] = 3 + 3 * idUnit(node.id, 22); // 3–6 s, naturally varied
+      radius[i] = node_radius(node);
+      phase[i] = stable_number(node.id, 21) * Math.PI * 2;
+      period[i] = 3 + 3 * stable_number(node.id, 22); // 3–6 s, naturally varied
       tier[i] = node.kind === 'file' ? 0 : node.kind === 'dir' ? 0.5 : 1;
     });
     const mk = (geo: THREE.BufferGeometry) => {
@@ -104,7 +104,7 @@ export function SpatialScene({ model }: { model: SceneModel }) {
       }
       return geo;
     };
-    const starGeo = mk(sphereGeometry(n));
+    const starGeo = mk(node_geometry(n));
     const haloGeo = mk(new THREE.PlaneGeometry(1, 1));
     const pickGeo = new THREE.IcosahedronGeometry(1, 0);
     return { starGeo, haloGeo, pickGeo, attrs: { radius } };
@@ -121,7 +121,7 @@ export function SpatialScene({ model }: { model: SceneModel }) {
       uError: { value: new THREE.Color(palette.error) },
       uVerified: { value: new THREE.Color(palette.verified) },
       uFar: { value: far },
-      ...riskUniforms(),
+      ...risk_uniforms(),
     }),
     [far],
   );
@@ -167,7 +167,7 @@ export function SpatialScene({ model }: { model: SceneModel }) {
 
   // ---------- Silk ----------
   const silk = useMemo(() => {
-    const b = buildSilk(model);
+    const b = build_links(model);
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(b.position, 3));
     geo.setAttribute('aTangent', new THREE.BufferAttribute(b.tangent, 3));
@@ -209,19 +209,19 @@ export function SpatialScene({ model }: { model: SceneModel }) {
   const activeKey = useRef('');
   const active = useRef<number[]>([]);
   // A star an agent rests beside, or that the open view rings, stays visible, however far out the view is.
-  const marked = useMarkedStars(model);
+  const marked = usePinnedNodes(model);
   const { only } = useMapFilter(model);
-  const lit = useLit(model);
+  const lit = useEmphasized(model);
 
-  const applyVisibility = useCallback(() => {
-    const vis = visibleSet(model, {
+  const apply_visibility = useCallback(() => {
+    const vis = visible_set(model, {
       focus,
       mode,
       density: prefs.density,
       zoomOpen: zoomOpen.current,
       expanded,
       active: marked ? [...active.current, ...marked.split(',').map(Number)] : active.current,
-      only: only && marked ? new Set([...only, ...withFolders(model, marked.split(',').map(Number))]) : only,
+      only: only && marked ? new Set([...only, ...with_folders(model, marked.split(',').map(Number))]) : only,
       selected,
     });
     const m = new THREE.Matrix4();
@@ -233,7 +233,7 @@ export function SpatialScene({ model }: { model: SceneModel }) {
       state.target[i] = vis[i];
       // Pick targets only for visible stars.
       const [x, y, z] = model.nodes[i].pos;
-      const r = vis[i] ? pickRadius(attrs.radius[i]) : 0;
+      const r = vis[i] ? pick_radius(attrs.radius[i]) : 0;
       m.makeScale(r, r, r).setPosition(x, y, z);
       pickMesh.current.setMatrixAt(i, m);
     }
@@ -244,10 +244,10 @@ export function SpatialScene({ model }: { model: SceneModel }) {
   useEffect(() => {
     zoomOpen.current = new Set();
   }, [model]);
-  useEffect(applyVisibility, [applyVisibility]);
+  useEffect(apply_visibility, [apply_visibility]);
 
   useEffect(() => {
-    const e = emphasis(model, { focus, selected, mode, lit });
+    const e = node_emphasis(model, { focus, selected, mode, lit });
     state.emphTarget.set(e);
   }, [model, focus, selected, mode, lit, state]);
 
@@ -263,12 +263,12 @@ export function SpatialScene({ model }: { model: SceneModel }) {
 
   // A new event may light a star that is not shown yet.
   useEffect(() => {
-    refreshActivity();
+    refresh_activity();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activityVersion]);
 
   /** Re-sample activity; returns whether any star's heat or state changed. */
-  const refreshActivity = () => {
+  const refresh_activity = () => {
     const now = performance.now() / 1000;
     const ids = activity.active(now);
     const key = ids.join(',');
@@ -293,7 +293,7 @@ export function SpatialScene({ model }: { model: SceneModel }) {
     if (key !== activeKey.current) {
       activeKey.current = key;
       active.current = ids;
-      applyVisibility();
+      apply_visibility();
     }
     if (dirty) {
       for (const g of [starGeo, haloGeo]) {
@@ -328,20 +328,20 @@ export function SpatialScene({ model }: { model: SceneModel }) {
     const { fov } = camera as THREE.PerspectiveCamera;
     uniforms.uPixel.value = (2 * Math.tan(THREE.MathUtils.degToRad(fov) / 2)) / size.height;
 
-    // Semantic zoom by camera distance, a few times a second; hysteresis in zoomExpansion.
+    // Semantic zoom by camera distance, a few times a second; hysteresis in zoom_expansion.
     tick.current += dt;
     if (tick.current > 0.2) {
       tick.current = 0;
       if (mode !== 'universe' && mode !== 'detail') {
         const p = camera.position;
-        const next = zoomExpansion(model, [p.x, p.y, p.z], zoomOpen.current, state.target);
+        const next = zoom_expansion(model, [p.x, p.y, p.z], zoomOpen.current, state.target);
         const prev = zoomOpen.current;
         if (next.size !== prev.size || [...next].some((i) => !prev.has(i))) {
           zoomOpen.current = next;
-          applyVisibility();
+          apply_visibility();
         }
       }
-      if (state.lit.size > 0) refreshActivity();
+      if (state.lit.size > 0) refresh_activity();
     }
 
     const rate = prefs.reducedMotion ? 1 : 1 - Math.exp(-dt * 3.2);
@@ -375,25 +375,25 @@ export function SpatialScene({ model }: { model: SceneModel }) {
 
   // ---------- Interaction ----------
   const hover = useSpectra((s) => s.hover);
-  const focusNode = useSpectra((s) => s.focusNode);
-  const onMove = (e: ThreeEvent<PointerEvent>) => {
+  const focus_node = useSpectra((s) => s.focus_node);
+  const on_move = (e: ThreeEvent<PointerEvent>) => {
     e.stopPropagation();
     if (e.instanceId !== undefined) hover(e.instanceId);
   };
-  const onClick = (e: ThreeEvent<MouseEvent>) => {
+  const on_click = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
     if (e.instanceId === undefined) return;
-    focusNode(e.instanceId);
+    focus_node(e.instanceId);
   };
   // Right-click a star: its file or folder menu (it is selected, not flown to).
-  const onContextMenu = (e: ThreeEvent<MouseEvent>) => {
+  const on_context_menu = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
     e.nativeEvent.preventDefault();
     if (e.instanceId === undefined) return;
     const index = e.instanceId;
     useSpectra.getState().select(index);
     const n = model.nodes[index];
-    useContextMenu.getState().open(e.nativeEvent.clientX, e.nativeEvent.clientY, n.path || n.name, nodeMenu(index));
+    useContextMenu.getState().open(e.nativeEvent.clientX, e.nativeEvent.clientY, n.path || n.name, node_menu(index));
   };
 
   return (
@@ -404,10 +404,10 @@ export function SpatialScene({ model }: { model: SceneModel }) {
       <instancedMesh
         ref={pickMesh}
         args={[pickGeo, undefined, model.size]}
-        onPointerMove={onMove}
+        onPointerMove={on_move}
         onPointerOut={() => hover(null)}
-        onClick={onClick}
-        onContextMenu={onContextMenu}
+        onClick={on_click}
+        onContextMenu={on_context_menu}
       >
         <meshBasicMaterial colorWrite={false} depthWrite={false} transparent opacity={0} />
       </instancedMesh>

@@ -124,12 +124,12 @@ export class TrailField {
   private view = new THREE.Vector3();
 
   constructor(private capacity: number) {
-    const dynamic = <T extends THREE.BufferAttribute>(x: T) => (x.setUsage(THREE.DynamicDrawUsage), x);
-    this.position = dynamic(new THREE.BufferAttribute(new Float32Array(capacity * 6), 3));
-    this.colour = dynamic(new THREE.BufferAttribute(new Float32Array(capacity * 6), 3));
-    this.hot = dynamic(new THREE.BufferAttribute(new Float32Array(capacity * 6), 3));
-    this.inkOf = dynamic(new THREE.BufferAttribute(new Float32Array(capacity * 6), 3));
-    this.index = dynamic(new THREE.BufferAttribute(new Uint16Array(capacity * 6), 1));
+    const updatable = <T extends THREE.BufferAttribute>(x: T) => (x.setUsage(THREE.DynamicDrawUsage), x);
+    this.position = updatable(new THREE.BufferAttribute(new Float32Array(capacity * 6), 3));
+    this.colour = updatable(new THREE.BufferAttribute(new Float32Array(capacity * 6), 3));
+    this.hot = updatable(new THREE.BufferAttribute(new Float32Array(capacity * 6), 3));
+    this.inkOf = updatable(new THREE.BufferAttribute(new Float32Array(capacity * 6), 3));
+    this.index = updatable(new THREE.BufferAttribute(new Uint16Array(capacity * 6), 1));
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', this.position);
     geometry.setAttribute('aColor', this.colour);
