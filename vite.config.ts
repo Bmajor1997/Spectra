@@ -25,7 +25,16 @@ export default defineConfig({
   // re-optimise and reload mid-start (which would drop the startup repository).
   optimizeDeps: { include: ['@tauri-apps/api/core', '@tauri-apps/api/event'] },
   test: {
-    include: ['src/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'dev/**/*.test.ts'],
     environment: 'node',
+    coverage: {
+      provider: 'v8',
+      // Every source file counts, so code with no test shows as uncovered.
+      include: ['src/**/*.{ts,tsx}'],
+      exclude: ['src/**/*.test.ts'],
+      reporter: ['text-summary', 'json-summary'],
+      // A floor, not a goal: raise it when coverage rises, never lower it to pass.
+      thresholds: { statements: 30, branches: 25, functions: 20, lines: 30 },
+    },
   },
 });

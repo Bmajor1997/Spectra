@@ -1,0 +1,24 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["summary", "findings"],
+  "properties": {
+    "summary": { "type": "string", "description": "What was reviewed and the overall result, in one to three sentences." },
+    "findings": {
+      "type": "array",
+      "maxItems": 30,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["severity", "path", "line", "title", "detail"],
+        "properties": {
+          "severity": { "type": "string", "enum": ["P0", "P1", "P2", "P3"] },
+          "path": { "type": "string", "description": "Repository-relative path, without the leading pr/." },
+          "line": { "type": "integer", "minimum": 1, "description": "Line number in the new version of the file." },
+          "title": { "type": "string" },
+          "detail": { "type": "string", "description": "The input or state that goes wrong, what happens, and the fix." }
+        }
+      }
+    }
+  }
+}

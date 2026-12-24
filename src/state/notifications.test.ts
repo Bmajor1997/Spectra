@@ -387,6 +387,9 @@ describe('a security scan', () => {
       // The most serious one's card.
       target: { kind: 'guardian', section: 'Threats and Incidents', incident: findingId(d('high')) },
     });
+    // A risk level this version does not know is still reported, without a card to open.
+    const unknown = { ...d('high'), risk: 'severe' } as unknown as ReturnType<typeof d>;
+    expect(fromCheck({ ...e, diagnostics: [unknown] })).toMatchObject({ title: 'Semgrep reports 1 security risk', target: { incident: undefined } });
     expect(fromCheck({ ...e, diagnostics: [] }).category).toBe('check');
     // Stopped or timed out: nothing of it is kept, so it does not send anyone to Guardian.
     expect(fromCheck({ ...e, exitCode: null }).title).toContain('Check stopped');

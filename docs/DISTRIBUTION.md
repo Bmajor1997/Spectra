@@ -150,14 +150,19 @@ update itself, and it never contacts an update server.
    Keep the private key and its password safe. Without them no update can be
    signed, and builds already installed can only trust that key.
 2. In the GitHub repository settings:
-   - Add the **secret** `TAURI_SIGNING_PRIVATE_KEY` (the private key file's
-     contents) and, if you set one, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+   - Under **Environments**, create `release`. Limit it to the `main` branch
+     and add yourself as a required reviewer.
+   - In that environment, add the **secret** `TAURI_SIGNING_PRIVATE_KEY` (the
+     private key file's contents) and, if you set one,
+     `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Do not add them as repository
+     secrets: a workflow changed on any branch could read those.
    - Add the **variable** `SPECTRA_UPDATER_PUBKEY` (the `.pub` file's
      contents).
 3. Run the release workflow, check the draft, then publish it as a normal
    (not pre-) release when you choose.
 
 The release workflow:
+- runs only on `main`, for a commit whose Required assurance passed;
 - builds without the private key. The key is given only to a separate job,
   on a fresh runner that never checks out or builds the project (no Vite
   plugins or Cargo build scripts ran there) and installs only the Tauri CLI,
@@ -169,8 +174,8 @@ The release workflow:
   the draft. Each package is listed under its installer kind
   (`windows-x86_64-msi`, `linux-x86_64-deb`, …), so an install is only ever
   offered its own kind of package;
-- with neither the variable nor the secret, builds as before;
-- with only one of the two set, stops.
+- without the variable, builds as before and signs nothing;
+- with the variable but no key, fails in the signing job and makes no draft.
 
 **Verified**
 - **Unit:** release notes are plain and short; the default source is this

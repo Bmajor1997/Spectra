@@ -1,0 +1,632 @@
+{
+  "bench/scale.bench.test.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    }
+  },
+  "dev/devBridge.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    }
+  },
+  "src/App.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 23
+    }
+  },
+  "src/agents/acp.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    }
+  },
+  "src/agents/assignments.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 5
+    }
+  },
+  "src/agents/contextual.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 3
+    }
+  },
+  "src/agents/conversation.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    }
+  },
+  "src/agents/grouping.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 2
+    }
+  },
+  "src/agents/participants.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    }
+  },
+  "src/agents/presence.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 6
+    }
+  },
+  "src/agents/talks.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 5
+    }
+  },
+  "src/bridge/index.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    }
+  },
+  "src/guardian/Authorization.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 5
+    }
+  },
+  "src/guardian/alerts.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 4
+    }
+  },
+  "src/guardian/center.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 5
+    }
+  },
+  "src/guardian/incidents.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 13
+    }
+  },
+  "src/hardening.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 4
+    }
+  },
+  "src/panel/Panel.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 6
+    }
+  },
+  "src/render/CameraRig.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 3
+    }
+  },
+  "src/render/SpatialScene.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 7
+    }
+  },
+  "src/render/cores/AgentCores.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 3
+    }
+  },
+  "src/render/cores/tags.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 3
+    }
+  },
+  "src/render/framing.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    }
+  },
+  "src/render/shaders/risk.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    }
+  },
+  "src/scene/detail.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 3
+    }
+  },
+  "src/scene/labels.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 2
+    }
+  },
+  "src/scene/lens.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 4
+    }
+  },
+  "src/scene/model.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 5
+    }
+  },
+  "src/scene/risks.test.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    }
+  },
+  "src/scene/risks.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 9
+    }
+  },
+  "src/scene/search.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    }
+  },
+  "src/scene/silk.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 5
+    }
+  },
+  "src/state/agents.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 5
+    }
+  },
+  "src/state/asks.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 4
+    }
+  },
+  "src/state/closing.test.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    }
+  },
+  "src/state/closing.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    }
+  },
+  "src/state/diagnostics.runs.test.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 2
+    }
+  },
+  "src/state/diagnostics.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 14
+    }
+  },
+  "src/state/displayPrefs.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 2
+    }
+  },
+  "src/state/drafts.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 9
+    }
+  },
+  "src/state/genesis.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    }
+  },
+  "src/state/globalSearch.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 4
+    }
+  },
+  "src/state/guardian.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 12
+    }
+  },
+  "src/state/history.test.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    }
+  },
+  "src/state/history.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 7
+    }
+  },
+  "src/state/imports.test.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    }
+  },
+  "src/state/imports.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 3
+    }
+  },
+  "src/state/layouts.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 3
+    }
+  },
+  "src/state/lens.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 4
+    }
+  },
+  "src/state/notifications.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 22
+    }
+  },
+  "src/state/observed.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 5
+    }
+  },
+  "src/state/onboarding.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 3
+    }
+  },
+  "src/state/panels.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 7
+    }
+  },
+  "src/state/past.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 3
+    }
+  },
+  "src/state/playback.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 4
+    }
+  },
+  "src/state/relayLog.test.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 2
+    }
+  },
+  "src/state/relayLog.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 5
+    }
+  },
+  "src/state/replay.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    }
+  },
+  "src/state/resources.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    }
+  },
+  "src/state/risks.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 3
+    }
+  },
+  "src/state/search.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 2
+    }
+  },
+  "src/state/shell.test.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    }
+  },
+  "src/state/shell.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 4
+    }
+  },
+  "src/state/store.test.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    }
+  },
+  "src/state/store.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 6
+    }
+  },
+  "src/state/unsavedReport.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    }
+  },
+  "src/state/views.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 6
+    }
+  },
+  "src/state/watch.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    }
+  },
+  "src/ui/AgentConsole.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 14
+    }
+  },
+  "src/ui/AssignmentBoard.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 14
+    }
+  },
+  "src/ui/Attention.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 2
+    }
+  },
+  "src/ui/CommandPalette.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 7
+    }
+  },
+  "src/ui/ContextMenu.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 4
+    }
+  },
+  "src/ui/DebugPanel.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 8
+    }
+  },
+  "src/ui/DisplaySettings.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 2
+    }
+  },
+  "src/ui/ExternalSessions.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 6
+    }
+  },
+  "src/ui/FindInFiles.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 5
+    }
+  },
+  "src/ui/Genesis.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 3
+    }
+  },
+  "src/ui/GroupConversation.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 12
+    }
+  },
+  "src/ui/HistoryControls.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    }
+  },
+  "src/ui/HistoryPages.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 5
+    }
+  },
+  "src/ui/IncidentCard.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 2
+    }
+  },
+  "src/ui/Inspector.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 3
+    }
+  },
+  "src/ui/LayoutSettings.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 4
+    }
+  },
+  "src/ui/MapFilter.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    }
+  },
+  "src/ui/MapList.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 3
+    }
+  },
+  "src/ui/ModeSwitch.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    }
+  },
+  "src/ui/NotificationCenter.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 6
+    }
+  },
+  "src/ui/NotificationPrefs.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 2
+    }
+  },
+  "src/ui/Notifications.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 4
+    }
+  },
+  "src/ui/Onboarding.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 4
+    }
+  },
+  "src/ui/OperatingSwitch.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    }
+  },
+  "src/ui/Problems.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 16
+    }
+  },
+  "src/ui/RaiseLimit.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    }
+  },
+  "src/ui/Relay.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 20
+    }
+  },
+  "src/ui/Replay.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 3
+    }
+  },
+  "src/ui/ReplayWorkspace.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 13
+    }
+  },
+  "src/ui/RepoSwitcher.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 5
+    }
+  },
+  "src/ui/ResourceUsage.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 5
+    }
+  },
+  "src/ui/ReviewParts.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    }
+  },
+  "src/ui/Risks.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 3
+    }
+  },
+  "src/ui/SecurityCenter.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 11
+    }
+  },
+  "src/ui/Settings.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 2
+    }
+  },
+  "src/ui/ShortcutsDialog.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    }
+  },
+  "src/ui/Sidebar.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    }
+  },
+  "src/ui/SourceControl.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 4
+    }
+  },
+  "src/ui/SourcePanel.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 30
+    }
+  },
+  "src/ui/Timeline.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 4
+    }
+  },
+  "src/ui/TopBar.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    }
+  },
+  "src/ui/UpdateSettings.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 2
+    }
+  },
+  "src/ui/ViewShell.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 3
+    }
+  },
+  "src/ui/WhatChanged.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    }
+  },
+  "src/ui/WindowBehavior.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 2
+    }
+  },
+  "src/ui/Workspaces.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 2
+    }
+  },
+  "src/ui/changeTexts.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    }
+  },
+  "src/ui/debugClient.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 4
+    }
+  },
+  "src/ui/gitStatus.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    }
+  },
+  "src/ui/languageService.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 9
+    }
+  },
+  "src/ui/layout.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 6
+    }
+  },
+  "src/ui/lspClient.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 6
+    }
+  },
+  "src/ui/menus.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 19
+    }
+  },
+  "src/ui/operating.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    }
+  },
+  "src/ui/palette.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    }
+  },
+  "src/ui/securityParts.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 2
+    }
+  },
+  "src/ui/shortcuts.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    }
+  },
+  "src/ui/useBoard.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 2
+    }
+  }
+}

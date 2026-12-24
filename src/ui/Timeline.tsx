@@ -278,8 +278,9 @@ export function TimelinePage() {
   if (!repoId) return null;
   const incident = (e: TimelineEntry) => {
     const all = incidentsOfEntry(e, risks);
-    if (!all.length) return undefined;
-    if (all.length === 1) return { label: 'Open incident', run: () => openGuardian('Threats and Incidents', all[0].id) };
+    const [first] = all;
+    if (!first) return undefined;
+    if (all.length === 1) return { label: 'Open incident', run: () => openGuardian('Threats and Incidents', first.id) };
     const only = { ids: all.map((i) => i.id), name: e.path! };
     return { label: `Show the ${all.length} alike`, run: () => useRiskList.setState({ open: true, only, level: null }) };
   };

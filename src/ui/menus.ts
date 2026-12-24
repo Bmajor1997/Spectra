@@ -21,7 +21,7 @@ export function openFile(index: number) {
   if (useShell.getState().workspace !== 'explorer' && surfaces(s.prefs.operating).navigation)
     useShell.getState().go('explorer');
   s.focusNode(index);
-  if (surfaces(s.prefs.operating).source) s.openSource(index, (repoId, path) => bridge.readSource(repoId, path));
+  if (surfaces(s.prefs.operating).source) void s.openSource(index, (repoId, path) => bridge.readSource(repoId, path));
 }
 
 /** Open a file and its isolated task, ready for an objective. */
@@ -56,7 +56,7 @@ function saferItems(path: string | undefined, text = ''): MenuItem[] {
 /** The file's source view, showing what changed in it. */
 const showChanges = (index: number) => {
   const s = useSpectra.getState();
-  const path = s.model?.nodes[index].path;
+  const path = s.model?.nodes[index]?.path;
   if (path === undefined) return;
   if (s.source?.path !== path || useShell.getState().workspace !== 'explorer') openFile(index);
   s.compare(path); // last: opening a file shows its text

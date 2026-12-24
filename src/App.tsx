@@ -291,7 +291,7 @@ export default function App() {
   const run = useCallback((p: Promise<OpenedRepository | null>) => st().openRepository(p), [st]);
 
   useEffect(() => {
-    run(bridge.openInitial());
+    void run(bridge.openInitial());
   }, [run]);
   // The welcome screen lists the library; refresh it whenever it is shown.
   useEffect(() => {
@@ -333,7 +333,7 @@ export default function App() {
     if (!surfaces(st().prefs.operating).source) return;
     const { kind, path } = model.nodes[selected];
     // One that is on screen stays as it is: whoever moved the camera may have opened it to show what changed.
-    if (kind === 'file' && camera.index === selected && st().source?.path !== path) openSource(selected);
+    if (kind === 'file' && camera.index === selected && st().source?.path !== path) void openSource(selected);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [camera?.seq]);
 
@@ -484,7 +484,7 @@ export default function App() {
           if (s.selected !== null && !target?.closest?.('button, a, summary, [role="button"]')) {
             if (m.nodes[s.selected].kind === 'file') {
               if (elsewhere) shell.go('explorer');
-              openSource(s.selected);
+              void openSource(s.selected);
             } else s.focusNode(s.selected);
           }
           break;
@@ -508,15 +508,15 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [st, openSource]);
 
-  const onboarding = <Onboarding onOpenRepository={() => run(bridge.pickRepository())} />;
+  const onboarding = <Onboarding onOpenRepository={() => void run(bridge.pickRepository())} />;
   if (!model) {
     return (
       <>
         <Welcome
-          onOpen={() => run(bridge.pickRepository())}
+          onOpen={() => void run(bridge.pickRepository())}
           error={error}
           library={library}
-          onChoose={(key) => run(bridge.openLibrary(key))}
+          onChoose={(key) => void run(bridge.openLibrary(key))}
         />
         {onboarding}
       </>
@@ -599,7 +599,7 @@ export default function App() {
   };
   const inspector = (
     <ErrorBoundary region="inspector" resetKey={repoId}>
-      <Inspector onOpenSource={openSource} />
+      <Inspector onOpenSource={(index) => void openSource(index)} />
     </ErrorBoundary>
   );
   const covered = views ? panelFull : (isPage(workspace) && !sourceControlShown) || sourceControlVisible;
@@ -654,11 +654,11 @@ export default function App() {
       )}
       <div className={`app app--op-${operating} ${views ? 'app--views' : `app--ws-${workspace}`}${st().prefs.highContrast ? ' app--hc' : ''}`}>
         {views ? (
-          <TitleBar onOpenRepository={run} />
+          <TitleBar onOpenRepository={(p) => void run(p)} />
         ) : (
           <TopBar
             tools={surf.topbarTools}
-            onOpenRepository={run}
+            onOpenRepository={(p) => void run(p)}
             inspectorOpen={!inspectorHidden || inspectorOverlay}
             onToggleInspector={toggleInspector}
             onCommands={() => usePalette.getState().show('all')}
@@ -888,7 +888,7 @@ export default function App() {
           )}
         </footer>
         {settingsOpen && <Settings sheet={views} onClose={() => setSettingsOpen(false)} />}
-        {palette && <CommandPalette openFile={openSource} />}
+        {palette && <CommandPalette openFile={(index) => void openSource(index)} />}
         <ContextMenu />
         <PanelNotice />
         <ShortcutsDialog />

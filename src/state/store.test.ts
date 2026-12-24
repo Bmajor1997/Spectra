@@ -37,6 +37,23 @@ describe('repository open', () => {
   });
 });
 
+describe('an item number from before a rescan', () => {
+  it('goes nowhere when the repository has fewer items now', () => {
+    const st = useSpectra.getState;
+    st().setRepository(repo('a', ['x.ts', 'y.ts']));
+    st().setRepository(repo('a', ['x.ts']), true);
+    st().select(1);
+    const before = st().camera;
+    expect(() => st().focusNode(2)).not.toThrow();
+    expect(st().camera).toBe(before);
+    expect(st().selected).toBe(1);
+    st().select(2);
+    expect(st().selected).toBeNull();
+    st().hover(2);
+    expect(st().hovered).toBeNull();
+  });
+});
+
 function deferredRepo() {
   let resolve!: (r: OpenedRepository | null) => void;
   let reject!: (e: Error) => void;

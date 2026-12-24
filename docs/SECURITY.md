@@ -39,6 +39,18 @@ talks to its provider exactly as it would from a terminal.
 * Safe rendering of agent Markdown / terminal output (sanitised Markdown, ANSI parsing without OSC hyperlinks/clipboard escapes) — Phase 7.
 * SQLite storage with retention/deletion controls for recordings — Phase 9.
 
+## Automated security scans
+
+| Scan | What it reads | When |
+|---|---|---|
+| CodeQL (`security.yml`) | Spectra's own TypeScript, Rust, Python and workflows | every pull request, every push to `main`, daily |
+| `npm audit`, `cargo audit` | known vulnerabilities in dependencies | every pull request (Assurance) and daily (`security.yml`) |
+| gitleaks, zizmor (Assurance) | secrets in commits; unsafe workflows | every pull request |
+
+CodeQL results are in the repository's Security tab. It is free for public repositories. A private repository needs an
+organization with GitHub Code Security; without it the CodeQL jobs fail, and need a replacement scanner. The other
+scans keep working.
+
 ## Rules for contributors
 
 * Never weaken CSP or capabilities to make a feature work; add a dedicated
