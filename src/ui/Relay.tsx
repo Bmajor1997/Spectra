@@ -622,8 +622,10 @@ function Controlled({ repo, disabled, linked }: { repo: string; disabled: boolea
   const [excerpt, setExcerpt] = useState('');
   const box = useRef<HTMLDetailsElement>(null);
   const asked = useAsks((s) => s.excerpt);
+  const [waiting, setWaiting] = useState(false);
   useEffect(() => {
-    if (!linked || asked === null || !box.current) return;
+    // An answer still to come is about the excerpt that was sent: the next one waits for it.
+    if (!linked || waiting || asked === null || !box.current) return;
     useAsks.setState({ excerpt: null });
     // What was typed here stays, unless a selection was sent.
     if (asked) {
@@ -633,9 +635,8 @@ function Controlled({ repo, disabled, linked }: { repo: string; disabled: boolea
     box.current.open = true;
     box.current.scrollIntoView({ block: 'nearest' });
     box.current.querySelector('textarea')?.focus({ preventScroll: true });
-  }, [asked, linked]);
+  }, [asked, linked, waiting]);
   const [provider, setProvider] = useState('openai');
-  const [waiting, setWaiting] = useState(false);
   const [answer, setAnswer] = useState('');
   const [error, setError] = useState('');
   async function request() {

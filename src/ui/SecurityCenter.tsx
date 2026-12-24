@@ -284,7 +284,7 @@ function Threats({
       <Block title="Found by security scans">
         {failed && <p role="alert">The saved findings could not be read. There may be more than are listed here.</p>}
         {findings.length ? (
-          <RiskRows risks={findings} onOpen={(r) => useCenter.setState({ incident: r.id })} />
+          <RiskRows risks={findings} onOpen={(r) => useCenter.getState().go('Threats and Incidents', r.id)} />
         ) : (
           <p className="muted">
             None open that Spectra knows of. Only a scan can find them: run one in Problems. No findings is not proof

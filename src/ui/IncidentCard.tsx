@@ -190,7 +190,7 @@ export function IncidentCard({ incident: i, children }: { incident: Incident; ch
     card.current?.scrollIntoView({ block: 'start' });
     card.current?.focus({ preventScroll: true });
     // Followed once: afterwards the page is the reader's to move.
-    useCenter.setState({ incident: null });
+    useCenter.setState({ incident: null, asOf: null });
   }, [pointed]);
   return (
     <article className="card incident" ref={card} tabIndex={-1} aria-label={i.title}>

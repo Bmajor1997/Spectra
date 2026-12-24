@@ -408,17 +408,31 @@ pub fn stage_files(root: &Path, files: &[String]) -> Result<Vec<String>, String>
             .symlink_metadata()
             .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
     };
-    // One that git knows is staged as deleted.
-    let known = if files.iter().any(missing) {
-        execute(root, "git", &["ls-files", "--cached", "-z"])?
-    } else {
-        String::new()
-    };
-    let known: std::collections::HashSet<&str> = known.split('\0').collect();
+    // One that git knows is staged as deleted. Asked about these alone: the whole index can be too much to read.
+    let absent: Vec<&str> = files
+        .iter()
+        .filter(|f| missing(f))
+        .map(String::as_str)
+        .collect();
+    let mut known = std::collections::HashSet::new();
+    let mut rest = &absent[..];
+    while !rest.is_empty() {
+        // As many as a Windows command line holds.
+        let mut size = 0;
+        let fit = rest.iter().take_while(|f| {
+            size += f.len() + 3;
+            size < 20_000
+        });
+        let (now, later) = rest.split_at(fit.count().max(1));
+        let mut args = vec!["ls-files", "--cached", "-z", "--"];
+        args.extend(now);
+        known.extend(execute(root, "git", &args)?.split('\0').map(str::to_owned));
+        rest = later;
+    }
     let (gone, files): (Vec<String>, Vec<String>) = files
         .iter()
         .cloned()
-        .partition(|f| missing(f) && !known.contains(f.as_str()));
+        .partition(|f| missing(f) && !known.contains(f));
     if files.is_empty() {
         return Err("Nothing to stage: the files are gone.".into());
     }
@@ -1600,11 +1614,15 @@ mod tests {
         fs::remove_file(root.join("later.txt")).unwrap();
         let gone = stageable(&root).unwrap().files;
         assert_eq!(gone, ["one.txt"]);
-        // A new file that is gone since does not keep the others from being staged.
-        let approved = [gone[0].clone(), "never.txt".into()];
-        assert_eq!(stage_files(&root, &approved).unwrap(), ["never.txt"]);
+        // New files that are gone since do not keep the others from being staged. More of them than one command
+        // line holds: each is still told apart from one that git knows.
+        let never: Vec<String> = (0..300)
+            .map(|i| format!("{}{i}", "n".repeat(100)))
+            .collect();
+        let approved = [never.clone(), gone.clone()].concat();
+        assert_eq!(stage_files(&root, &approved).unwrap(), never);
         assert_eq!(staged_files(&root).unwrap(), gone);
-        assert!(stage_files(&root, &["never.txt".into()]).is_err());
+        assert!(stage_files(&root, &never).is_err());
         assert!(stageable(&root).unwrap().files.is_empty());
         git(&["reset", "--hard"]);
         git(&["update-ref", "-d", "HEAD"]);
