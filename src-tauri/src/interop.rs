@@ -1564,11 +1564,11 @@ mod tests {
         git(&["config", "commit.gpgsign", "false"]);
         let call = |op: &str, arg: &str| run(&root, op, arg, "");
         fs::create_dir(root.join(".github")).unwrap();
-        for f in ["one.txt", "two *.txt", ".github/x.yml"] {
+        for f in ["one.txt", "two [x].txt", ".github/x.yml"] {
             fs::write(root.join(f), f).unwrap();
         }
         let all = stageable(&root).unwrap();
-        assert_eq!(all.files, ["one.txt", "two *.txt"]);
+        assert_eq!(all.files, ["one.txt", "two [x].txt"]);
         assert_eq!(all.left, [".github/x.yml"]);
         fs::write(root.join("later.txt"), "not approved").unwrap();
         stage_files(&root, &all.files).unwrap();
@@ -1589,7 +1589,7 @@ mod tests {
         git(&["update-ref", "-d", "HEAD"]);
         git(&["rm", "-r", "--cached", "."]);
         fs::remove_dir_all(root.join(".github")).unwrap();
-        for f in ["one.txt", "two *.txt"] {
+        for f in ["one.txt", "two [x].txt"] {
             fs::remove_file(root.join(f)).unwrap();
         }
         for invalid in ["../out", ".git/config", "/etc/passwd", ".", "*"] {
