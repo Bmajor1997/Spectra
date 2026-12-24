@@ -86,6 +86,20 @@ async function light(page, name) {
 
 /** Files that are drawn far enough apart to be told apart: one of each of four folders, else any. */
 const four = () => t.files.filter((f, i, all) => i % Math.max(1, Math.floor(all.length / 4)) === 0).slice(0, 4);
+/**
+ * Seconds on the pulse's own clock (render/SpatialScene), which goes on by 0.1 at most for each frame: on a slow machine
+ * a pulse takes longer than the clock on the wall says.
+ */
+const startClock = () => {
+  window.pulseClock = 0;
+  let last = performance.now();
+  const tick = (now) => {
+    window.pulseClock += Math.min(Math.max(0, now - last) / 1000, 0.1);
+    last = now;
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+};
 const LEVELS = ['Low', 'Moderate', 'High', 'Critical'];
 
 async function pulse() {
@@ -94,17 +108,20 @@ async function pulse() {
     'with no scan, the overview says that risks are not known',
     /not known/.test(await page.locator('.risk-summary').textContent()),
   );
+  await page.evaluate(startClock);
+  const clock = () => page.evaluate(() => window.pulseClock);
   // One file alone, so that nothing else is near it: each severity in turn on the same star.
   const seen = {};
   for (const level of LEVELS) {
     await page.evaluate((l) => t.find([[t.files[0], l.toLowerCase()]]), level);
     const name = new RegExp(`Security Risk: ${level}`);
     await page.getByRole('button', { name }).waitFor();
-    await page.waitForTimeout(1800);
+    // Its fade from the colour before takes 1.4.
+    const from = (await clock()) + 1.8;
+    await page.waitForFunction((t) => window.pulseClock > t, from);
     const sums = [];
     let top = [0, 0, 0];
-    const until = Date.now() + 6500;
-    while (Date.now() < until) {
+    while ((await clock()) < from + 6.5) {
       const l = await light(page, name);
       sums.push(l.sum);
       if (l.top[0] > top[0]) top = l.top;
