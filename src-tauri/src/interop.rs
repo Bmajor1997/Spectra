@@ -489,6 +489,8 @@ pub fn commits(root: &Path) -> Vec<Entry> {
             ))
         })
         .collect();
+    // Git gives the newest first: turned round before the stable sort, commits of one second keep their order.
+    out.reverse();
     out.sort_by_key(|e| e.at_ms);
     out
 }
@@ -1056,8 +1058,10 @@ mod tests {
         }
         let got = commits(&root);
         assert_eq!(got.len(), 2);
+        // In one second too, as these usually are.
         assert!(got[0].at_ms <= got[1].at_ms);
-        let first = got.iter().find(|e| e.summary.ends_with(" first")).unwrap();
+        let first = &got[0];
+        assert!(first.summary.ends_with(" first"));
         assert_eq!(
             (first.actor.as_str(), first.category.as_str()),
             ("Ada", "Commit")
