@@ -1,0 +1,195 @@
+// Finds changes that weaken the checks this repository relies on: deleted, skipped or thinned-out tests, silenced
+// warnings, and edits to the checks themselves. Such a change needs a reason in a commit message on the branch:
+//
+//   Safeguard-Change: the old test covered a screen that no longer exists
+//
+// The reason is printed with the findings for the reviewer. It explains the change; it does not approve it.
+//
+//   node scripts/check-safeguards.mjs BASE HEAD
+//
+// CI runs the copy on the base branch, so a pull request cannot loosen the rules it is checked against. Someone could
+// still remove the CI step itself, which the reviewer has to notice.
+import { execFileSync } from "node:child_process";
+import { appendFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+
+const TEST_FILE =
+  /(^|\/)(tests?|__tests__|code_checks|browser_checks|browser|e2e|assurance)\/.*\.(js|mjs|cjs|ts|mts|tsx|py|rs)$|\.(test|spec)\.\w+$|(^|\/)test_\w+\.py$|_test\.py$/;
+const RUST_FILE = /\.rs$/;
+const CODE_FILE = /\.(js|mjs|cjs|ts|mts|tsx|py|rs|sh|ya?ml|gradle)$/;
+// Files that decide what is checked, or how strictly.
+const PROTECTED = [
+  /^\.github\/(workflows|reviewer|signer)\//,
+  /^\.github\/CODEOWNERS$/,
+  /(^|\/)(eslint\.config\.\w+|\.eslintrc[\w.]*|\.stylelintrc[\w.]*|\.prettierignore|tsconfig[\w.]*\.json|knip(\.config)?\.json)$/,
+  /(^|\/)(vitest|vite|jest|playwright)\.config\.\w+$|^browser_check_settings\.js$/,
+  /^(\.gitleaks\.toml|\.gitleaksignore|\.semgrepignore|osv-scanner\.toml|\.zizmor\.yml|zizmor\.yml)$/,
+  /^mutation\/[^/]+\.json$/,
+  /^security\/[^/]+\.(cjs|js|py|sh)$|^security\/complexity-baseline\.json$/,
+  /^scripts\/(check[-_][\w-]+|coverage[\w-]*|indexed-access)\.(mjs|js|py|json)$/,
+  /^assurance\/[^/]+\.py$/,
+  /(^|\/)capabilities\/[^/]+\.json$/,
+];
+const SKIPPED =
+  /\b(describe|it|test|suite)\.(skip|only|todo|fixme)\b|\bx(it|describe|test)\(|\b(skip|only|todo):\s*(true|["'`])|#\[ignore\b|@unittest\.skip|\bself\.skipTest\(|@pytest\.mark\.(skip|xfail)/;
+const SILENCED =
+  /eslint-disable|stylelint-disable|@ts-(ignore|nocheck|expect-error)|#!?\[allow\(|#\s*noqa|#\s*type:\s*ignore|nosemgrep|gitleaks:allow|zizmor:\s*ignore|codeql\[|continue-on-error:\s*true/;
+// A reason written beside the exception, in the forms the tools themselves accept.
+const EXPLAINED =
+  /eslint-disable[^\n]* -- \S.{9,}|@ts-expect-error[:\s-]+\S.{9,}|zizmor:\s*ignore\[[^\]]+\]\s*--\s*\S.{9,}/;
+const CASE =
+  /^\s*(?:await\s+)?(?:(?:it|test)(?:\.each\([^\n]*)?\s*\(|def test_|#\[(?:tokio::)?test\])/gm;
+const ASSERTION =
+  /\bassert(?:\.\w+|_\w+!|!)?\s*\(|\bexpect\s*\(|\bself\.assert\w+\(/g;
+const TITLE =
+  /^\s*(?:await\s+)?(?:it|test)(?:\.each\([^\n]*)?\s*\(\s*(["'`])(.+?)\1|def (test_\w+)/gm;
+const REASON = /^Safeguard-Change:[ \t]*(\S.*)$/gim;
+
+const titles = (text) =>
+  new Set([...text.matchAll(TITLE)].map((match) => match[2] ?? match[3]));
+const total = (text, pattern) => (text.match(pattern) ?? []).length;
+
+/** An action moved to another pinned commit, as Dependabot does, and nothing else. */
+function only_pins(added, removed) {
+  const pin = /^\s*(?:-\s*)?uses:\s*([\w.-]+\/[\w./-]+)@[0-9a-f]{40}\b/;
+  const names = (lines) => lines.map((line) => pin.exec(line)?.[1]);
+  const before = names(removed);
+  const after = names(added);
+  return (
+    after.length > 0 &&
+    after.length === before.length &&
+    after.every((name, i) => name !== undefined && name === before[i])
+  );
+}
+
+/**
+ * Compares two versions of a repository. Each change is
+ * { path, old_path, status, before, after, added, removed }: whole texts, and the changed lines.
+ */
+export function find_weakened(changes) {
+  const findings = [];
+  const report = (path, problem) => findings.push({ path, problem });
+  for (const change of changes) {
+    const { path, old_path, status, before, after, added, removed } = change;
+    const was_test = TEST_FILE.test(old_path);
+    if (was_test && (status === "D" || !TEST_FILE.test(path)))
+      report(old_path, "test file removed");
+    else if (was_test || RUST_FILE.test(path)) {
+      const cases = total(before, CASE) - total(after, CASE);
+      const checks = total(before, ASSERTION) - total(after, ASSERTION);
+      const kept = titles(after);
+      const old = [...titles(before)];
+      const gone = old.filter((title) => !kept.has(title));
+      if (cases > 0) report(path, `${cases} fewer test case(s)`);
+      else if (checks > 0) report(path, `${checks} fewer assertion(s)`);
+      // A rename or two is ordinary; losing most of them means the file was replaced.
+      else if (gone.length > 1 && gone.length * 2 > old.length)
+        report(path, `most tests replaced, including "${gone[0]}"`);
+    }
+    if (TEST_FILE.test(path) || RUST_FILE.test(path))
+      for (const line of added)
+        if (SKIPPED.test(line)) report(path, `test skipped: ${line.trim()}`);
+    if (CODE_FILE.test(path))
+      for (const line of added)
+        if (SILENCED.test(line) && !EXPLAINED.test(line))
+          report(path, `check silenced: ${line.trim()}`);
+    const guarded = PROTECTED.some((p) => p.test(old_path) || p.test(path));
+    // A new check or config adds protection; the patterns above still read its lines.
+    if (guarded && status !== "A" && !only_pins(added, removed))
+      report(path, status === "D" ? "check removed" : "check changed");
+    if (/(^|\/)package\.json$/.test(path) && status === "M") {
+      const settings = (text) => {
+        const { scripts, overrides } = JSON.parse(text);
+        return { scripts: scripts ?? {}, overrides: overrides ?? {} };
+      };
+      const old = settings(before);
+      const now = settings(after);
+      for (const [name, command] of Object.entries(old.scripts))
+        if (now.scripts[name] !== command)
+          report(path, `"${name}" command changed or removed`);
+      for (const name of Object.keys(old.overrides))
+        if (!(name in now.overrides))
+          report(path, `pinned dependency "${name}" removed`);
+    }
+  }
+  return findings;
+}
+
+export function stated_reasons(messages) {
+  return [...messages.matchAll(REASON)]
+    .map((match) => match[1].trim())
+    .filter((reason) => reason.length >= 20);
+}
+
+const git = (...args) =>
+  execFileSync("git", args, { encoding: "utf8", maxBuffer: 1 << 28 });
+
+export function read_changes(base, head) {
+  const from = git("merge-base", base, head).trim();
+  const fields = git("diff", "--name-status", "-M", "-z", from, head).split(
+    "\0",
+  );
+  const changes = [];
+  for (let i = 0; i + 1 < fields.length;) {
+    const status = fields[i++][0];
+    const old_path = fields[i++];
+    const path = status === "R" || status === "C" ? fields[i++] : old_path;
+    const relevant = [old_path, path].some(
+      (p) => CODE_FILE.test(p) || /\.json$|^\.|\.toml$|CODEOWNERS$/.test(p),
+    );
+    if (!relevant) continue;
+    const text = (revision, name) => git("show", `${revision}:${name}`);
+    const before = status === "A" ? "" : text(from, old_path);
+    const after = status === "D" ? "" : text(head, path);
+    const lines = { "+": [], "-": [] };
+    const paths = [...new Set([old_path, path])];
+    const patch = git("diff", "-U0", "-M", from, head, "--", ...paths);
+    let in_hunk = false;
+    for (const line of patch.split("\n")) {
+      if (line.startsWith("diff --git ")) in_hunk = false;
+      else if (line.startsWith("@@")) in_hunk = true;
+      else if (in_hunk && lines[line[0]]) lines[line[0]].push(line.slice(1));
+    }
+    changes.push({
+      path,
+      old_path,
+      status,
+      before,
+      after,
+      added: lines["+"],
+      removed: lines["-"],
+    });
+  }
+  return changes;
+}
+
+function main([base, head = "HEAD"]) {
+  if (!base) throw new Error("Usage: check-safeguards.mjs BASE [HEAD]");
+  const findings = find_weakened(read_changes(base, head));
+  const reasons = stated_reasons(git("log", "--format=%B", `${base}..${head}`));
+  const lines = findings.map(({ path, problem }) => `- ${path}: ${problem}`);
+  const report = findings.length
+    ? [
+        "Changes to safeguards:",
+        ...lines,
+        "",
+        reasons.length
+          ? "Stated reasons, for the reviewer to judge:"
+          : "Undo these, or say why in a commit message line: Safeguard-Change: <reason, at least 20 characters>",
+        ...reasons.map((reason) => `- ${reason}`),
+      ].join("\n")
+    : "No safeguard was weakened.";
+  console.log(report);
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    // Paths and lines come from the pull request, so they are shown as plain text.
+    const fence = "`".repeat(8);
+    appendFileSync(
+      process.env.GITHUB_STEP_SUMMARY,
+      `## Safeguards\n\n${fence}text\n${report.replaceAll(fence, "")}\n${fence}\n`,
+    );
+  }
+  if (findings.length && !reasons.length) process.exitCode = 1;
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href)
+  main(process.argv.slice(2));

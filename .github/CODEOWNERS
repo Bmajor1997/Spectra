@@ -1,0 +1,8 @@
+# The owner reviews every change. The checks and the rules agents follow are listed separately, so that they keep an
+# explicit owner if more reviewers are added.
+*                               @Bmajor1997
+/.github/                       @Bmajor1997
+/AGENTS.md                      @Bmajor1997
+/scripts/check-safeguards.mjs   @Bmajor1997
+/assurance/                     @Bmajor1997
+/src-tauri/capabilities/        @Bmajor1997

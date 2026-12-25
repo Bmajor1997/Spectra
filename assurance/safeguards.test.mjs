@@ -1,0 +1,156 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { stated_reasons } from "../scripts/check-safeguards.mjs";
+
+const script = fileURLToPath(
+  new URL("../scripts/check-safeguards.mjs", import.meta.url),
+);
+// Written in two parts so that this file does not trip the check it tests.
+const skip = "test." + "skip";
+const disable = "eslint-" + "disable-next-line no-eval";
+const pin = (sha) => `    steps:\n      - uses: actions/checkout@${sha}\n`;
+const start = {
+  "tests/a.test.js":
+    'test("one", () => {\n  assert.equal(a, 1);\n  assert.equal(b, 2);\n});\ntest("two", () => {\n  assert.ok(c);\n});\n',
+  "src/a.js": "export const a = 1;\n",
+  ".github/workflows/ci.yml": pin("a".repeat(40)) + "      - run: npm test\n",
+  "package.json":
+    '{"scripts":{"test":"node --test","start":"node a.js"},"overrides":{"x":"1.0.0"}}\n',
+};
+
+/** Commits the files on a new branch and runs the check as CI does. */
+function check(files, message = "Change") {
+  const folder = mkdtempSync(join(tmpdir(), "safeguards-"));
+  const git = (...args) =>
+    execFileSync("git", args, { cwd: folder, encoding: "utf8" });
+  const save = (contents, text) => {
+    for (const [name, value] of Object.entries(contents)) {
+      const path = join(folder, name);
+      if (value === null) rmSync(path);
+      else {
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(path, value);
+      }
+    }
+    git("add", "-A");
+    git("commit", "-q", "-m", text);
+  };
+  try {
+    git("init", "-q", "-b", "main");
+    git("config", "user.email", "test@example.invalid");
+    git("config", "user.name", "Test");
+    git("config", "commit.gpgsign", "false");
+    save(start, "Start");
+    git("checkout", "-q", "-b", "work");
+    save(files, message);
+    const { status, stdout, stderr } = spawnSync(
+      process.execPath,
+      [script, "main", "work"],
+      {
+        cwd: folder,
+        encoding: "utf8",
+        env: { ...process.env, GITHUB_STEP_SUMMARY: "" },
+      },
+    );
+    assert.equal(stderr, "");
+    return { passed: status === 0, output: stdout };
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+const tests = start["tests/a.test.js"];
+const workflow = start[".github/workflows/ci.yml"];
+
+test("ordinary work passes without a reason", () => {
+  for (const files of [
+    { "src/a.js": "export const a = 2;\n" },
+    { "tests/a.test.js": tests + 'test("three", () => assert.ok(d));\n' },
+    { "tests/a.test.js": null, "tests/renamed.test.js": tests },
+    { ".github/workflows/ci.yml": workflow.replace(/a{40}/, "b".repeat(40)) },
+    { "package.json": start["package.json"].replace("1.0.0", "1.0.1") },
+    { "src/a.js": `// ${disable} -- the input is a constant\neval("1");\n` },
+    { "src/b c.js": "export const b = 1;\n" },
+    { "tests/a.test.js": tests.replace('"two"', '"second"') },
+  ]) {
+    const { passed, output } = check(files);
+    assert.ok(passed, output);
+  }
+});
+
+test("each way of weakening a check is caught", () => {
+  for (const [files, problem] of [
+    [{ "tests/a.test.js": null }, /test file removed/],
+    [
+      { "tests/a.test.js": null, "src/moved.js": tests },
+      /tests\/a\.test\.js: test file removed/,
+    ],
+    [
+      { "tests/a.test.js": tests.slice(0, tests.indexOf('test("two"')) },
+      /1 fewer test case/,
+    ],
+    [
+      { "tests/a.test.js": tests.replace("  assert.equal(b, 2);\n", "") },
+      /1 fewer assertion/,
+    ],
+    [
+      { "tests/a.test.js": tests.replace('test("two"', `${skip}("two"`) },
+      /fewer test case|test skipped/,
+    ],
+    [
+      {
+        "tests/a.test.js": tests
+          .replace('"one"', '"x"')
+          .replace('"two"', '"y"'),
+      },
+      /most tests replaced, including "one"/,
+    ],
+    [{ "tests/b.test.js": `${skip}("later", () => {});\n` }, /test skipped/],
+    [
+      { "src/a.js": `// ${disable}\neval("1");\n` },
+      /check silenced: \/\/ eslint/,
+    ],
+    [
+      { ".github/workflows/ci.yml": workflow.replace("npm test", "true") },
+      /check changed/,
+    ],
+    [
+      { ".github/workflows/ci.yml": workflow.replace(/a{40}/, "main") },
+      /check changed/,
+    ],
+    [{ ".github/workflows/ci.yml": null }, /check removed/],
+    [
+      { "package.json": start["package.json"].replace("node --test", "true") },
+      /"test" command changed/,
+    ],
+    [
+      { "package.json": start["package.json"].replace('"x":"1.0.0"', "") },
+      /pinned dependency "x" removed/,
+    ],
+  ]) {
+    const { passed, output } = check(files);
+    assert.equal(passed, false, output);
+    assert.match(output, problem);
+  }
+});
+
+test("a stated reason lets a change through and is shown to the reviewer", () => {
+  const files = { "tests/a.test.js": null };
+  const reason = "the feature it covered was removed in this change";
+  const { passed, output } = check(
+    files,
+    `Remove it\n\nSafeguard-Change: ${reason}`,
+  );
+  assert.ok(passed, output);
+  assert.match(output, /test file removed/);
+  assert.match(output, new RegExp(reason));
+  assert.equal(check(files, "Remove\n\nSafeguard-Change: ok").passed, false);
+  assert.deepEqual(
+    stated_reasons("Safeguard-Change:\nnothing on the line"),
+    [],
+  );
+});

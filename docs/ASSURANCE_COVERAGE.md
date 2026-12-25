@@ -26,7 +26,10 @@ into claiming coverage that is not there. Gaps are listed with each area, not hi
 | `sandbox` (Linux 22.04) | ignored-by-default containment tests: bubblewrap, Docker cells with cgroup limits, pinned CLI binaries against offline model replies |
 | `security` | zizmor on the workflows, gitleaks on the history |
 | `coverage` (Linux) | Rust test coverage, with separate floors for the library crates and the desktop shell |
-| `baseline` | whitespace check, these policy and coverage tests, actionlint |
+| `baseline` | whitespace check, these policy and coverage tests, the safeguard check (`scripts/check-safeguards.mjs`, on pull requests), actionlint |
+
+Outside Assurance, **Mutation tests** runs weekly: it breaks Guardian's policy and the path checks on purpose and requires
+the tests to notice at least 85% of the changes.
 
 ## Coverage by area
 

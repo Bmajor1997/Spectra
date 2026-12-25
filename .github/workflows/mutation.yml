@@ -1,0 +1,42 @@
+name: Mutation tests
+# Breaks Guardian's policy and the path checks on purpose, one small change at a time, and measures how many of the
+# changes the tests notice. Weekly, because each change needs a build.
+on:
+  schedule:
+    - cron: '42 7 * * 2'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mutation-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  mutate:
+    name: Mutation (part ${{ matrix.part }} of 4)
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: cargo install cargo-mutants --locked --version 27.1.0
+      - name: Change the code and run its tests each time
+        working-directory: src-tauri
+        env:
+          PART: ${{ matrix.part }}
+        # Exit code 2 means some changes went unnoticed, which the floor below judges, and 3 that a test timed out.
+        # Anything else is a real failure.
+        run: |
+          status=0
+          cargo mutants -p spectra-core -f crates/spectra-core/src/guardian.rs -f crates/spectra-core/src/security.rs \
+            --shard "$((PART - 1))/4" -j2 --output "$RUNNER_TEMP/mutation" -- --locked || status=$?
+          case "$status" in 0|2|3) ;; *) exit "$status" ;; esac
+      - name: Require the tests to notice at least 85%
+        run: |
+          jq -r '"\(.caught + .timeout) of \(.caught + .timeout + .missed) changes noticed"' "$RUNNER_TEMP/mutation/mutants.out/outcomes.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          { echo '```text'; cat "$RUNNER_TEMP/mutation/mutants.out/missed.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          jq -e '(.caught + .timeout) > 0 and (.caught + .timeout) >= 0.85 * (.caught + .timeout + .missed)' "$RUNNER_TEMP/mutation/mutants.out/outcomes.json"
