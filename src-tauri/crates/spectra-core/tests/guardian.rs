@@ -1,6 +1,6 @@
 use spectra_core::guardian::{
-    classify, digest, journal::Journal, protected, sensitive, Assignment, Decision, Guardian,
-    Session,
+    classify, digest, journal::Journal, protected, sensitive, Assignment, Decision, Grants,
+    Guardian, Session,
 };
 
 fn client(repo: &str, provider: &str) -> Assignment {
@@ -65,6 +65,46 @@ fn repository_text_cannot_grant_operations() {
         assert!(sensitive(text))
     }
     assert!(!protected("src/scene/model.ts"));
+}
+
+#[test]
+fn keys_environment_files_and_guardian_records_are_protected_wherever_they_are() {
+    for path in [
+        "server.pem",
+        "certs/Server.PEM",
+        "deploy.key",
+        "a/deploy.key. ",
+        ".env",
+        "app/.env.production",
+        "guardian-v2-0001.log",
+        "logs/guardian-v2-head",
+    ] {
+        assert!(protected(path), "{path}")
+    }
+    for path in ["src/keyboard.ts", "docs/pem.md", "src/environment.ts"] {
+        assert!(!protected(path), "{path}")
+    }
+}
+
+#[test]
+fn a_repository_lists_only_its_own_current_approvals() {
+    let (now, later) = ((1, 1), (2, 1));
+    let mut grants = Grants::default();
+    assert!(grants.grant("one", "stage", "a.rs", now));
+    assert!(grants.grant("two", "stage", "a.rs", now));
+    assert!(grants.grant("two", "fetch", "origin", now));
+    let listed = |grants: &Grants, root, epochs| {
+        let all = grants.list(root, epochs);
+        all.into_iter().map(|g| g.operation).collect::<Vec<_>>()
+    };
+    assert_eq!(listed(&grants, "one", now), ["stage"]);
+    assert_eq!(listed(&grants, "two", now), ["fetch", "stage"]);
+    assert!(listed(&grants, "three", now).is_empty());
+    // A stop or pause since the approval ends it.
+    assert!(listed(&grants, "two", later).is_empty());
+    assert_eq!(grants.revoke("two"), 2);
+    assert!(listed(&grants, "two", now).is_empty());
+    assert_eq!(listed(&grants, "one", now), ["stage"]);
 }
 
 #[test]
