@@ -111,7 +111,8 @@ reason in a commit message, on one line:
 Safeguard-Change: the old test covered a screen that no longer exists
 ```
 
-The reason is for the reviewer to judge; it is not an approval. Do not lower a threshold or change what a test expects
+A silenced lint warning can carry its reason beside it instead (`-- why`). The reason is for the reviewer to judge; it
+is not an approval. Do not lower a threshold or change what a test expects
 to make a check pass.
 
 ## Untrusted text

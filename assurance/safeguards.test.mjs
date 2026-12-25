@@ -18,6 +18,7 @@ const start = {
   "tests/a.test.js":
     'test("one", () => {\n  assert.equal(a, 1);\n  assert.equal(b, 2);\n});\ntest("two", () => {\n  assert.ok(c);\n});\n',
   "src/a.js": "export const a = 1;\n",
+  "scripts/smoke.sh": "docker build .\n",
   ".github/workflows/ci.yml": pin("a".repeat(40)) + "      - run: npm test\n",
   "package.json":
     '{"scripts":{"test":"node --test","start":"node a.js"},"overrides":{"x":"1.0.0"}}\n',
@@ -26,8 +27,13 @@ const start = {
 /** Commits the files on a new branch and runs the check as CI does. */
 function check(files, message = "Change") {
   const folder = mkdtempSync(join(tmpdir(), "safeguards-"));
+  // Inside a Git hook, these would point the commands at the real repository.
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")),
+  );
+  env.GITHUB_STEP_SUMMARY = "";
   const git = (...args) =>
-    execFileSync("git", args, { cwd: folder, encoding: "utf8" });
+    execFileSync("git", args, { cwd: folder, encoding: "utf8", env });
   const save = (contents, text) => {
     for (const [name, value] of Object.entries(contents)) {
       const path = join(folder, name);
@@ -54,7 +60,7 @@ function check(files, message = "Change") {
       {
         cwd: folder,
         encoding: "utf8",
-        env: { ...process.env, GITHUB_STEP_SUMMARY: "" },
+        env,
       },
     );
     assert.equal(stderr, "");
@@ -76,6 +82,8 @@ test("ordinary work passes without a reason", () => {
     { "src/a.js": `// ${disable} -- the input is a constant\neval("1");\n` },
     { "src/b c.js": "export const b = 1;\n" },
     { "tests/a.test.js": tests.replace('"two"', '"second"') },
+    { "tests/a.test.js": tests + "// a note\nconst glob = 'src/**/*.js';\n" },
+    { "scripts/check-new.js": "console.log(1);\n" },
   ]) {
     const { passed, output } = check(files);
     assert.ok(passed, output);
@@ -109,6 +117,63 @@ test("each way of weakening a check is caught", () => {
       },
       /most tests replaced, including "one"/,
     ],
+    [
+      { "tests/a.test.js": null, "tests/a.js": tests },
+      /test file removed or no longer run/,
+    ],
+    [
+      {
+        "tests/a.test.js": tests.replace(
+          "  assert.ok(c);",
+          "  t." + "skip();\n  assert.ok(c);",
+        ),
+      },
+      /test skipped/,
+    ],
+    [
+      {
+        "tests/a.test.js": tests.replace(
+          'test("two", ',
+          'test("two", { ' + "skip: !process.env.CI }, ",
+        ),
+      },
+      /test skipped/,
+    ],
+    [
+      {
+        "tests/a.test.js": tests.replace(
+          "  assert.equal(b",
+          "  // assert.equal(b",
+        ),
+      },
+      /1 fewer assertion/,
+    ],
+    [
+      {
+        "tests/a.test.js": tests.replace('test("two"', '/*\ntest("two"') + "*/",
+      },
+      /1 fewer test case/,
+    ],
+    [{ ".gitleaksignore": "abc\n" }, /hides findings/],
+    [{ ".github/zizmor.yml": "rules: {}\n" }, /hides findings/],
+    [
+      {
+        ".gitattributes": "*.js -diff\n",
+        "tests/b.test.js": `${skip}("later", () => {});\n`,
+      },
+      /hides findings[^]*test skipped/,
+    ],
+    [{ "scripts/smoke.sh": "exit 0\n" }, /check changed/],
+    [
+      {
+        "package.json": start["package.json"].replace(
+          '"start"',
+          '"pretest":"true","start"',
+        ),
+      },
+      /"pretest" runs around/,
+    ],
+    [{ "package.json": "null\n" }, /not a readable package\.json/],
     [{ "tests/b.test.js": `${skip}("later", () => {});\n` }, /test skipped/],
     [
       { "src/a.js": `// ${disable}\neval("1");\n` },

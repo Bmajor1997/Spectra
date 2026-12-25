@@ -15,23 +15,28 @@ import { pathToFileURL } from "node:url";
 
 const TEST_FILE =
   /(^|\/)(tests?|__tests__|code_checks|browser_checks|browser|e2e|assurance)\/.*\.(js|mjs|cjs|ts|mts|tsx|py|rs)$|\.(test|spec)\.\w+$|(^|\/)test_\w+\.py$|_test\.py$/;
+// Test runners find most files by this part of the name; without it a test never runs.
+const RUN_BY_NAME = /\.(test|spec)\.\w+$/;
 const RUST_FILE = /\.rs$/;
-const CODE_FILE = /\.(js|mjs|cjs|ts|mts|tsx|py|rs|sh|ya?ml|gradle)$/;
+const CODE_FILE = /\.(js|mjs|cjs|ts|mts|tsx|py|rs|sh|ps1|ya?ml|gradle)$/;
 // Files that decide what is checked, or how strictly.
 const PROTECTED = [
   /^\.github\/(workflows|reviewer|signer)\//,
   /^\.github\/CODEOWNERS$/,
   /(^|\/)(eslint\.config\.\w+|\.eslintrc[\w.]*|\.stylelintrc[\w.]*|\.prettierignore|tsconfig[\w.]*\.json|knip(\.config)?\.json)$/,
   /(^|\/)(vitest|vite|jest|playwright)\.config\.\w+$|^browser_check_settings\.js$/,
-  /^(\.gitleaks\.toml|\.gitleaksignore|\.semgrepignore|osv-scanner\.toml|\.zizmor\.yml|zizmor\.yml)$/,
   /^mutation\/[^/]+\.json$/,
   /^security\/[^/]+\.(cjs|js|py|sh)$|^security\/complexity-baseline\.json$/,
+  /^(scripts|security)\/[^/]+\.(sh|ps1)$/,
   /^scripts\/(check[-_][\w-]+|coverage[\w-]*|indexed-access)\.(mjs|js|py|json)$/,
   /^assurance\/[^/]+\.py$/,
   /(^|\/)capabilities\/[^/]+\.json$/,
 ];
+// Files whose only purpose is to make a scanner or a diff look away, so adding one counts too.
+const SUPPRESSION =
+  /(^|\/)(\.gitleaks\.toml|\.gitleaksignore|\.semgrepignore|osv-scanner\.toml|\.?zizmor\.ya?ml|\.trivyignore|\.gitattributes)$/;
 const SKIPPED =
-  /\b(describe|it|test|suite)\.(skip|only|todo|fixme)\b|\bx(it|describe|test)\(|\b(skip|only|todo):\s*(true|["'`])|#\[ignore\b|@unittest\.skip|\bself\.skipTest\(|@pytest\.mark\.(skip|xfail)/;
+  /\b(describe|it|test|suite|t|ctx|context)\.(skip|only|todo|fixme|skipIf|runIf)\b|\bx(it|describe|test)\(|\b(skip|only|todo):\s*(?!false\b)\S|#\[ignore\b|@unittest\.skip|\bself\.skipTest\(|@pytest\.mark\.(skip|xfail)/;
 const SILENCED =
   /eslint-disable|stylelint-disable|@ts-(ignore|nocheck|expect-error)|#!?\[allow\(|#\s*noqa|#\s*type:\s*ignore|nosemgrep|gitleaks:allow|zizmor:\s*ignore|codeql\[|continue-on-error:\s*true/;
 // A reason written beside the exception, in the forms the tools themselves accept.
@@ -42,12 +47,27 @@ const CASE =
 const ASSERTION =
   /\bassert(?:\.\w+|_\w+!|!)?\s*\(|\bexpect\s*\(|\bself\.assert\w+\(/g;
 const TITLE =
-  /^\s*(?:await\s+)?(?:it|test)(?:\.each\([^\n]*)?\s*\(\s*(["'`])(.+?)\1|def (test_\w+)/gm;
+  /^\s*(?:await\s+)?(?:it|test)(?:\.each\([^\n]*)?\s*\(\s*(["'`])(.+?)\1|^\s*(?:async\s+)?def (test_\w+)/gm;
 const REASON = /^Safeguard-Change:[ \t]*(\S.*)$/gim;
 
 const titles = (text) =>
   new Set([...text.matchAll(TITLE)].map((match) => match[2] ?? match[3]));
+/** Code without its comments, so that a commented-out test or assertion no longer counts. */
+const live = (text, path) =>
+  text
+    .replace(/^\s*\/\*[\s\S]*?\*\//gm, "")
+    .replace(path.endsWith(".py") ? /^\s*#.*$/gm : /^\s*\/\/.*$/gm, "");
 const total = (text, pattern) => (text.match(pattern) ?? []).length;
+
+/** The commands and pinned versions in a package.json, or null when it cannot be read. */
+function settings(text) {
+  try {
+    const { scripts, overrides } = JSON.parse(text);
+    return { scripts: scripts ?? {}, overrides: overrides ?? {} };
+  } catch {
+    return null;
+  }
+}
 
 /** An action moved to another pinned commit, as Dependabot does, and nothing else. */
 function only_pins(added, removed) {
@@ -72,13 +92,15 @@ export function find_weakened(changes) {
   for (const change of changes) {
     const { path, old_path, status, before, after, added, removed } = change;
     const was_test = TEST_FILE.test(old_path);
-    if (was_test && (status === "D" || !TEST_FILE.test(path)))
-      report(old_path, "test file removed");
+    const still_run = RUN_BY_NAME.test(path) || !RUN_BY_NAME.test(old_path);
+    if (was_test && (status === "D" || !TEST_FILE.test(path) || !still_run))
+      report(old_path, "test file removed or no longer run");
     else if (was_test || RUST_FILE.test(path)) {
-      const cases = total(before, CASE) - total(after, CASE);
-      const checks = total(before, ASSERTION) - total(after, ASSERTION);
-      const kept = titles(after);
-      const old = [...titles(before)];
+      const [was, now] = [live(before, old_path), live(after, path)];
+      const cases = total(was, CASE) - total(now, CASE);
+      const checks = total(was, ASSERTION) - total(now, ASSERTION);
+      const kept = titles(now);
+      const old = [...titles(was)];
       const gone = old.filter((title) => !kept.has(title));
       if (cases > 0) report(path, `${cases} fewer test case(s)`);
       else if (checks > 0) report(path, `${checks} fewer assertion(s)`);
@@ -95,21 +117,26 @@ export function find_weakened(changes) {
           report(path, `check silenced: ${line.trim()}`);
     const guarded = PROTECTED.some((p) => p.test(old_path) || p.test(path));
     // A new check or config adds protection; the patterns above still read its lines.
-    if (guarded && status !== "A" && !only_pins(added, removed))
+    if ([old_path, path].some((name) => SUPPRESSION.test(name)))
+      report(path, "file that hides findings added or changed");
+    else if (guarded && status !== "A" && !only_pins(added, removed))
       report(path, status === "D" ? "check removed" : "check changed");
     if (/(^|\/)package\.json$/.test(path) && status === "M") {
-      const settings = (text) => {
-        const { scripts, overrides } = JSON.parse(text);
-        return { scripts: scripts ?? {}, overrides: overrides ?? {} };
-      };
       const old = settings(before);
       const now = settings(after);
-      for (const [name, command] of Object.entries(old.scripts))
-        if (now.scripts[name] !== command)
-          report(path, `"${name}" command changed or removed`);
-      for (const name of Object.keys(old.overrides))
-        if (!(name in now.overrides))
-          report(path, `pinned dependency "${name}" removed`);
+      if (!old || !now) report(path, "not a readable package.json");
+      else {
+        for (const [name, command] of Object.entries(old.scripts))
+          if (now.scripts[name] !== command)
+            report(path, `"${name}" command changed or removed`);
+        // npm runs these around the command they are named after.
+        for (const name of Object.keys(now.scripts))
+          if (/^(pre|post)/.test(name) && !(name in old.scripts))
+            report(path, `"${name}" runs around another command`);
+        for (const name of Object.keys(old.overrides))
+          if (!(name in now.overrides))
+            report(path, `pinned dependency "${name}" removed`);
+      }
     }
   }
   return findings;
@@ -135,15 +162,30 @@ export function read_changes(base, head) {
     const old_path = fields[i++];
     const path = status === "R" || status === "C" ? fields[i++] : old_path;
     const relevant = [old_path, path].some(
-      (p) => CODE_FILE.test(p) || /\.json$|^\.|\.toml$|CODEOWNERS$/.test(p),
+      (p) =>
+        [CODE_FILE, SUPPRESSION, ...PROTECTED].some((q) => q.test(p)) ||
+        p.endsWith("package.json"),
     );
     if (!relevant) continue;
-    const text = (revision, name) => git("show", `${revision}:${name}`);
+    // A submodule has no text of its own.
+    const text = (revision, name) =>
+      git("cat-file", "-t", `${revision}:${name}`).trim() === "blob"
+        ? git("show", `${revision}:${name}`)
+        : "";
     const before = status === "A" ? "" : text(from, old_path);
     const after = status === "D" ? "" : text(head, path);
     const lines = { "+": [], "-": [] };
     const paths = [...new Set([old_path, path])];
-    const patch = git("diff", "-U0", "-M", from, head, "--", ...paths);
+    const patch = git(
+      "diff",
+      "--text",
+      "-U0",
+      "-M",
+      from,
+      head,
+      "--",
+      ...paths,
+    );
     let in_hunk = false;
     for (const line of patch.split("\n")) {
       if (line.startsWith("diff --git ")) in_hunk = false;
