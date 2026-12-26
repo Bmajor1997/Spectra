@@ -55,7 +55,8 @@ this environment.
 | Security risks | A file with an unresolved risk pulses red at one of four severities until a later scan or Guardian resolves it, also after a restart; labels, folders that stand for their files, overview, list, filter and focus. See [SECURITY_RISKS.md](SECURITY_RISKS.md) | ✅ | U, B (pixels of each severity), D (Linux: scan, restart, partial fix, clean scan) |
 | Agents | Observing Claude Code sessions Spectra did not start (lifecycle hooks, installed only after a reviewed diff and Guardian's approval; observation only, not controlled) | ✅ | U (installer, relay protocol, payloads captured live), D (Linux: real `claude -p` sessions at user and repository scope observed; stale review, deny and removal) — [EXTERNAL_SESSIONS.md](EXTERNAL_SESSIONS.md) |
 | Agents | Observing Codex sessions Spectra did not start (Codex lifecycle hooks in `~/.codex/hooks.json`) | 🧪 | U (payloads shaped like Codex's hook schemas), D (Linux: hooks installed through the UI; the installed command run as Codex runs it, with schema-shaped payloads); **no live Codex session** (Codex not installed) |
-| Agents | Permission prompts answered from Spectra | ⬜ | runs use each agent's own settings; prompts are shown, not answered |
+| Agents | "May edit files" for one run, from the console or the Assignment Board, named in Guardian's approval; a run that was refused actions ends as incomplete, not completed | ✅ | U |
+| Agents | Permission prompts answered from Spectra | ⬜ | without "May edit files", runs use each agent's own settings, and what those refuse is shown, not answered |
 | Diagnostics | Verification checks (one program, no shell) with problem matchers | ✅ | U (matchers, splitter), D (tsc) |
 | Diagnostics | Agent tool failures and git conflicts as problems | ✅ | U |
 | Diagnostics | Spatial navigation: star states, folder aggregation, fly-to + line highlight, F8 | ✅ | U, D |

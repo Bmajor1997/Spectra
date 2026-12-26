@@ -84,6 +84,7 @@ export function session_view(
     const why = c.entries?.filter((e) => e.kind === 'error' && e.runId === last.runId).at(-1)?.text;
     return { state: 'failed', note: why ? why.split('\n')[0].slice(0, 160) : 'its last run failed' };
   }
+  if (last?.status === 'incomplete') return { state: 'failed', note: 'its last run was refused some actions' };
   if (last?.status === 'stopped') return { state: 'stopped', note: 'its last run was stopped' };
   if (last?.status === 'done' && facts.now - (last.endedAt ?? 0) < COMPLETED_MS)
     return { state: 'completed', note: 'its run ended. Verify the changes separately' };

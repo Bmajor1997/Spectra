@@ -4,7 +4,7 @@ import { ForwardForm, MissionControl } from './Relay';
 import { session_address, participant, matches_participant } from '../agents/participants';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { bridge, type AgentKind } from '../bridge';
-import { AGENT_NAME, MAX_ENTRIES } from '../agents/conversation';
+import { AGENT_NAME, MAX_ENTRIES, has_answered } from '../agents/conversation';
 import { useAgents } from '../state/agents';
 import { can_isolate, MAX_EXCERPT } from '../state/asks';
 import { useSpectra } from '../state/store';
@@ -23,7 +23,8 @@ const NONE: HistoryRecord[] = [];
 /**
  * Unified agent communication: one transcript per session, a composer that
  * addresses Claude Code or Codex, and the integration status of each. Runs
- * use the agents' own CLIs and permission settings; Spectra adds none.
+ * use the agents' own CLIs and permission settings; Spectra adds edit access
+ * only to a run the user ticked it for.
  */
 /**
  * `docked`: shown in a dock at the view's edge rather than floating over it.
@@ -111,6 +112,8 @@ export function AgentConsole({
   const select = useSpectra((s) => s.select);
   const saved = useHistory((s) => s.saved.get(repoId ?? ''));
   const [cont, set_cont] = useState(true);
+  /** The next message's run may edit files: chosen for each run, so it is cleared once sent. */
+  const [edits, set_edits] = useState(false);
   // The conversation being replayed, if any (replay closes when another one is selected).
   const [replaying, set_replaying] = useState<string | null>(null);
   // Writing to a group of agents instead of one session.
@@ -197,7 +200,8 @@ export function AgentConsole({
     set_error(null);
     set_refused(null);
     try {
-      await send(agent, draft, cont);
+      await send(agent, draft, cont, edits);
+      set_edits(false);
     } catch (e) {
       const why = String((e as Error).message ?? e);
       set_error(explain(why));
@@ -356,8 +360,9 @@ export function AgentConsole({
             <code>codex exec --experimental-json</code>, in the open repository.
           </li>
           <li>
-            Each agent uses its own sign-in and your own permission, approval and sandbox settings. Spectra passes no
-            overrides.
+            Each agent uses its own sign-in and your own permission, approval and sandbox settings. It can’t ask you
+            during a run, so with default settings its edits are refused. Tick “May edit files” to allow them for one
+            run. Commands, such as tests, need an allow rule in the agent’s own settings.
           </li>
           <li>
             Spectra shows what the agent reports doing (messages, tools, files, commands). It does not show model
@@ -472,7 +477,7 @@ export function AgentConsole({
                     ) : (
                       <span className="entry__text">{e.text}</span>
                     )}
-                    {e.kind === 'message' && e.runId !== null && conversation?.runs.get(e.runId)?.status === 'done' && (
+                    {e.kind === 'message' && e.runId !== null && has_answered(conversation?.runs.get(e.runId)) && (
                       <ForwardForm entry={e} on_error={set_error} />
                     )}
                     {/* A failure is where another agent is wanted. What Guardian holds is not passed on. */}
@@ -530,6 +535,12 @@ export function AgentConsole({
               <label className="field">
                 <input type="checkbox" checked={cont} onChange={(e) => set_cont(e.target.checked)} /> Continue
                 conversation
+              </label>
+              <label
+                className="field"
+                title="For this run only, and shown in Guardian’s window. Without it the agent’s own settings decide, and by default they refuse every edit."
+              >
+                <input type="checkbox" checked={edits} onChange={(e) => set_edits(e.target.checked)} /> May edit files
               </label>
               {error && (
                 <span className="console__error" role="alert">

@@ -26,7 +26,8 @@ export interface RunInfo {
   runId: number;
   repoId: string;
   agent: AgentKind;
-  status: 'running' | 'done' | 'failed' | 'stopped';
+  /** `incomplete`: it ended without an error, but its CLI refused some of what it tried. */
+  status: 'running' | 'done' | 'incomplete' | 'failed' | 'stopped';
   startedAt: number;
   endedAt?: number;
   workspace?: string;
@@ -44,6 +45,10 @@ export interface Effect {
 
 export const actor_of = (agent: AgentKind): Actor => (agent === 'claude-code' ? 'claude' : 'codex');
 export const AGENT_NAME: Record<AgentKind, string> = { 'claude-code': 'Claude Code', codex: 'Codex' };
+
+/** Whether a run ended with its answer, so that the answer can be passed on. */
+export const has_answered = (run: Pick<RunInfo, 'status'> | undefined) =>
+  run?.status === 'done' || run?.status === 'incomplete';
 
 export const MAX_ENTRIES = 600;
 const MAX_EARLY = 32;
@@ -215,8 +220,17 @@ export class Conversation {
     if (run.status !== 'running') return;
     run.endedAt = Date.now();
     this.asking = null;
-    run.status = stopped ? 'stopped' : e.ok ? 'done' : 'failed';
+    run.status = stopped ? 'stopped' : !e.ok ? 'failed' : e.refused ? 'incomplete' : 'done';
     this.push({at:run.endedAt,speaker:e.agent,kind:'system',runId:e.runId,text:`CLI #${e.runId} · ${run.status}. Verify changes separately.`});
+    if (run.status === 'incomplete')
+      this.push({
+        at: run.endedAt,
+        speaker: e.agent,
+        runId: e.runId,
+        kind: 'error',
+        ok: false,
+        text: `${AGENT_NAME[e.agent]} was refused some of what it tried, so the work may be missing. To let it change files, tick “May edit files” and send again. Commands need an allow rule in its own settings.`,
+      });
     if (!e.ok && e.detail) this.push({ at: Date.now(), speaker: e.agent, runId: e.runId, kind: 'error', text: e.detail, ok: false });
   }
 

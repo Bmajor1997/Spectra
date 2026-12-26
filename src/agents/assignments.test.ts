@@ -120,6 +120,7 @@ describe('assignment board', () => {
     expect(progress(c)).toEqual({
       running: 1,
       succeeded: 1,
+      incomplete: 0,
       failed: 1,
       outside: ['README.md'],
     });

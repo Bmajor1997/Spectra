@@ -13,6 +13,7 @@ interface Provider {
     resume: boolean,
     revision?: [string | null, string | null],
     relayFrom?: number,
+    mayEdit?: boolean,
   ): Promise<number>;
 }
 
@@ -40,6 +41,7 @@ export class Providers {
     resume: boolean,
     revision?: [string | null, string | null],
     relayFrom?: number,
+    mayEdit?: boolean,
   ) {
     const adapter = this.require(id, 'prompt');
     if (resume) this.require(id, 'continue');
@@ -49,7 +51,7 @@ export class Providers {
     if (this.starting.has(key)) throw Error('Session already starting');
     this.starting.add(key);
     try {
-      return await adapter.start(repo, slot, text, resume, revision, relayFrom);
+      return await adapter.start(repo, slot, text, resume, revision, relayFrom, ...(mayEdit ? ([true] as const) : []));
     } finally {
       this.starting.delete(key);
     }
@@ -70,8 +72,8 @@ for (const [id, symbol] of [
     id,
     symbol,
     protocol: 'native',
-    start: (repo, slot, text, resume, revision, relayFrom) =>
-      bridge.start_agent_run(repo, id, text, resume, slot, revision, relayFrom).catch((e: unknown) => {
+    start: (repo, slot, text, resume, revision, relayFrom, ...edit) =>
+      bridge.start_agent_run(repo, id, text, resume, slot, revision, relayFrom, ...edit).catch((e: unknown) => {
         // A launch refused at the concurrent run ceiling is resource exhaustion (§31). Guardian's own
         // event gives that notice (guardian/alerts.ts), except for a handoff: there it records a hold,
         // which does not say why.

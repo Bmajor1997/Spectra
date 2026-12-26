@@ -10,10 +10,13 @@ pub mod activity;
 pub mod anchor;
 pub mod cell;
 pub mod controlled;
+mod credential;
 pub mod isolation;
 pub mod journal;
 pub mod org;
 pub mod talk;
+
+pub use credential::{credential, hidden_controls, unsafe_text};
 
 pub fn digest(bytes: impl AsRef<[u8]>) -> String {
     use std::fmt::Write;
@@ -239,6 +242,9 @@ pub fn protected(path: &str) -> bool {
     })
 }
 
+/// The wide word filter, for text that is saved, shown outside its run or sent
+/// to a cloud reviewer: anything about a password or token is withheld. Checks
+/// that stop agents use [`unsafe_text`], which needs a credential's value.
 pub fn sensitive(text: &str) -> bool {
     let s = text.to_ascii_lowercase();
     [
@@ -273,17 +279,13 @@ pub fn sensitive(text: &str) -> bool {
                     host.split('/').next().is_some_and(|h| h.contains('@'))
                 })
         })
-        || s.chars().any(|c| {
-            matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'|'\u{200b}'..='\u{200f}')
-                || (c.is_control() && !matches!(c, '\n' | '\t' | '\r'))
-        })
+        || hidden_controls(text)
 }
 
 /// For text Spectra saves or shows outside the run (notifications, scanner
 /// findings, CI excerpts, the activity timeline, Relay history): [`sensitive`]
 /// plus a credential assignment anywhere in the text, not only before a line's
-/// first `:` or `=` (`Check failed: deploy --password=x`). Guardian's run checks
-/// keep using [`sensitive`] as it is.
+/// first `:` or `=` (`Check failed: deploy --password=x`).
 pub fn secret_like(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
     sensitive(text)
@@ -357,7 +359,7 @@ impl Permit {
 pub struct Guardian {
     epoch: u64,
     paused: HashSet<String>,
-    incidents: HashMap<Session, &'static str>,
+    incidents: HashMap<Session, String>,
     active: HashMap<u64, Assignment>,
     completed: VecDeque<(u64, Assignment, Vec<String>)>,
     used: HashSet<String>,
@@ -518,15 +520,15 @@ impl Guardian {
         self.epoch += 1;
         Ok(())
     }
-    pub fn incident(&mut self, id: u64, why: &'static str) -> Option<Session> {
+    pub fn incident(&mut self, id: u64, why: &str) -> Option<Session> {
         let session = self.active.get(&id)?.session.clone();
         self.quarantine(&session, why);
         Some(session)
     }
-    pub fn quarantine(&mut self, s: &Session, why: &'static str) {
+    pub fn quarantine(&mut self, s: &Session, why: &str) {
         self.epoch += 1;
         self.paused.insert(s.repo.clone());
-        self.incidents.insert(s.clone(), why);
+        self.incidents.insert(s.clone(), why.to_owned());
         self.seen.insert(s.clone(), String::new());
         self.completed.retain(|(_, a, _)| a.session.repo != s.repo);
     }
@@ -601,9 +603,13 @@ impl Guardian {
             || text.trim().is_empty()
             || text.chars().count() > 32000
             || (cloud && !controlled::Proposal::authentic_payload(&s.provider, text))
-            || (!cloud && sensitive(text))
         {
-            return Err("Invalid scope or sensitive prompt".into());
+            return Err("Invalid scope or prompt".into());
+        }
+        if let Some(found) = (!cloud).then(|| unsafe_text(text)).flatten() {
+            return Err(format!(
+                "The prompt contains {found}. Remove it and send again. Other agents keep running."
+            ));
         }
         if self.active.values().any(|b| b.session == *s) {
             return Err("Session busy: this agent session is already running".into());
@@ -615,13 +621,14 @@ impl Guardian {
                 self.capacity()
             ));
         }
-        if resume
-            && self
-                .seen
-                .get(s)
-                .is_some_and(|v| v != &format!("{}:{}", a.isolated, a.revision))
-        {
-            return Err("Start fresh after changing revision or isolation".into());
+        if let Some(seen) = self.seen.get(s).filter(|_| resume) {
+            // Quarantine leaves an empty mark: that conversation is over.
+            if seen.is_empty() {
+                return Err("Guardian quarantined this session, which ended its conversation. Turn off Continue conversation and send again.".into());
+            }
+            if seen != &format!("{}:{}", a.isolated, a.revision) {
+                return Err("Start fresh after changing revision or isolation".into());
+            }
         }
         if talk::imitates_envelope(text) {
             let t = self
@@ -704,7 +711,11 @@ impl Guardian {
                     .is_some_and(|why| !why.trim().is_empty() && why.chars().count() <= 160)
             });
             let expected=format!("{first}\nReturn a report. No delegation, edits, remote writes or deployment requested. The following JSON string {marker}{quote}");
-            if !valid || text != expected || sensitive(&message) || message.len() > 24000 {
+            if !valid
+                || text != expected
+                || unsafe_text(&message).is_some()
+                || message.len() > 24000
+            {
                 return Err("Untrusted Relay envelope".into());
             }
 
@@ -986,7 +997,7 @@ impl Guardian {
             || objective.trim().is_empty()
             || objective.chars().count() > 160
             || objective.contains(['\n', '\r'])
-            || sensitive(objective)
+            || unsafe_text(objective).is_some()
             || !talk::BUDGETS.contains(&turns)
             || !(1..=999).contains(&to_slot)
             || !matches!(from.provider.as_str(), "codex" | "claude-code")
@@ -1112,7 +1123,7 @@ impl Guardian {
             || objective.trim().is_empty()
             || objective.chars().count() > 160
             || objective.contains(['\n', '\r'])
-            || sensitive(objective)
+            || unsafe_text(objective).is_some()
             || budgets.len() != members.len()
             || budgets.iter().any(|b| !talk::ROUNDS.contains(b))
         {
@@ -1124,7 +1135,7 @@ impl Guardian {
                 talk::GROUP_MESSAGE
             ));
         }
-        if sensitive(message) {
+        if unsafe_text(message).is_some() {
             return Err(
                 "That message looks like it contains a secret; Spectra will not send it".into(),
             );
@@ -1297,7 +1308,7 @@ impl Guardian {
                 talk::GROUP_MESSAGE
             ));
         }
-        if sensitive(message) {
+        if unsafe_text(message).is_some() {
             return Err(
                 "That message looks like it contains a secret; Spectra will not send it".into(),
             );
