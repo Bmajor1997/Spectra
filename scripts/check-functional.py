@@ -10,6 +10,7 @@ import subprocess
 INVENTORY = "docs/PRODUCT_CAPABILITIES.json"
 REGISTER = "docs/FUNCTIONAL_GAPS.json"
 DESKTOP = "e2e/desktop.mjs"
+UNCOLLECTED = "separate suite, result uncollected"
 DIMENSIONS = "controls integration persistence accessibility recovery contract".split()
 FLAGS = re.compile(r"\b(?:unimplemented!|todo!)\(|throw new Error\(['\"](?:not implemented|placeholder)|on(?:Click|Press|Submit)=\{\(\) => \{\}\}|catch\s*(?:\([^)]*\))?\s*\{\s*\}", re.I)
 
@@ -111,6 +112,47 @@ def ui_results(log):
     return results
 
 
+def combine(files):
+    """One table for a commit from the reports of all its suites. Each suite's own job decides whether it passed."""
+    reports = [json.loads(Path(file).read_text()) for file in files]
+    require(reports, "Expected at least one report")
+    first = reports[0]
+    for name in ("sha", "repository"):
+        require(len({r[name] for r in reports}) == 1, f"Reports differ in {name}")
+    require(len({r["suite"] for r in reports}) == len(reports), "Expected one report for each suite")
+    waiting = [g for g in first["gaps"] if g["status"] != "resolved"]
+    totals = dict.fromkeys(("passed", "failed", "not run"), 0)
+    journeys, rows = {}, []
+    for key, row in first["journeys"].items():
+        tests = []
+        for test in row["tests"]:
+            found = [t["result"] for r in reports for t in r["journeys"][key]["tests"]
+                     if (t["path"], t["case"]) == (test["path"], test["case"]) and t["result"] != UNCOLLECTED]
+            tests.append(dict(test, result=found[0] if found else "not run"))
+        counts = {name: sum(t["result"] == name for t in tests) for name in ("passed", "not run")}
+        counts["failed"] = len(tests) - sum(counts.values())
+        for name, count in counts.items():
+            totals[name] += count
+        open_gaps = [g["id"] for g in waiting if g["capability"] == key]
+        journeys[key] = dict(row, tests=tests, counts=counts, open_gaps=open_gaps)
+        rows.append(f"| {key} {row['name']} | {counts['passed']} | {counts['failed']} | {counts['not run']} "
+                    f"| {', '.join(open_gaps) or 'none'} |")
+    severe = {level: sum(g["severity"] == level for g in waiting) for level in ("P0", "P1")}
+    complete = sum(row["counts"]["passed"] == len(row["tests"]) for row in journeys.values())
+    summary = "\n".join([
+        f"## {first['repository']}: every suite together", f"{first['sha']} · {first['date']}",
+        f"{complete} of {len(journeys)} capabilities passed all their mapped checks. Checks: {totals['passed']} passed, "
+        f"{totals['failed']} failed, {totals['not run']} not run.",
+        f"Known defects: {severe['P0']} P0, {severe['P1']} P1. Not yet confirmed: "
+        f"{sum(g['classification'] == 'verification blocker' for g in waiting)}.",
+        f"Suites: {', '.join(sorted(r['suite'] for r in reports))}. A pass here is not proof on a real device or live service.",
+        "", "| Capability | Passed | Failed | Not run | Open gaps |", "|---|---|---|---|---|", *rows]) + "\n"
+    report = dict(repository=first["repository"], suite="combined", sha=first["sha"], date=first["date"],
+                  comparison=first["comparison"], totals=totals, complete=complete, defects=severe,
+                  journeys=journeys, gaps=first["gaps"])
+    return report, summary
+
+
 def outcome(test, log, suite, ui):
     case = re.escape(test["case"])
     if (suite, test["runner"]) in (("ui", "separate"), ("desktop", "desktop")):
@@ -119,7 +161,7 @@ def outcome(test, log, suite, ui):
                 if title == test["case"]]
         return hits[0] if len(hits) == 1 else "missing or ambiguous"
     if test["runner"] != suite:
-        return "separate suite, result uncollected"
+        return UNCOLLECTED
     if test["runner"] == "node":
         rows = re.findall(r"^([✔✖﹣]) " + case + r" \([\d.]+m?s\)([^\n]*)$", log, re.M)
         hits = [mark if not suffix.strip() else "incomplete" for mark, suffix in rows]
@@ -128,6 +170,13 @@ def outcome(test, log, suite, ui):
     if len(hits) != 1:
         return "missing or ambiguous"
     return "passed" if hits[0] in ("✔","ok") else "failed"
+
+
+def publish(summary):
+    print(summary)
+    if os.getenv("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as stream:
+            stream.write(summary)
 
 
 def inspect_sources(paths):
@@ -148,7 +197,13 @@ def main():
                      help="Report of another suite for the same checkout. Repeat for each suite")
     cli.add_argument("--manual", type=Path, help="Independent manual observations for this checkout")
     cli.add_argument("--previous", type=Path)
+    cli.add_argument("--combine", type=Path, nargs="+", help="Reports of this commit's suites, to show in one table")
     args = cli.parse_args()
+    if args.combine:
+        report, summary = combine(args.combine)
+        Path("functional-report.json").write_text(json.dumps(report, indent=2)+"\n")
+        publish(summary)
+        return
     caps = json.loads(read(INVENTORY))
     gaps = json.loads(read(REGISTER))
     validate(caps, gaps)
@@ -196,7 +251,7 @@ def main():
                 test["result"] = matches[0]["result"]
         passed = [t["case"] for t in tests if t["result"] == "passed"]
         for test in tests:
-            if test["result"] not in ("separate suite, result uncollected", "passed"):
+            if test["result"] not in (UNCOLLECTED, "passed"):
                 errors.append(f'{key}: {test["case"]} ({test["result"]})')
         lost = set(previous.get(key, {}).get("passed", [])) - set(passed)
         if lost:
@@ -259,10 +314,7 @@ def main():
         lines.append(f"| {key} | {len(row['passed'])} / {len(row['tests'])} | {len(row['affected'])} |")
     lines.append(f"Review candidates {len(report['potential'])}. See functional-report.json for limitations.")
     summary = "\n".join(lines)+"\n"
-    print(summary)
-    if os.getenv("GITHUB_STEP_SUMMARY"):
-        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as stream:
-            stream.write(summary)
+    publish(summary)
     if args.log and errors:
         raise SystemExit("\n".join(errors))
 

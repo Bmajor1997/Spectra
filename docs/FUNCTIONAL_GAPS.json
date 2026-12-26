@@ -67,7 +67,7 @@
     "correction": "Needs packaged desktop with isolated agents and real worktrees. Service fixtures cannot establish live availability.",
     "status": "resolved",
     "issue": null,
-    "resolution": "e2e/desktop.mjs, \"cancels an open request when the worktree is stopped and reports a changed audit file\", runs on the built Linux app in the desktop job of Assurance."
+    "resolution": "e2e/desktop.mjs, \"cancels an open request when the worktree is stopped and reports a changed audit file\" and \"quarantines an agent that shows a secret and starts nothing until its hold is released\", run on the built Linux app in the desktop job of Assurance."
   },
   {
     "id": "EVIDENCE-SPECTRA-STOP-001",

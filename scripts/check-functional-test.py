@@ -106,6 +106,31 @@ class FunctionalEvidence(unittest.TestCase):
                 if before is not None:
                     report.write_bytes(before)
 
+    def test_combined_report_counts_each_check_once_and_never_hides_one(self):
+        def report(suite, *results, **changes):
+            tests = [dict(path=f"{n}.test", case=n, runner=n, result=r) for n, r in zip(("a", "b", "c"), results)]
+            gaps = [dict(id="G1", capability="X-A-001", status="open", severity="P1", classification="confirmed defect"),
+                    dict(id="G2", capability="X-A-001", status="resolved", severity="P0", classification="confirmed defect")]
+            data = dict(repository="X", suite=suite, sha="1", date="d", comparison="0", gaps=gaps,
+                        journeys={"X-A-001": dict(name="Do it", tests=tests)}, **changes)
+            path = Path(folder, suite + data["sha"])
+            path.write_text(json.dumps(data))
+            return path
+        with tempfile.TemporaryDirectory() as folder:
+            away = audit["UNCOLLECTED"]
+            node, ui = report("node", "passed", away, away), report("ui", away, "missing or ambiguous", away)
+            combined, summary = audit["combine"]([node, ui])
+            self.assertEqual(combined["totals"], {"passed":1, "failed":1, "not run":1})
+            self.assertEqual((combined["complete"], combined["defects"]), (0, {"P0":0, "P1":1}))
+            self.assertIn("| X-A-001 Do it | 1 | 1 | 1 | G1 |", summary)
+            for wrong in ([], [node, node]):
+                with self.assertRaises(ValueError):
+                    audit["combine"](wrong)
+            other = json.loads(ui.read_text())
+            ui.write_text(json.dumps(dict(other, sha="2")))
+            with self.assertRaises(ValueError):
+                audit["combine"]([node, ui])
+
 
 if __name__ == "__main__":
     unittest.main()

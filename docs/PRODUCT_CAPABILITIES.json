@@ -248,6 +248,11 @@
         "path": "e2e/desktop.mjs",
         "case": "cancels an open request when the worktree is stopped and reports a changed audit file",
         "runner": "desktop"
+      },
+      {
+        "path": "e2e/desktop.mjs",
+        "case": "quarantines an agent that shows a secret and starts nothing until its hold is released",
+        "runner": "desktop"
       }
     ],
     "dimensions": [
