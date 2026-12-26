@@ -15,7 +15,8 @@ updates:
     commit-message:
       prefix: "ci"
 
-  # The window, and the pinned tools of the review and signing workflows.
+  # The window, and the pinned tools of the review and signing workflows. Those tools run beside the review token and the
+  # signing keys, so the safeguard check stops each of their updates until someone adds a Safeguard-Change reason.
   - package-ecosystem: npm
     directories:
       - /

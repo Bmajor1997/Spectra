@@ -30,6 +30,8 @@ const PROTECTED = [
   /^(scripts|security)\/[^/]+\.(sh|ps1)$/,
   /^scripts\/(check[-_][\w-]+|coverage[\w-]*|indexed-access)\.(mjs|js|py|json)$/,
   /^assurance\/[^/]+\.py$/,
+  // It scans a list of screens and has no assertion to count.
+  /^e2e\/a11y\.mjs$/,
 ];
 // A Tauri app allows what every file in this folder lists, so a new one widens access.
 const CAPABILITY = /(^|\/)capabilities\/[^/]+\.(json|toml)$/;
@@ -38,7 +40,10 @@ const TAURI_CONFIG = /(^|\/)tauri(\.\w+)?\.conf\.json$/;
 const SUPPRESSION =
   /(^|\/)(\.gitleaks\.toml|\.gitleaksignore|\.semgrepignore|osv-scanner\.toml|\.?zizmor\.ya?ml|\.trivyignore|\.gitattributes)$/;
 const SKIPPED =
-  /\b(describe|it|test|suite|t|ctx|context)\.(skip|only|todo|fixme|skipIf|runIf)\b|\bx(it|describe|test)\(|\b(skip|only|todo):\s*(?!false\b)\S|@unittest\.skip|\bself\.skipTest\(|@pytest\.mark\.(skip|xfail)/;
+  /\b(describe|it|test|suite|t|ctx|context)\.(skip|only|todo|fixme|skipIf|runIf)\b|\bx(it|describe|test)\(|@unittest\.skip|\bself\.skipTest\(|@pytest\.mark\.(skip|xfail)/;
+// The option form: in a test's own options, or alone on its line. "only: null" elsewhere is ordinary data.
+const SKIP_OPTION =
+  /\b(it|test|describe|suite)\s*\(\s*(["'`]).*?\2\s*,\s*\{[^}]*\b(skip|only|todo):\s*(?!false\b|null\b|undefined\b)\S|^\s*(skip|only|todo):\s*(true\b|["'`!(]|process\.)/;
 const SKIPPED_RUST = /#\[ignore\b|#\[cfg_attr\(.*\bignore\b/;
 const SILENCED =
   /eslint-disable|stylelint-disable|@ts-(ignore|nocheck|expect-error)|#!?\[allow\(|#\s*noqa|#\s*type:\s*ignore|nosemgrep|gitleaks:allow|zizmor:\s*ignore|codeql\[|continue-on-error:\s*true/;
@@ -49,6 +54,9 @@ const CASE =
   /^\s*(?:await\s+)?(?:(?:it|test)(?:\.each\([^\n]*)?\s*\(|def test_|#\[(?:tokio::)?test(?:\([^\]]*\))?\])/gm;
 const ASSERTION =
   /\bassert(?:\.\w+|_\w+!|!)?\s*\(|\bexpect\s*\(|\bself\.assert\w+\(/g;
+// Browser scripts that run on their own count failures with a helper and report them in the exit code.
+const SCRIPT_CHECK = /\bcheck\s*\(|\bprocess\.exit\s*\(/g;
+const BROWSER_SCRIPT = /(^|\/)(e2e|browser|browser_checks)\//;
 const TITLE =
   /^\s*(?:await\s+)?(?:it|test)(?:\.each\([^\n]*)?\s*\(\s*(["'`])(.+?)\1|^\s*(?:async\s+)?def (test_\w+)|^\s*#\[(?:tokio::)?test(?:\([^\]]*\))?\]\s*(?:#\[[^\]]*\]\s*)*(?:async\s+)?fn (\w+)/gm;
 const REASON = /^Safeguard-Change:[ \t]*(\S.*)$/gim;
@@ -60,7 +68,7 @@ const titles = (text) =>
 /** Code without its comments, so that a commented-out test or assertion no longer counts. */
 const live = (text, path) =>
   text
-    .replace(/(^|[;}])\s*\/\*[\s\S]*?\*\//gm, "$1")
+    .replace(/(^|[;{}(,])\s*\/\*[\s\S]*?\*\//gm, "$1")
     .replace(path.endsWith(".py") ? /^\s*#.*$/gm : /^\s*\/\/.*$/gm, "");
 const total = (text, pattern) => (text.match(pattern) ?? []).length;
 
@@ -103,7 +111,10 @@ export function find_weakened(changes) {
     else if (was_test || RUST_FILE.test(path)) {
       const [was, now] = [live(before, old_path), live(after, path)];
       const cases = total(was, CASE) - total(now, CASE);
-      const checks = total(was, ASSERTION) - total(now, ASSERTION);
+      const count = (text) =>
+        total(text, ASSERTION) +
+        (BROWSER_SCRIPT.test(path) ? total(text, SCRIPT_CHECK) : 0);
+      const checks = count(was) - count(now);
       const kept = titles(now);
       const old = [...titles(was)];
       const gone = old.filter((title) => !kept.has(title));
@@ -113,11 +124,14 @@ export function find_weakened(changes) {
       else if (gone.length > 1 && gone.length * 2 > old.length)
         report(path, `most tests replaced, including "${gone[0]}"`);
     }
-    // "only:" and "skip(1)" are ordinary in Rust, where tests also sit beside the code.
-    const skipped = RUST_FILE.test(path) ? SKIPPED_RUST : SKIPPED;
+    // "skip(1)" is ordinary in Rust, where tests also sit beside the code.
+    const skips = (line) =>
+      RUST_FILE.test(path)
+        ? SKIPPED_RUST.test(line)
+        : SKIPPED.test(line) || SKIP_OPTION.test(line);
     if (TEST_FILE.test(path) || RUST_FILE.test(path))
       for (const line of added)
-        if (skipped.test(line)) report(path, `test skipped: ${line.trim()}`);
+        if (skips(line)) report(path, `test skipped: ${line.trim()}`);
     if (CODE_FILE.test(path))
       for (const line of added)
         if (SILENCED.test(line) && !EXPLAINED.test(line))

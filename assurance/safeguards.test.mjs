@@ -19,6 +19,9 @@ const start = {
     'test("one", () => {\n  assert.equal(a, 1);\n  assert.equal(b, 2);\n});\ntest("two", () => {\n  assert.ok(c);\n});\n',
   "src/a.js": "export const a = 1;\n",
   "scripts/smoke.sh": "docker build .\n",
+  "e2e/map.mjs":
+    'check("one", a);\ncheck("two", b);\nprocess.exit(failed ? 1 : 0);\n',
+  "e2e/a11y.mjs": 'for (const view of ["map", "list"]) scan(view);\n',
   "app/src/a.rs":
     "pub fn a() {}\n#[test]\nfn first() {\n    assert!(true);\n}\n#[test]\nfn second() {\n    assert!(true);\n}\n",
   "app/tauri.conf.json":
@@ -90,6 +93,14 @@ test("ordinary work passes without a reason", () => {
     { "tests/a.test.js": tests.replace('"two"', '"second"') },
     { "tests/a.test.js": tests + "// a note\nconst glob = 'src/**/*.js';\n" },
     { "scripts/check-new.js": "console.log(1);\n" },
+    {
+      "e2e/map.mjs":
+        "list.setState({ open: true, only: null, level: null });\n" +
+        start["e2e/map.mjs"],
+      "tests/a.test.js":
+        tests +
+        "const seen = visible({\n  only: new Set([0]),\n});\nshow({ all: 1, only: new Set([0]) });\n",
+    },
     {
       "app/src/a.rs":
         "/// Local reads only: nothing is written.\n" +
@@ -201,6 +212,32 @@ test("each way of weakening a check is caught", () => {
     [
       { "app/tauri.conf.json": config.replace("'self'", "*") },
       /security settings changed/,
+    ],
+    [
+      {
+        "tests/a.test.js": tests
+          .replace("() => {", "() => { /*")
+          .replace("});\ntest", "*/ });\ntest"),
+      },
+      /2 fewer assertion/,
+    ],
+    [
+      { "tests/b.test.js": 'test("later", {\n  ' + "skip: true,\n});\n" },
+      /test skipped/,
+    ],
+    [
+      {
+        "e2e/map.mjs": start["e2e/map.mjs"].replace('check("two", b);\n', ""),
+      },
+      /map\.mjs: 1 fewer assertion/,
+    ],
+    [
+      { "e2e/map.mjs": start["e2e/map.mjs"].replace(/process.*\n/, "") },
+      /map\.mjs: 1 fewer assertion/,
+    ],
+    [
+      { "e2e/a11y.mjs": start["e2e/a11y.mjs"].replace(', "list"', "") },
+      /a11y\.mjs: check changed/,
     ],
     [{ ".gitleaksignore": "abc\n" }, /hides findings/],
     [{ ".github/zizmor.yml": "rules: {}\n" }, /hides findings/],
