@@ -462,6 +462,7 @@ async fn start_agent_run(
     continue_conversation: bool,
     revision: Option<(Option<String>, Option<String>)>,
     relay_from: Option<u64>,
+    may_edit: Option<bool>,
 ) -> Result<u64, CommandError> {
     let root = root_of(&state, &repo_id)?;
     let ticket = runs
@@ -483,6 +484,7 @@ async fn start_agent_run(
             relay_from,
             ticket,
             None,
+            may_edit.unwrap_or(false),
         )
     })
     .await
@@ -491,7 +493,8 @@ async fn start_agent_run(
 }
 
 /// Authorize and start one agent run: from the console, a Relay handoff or an
-/// assignment on the board (`task`).
+/// assignment on the board (`task`). `may_edit` is the developer's choice for
+/// this run; it is shown in the approval and ignored for a handoff.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn launch(
     app: &AppHandle,
@@ -505,6 +508,7 @@ pub(crate) fn launch(
     relay_from: Option<u64>,
     ticket: u64,
     task: Option<assignments::Task>,
+    may_edit: bool,
 ) -> Result<u64, String> {
     let app = app.clone();
     {
@@ -524,6 +528,7 @@ pub(crate) fn launch(
         let relayed_rules = relayed.as_ref().map(|r| (r.id, r.level.rules()));
         let read_only = task.as_ref().is_some_and(assignments::Task::read_only)
             || relayed_rules.as_ref().is_some_and(|(_, r)| r.read_only);
+        let access = agents::Access::of(read_only, may_edit, relay_from.is_some());
         let prompt = prompt.trim().to_owned();
         let assignment = guardian::assignment(&repo_id, agent, slot, &revision, relay_from);
         let permit = guardian::request(&app, assignment, &prompt, continue_conversation)?;
@@ -574,7 +579,8 @@ pub(crate) fn launch(
                 (None, None) => "You, from the agent console".into(),
             },
             action: format!(
-                "Start one {name} run{}",
+                "Start one {name} run{}{}",
+                if access == agents::Access::Edit { " that may edit files without asking again" } else { "" },
                 if continue_conversation { ", continuing the conversation" } else { "" }
             ),
             why: "Each agent prompt is approved so agents act only on instructions you accept.".into(),
@@ -591,10 +597,12 @@ pub(crate) fn launch(
                 } else {
                     "Not sandboxed: Guardian monitors the run but does not contain it."
                 },
-                if read_only {
+                if access == agents::Access::Edit {
+                    " Edits allowed: launched with the CLI's own setting for editing files in the repository (Claude Code --permission-mode acceptEdits, Codex --sandbox workspace-write). Rules in your own CLI settings that deny something still apply."
+                } else if read_only {
                     " Read-only: launched with the CLI's own read-only setting (Claude Code --permission-mode plan, Codex --sandbox read-only), and stopped if it reports changing a file."
                 } else {
-                    ""
+                    " Your own CLI settings decide what it may change. With default settings it cannot ask, so its edits are refused."
                 }
             ),
             privileges: if isolated {
@@ -613,6 +621,7 @@ pub(crate) fn launch(
                 ("Branch and HEAD".into(), format!("{revision:?}")),
                 ("Relay source run".into(), format!("{relay_from:?}")),
                 ("Read-only launch".into(), read_only.to_string()),
+                ("Access arguments".into(), match access.args(agent) { [] => "none".into(), a => a.join(" ") }),
             ]
             .into_iter()
             .chain(task.as_ref().map(assignments::Task::technical))
@@ -640,7 +649,7 @@ pub(crate) fn launch(
                 continue_conversation,
                 ticket,
                 permit,
-                read_only,
+                access,
             )
         };
         match (task, relayed) {

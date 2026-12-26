@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentEventKind, RunEvent } from '../bridge/types';
-import { Conversation, MAX_ENTRIES } from './conversation';
+import { Conversation, MAX_ENTRIES, has_answered } from './conversation';
 
 const ev = (kind: AgentEventKind, relPath: string | null = null, agent: 'claude-code' | 'codex' = 'claude-code'): RunEvent => ({
   runId: 1,
@@ -96,6 +96,19 @@ describe('unified conversation', () => {
     c.end({ runId: 2, repoId: 'r', agent: 'codex', ok: false, detail: null }, true);
     expect(c.runs.get(2)?.status).toBe('stopped');
     expect(c.running()).toEqual([]);
+  });
+
+  it('a run whose actions were refused is incomplete, and says how to allow them', () => {
+    const c = new Conversation();
+    c.prompt(1, 'r', 'claude-code', 'Go');
+    c.end({ runId: 1, repoId: 'r', agent: 'claude-code', ok: true, refused: true, detail: null });
+    expect(c.runs.get(1)?.status).toBe('incomplete');
+    expect(has_answered(c.runs.get(1))).toBe(true);
+    expect(c.entries.at(-1)).toMatchObject({ kind: 'error', ok: false });
+    expect(c.entries.at(-1)?.text).toContain('May edit files');
+    c.prompt(2, 'r', 'claude-code', 'Go');
+    c.end({ runId: 2, repoId: 'r', agent: 'claude-code', ok: true, refused: false, detail: null });
+    expect(c.runs.get(2)?.status).toBe('done');
   });
 
   it('keeps an end that arrives before the run is registered', () => {

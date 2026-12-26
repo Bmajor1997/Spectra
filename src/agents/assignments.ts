@@ -11,7 +11,7 @@ export type Column = 'planned' | 'active' | 'blocked' | 'completed' | 'verified'
 export type Level = 'observer' | 'controlled' | 'supervised' | 'collaborative' | 'delegated';
 export type Priority = 'low' | 'normal' | 'high' | 'urgent';
 export type Role = 'work' | 'verify';
-type Outcome = 'succeeded' | 'failed' | 'stopped' | 'interrupted';
+type Outcome = 'succeeded' | 'incomplete' | 'failed' | 'stopped' | 'interrupted';
 export type Action = 'start' | 'pause' | 'resume' | 'cancel' | 'complete' | 'reopen' | 'verify';
 
 export interface Participant {
@@ -166,6 +166,7 @@ export function progress(c: Card) {
   return {
     running: c.runs.filter((r) => r.outcome === null).length,
     succeeded: work.filter((r) => r.outcome === 'succeeded').length,
+    incomplete: work.filter((r) => r.outcome === 'incomplete').length,
     failed: work.filter((r) => r.outcome === 'failed' || r.outcome === 'interrupted').length,
     outside: [...new Set(c.runs.flatMap((r) => r.outsideScope))],
   };

@@ -235,6 +235,7 @@ function RunForm({ repo, card, role, done }: { repo: string; card: Card; role: R
   const choices = role === 'work' ? card.participants : [];
   const [who, set_who] = useState(choices[0] ? session_label(choices[0]) : '');
   const [instructions, set_instructions] = useState('');
+  const [edits, set_edits] = useState(false);
   const [error, set_error] = useState('');
   const [busy, set_busy] = useState(false);
   const why = runnable(card, role);
@@ -261,6 +262,7 @@ function RunForm({ repo, card, role, done }: { repo: string; card: Card; role: R
         slot: p.slot,
         role,
         instructions,
+        mayEdit: role === 'work' && card.level !== 'observer' && edits,
         revision,
       },
     })
@@ -305,6 +307,12 @@ function RunForm({ repo, card, role, done }: { repo: string; card: Card; role: R
         Instructions <span className="muted">(optional; added after the objective)</span>
         <textarea value={instructions} rows={3} onChange={(e) => set_instructions(e.target.value)} />
       </label>
+      {role === 'work' && card.level !== 'observer' && (
+        <label className="field">
+          <input type="checkbox" checked={edits} onChange={(e) => set_edits(e.target.checked)} /> May edit files
+          <span className="muted"> (this run only; Guardian shows it)</span>
+        </label>
+      )}
       <p className="muted">
         {role === 'work'
           ? 'Spectra builds the prompt from the assignment. Guardian shows it before anything is sent.'
@@ -474,7 +482,9 @@ function AssignmentDetails({ repo, card, items, launch }: { repo: string; card: 
                       ? 'Running'
                       : r.outcome === 'succeeded'
                         ? 'CLI finished successfully'
-                        : r.outcome === 'interrupted'
+                        : r.outcome === 'incomplete'
+                          ? 'Incomplete: some actions were refused'
+                          : r.outcome === 'interrupted'
                           ? 'Unknown: Spectra closed during the run'
                           : r.outcome === 'stopped'
                             ? 'Stopped'
@@ -532,7 +542,7 @@ function AssignmentCard({ card, selected, pick }: { card: Card; selected: boolea
         </span>
         <span className="ab-card__meta">
           {p.running > 0 && `${p.running} running · `}
-          {p.succeeded} finished{p.failed > 0 && ` · ${p.failed} failed`}
+          {p.succeeded} finished{p.incomplete > 0 && ` · ${p.incomplete} incomplete`}{p.failed > 0 && ` · ${p.failed} failed`}
           {card.blockedBy.length > 0 && ` · waits for #${card.blockedBy.join(', #')}`}
         </span>
         {p.outside.length > 0 && <span className="ab-card__warn">▲ {p.outside.length} outside scope</span>}

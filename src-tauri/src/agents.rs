@@ -7,16 +7,18 @@
 //!   (`resume <thread>` to continue), as `@openai/codex-sdk` does.
 //!
 //! A run starts only when the user submits a prompt. The prompt is written to
-//! the CLI's stdin, never placed on a command line. Spectra passes no
-//! permission, approval or sandbox overrides: each agent applies the user's
-//! own configuration, so provider approvals stay exactly as the user set
-//! them. Spectra sees only what the documented output stream reports.
+//! the CLI's stdin, never placed on a command line. By default Spectra passes
+//! no permission, approval or sandbox setting: each agent applies the user's
+//! own configuration. Print mode cannot ask, so an agent with default settings
+//! is refused its edits; the developer can allow one run to edit files
+//! ([`Access::Edit`]), which Guardian's window names before it is approved.
+//! Spectra sees only what the documented output stream reports.
 
 use crate::proc::ManagedChild;
 use crate::registry::RepoId;
 use serde::Serialize;
 use spectra_agents::claude_stream::ClaudeStreamParser;
-use spectra_agents::codex::CodexStreamParser;
+use spectra_agents::codex::{CodexStreamParser, PATCH_FAILED};
 use spectra_agents::{AgentEvent, AgentKind, EventKind};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -95,6 +97,8 @@ struct RunEnded {
     agent: AgentKind,
     ok: bool,
     stopped: bool,
+    /// The CLI refused some of what the agent tried, so its work may be missing.
+    refused: bool,
     detail: Option<String>,
 }
 
@@ -143,12 +147,41 @@ pub fn safe_id(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-/// Arguments for a run. Never contains the prompt.
-/// Command-line arguments for one run. `read_only` adds the CLI's own documented
-/// read-only setting (Claude Code `--permission-mode plan`, Codex
-/// `--sandbox read-only`); it only ever narrows what the CLI may do. Spectra
-/// also stops a read-only run that reports changing a file.
-pub fn args(agent: AgentKind, root: &Path, resume: Option<&str>, read_only: bool) -> Vec<String> {
+/// What one run may do to files, from the approval the developer gave for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Access {
+    /// The user's own CLI settings decide; Spectra passes nothing.
+    Settings,
+    /// Launched read-only, and stopped if it reports changing a file.
+    ReadOnly,
+    /// The developer allowed this run to edit files in the repository.
+    Edit,
+}
+
+impl Access {
+    /// Read-only always wins. What another agent wrote never brings edit access.
+    pub fn of(read_only: bool, may_edit: bool, relayed: bool) -> Self {
+        match (read_only, may_edit && !relayed) {
+            (true, _) => Access::ReadOnly,
+            (false, true) => Access::Edit,
+            (false, false) => Access::Settings,
+        }
+    }
+
+    /// The CLI's own documented setting for it.
+    pub fn args(self, agent: AgentKind) -> &'static [&'static str] {
+        match (self, agent) {
+            (Access::Settings, _) => &[],
+            (Access::ReadOnly, AgentKind::ClaudeCode) => &["--permission-mode", "plan"],
+            (Access::ReadOnly, AgentKind::Codex) => &["--sandbox", "read-only"],
+            (Access::Edit, AgentKind::ClaudeCode) => &["--permission-mode", "acceptEdits"],
+            (Access::Edit, AgentKind::Codex) => &["--sandbox", "workspace-write"],
+        }
+    }
+}
+
+/// Command-line arguments for one run. Never contains the prompt.
+pub fn args(agent: AgentKind, root: &Path, resume: Option<&str>, access: Access) -> Vec<String> {
     let resume = resume.filter(|r| safe_id(r));
     let mut a: Vec<String> = match agent {
         AgentKind::ClaudeCode => ["-p", "--output-format", "stream-json", "--verbose"]
@@ -161,12 +194,7 @@ pub fn args(agent: AgentKind, root: &Path, resume: Option<&str>, read_only: bool
             root.to_string_lossy().into_owned(),
         ],
     };
-    if read_only {
-        match agent {
-            AgentKind::ClaudeCode => a.extend(["--permission-mode".into(), "plan".into()]),
-            AgentKind::Codex => a.extend(["--sandbox".into(), "read-only".into()]),
-        }
-    }
+    a.extend(access.args(agent).iter().map(|s| (*s).to_owned()));
     if let Some(r) = resume {
         match agent {
             AgentKind::ClaudeCode => a.extend(["--resume".into(), r.into()]),
@@ -278,7 +306,7 @@ impl Runs {
         continue_conversation: bool,
         ticket: u64,
         permit: spectra_core::guardian::Permit,
-        read_only: bool,
+        access: Access,
     ) -> Result<u64, String> {
         let (repo, who) = (
             repo_id.key().to_owned(),
@@ -294,7 +322,7 @@ impl Runs {
             continue_conversation,
             ticket,
             permit,
-            read_only,
+            access,
         );
         if let Err(why) = &result {
             crate::timeline::record(
@@ -330,7 +358,7 @@ impl Runs {
         continue_conversation: bool,
         ticket: u64,
         permit: spectra_core::guardian::Permit,
-        read_only: bool,
+        access: Access,
     ) -> Result<u64, String> {
         if !(1..=999).contains(&slot) {
             return Err("invalid session".into());
@@ -398,7 +426,7 @@ impl Runs {
                 agent,
                 if isolated { Path::new("/work") } else { &root },
                 resume.as_deref(),
-                read_only,
+                access,
             ))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -502,6 +530,9 @@ impl Runs {
             };
             let mut failed = false;
             let mut stopped_for_write = false;
+            // Claude Code lists what it refused; Codex reports a patch that was not applied,
+            // which a later patch can make good.
+            let (mut denied, mut unapplied) = (false, false);
             let mut receipts = Vec::new();
             // The last reply, carried to the other agent if this run is a conversation turn.
             let mut last: Option<String> = None;
@@ -531,7 +562,9 @@ impl Runs {
                 }
                 for event in parser.parse(line.trim_end()) {
                     if let EventKind::AgentMessage { text } = &event.kind {
-                        if receipts.len() < 64 && !spectra_core::guardian::sensitive(text) {
+                        if receipts.len() < 64
+                            && spectra_core::guardian::unsafe_text(text).is_none()
+                        {
                             receipts.push(spectra_core::guardian::digest(text));
                         }
                         if !text.trim().is_empty() {
@@ -542,16 +575,33 @@ impl Runs {
                         // Withheld by the timeline itself if it looks sensitive.
                         reports.message(&app, text);
                     }
-                    if matches!(&event.kind,EventKind::AgentMessage{text} if spectra_core::guardian::sensitive(text))
-                        || spectra_core::guardian::sensitive(
+                    let found = match &event.kind {
+                        EventKind::AgentMessage { text } => {
+                            spectra_core::guardian::unsafe_text(text)
+                        }
+                        _ => None,
+                    }
+                    .or_else(|| {
+                        spectra_core::guardian::unsafe_text(
                             &serde_json::to_string(&event.kind).unwrap_or_default(),
                         )
-                    {
+                    });
+                    if let Some(found) = found {
                         failed = true;
-                        contain(&app, run_id, "Potential credential in provider output");
+                        contain(
+                            &app,
+                            run_id,
+                            &format!("The agent's output contains {found}"),
+                        );
                         break 'output;
                     }
                     failed |= matches!(event.kind, EventKind::TurnFailed { .. });
+                    match &event.kind {
+                        EventKind::PermissionDenied { .. } => denied = true,
+                        EventKind::Error { message } if message == PATCH_FAILED => unapplied = true,
+                        EventKind::FileTouched { op, .. } if op.is_mutation() => unapplied = false,
+                        _ => {}
+                    }
                     let rel_path = match &event.kind {
                         EventKind::FileTouched { path, .. } => rel_path(&reported_root, path),
                         _ => None,
@@ -570,7 +620,7 @@ impl Runs {
                             run_id,
                             rel_path.as_deref(),
                         );
-                        if read_only && !stopped_for_write {
+                        if access == Access::ReadOnly && !stopped_for_write {
                             // The CLI was launched read-only; stop it on the first reported write.
                             stopped_for_write = true;
                             // A read-only run that wrote never counts as a success.
@@ -614,11 +664,14 @@ impl Runs {
             crate::usage::sample(&app, run_id, 0);
             let (status, stopped, tail) = crate::proc::finish_run(&child, err_tail);
             let ok = !stopped && !failed && status.is_some_and(|s| s.success());
+            let refused = denied || unapplied;
             crate::usage::ended(
                 &app,
                 run_id,
                 if stopped {
                     "stopped"
+                } else if ok && refused {
+                    "incomplete"
                 } else if ok {
                     "completed"
                 } else {
@@ -633,6 +686,8 @@ impl Runs {
                     let _ = gate.guardian.journal.append(
                         if stopped {
                             "interrupt-exit"
+                        } else if ok && refused {
+                            "process-incomplete"
                         } else if ok {
                             "process-success"
                         } else {
@@ -648,6 +703,9 @@ impl Runs {
                 run_id,
                 if stopped {
                     spectra_core::assignments::Outcome::Stopped
+                } else if ok && refused && access != Access::ReadOnly {
+                    // A read-only run is meant to be refused changes.
+                    spectra_core::assignments::Outcome::Incomplete
                 } else if ok {
                     spectra_core::assignments::Outcome::Succeeded
                 } else {
@@ -663,6 +721,7 @@ impl Runs {
                     agent,
                     ok,
                     stopped,
+                    refused: ok && refused,
                     detail,
                 },
             );
@@ -717,7 +776,7 @@ impl Runs {
     }
 }
 
-fn contain(app: &AppHandle, id: u64, why: &'static str) {
+fn contain(app: &AppHandle, id: u64, why: &str) {
     if let Some(runs) = app_runs(app) {
         if let Ok(mut lock) = runs.gate.lock() {
             if let Some(session) = lock.guardian.incident(id, why) {
@@ -766,9 +825,9 @@ mod tests {
     #[test]
     fn arguments_never_carry_the_prompt_or_overrides() {
         let root = Path::new("/repo");
-        let c = args(AgentKind::ClaudeCode, root, None, false);
+        let c = args(AgentKind::ClaudeCode, root, None, Access::Settings);
         assert_eq!(c, ["-p", "--output-format", "stream-json", "--verbose"]);
-        let x = args(AgentKind::Codex, root, Some("th_1"), false);
+        let x = args(AgentKind::Codex, root, Some("th_1"), Access::Settings);
         assert_eq!(
             x,
             [
@@ -800,7 +859,7 @@ mod tests {
     fn read_only_runs_add_only_the_clis_own_read_only_setting() {
         let root = Path::new("/repo");
         assert_eq!(
-            args(AgentKind::ClaudeCode, root, None, true),
+            args(AgentKind::ClaudeCode, root, None, Access::ReadOnly),
             [
                 "-p",
                 "--output-format",
@@ -811,7 +870,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            args(AgentKind::Codex, root, Some("th_1"), true),
+            args(AgentKind::Codex, root, Some("th_1"), Access::ReadOnly),
             [
                 "exec",
                 "--experimental-json",
@@ -824,6 +883,33 @@ mod tests {
                 "-"
             ]
         );
+    }
+
+    #[test]
+    fn an_edit_run_allows_edits_and_nothing_wider() {
+        let root = Path::new("/repo");
+        let claude = args(AgentKind::ClaudeCode, root, Some("s1"), Access::Edit);
+        assert_eq!(
+            claude[4..],
+            ["--permission-mode", "acceptEdits", "--resume", "s1"]
+        );
+        let codex = args(AgentKind::Codex, root, None, Access::Edit);
+        assert_eq!(codex[4..], ["--sandbox", "workspace-write"]);
+        for a in claude.iter().chain(&codex) {
+            for banned in ["dangerously", "bypass", "full-access", "yolo"] {
+                assert!(!a.contains(banned), "{a}");
+            }
+        }
+    }
+
+    #[test]
+    fn only_the_developers_own_choice_gives_edit_access() {
+        assert_eq!(Access::of(false, true, false), Access::Edit);
+        assert_eq!(Access::of(false, false, false), Access::Settings);
+        // A message from another agent never brings it, and read-only wins.
+        assert_eq!(Access::of(false, true, true), Access::Settings);
+        assert_eq!(Access::of(true, true, false), Access::ReadOnly);
+        assert_eq!(Access::of(true, false, true), Access::ReadOnly);
     }
 
     #[test]
@@ -845,11 +931,17 @@ mod tests {
     fn unsafe_resume_ids_are_dropped() {
         let root = Path::new("/repo");
         assert_eq!(
-            args(AgentKind::ClaudeCode, root, Some("x; rm -rf /"), false).len(),
+            args(
+                AgentKind::ClaudeCode,
+                root,
+                Some("x; rm -rf /"),
+                Access::Settings
+            )
+            .len(),
             4
         );
         assert_eq!(
-            args(AgentKind::Codex, root, Some("--sandbox"), false).len(),
+            args(AgentKind::Codex, root, Some("--sandbox"), Access::Settings).len(),
             4
         );
         assert!(safe_id("0f3c-ab_9"));

@@ -9,16 +9,18 @@ export interface Fact {
 }
 
 /** How Spectra launches each CLI. These are the arguments it passes, not a check of the installed version. */
-export const LAUNCH: Record<AgentKind, { events: string; resume: string; readOnly: string }> = {
+export const LAUNCH: Record<AgentKind, { events: string; resume: string; readOnly: string; edit: string }> = {
   'claude-code': {
     events: 'claude -p --output-format stream-json --verbose',
     resume: '--resume <session id>',
     readOnly: '--permission-mode plan',
+    edit: '--permission-mode acceptEdits',
   },
   codex: {
     events: 'codex exec --experimental-json --cd <repository>',
     resume: 'resume <session id> -',
     readOnly: '--sandbox read-only',
+    edit: '--sandbox workspace-write',
   },
 };
 

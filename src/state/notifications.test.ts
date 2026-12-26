@@ -65,6 +65,10 @@ describe('notifications', () => {
       tone: 'info',
       title: 'Codex CX-01 was stopped',
     });
+    expect(run_notice(run({ refused: true }))).toMatchObject({
+      tone: 'warning',
+      title: 'Codex CX-01 ended with some actions refused',
+    });
     expect(run_notice(run({ slot: undefined }))).toBeNull();
   });
 

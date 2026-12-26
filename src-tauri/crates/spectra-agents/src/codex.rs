@@ -10,6 +10,9 @@ use serde_json::Value;
 
 pub const SCHEMA_VERIFIED_WITH: &str = "@openai/codex-sdk@0.178.0";
 
+/// Reported when Codex could not apply an edit, or its sandbox refused it.
+pub const PATCH_FAILED: &str = "patch failed to apply";
+
 #[derive(Debug, Default)]
 pub struct CodexStreamParser {
     thread_id: Option<String>,
@@ -137,7 +140,7 @@ impl CodexStreamParser {
                 }
                 if !ok {
                     out.push(EventKind::Error {
-                        message: "patch failed to apply".into(),
+                        message: PATCH_FAILED.into(),
                     });
                 }
                 out
