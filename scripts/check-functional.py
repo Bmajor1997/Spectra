@@ -126,7 +126,7 @@ def combine(files):
     for key, row in first["journeys"].items():
         tests = []
         for test in row["tests"]:
-            found = [t["result"] for r in reports for t in r["journeys"][key]["tests"]
+            found = [t["result"] for r in reports if r["executed"] for t in r["journeys"][key]["tests"]
                      if (t["path"], t["case"]) == (test["path"], test["case"]) and t["result"] != UNCOLLECTED]
             tests.append(dict(test, result=found[0] if found else "not run"))
         counts = {name: sum(t["result"] == name for t in tests) for name in ("passed", "not run")}
@@ -145,7 +145,7 @@ def combine(files):
         f"{totals['failed']} failed, {totals['not run']} not run.",
         f"Known defects: {severe['P0']} P0, {severe['P1']} P1. Not yet confirmed: "
         f"{sum(g['classification'] == 'verification blocker' for g in waiting)}.",
-        f"Suites: {', '.join(sorted(r['suite'] for r in reports))}. A pass here is not proof on a real device or live service.",
+        f"Suites: {', '.join(sorted(r['suite'] for r in reports if r['executed'])) or 'none'}. A pass here is not proof on a real device or live service.",
         "", "| Capability | Passed | Failed | Not run | Open gaps |", "|---|---|---|---|---|", *rows]) + "\n"
     report = dict(repository=first["repository"], suite="combined", sha=first["sha"], date=first["date"],
                   comparison=first["comparison"], totals=totals, complete=complete, defects=severe,
@@ -301,7 +301,7 @@ def main():
                   platforms=caps[0]["platforms"], total=len(caps), operational=operational,
                   unverified=unverified, partial=count("partially implemented"), missing=count("missing"), broken=broken,
                   configuration_dependent=count("configuration-dependent"),
-                  regression=status, errors=errors, journeys=journeys, comparison=base,
+                  regression=status, executed=bool(log.strip()), errors=errors, journeys=journeys, comparison=base,
                   previous_results="compared" if previous else "unavailable",
                   gaps=gaps, potential=inspect_sources(sources),
                   dimensions={d:[k for k,v in journeys.items() if d in v["dimensions"]] for d in DIMENSIONS})

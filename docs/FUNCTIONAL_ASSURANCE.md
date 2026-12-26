@@ -3,7 +3,7 @@
 Run `python3 scripts/check-functional.py` at the root for reference validation. It does not run tests.
 Assurance captures existing test output and passes it to the same command with `--suite` and `--log`.
 Each functional artifact describes one suite for the checked-out commit, including the merge candidate on PRs.
-The "Functional report" job puts every suite of the run in one table and keeps it as `functional-combined`. It only
+The "Functional report" job puts every suite of the run in one table and keeps it as `combined-functional-report`. It only
 reports: each suite's own job fails on a broken check, and a suite that did not run is counted as not run.
 Read it together with Required assurance and Review readiness. A named pass proves only that
 assertion. Missing, ambiguous and skipped mapped results fail their collecting job. Separate suites remain

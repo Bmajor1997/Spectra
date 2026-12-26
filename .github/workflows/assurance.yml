@@ -398,8 +398,10 @@ jobs:
         run: python3 scripts/check-functional.py --combine functional-reports/*/functional-report.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: functional-combined
+          # Not "functional-", so that a job run again does not read its own last report.
+          name: combined-functional-report
           path: functional-report.json
+          overwrite: true
           if-no-files-found: error
   required:
     name: Required assurance
