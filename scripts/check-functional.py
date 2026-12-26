@@ -9,6 +9,7 @@ import subprocess
 
 INVENTORY = "docs/PRODUCT_CAPABILITIES.json"
 REGISTER = "docs/FUNCTIONAL_GAPS.json"
+DESKTOP = "e2e/desktop.mjs"
 DIMENSIONS = "controls integration persistence accessibility recovery contract".split()
 FLAGS = re.compile(r"\b(?:unimplemented!|todo!)\(|throw new Error\(['\"](?:not implemented|placeholder)|on(?:Click|Press|Submit)=\{\(\) => \{\}\}|catch\s*(?:\([^)]*\))?\s*\{\s*\}", re.I)
 
@@ -62,7 +63,8 @@ def validate(caps, gaps):
         unique(cap["verification"], "case")
         for test in cap["verification"]:
             path, name = test["path"], test["case"]
-            expected = "node" if path.endswith(".test.js") else "cargo" if path.endswith(".rs") else "separate"
+            expected = ("node" if path.endswith(".test.js") else "cargo" if path.endswith(".rs")
+                        else "desktop" if path == DESKTOP else "separate")
             require(test["runner"] == expected, path)
             source = read(path)
             if expected == "node":
@@ -79,6 +81,12 @@ def validate(caps, gaps):
             require(gap["severity"] in ("P0", "P1"), gap["id"])
         if gap["status"] == "resolved":
             require(gap["resolution"], gap["id"])
+
+
+def desktop_results(log):
+    """Results of the journeys on the built desktop app, from the file e2e/desktop.mjs writes."""
+    return [(DESKTOP, item["name"], "passed" if item["ok"] is True else "failed")
+            for item in (json.loads(log) if log else [])]
 
 
 def ui_results(log):
@@ -105,7 +113,7 @@ def ui_results(log):
 
 def outcome(test, log, suite, ui):
     case = re.escape(test["case"])
-    if suite == "ui" and test["runner"] == "separate":
+    if (suite, test["runner"]) in (("ui", "separate"), ("desktop", "desktop")):
         hits = [status for file, title, status in ui
                 if file in (test["path"], test["path"].removeprefix("browser/")) or file.endswith("/" + test["path"])
                 if title == test["case"]]
@@ -134,7 +142,7 @@ def inspect_sources(paths):
 def main():
     cli = argparse.ArgumentParser()
     cli.add_argument("--log", type=Path)
-    cli.add_argument("--suite", choices=["node", "cargo", "ui"], default="node")
+    cli.add_argument("--suite", choices=["node", "cargo", "ui", "desktop"], default="node")
     cli.add_argument("--smoke", type=Path)
     cli.add_argument("--companion", type=Path, help="UI report for the same checkout")
     cli.add_argument("--manual", type=Path, help="Independent manual observations for this checkout")
@@ -148,7 +156,7 @@ def main():
     require(all(cap["id"].startswith(repo.upper() + "-") for cap in caps), "Wrong product")
     log = args.log.read_text() if args.log and args.log.exists() else ""
     log = re.sub(r"\x1b\[[0-9;]*m","",log)
-    ui = ui_results(log) if args.suite == "ui" else []
+    ui = ui_results(log) if args.suite == "ui" else desktop_results(log) if args.suite == "desktop" else []
     if args.smoke:
         for item in json.loads(args.smoke.read_text()):
             ui.append(("e2e/smoke.mjs", item["name"], "passed" if item["ok"] is True else "failed"))

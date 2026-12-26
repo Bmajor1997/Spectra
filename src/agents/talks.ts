@@ -63,7 +63,8 @@ export interface TurnStarted {
 
 /** Who, what, why, where, how and what's next, from the native record only. */
 export function talk_summary(t: TalkInfo): [string, string][] {
-  const flagged = t.log.flatMap((l) => l.findings);
+  const flagged = [...t.log.flatMap((l) => l.findings), ...t.held].length;
+  const carried = t.state === 'held' ? 'Spectra carried each reply until this one' : 'Spectra carried each reply';
   const next =
     t.state === 'active'
       ? t.current !== null
@@ -79,9 +80,9 @@ export function talk_summary(t: TalkInfo): [string, string][] {
     ['Where', `This worktree, ${t.isolated ? 'isolated offline runs' : 'unsandboxed runs'}`],
     [
       'How',
-      flagged.length
-        ? `Spectra carried each reply; Guardian recorded ${flagged.length} finding${flagged.length === 1 ? '' : 's'}`
-        : 'Spectra carried each reply; Guardian found nothing to flag',
+      flagged
+        ? `${carried}; Guardian recorded ${flagged} finding${flagged === 1 ? '' : 's'}`
+        : `${carried}; Guardian found nothing to flag`,
     ],
     ["What's next", next],
   ];

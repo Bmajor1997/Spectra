@@ -28,6 +28,16 @@ class FunctionalEvidence(unittest.TestCase):
             for output in ("",line+"\n"+line,"test saves ... ignored","﹣ saves (2ms)"):
                 self.assertNotEqual(audit["outcome"](test,output,runner,{}),"passed")
 
+    def test_desktop_results_must_name_one_passed_journey(self):
+        test = {"path":audit["DESKTOP"], "case":"opens", "runner":"desktop"}
+        def result(*items):
+            log = json.dumps([{"name":name, "ok":ok} for name, ok in items])
+            return audit["outcome"](test, log, "desktop", audit["desktop_results"](log))
+        self.assertEqual(result(("opens",True)), "passed")
+        for items in ((), (("opens",False),), (("opens",True),("opens",True)), (("other",True),)):
+            self.assertNotEqual(result(*items), "passed")
+        self.assertEqual(audit["outcome"](test, "", "cargo", []), "separate suite, result uncollected")
+
     def test_skips_do_not_disappear(self):
         test = {"case":"saves","runner":"node"}
         for skipped in ("﹣ saves (1ms) # SKIP", "✔ saves (1ms) # TODO"):

@@ -9,9 +9,9 @@
     "impact": "Full outcome unconfirmed",
     "reproduce": "Index real files and show distinct spatial structure for the selected repository",
     "correction": "Needs packaged desktop with isolated agents and real worktrees. Service fixtures cannot establish live availability.",
-    "status": "open",
+    "status": "resolved",
     "issue": null,
-    "resolution": null
+    "resolution": "e2e/desktop.mjs, \"opens real repositories, switches between them and remembers them\", runs on the built Linux app in the desktop job of Assurance."
   },
   {
     "id": "EVIDENCE-SPECTRA-EDIT-001",
@@ -23,9 +23,9 @@
     "impact": "Full outcome unconfirmed",
     "reproduce": "Reject stale saves and reflect repository state without overwriting conflicts",
     "correction": "Needs packaged desktop with isolated agents and real worktrees. Service fixtures cannot establish live availability.",
-    "status": "open",
+    "status": "resolved",
     "issue": null,
-    "resolution": null
+    "resolution": "e2e/desktop.mjs, \"saves an edit, refuses a stale save and shows both in Source Control\", runs on the built Linux app in the desktop job of Assurance."
   },
   {
     "id": "EVIDENCE-SPECTRA-AGENT-001",
@@ -37,9 +37,9 @@
     "impact": "Full outcome unconfirmed",
     "reproduce": "Bind execution to the authorized repository and deny stale grants",
     "correction": "Needs packaged desktop with isolated agents and real worktrees. Service fixtures cannot establish live availability.",
-    "status": "open",
+    "status": "resolved",
     "issue": null,
-    "resolution": null
+    "resolution": "e2e/desktop.mjs, \"runs an agent only after approval and refuses an approval for an older revision\", runs on the built Linux app in the desktop job of Assurance."
   },
   {
     "id": "EVIDENCE-SPECTRA-TALK-001",
@@ -51,9 +51,9 @@
     "impact": "Full outcome unconfirmed",
     "reproduce": "Allow conversation within budget without per-message prompts and deny any message-based authority expansion",
     "correction": "Needs packaged desktop with isolated agents and real worktrees. Service fixtures cannot establish live availability.",
-    "status": "open",
+    "status": "resolved",
     "issue": null,
-    "resolution": null
+    "resolution": "e2e/desktop.mjs, \"lets agents talk within one approved budget and gives a message no authority\", runs on the built Linux app in the desktop job of Assurance."
   },
   {
     "id": "EVIDENCE-SPECTRA-GUARD-001",
@@ -65,9 +65,9 @@
     "impact": "Full outcome unconfirmed",
     "reproduce": "Invalidate pending requests and detect audit tampering after restart",
     "correction": "Needs packaged desktop with isolated agents and real worktrees. Service fixtures cannot establish live availability.",
-    "status": "open",
+    "status": "resolved",
     "issue": null,
-    "resolution": null
+    "resolution": "e2e/desktop.mjs, \"cancels an open request when the worktree is stopped and reports a changed audit file\", runs on the built Linux app in the desktop job of Assurance."
   },
   {
     "id": "EVIDENCE-SPECTRA-STOP-001",
@@ -79,9 +79,9 @@
     "impact": "Full outcome unconfirmed",
     "reproduce": "End descendants holding output open and invalidate prepared conversation turns",
     "correction": "Needs packaged desktop with isolated agents and real worktrees. Service fixtures cannot establish live availability.",
-    "status": "open",
+    "status": "resolved",
     "issue": null,
-    "resolution": null
+    "resolution": "e2e/desktop.mjs, \"stops every agent with its child processes and starts none until dispatch resumes\", runs on the built Linux app in the desktop job of Assurance."
   },
   {
     "id": "EVIDENCE-SPECTRA-HISTORY-001",
@@ -93,9 +93,9 @@
     "impact": "Full outcome unconfirmed",
     "reproduce": "Preserve concurrent conversations and show touched files in replay",
     "correction": "Needs packaged desktop with isolated agents and real worktrees. Service fixtures cannot establish live availability.",
-    "status": "open",
+    "status": "resolved",
     "issue": null,
-    "resolution": null
+    "resolution": "e2e/desktop.mjs, \"keeps conversations after a sudden end and replays the files an agent changed\", runs on the built Linux app in the desktop job of Assurance."
   },
   {
     "id": "EVIDENCE-SPECTRA-WORKTREE-001",
@@ -107,6 +107,34 @@
     "impact": "Full outcome unconfirmed",
     "reproduce": "Keep worktree metadata out of the index and journal held messages for notices",
     "correction": "Needs packaged desktop with isolated agents and real worktrees. Service fixtures cannot establish live availability.",
+    "status": "resolved",
+    "issue": null,
+    "resolution": "e2e/desktop.mjs, \"opens a worktree as its own workspace and leaves its git file off the map\", runs on the built Linux app in the desktop job of Assurance."
+  },
+  {
+    "id": "EVIDENCE-SPECTRA-OPEN-002",
+    "capability": "SPECTRA-OPEN-001",
+    "classification": "verification blocker",
+    "severity": null,
+    "evidence": "e2e/desktop.mjs",
+    "journey": "Complete the desktop journeys in the Windows and macOS apps",
+    "impact": "Only packaging, installation and the first window are checked on Windows and macOS",
+    "reproduce": "Run the eight journeys of e2e/desktop.mjs by hand in the installed Windows and macOS apps",
+    "correction": "Manual evidence on both systems, or a driver for their web views. macOS offers none for apps.",
+    "status": "open",
+    "issue": null,
+    "resolution": null
+  },
+  {
+    "id": "EVIDENCE-SPECTRA-AGENT-002",
+    "capability": "SPECTRA-AGENT-001",
+    "classification": "verification blocker",
+    "severity": null,
+    "evidence": "e2e/desktop.mjs",
+    "journey": "Run a signed-in Claude Code and Codex from the desktop app",
+    "impact": "Stand-in agents cannot show that the current agent programs, accounts or providers work",
+    "reproduce": "Approve one run of each signed-in agent in a disposable repository",
+    "correction": "Manual evidence with the owner's accounts. CI holds no provider credentials.",
     "status": "open",
     "issue": null,
     "resolution": null

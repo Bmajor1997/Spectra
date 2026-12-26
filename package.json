@@ -22,6 +22,7 @@
     "a11y": "node e2e/a11y.mjs",
     "e2e:cores": "node e2e/cores.mjs",
     "e2e:risks": "node e2e/risks.mjs",
+    "e2e:desktop": "node e2e/desktop.mjs",
     "bench": "vitest run -c bench/vitest.config.ts",
     "tauri": "tauri",
     "app": "tauri dev -- --"

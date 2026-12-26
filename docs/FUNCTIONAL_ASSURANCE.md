@@ -13,6 +13,11 @@ Absent historical evidence is reported as unavailable. Keep CI logs and artifact
 For the UI report, pass Vitest JSON via `--suite ui --log` and the browser output via
 `--smoke test-results/e2e/results.json`. The development bridge does not prove native behavior.
 
+`e2e/desktop.mjs` does. It completes one journey per capability on the built Linux app: real windows,
+Guardian's own approval window, Git repositories, worktrees, processes and restarts. Pass its results via
+`--suite desktop --log test-results/desktop/results.json`. The agent programs are stand-ins, so it says
+nothing about signed-in agents, and it does not drive the Windows or macOS app.
+
 ## Manual evidence
 
 Use a disposable repository and offline fixture agents. Switch worktrees, attempt a stale save, coordinate authorized turns, quarantine and stop a process tree. Inspect audit, child exit and replay after restart. Keep native consent boundaries. Use the existing bench workload for spatial performance.

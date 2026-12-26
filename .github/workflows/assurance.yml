@@ -156,7 +156,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xvfb xdotool
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xvfb xdotool webkit2gtk-driver
       - run: npm ci --ignore-scripts
       - name: Native workspace tests
         working-directory: src-tauri
@@ -229,6 +229,22 @@ jobs:
             -OldMsi "$bundle/msi/Spectra_${old}_x64_en-US.msi" -NewMsi "$bundle/msi/Spectra_${next}_x64_en-US.msi" `
             -OldSetup "$bundle/nsis/Spectra_${old}_x64-setup.exe" -NewSetup "$bundle/nsis/Spectra_${next}_x64-setup.exe" `
             -OldVersion $old -NewVersion $next
+      - name: Product journeys on the built Linux app
+        # After packaging, so the binary holds its own pages. Agents are stand-ins, never a provider.
+        if: runner.os == 'Linux'
+        run: dbus-run-session -- xvfb-run -a -s '-screen 0 1400x900x24' node e2e/desktop.mjs src-tauri/target/debug/spectra test-results/desktop
+      - name: Check product journeys (desktop)
+        if: always() && runner.os == 'Linux'
+        run: python3 scripts/check-functional.py --suite desktop --log test-results/desktop/results.json
+      - name: Keep functional evidence (desktop)
+        if: always() && runner.os == 'Linux'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: functional-desktop
+          path: |
+            functional-report.json
+            test-results/desktop
+          if-no-files-found: error
       - name: macOS desktop launch smoke
         if: runner.os == 'macOS'
         shell: bash
