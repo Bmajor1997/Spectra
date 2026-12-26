@@ -26,6 +26,20 @@ jobs:
             git diff --check "$(git hash-object -t tree /dev/null)" HEAD
           fi
           python3 -m unittest discover -s assurance -p 'test_*.py'
+      - name: Safeguards were not weakened without a reason
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: origin/${{ github.event.repository.default_branch }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        # Always the default branch and its copy of the check: a pull request cannot loosen the rules it is checked
+        # against, or pass against another branch and then be pointed at this one.
+        run: |
+          if ! git show "$BASE:scripts/check-safeguards.mjs" > "$RUNNER_TEMP/check-safeguards.mjs"; then
+            cp scripts/check-safeguards.mjs "$RUNNER_TEMP/check-safeguards.mjs"
+          fi
+          node "$RUNNER_TEMP/check-safeguards.mjs" "$BASE" "$HEAD"
+      - name: Test the safeguard check
+        run: node --test assurance/safeguards.test.mjs
       - name: Workflow lint
         run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7

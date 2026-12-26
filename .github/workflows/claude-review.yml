@@ -57,6 +57,9 @@ jobs:
               if (pr.state !== "open" || pr.draft) return "the pull request is closed or a draft";
               // A fork's text must not spend the owner's Claude usage or reach the reviewer.
               if (pr.head.repo?.full_name !== repository) return "the pull request comes from a fork";
+              // The review covers the difference from the base branch, and approval belongs to the commit. A review against
+              // another branch would still count after the pull request is pointed at the default one.
+              if (!pr.base.repo?.default_branch || pr.base.ref !== pr.base.repo.default_branch) return "the pull request does not target the default branch";
               if (!assured) return "Required assurance has not passed on this commit";
               const codex = comments.filter(item => item.user?.id === BOT_ID && item.user?.type === "Bot");
               const limits = codex.filter(item => item.body?.startsWith("You have reached your Codex usage limits for code reviews"))

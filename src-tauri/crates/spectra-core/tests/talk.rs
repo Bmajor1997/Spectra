@@ -115,6 +115,10 @@ fn a_turn_must_match_the_prepared_prompt_recipient_and_source() {
     assert!(g
         .request(assignment(next.to.clone(), Some(1)), &next.prompt, true)
         .is_err());
+    // The worktree moved to another commit since the developer approved.
+    let mut moved = assignment(next.to.clone(), next.parent);
+    moved.revision = "head2".into();
+    assert!(g.request(moved, &next.prompt, false).is_err());
     // A direct prompt that imitates the envelope is refused.
     assert!(g
         .request(assignment(session("codex", 3), None), &next.prompt, false)

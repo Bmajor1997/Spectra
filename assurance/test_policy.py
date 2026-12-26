@@ -144,13 +144,35 @@ const cases = [
 })().catch(e => { console.error(e); process.exitCode = 1; });
 """)
 
+    def test_a_codex_approval_from_before_a_base_change(self):
+        self.run_node("const BOT_ID = 199175422;\n" + workflow_function("review-readiness.yml", "function current_evidence(") + """
+const user = {id: BOT_ID, type: 'Bot'};
+const report = state => ({user, updated_at: '2026-11-22T12:00:00Z', body: '<!-- codex-pull-request-review-summary --><!-- codex-review-state:v1 ' + JSON.stringify({code_review: state}) + ' -->'});
+const summary = report({has_any_findings: false});
+const notice = {user, updated_at: '2026-11-22T12:00:00Z', body: 'You have reached your Codex usage limits for code reviews.'};
+const approval = {user, state: 'APPROVED', submitted_at: '2026-11-22T12:00:00Z'}, objection = {...approval, state: 'CHANGES_REQUESTED'};
+const kept = (created_at, event = 'base_ref_changed') => {
+  const {comments, reviews} = current_evidence({comments: [summary, notice], reviews: [approval, objection], events: [{event, created_at}]});
+  return comments.length + reviews.length;
+};
+assert.equal(kept('2026-11-22T13:00:00Z', 'renamed'), 4);
+for (const state of [{has_any_findings: true}, {has_any_findings: false, has_unresolved_findings: true}])
+  assert.equal(current_evidence({comments: [report(state)], reviews: [], events: [{event: 'base_ref_changed', created_at: '2026-11-22T13:00:00Z'}]}).comments.length, 1, 'findings stay');
+assert.equal(kept('2026-11-22T11:00:00Z'), 4, 'reviewed after the change');
+for (const date of ['2026-11-22T13:00:00Z', 'unreadable']) assert.equal(kept(date), 2, date);
+assert.equal(kept('2026-11-22T13:00:00Z', 'automatic_base_change_succeeded'), 2);
+""")
+        workflow = (ROOT / ".github/workflows/review-readiness.yml").read_text()
+        self.assertIn("evaluate_review({ head, ...current_evidence({ comments, reviews, events })", workflow)
+        self.assertIn("pr.draft || elsewhere", workflow)
+
     def test_when_a_fallback_is_due(self):
         self.run_node("const BOT_ID = 199175422;\n" + workflow_function("claude-review.yml", "function fallback_due(") + """
 const sha = 'a'.repeat(40), now = Date.parse('2026-12-24T12:00:00Z');
 const codex = {id: BOT_ID, type: 'Bot'};
 const limit = {user: codex, created_at: '2026-12-24T11:00:00Z', body: 'You have reached your Codex usage limits for code reviews. See the dashboard.'};
 const state = status => ({user: codex, created_at: '2026-12-24T11:30:00Z', body: '<!-- codex-review-state:v1 ' + JSON.stringify({code_review: {commit_sha: sha, status}}) + ' -->'});
-const base = {pr: {state: 'open', draft: false, head: {sha, repo: {full_name: 'o/r'}}}, repository: 'o/r', comments: [limit], reviews: [], assured: true, manual: false, now};
+const base = {pr: {state: 'open', draft: false, base: {ref: 'main', repo: {default_branch: 'main'}}, head: {sha, repo: {full_name: 'o/r'}}}, repository: 'o/r', comments: [limit], reviews: [], assured: true, manual: false, now};
 const due = extra => fallback_due({...base, ...extra}) === null;
 const reviewed = [{user: {login: 'github-actions[bot]'}, commit_id: sha, body: '<!-- claude-fallback-review:v1 run=1 -->'}];
 assert.equal(due({}), true, 'Codex is out of usage');
@@ -165,6 +187,7 @@ assert.equal(due({reviews: reviewed}), false, 'once per commit');
 assert.equal(due({pr: {...base.pr, draft: true}}), false, 'draft');
 assert.equal(due({pr: {...base.pr, head: {sha, repo: {full_name: 'evil/r'}}}}), false, 'fork');
 assert.equal(due({pr: {...base.pr, head: {sha, repo: null}}, manual: true}), false, 'deleted fork');
+assert.equal(due({pr: {...base.pr, base: {ref: 'feature', repo: {default_branch: 'main'}}}, manual: true}), false, 'reviewed against another branch');
 """)
 
     def test_what_a_review_posts(self):
