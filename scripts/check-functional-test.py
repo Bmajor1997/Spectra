@@ -28,9 +28,16 @@ class FunctionalEvidence(unittest.TestCase):
             for output in ("",line+"\n"+line,"test saves ... ignored","﹣ saves (2ms)"):
                 self.assertNotEqual(audit["outcome"](test,output,runner,{}),"passed")
 
+    def test_duplicate_title(self):
+        data = {"testResults":[{"name":"tests/editor.ts", "assertionResults":[
+            {"title":"saves", "status":"pending"}, {"title":"saves", "status":"passed"}]}]}
+        test = {"path":"tests/editor.ts", "case":"saves", "runner":"separate"}
+        results = audit["ui_results"](json.dumps(data))
+        self.assertEqual(audit["outcome"](test,"","ui",results),"missing or ambiguous")
+
     def test_wrong_screen(self):
         test = {"path":"tests/editor.ts", "case":"saves", "runner":"separate"}
-        result = audit["outcome"](test,"","ui",{("tests/list.ts","saves"):"passed"})
+        result = audit["outcome"](test,"","ui",[("tests/list.ts","saves","passed")])
         self.assertNotEqual(result,"passed")
 
 

@@ -14,8 +14,14 @@ Absent historical evidence is reported as unavailable. Keep CI logs and artifact
 
 Use a disposable repository and offline fixture agents. Switch worktrees, attempt a stale save, coordinate authorized turns, quarantine and stop a process tree. Inspect audit, child exit and replay after restart. Keep native consent boundaries. Use the existing bench workload for spatial performance.
 
-Record commit, platform and version, profile, steps, expected and observed outcomes and evidence link in the
-review. Never infer native, live provider or screen reader success from component or contract checks.
+Use `--manual observations.json` only with reviewed evidence. Supply an array with one record per
+capability and platform. Include capability ID in `capability`, exact checkout `sha`, `platform`, `version`,
+`procedure`, `observed`, `reviewer`, `evidence` link, the full `criteria` array from acceptance and
+`result` of passed or failed. Record settings, profile, control outcomes, restart and recovery steps.
+Where UI and backend run separately, pass the successful UI report as `--companion` when processing
+backend output for the same SHA. Only complete mapped results plus independent manual evidence
+on all declared platforms qualify. The script validates structure, not reviewer identity.
+Keep the evidence link and observed outcome in review. Never infer native, live provider or screen reader success from component or contract checks.
 A failed check needs triage. Reuse the existing register ID on recurrence, mark returned and retain prior
 resolution evidence. For confirmed defects record P0 for a blocked primary purpose, loss or unauthorized
 access, P1 for a critical workflow gap. Include reproduction, impact, minimum fix and review link.

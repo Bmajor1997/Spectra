@@ -46,7 +46,8 @@ def validate(caps, gaps):
         key = cap["id"]
         require(re.fullmatch(r"[A-Z]+-[A-Z]+-[0-9]{3}", key), key)
         require(cap["criticality"] in ("P0", "P1"), key)
-        require(cap["status"] == "implemented, runtime unverified", key)
+        require(cap["status"] in ("implemented, runtime unverified", "partially implemented",
+                                  "configuration-dependent", "verification blocked"), key)
         for field in ("user", "area", "limitations", "preconditions", "accessibility", "recovery"):
             require(cap[field].strip(), f"{key} missing {field}")
         for field in ("acceptance", "implementation", "platforms", "dimensions"):
@@ -82,18 +83,18 @@ def validate(caps, gaps):
 
 def ui_results(log):
     if not log:
-        return {}
+        return []
     data = json.loads(log)
-    results = {}
+    results = []
     for suite in data.get("testResults", []):
         for test in suite["assertionResults"]:
-            results[(suite["name"], test["title"])] = test["status"]
+            results.append((suite["name"], test["title"], test["status"]))
 
     def visit(suite):
         for spec in suite.get("specs", []):
             runs = [t["status"] for t in spec["tests"]]
-            results[(spec["file"], spec["title"])] = (
-                "passed" if runs and all(r == "expected" for r in runs) else "unverified")
+            results.append((spec["file"], spec["title"],
+                "passed" if runs and all(r == "expected" for r in runs) else "unverified"))
         for child in suite.get("suites", []):
             visit(child)
     visit(data)
@@ -103,8 +104,8 @@ def ui_results(log):
 def outcome(test, log, suite, ui):
     case = re.escape(test["case"])
     if suite == "ui" and test["runner"] == "separate":
-        hits = [status for (file, title), status in ui.items()
-                if test["path"].endswith(file) or file.endswith(test["path"])
+        hits = [status for file, title, status in ui
+                if file in (test["path"], test["path"].removeprefix("browser/")) or file.endswith("/" + test["path"])
                 if title == test["case"]]
         return hits[0] if len(hits) == 1 else "missing or ambiguous"
     if test["runner"] != suite:
@@ -131,16 +132,19 @@ def main():
     cli = argparse.ArgumentParser()
     cli.add_argument("--log", type=Path)
     cli.add_argument("--suite", choices=["node", "cargo", "ui"], default="node")
+    cli.add_argument("--companion", type=Path, help="UI report for the same checkout")
+    cli.add_argument("--manual", type=Path, help="Independent manual observations for this checkout")
     cli.add_argument("--previous", type=Path)
     args = cli.parse_args()
     caps = json.loads(read(INVENTORY))
     gaps = json.loads(read(REGISTER))
     validate(caps, gaps)
     sha = git("rev-parse","HEAD")
-    repo = caps[0]["id"].split("-")[0].capitalize()
+    repo = "Spectra"
+    require(all(cap["id"].startswith(repo.upper() + "-") for cap in caps), "Wrong product")
     log = args.log.read_text() if args.log and args.log.exists() else ""
     log = re.sub(r"\x1b\[[0-9;]*m","",log)
-    ui = ui_results(log) if args.suite == "ui" else {}
+    ui = ui_results(log) if args.suite == "ui" else []
     base = os.getenv("COMPARISON_SHA") or git("rev-parse","HEAD^")
     require(re.fullmatch("[0-9a-f]{40}", base), "Invalid comparison SHA")
     changes = set(git("diff","--name-only","--no-renames",base,sha).splitlines())
@@ -150,6 +154,13 @@ def main():
         require(prior["suite"] == args.suite and prior["repository"] == repo and prior["regression"] == "passed"
                 and prior["sha"] == base, "Expected successful report for comparison commit")
         previous = prior["journeys"]
+    companion = {}
+    if args.companion:
+        other = json.loads(args.companion.read_text())
+        require(args.suite != "ui" and other["suite"] == "ui" and other["sha"] == sha
+                and other["repository"] == repo and other["regression"] == "passed",
+                "Expected successful UI report for this commit")
+        companion = other["journeys"]
     errors, journeys, sources = [], {}, set()
     for path in changes:
         if (path.endswith((".js", ".tsx", ".ts", ".rs")) and Path(path).is_file()
@@ -160,6 +171,13 @@ def main():
         key = cap["id"]
         sources.update(cap["implementation"])
         tests = [dict(t, result=outcome(t, log, args.suite, ui)) for t in cap["verification"]]
+        if companion:
+            for test in tests:
+                if test["runner"] == "separate":
+                    matches = [t for t in companion[key]["tests"]
+                               if t["path"] == test["path"] and t["case"] == test["case"]]
+                    require(len(matches) == 1, f"Missing or ambiguous UI result for {key}")
+                    test["result"] = matches[0]["result"]
         passed = [t["case"] for t in tests if t["result"] == "passed"]
         for test in tests:
             if test["result"] not in ("separate suite, result uncollected", "passed"):
@@ -168,28 +186,57 @@ def main():
         if lost:
             errors.append(f"{key} lost {sorted(lost)}")
         refs = [cap["requirement_source"], *cap["implementation"], *(t["path"] for t in tests)]
-        journeys[key] = dict(status=cap["status"], tests=tests, passed=passed,
+        journeys[key] = dict(name=cap["name"], criteria=cap["acceptance"], status=cap["status"], tests=tests, passed=passed,
                              affected=sorted(changes.intersection(refs)),
                              blocker=cap["limitations"], dimensions=cap["dimensions"])
     for key in previous.keys() - journeys.keys():
         errors.append(f"Removed {key}")
     if args.log and not any(t["result"] == "passed" for row in journeys.values() for t in row["tests"]):
         errors.append("No successful check for selected suite")
-    status = ("failed" if errors else "passed") if args.log else "not executed"
     defects = [g for g in gaps if g["classification"] == "confirmed defect" and g["status"] != "resolved"]
     for gap in defects:
         journeys[gap["capability"]]["status"] = "broken"
-    broken = sum(row["status"] == "broken" for row in journeys.values())
+    observations = json.loads(args.manual.read_text()) if args.manual else []
+    for item in observations:
+        key = item["capability"]
+        require(item["sha"] == sha and key in journeys, "Wrong manual evidence revision or ID")
+        require(set(item["criteria"]) == set(next(c["acceptance"] for c in caps if c["id"] == key)),
+                "Manual evidence must cover the current acceptance criteria")
+        require(item["result"] in ("passed", "failed"), "Invalid manual result")
+        for field in ("platform", "version", "procedure", "observed", "reviewer", "evidence"):
+            require(item[field].strip(), f"Missing {field}")
+        journeys[key].setdefault("manual", []).append(item)
+    for cap in caps:
+        row = journeys[cap["id"]]
+        records = row.get("manual", [])
+        if records and row["status"] == "implemented, runtime unverified":
+            if any(item["result"] == "failed" for item in records):
+                row["status"] = "verification blocked"
+            elif (set(cap["platforms"]) == {item["platform"] for item in records}
+                  and all(t["result"] == "passed" for t in row["tests"])):
+                row["status"] = "verified operational"
+    for key, row in journeys.items():
+        if (previous.get(key, {}).get("status") == "verified operational"
+                and row["status"] != "verified operational"):
+            errors.append(f"{key} no longer verified")
+    status = ("failed" if errors else "passed") if args.log else "not executed"
+
+    def count(label):
+        return sum(row["status"] == label for row in journeys.values())
+    broken = count("broken")
+    operational = count("verified operational")
+    unverified = len(caps) - broken - operational
     report = dict(repository=repo, suite=args.suite, confirmed=defects, sha=sha, date=datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                  platforms=caps[0]["platforms"], total=len(caps), operational=0,
-                  unverified=len(caps)-broken, partial=0, missing=0, broken=broken, configuration_dependent=0,
+                  platforms=caps[0]["platforms"], total=len(caps), operational=operational,
+                  unverified=unverified, partial=count("partially implemented"), missing=count("missing"), broken=broken,
+                  configuration_dependent=count("configuration-dependent"),
                   regression=status, errors=errors, journeys=journeys, comparison=base,
                   previous_results="compared" if previous else "unavailable",
                   gaps=gaps, potential=inspect_sources(sources),
                   dimensions={d:[k for k,v in journeys.items() if d in v["dimensions"]] for d in DIMENSIONS})
     Path("functional-report.json").write_text(json.dumps(report, indent=2)+"\n")
     lines = [f"## {repo} Product Functional Assurance", f"{sha} · {report['date']}",
-             f"{len(caps)-broken} runtime unverified, {broken} broken. Named {args.suite} checks {status}.",
+             f"{operational} verified, {unverified} runtime unverified, {broken} broken. Named {args.suite} checks {status}.",
              "Only named checks are counted. Other suites and live services remain unconfirmed.",
              "", "| Journey | Named checks passed / mapped | Changed references |","|---|---|---|"]
     for key, row in journeys.items():

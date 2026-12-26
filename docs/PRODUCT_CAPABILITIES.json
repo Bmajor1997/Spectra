@@ -28,7 +28,7 @@
       },
       {
         "path": "e2e/smoke.mjs",
-        "case": "assert.",
+        "case": "selecting a file star opens its source",
         "runner": "separate"
       }
     ],
@@ -89,7 +89,7 @@
     "id": "SPECTRA-AGENT-001",
     "area": "AGENT",
     "name": "Discover Claude Code or Codex and start a scoped session",
-    "requirement_source": "README.md",
+    "requirement_source": "docs/GUARDIAN.md",
     "criticality": "P1",
     "user": "Developer",
     "platforms": [
@@ -131,7 +131,7 @@
     "id": "SPECTRA-TALK-001",
     "area": "TALK",
     "name": "Send a message and coordinate authorized agents",
-    "requirement_source": "README.md",
+    "requirement_source": "docs/GUARDIAN.md",
     "criticality": "P0",
     "user": "Developer",
     "platforms": [
@@ -177,7 +177,7 @@
     "id": "SPECTRA-GUARD-001",
     "area": "GUARD",
     "name": "Observe Guardian activity and quarantine a failed session",
-    "requirement_source": "README.md",
+    "requirement_source": "docs/GUARDIAN.md",
     "criticality": "P0",
     "user": "Developer",
     "platforms": [
@@ -224,7 +224,7 @@
     "id": "SPECTRA-STOP-001",
     "area": "STOP",
     "name": "Stop authorized execution",
-    "requirement_source": "README.md",
+    "requirement_source": "docs/GUARDIAN.md",
     "criticality": "P0",
     "user": "Developer",
     "platforms": [
