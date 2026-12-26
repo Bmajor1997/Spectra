@@ -92,9 +92,11 @@ def ui_results(log):
 
     def visit(suite):
         for spec in suite.get("specs", []):
-            runs = [t["status"] for t in spec["tests"]]
+            runs = [t["status"] == "expected" and t["expectedStatus"] == "passed"
+                    and len(t["results"]) == 1 and t["results"][0]["status"] == "passed"
+                    for t in spec["tests"]]
             results.append((spec["file"], spec["title"],
-                "passed" if runs and all(r == "expected" for r in runs) else "unverified"))
+                "passed" if runs and all(runs) else "unverified"))
         for child in suite.get("suites", []):
             visit(child)
     visit(data)
@@ -111,9 +113,10 @@ def outcome(test, log, suite, ui):
     if test["runner"] != suite:
         return "separate suite, result uncollected"
     if test["runner"] == "node":
-        hits = re.findall(r"^([✔✖]) " + case + r" \([\d.]+m?s\)\s*$", log, re.M)
+        rows = re.findall(r"^([✔✖﹣]) " + case + r" \([\d.]+m?s\)([^\n]*)$", log, re.M)
+        hits = [mark if not suffix.strip() else "incomplete" for mark, suffix in rows]
     else:
-        hits = re.findall(r"^test (?:[\w:]+::)?"+case+r" \.\.\. (ok|FAILED)$", log, re.M)
+        hits = re.findall(r"^test (?:[\w:]+::)?"+case+r" \.\.\. (ok|FAILED|ignored.*)$", log, re.M)
     if len(hits) != 1:
         return "missing or ambiguous"
     return "passed" if hits[0] in ("✔","ok") else "failed"
@@ -132,6 +135,7 @@ def main():
     cli = argparse.ArgumentParser()
     cli.add_argument("--log", type=Path)
     cli.add_argument("--suite", choices=["node", "cargo", "ui"], default="node")
+    cli.add_argument("--smoke", type=Path)
     cli.add_argument("--companion", type=Path, help="UI report for the same checkout")
     cli.add_argument("--manual", type=Path, help="Independent manual observations for this checkout")
     cli.add_argument("--previous", type=Path)
@@ -145,6 +149,9 @@ def main():
     log = args.log.read_text() if args.log and args.log.exists() else ""
     log = re.sub(r"\x1b\[[0-9;]*m","",log)
     ui = ui_results(log) if args.suite == "ui" else []
+    if args.smoke:
+        for item in json.loads(args.smoke.read_text()):
+            ui.append(("e2e/smoke.mjs", item["name"], "passed" if item["ok"] is True else "failed"))
     base = os.getenv("COMPARISON_SHA") or git("rev-parse","HEAD^")
     require(re.fullmatch("[0-9a-f]{40}", base), "Invalid comparison SHA")
     changes = set(git("diff","--name-only","--no-renames",base,sha).splitlines())

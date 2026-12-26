@@ -28,6 +28,18 @@ class FunctionalEvidence(unittest.TestCase):
             for output in ("",line+"\n"+line,"test saves ... ignored","﹣ saves (2ms)"):
                 self.assertNotEqual(audit["outcome"](test,output,runner,{}),"passed")
 
+    def test_skips_do_not_disappear(self):
+        test = {"case":"saves","runner":"node"}
+        for skipped in ("﹣ saves (1ms) # SKIP", "✔ saves (1ms) # TODO"):
+            for log in (skipped, skipped + "\n✔ saves (2ms)"):
+                self.assertNotEqual(audit["outcome"](test,log,"node",[]),"passed")
+
+    def test_expected_failure_is_not_success(self):
+        for runs in ([], [{"status":"failed"}], [{"status":"skipped"}]):
+            data = {"specs":[{"file":"editor.spec.js", "title":"saves", "tests":[
+                {"status":"expected", "expectedStatus":"failed", "results":runs}]}]}
+            self.assertNotEqual(audit["ui_results"](json.dumps(data))[0][2],"passed")
+
     def test_duplicate_title(self):
         data = {"testResults":[{"name":"tests/editor.ts", "assertionResults":[
             {"title":"saves", "status":"pending"}, {"title":"saves", "status":"passed"}]}]}

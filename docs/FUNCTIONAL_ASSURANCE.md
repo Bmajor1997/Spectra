@@ -10,6 +10,9 @@ The comparison defaults to the first parent. Set COMPARISON_SHA to the last vali
 `--previous path/to/functional-report.json` from that same suite for a result comparison.
 Absent historical evidence is reported as unavailable. Keep CI logs and artifacts with the review.
 
+For the UI report, pass Vitest JSON via `--suite ui --log` and the browser output via
+`--smoke test-results/e2e/results.json`. The development bridge does not prove native behavior.
+
 ## Manual evidence
 
 Use a disposable repository and offline fixture agents. Switch worktrees, attempt a stale save, coordinate authorized turns, quarantine and stop a process tree. Inspect audit, child exit and replay after restart. Keep native consent boundaries. Use the existing bench workload for spatial performance.

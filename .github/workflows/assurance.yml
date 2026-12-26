@@ -53,6 +53,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+          fetch-depth: 2
       - name: Build the Rust indexer used by the browser and contract tests
         run: cargo build --locked --manifest-path src-tauri/Cargo.toml -p spectra-core --bin spectra-index
       - name: Frontend checks
@@ -67,7 +68,7 @@ jobs:
           npm run tokens
           npm run typecheck
           npm run indexed
-          SPECTRA_REQUIRE_INDEXER=1 npm run test:coverage
+          SPECTRA_REQUIRE_INDEXER=1 npm run test:coverage -- --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/ui-results.json"
           node scripts/coverage-summary.mjs coverage/coverage-summary.json | tee -a "$GITHUB_STEP_SUMMARY"
           npm run deadcode
           npm run build
@@ -98,6 +99,16 @@ jobs:
           npm run e2e:cores
           npm run e2e:risks
           npm run a11y
+      - name: Check frontend journeys against Vitest and browser results
+        if: always()
+        run: python3 scripts/check-functional.py --suite ui --log "$RUNNER_TEMP/ui-results.json" --smoke test-results/e2e/results.json
+      - name: Preserve frontend evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: functional-ui
+          path: functional-report.json
+          if-no-files-found: error
       - name: Measure indexer and renderer scale
         env:
           SPECTRA_BENCH_SIZES: '1000,10000'

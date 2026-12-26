@@ -30,6 +30,21 @@
         "path": "e2e/smoke.mjs",
         "case": "selecting a file star opens its source",
         "runner": "separate"
+      },
+      {
+        "path": "e2e/smoke.mjs",
+        "case": "the list opens and closes folders from the keyboard",
+        "runner": "separate"
+      },
+      {
+        "path": "e2e/smoke.mjs",
+        "case": "the list tells a screen reader which row is active",
+        "runner": "separate"
+      },
+      {
+        "path": "e2e/smoke.mjs",
+        "case": "new layout: Replay keeps its map in a small window",
+        "runner": "separate"
       }
     ],
     "dimensions": [
