@@ -78,6 +78,18 @@ jobs:
               return { completed, ready: completed && unresolved.length === 0, reasons, reviewed: codex_completed ? state.commit_sha : claude_receipt ? head : state?.commit_sha || null, reviewer, unresolved: unresolved.length };
             }
 
+            // A Codex review covers the difference from the base branch. After the base changes, its earlier results describe
+            // another change, so only later ones count. Requests for changes always count. Claude reviews only against main.
+            function current_evidence({ comments, reviews, events }) {
+              const changes = events.filter(item => ["base_ref_changed", "automatic_base_change_succeeded"].includes(item.event));
+              // An unreadable date counts as a change after every review.
+              const changed = Math.max(0, ...changes.map(item => Date.parse(item.created_at) || Infinity));
+              const outdated = (item, date) => changed > 0 && item.user?.id === BOT_ID && !(Date.parse(date) > changed);
+              return {
+                comments: comments.filter(item => !(/^<!-- codex-(pull-request-review-summary|review-receipt:v1) -->/.test(item.body || "") && outdated(item, item.updated_at))),
+                reviews: reviews.filter(item => !(item.state === "APPROVED" && outdated(item, item.submitted_at))),
+              };
+            }
             // Any workflow in this repository can comment as github-actions[bot], so the review text only
             // points to a run. GitHub's own record of that run is the evidence: this workflow file, on the
             // default branch, with an approval job named for this exact commit.
@@ -120,8 +132,10 @@ jobs:
                   if (previous) break;
                 }
                 const from_actions = previous?.creator?.login === "github-actions[bot]";
-                if (pr.state !== "open" || pr.draft) {
-                  const description = "PR is closed or draft; review approval is inactive";
+                // A success for another base would still stand for a moment after the PR is pointed at the default branch.
+                const elsewhere = pr.base.ref !== pr.base.repo.default_branch;
+                if (pr.state !== "open" || pr.draft || elsewhere) {
+                  const description = elsewhere ? "PR targets another branch; review approval is inactive" : "PR is closed or draft; review approval is inactive";
                   if (!from_actions || previous.state !== "failure" || previous.description !== description) {
                     await publish_status("failure", description);
                   }
@@ -135,6 +149,7 @@ jobs:
                 if (pending) await publish_status("pending", "Verifying the review and conversations");
                 const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: pr.number, per_page: 100 });
                 const reviews = await github.paginate(github.rest.pulls.listReviews, { owner, repo, pull_number: pr.number, per_page: 100 });
+                const events = await github.paginate(github.rest.issues.listEvents, { owner, repo, issue_number: pr.number, per_page: 100 });
                 const threads = [];
                 let cursor = null;
                 do {
@@ -155,9 +170,9 @@ jobs:
                   get_run: async run_id => (await github.rest.actions.getWorkflowRun({ owner, repo, run_id })).data,
                   list_jobs: run_id => github.paginate(github.rest.actions.listJobsForWorkflowRun, { owner, repo, run_id, filter: "latest", per_page: 100 }),
                 });
-                const result = evaluate_review({ head, comments, reviews, threads, claude_approved });
+                const result = evaluate_review({ head, ...current_evidence({ comments, reviews, events }), threads, claude_approved });
                 const latest = (await github.rest.pulls.get({ owner, repo, pull_number: pr.number })).data;
-                if (latest.head.sha !== head || latest.state !== "open" || latest.draft) {
+                if (latest.head.sha !== head || latest.base.ref !== pr.base.ref || latest.state !== "open" || latest.draft) {
                   result.ready = false;
                   result.reasons.push("The PR changed while review was being verified. Refresh the check for the current open PR.");
                 }

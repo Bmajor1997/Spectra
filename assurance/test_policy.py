@@ -144,6 +144,25 @@ const cases = [
 })().catch(e => { console.error(e); process.exitCode = 1; });
 """)
 
+    def test_a_codex_approval_from_before_a_base_change(self):
+        self.run_node("const BOT_ID = 199175422;\n" + workflow_function("review-readiness.yml", "function current_evidence(") + """
+const user = {id: BOT_ID, type: 'Bot'};
+const summary = {user, updated_at: '2026-11-22T12:00:00Z', body: '<!-- codex-pull-request-review-summary -->'};
+const notice = {user, updated_at: '2026-11-22T12:00:00Z', body: 'You have reached your Codex usage limits for code reviews.'};
+const approval = {user, state: 'APPROVED', submitted_at: '2026-11-22T12:00:00Z'}, objection = {...approval, state: 'CHANGES_REQUESTED'};
+const kept = (created_at, event = 'base_ref_changed') => {
+  const {comments, reviews} = current_evidence({comments: [summary, notice], reviews: [approval, objection], events: [{event, created_at}]});
+  return comments.length + reviews.length;
+};
+assert.equal(kept('2026-11-22T13:00:00Z', 'renamed'), 4);
+assert.equal(kept('2026-11-22T11:00:00Z'), 4, 'reviewed after the change');
+for (const date of ['2026-11-22T13:00:00Z', 'unreadable']) assert.equal(kept(date), 2, date);
+assert.equal(kept('2026-11-22T13:00:00Z', 'automatic_base_change_succeeded'), 2);
+""")
+        workflow = (ROOT / ".github/workflows/review-readiness.yml").read_text()
+        self.assertIn("evaluate_review({ head, ...current_evidence({ comments, reviews, events })", workflow)
+        self.assertIn("pr.draft || elsewhere", workflow)
+
     def test_when_a_fallback_is_due(self):
         self.run_node("const BOT_ID = 199175422;\n" + workflow_function("claude-review.yml", "function fallback_due(") + """
 const sha = 'a'.repeat(40), now = Date.parse('2026-12-24T12:00:00Z');
