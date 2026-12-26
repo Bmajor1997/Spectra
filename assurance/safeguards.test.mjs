@@ -1,7 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -307,4 +313,17 @@ test("a stated reason lets a change through and is shown to the reviewer", () =>
     stated_reasons("Safeguard-Change:\nnothing on the line"),
     [],
   );
+});
+
+test("CI compares with the default branch, whatever the pull request targets", () => {
+  const ci = readFileSync(
+    new URL("../.github/workflows/assurance.yml", import.meta.url),
+    "utf8",
+  );
+  const step = ci.slice(ci.indexOf("Safeguards were not weakened"));
+  assert.match(
+    step,
+    /^[^]{0,200}BASE: origin\/\$\{\{ github\.event\.repository\.default_branch \}\}/,
+  );
+  assert.ok(!ci.includes("pull_request.base.sha }}\n          HEAD:"));
 });

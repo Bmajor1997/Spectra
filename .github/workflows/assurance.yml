@@ -29,9 +29,10 @@ jobs:
       - name: Safeguards were not weakened without a reason
         if: github.event_name == 'pull_request'
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
+          BASE: origin/${{ github.event.repository.default_branch }}
           HEAD: ${{ github.event.pull_request.head.sha }}
-        # The base branch's copy, so that a pull request cannot loosen the rules it is checked against.
+        # Always the default branch and its copy of the check: a pull request cannot loosen the rules it is checked
+        # against, or pass against another branch and then be pointed at this one.
         run: |
           if ! git show "$BASE:scripts/check-safeguards.mjs" > "$RUNNER_TEMP/check-safeguards.mjs"; then
             cp scripts/check-safeguards.mjs "$RUNNER_TEMP/check-safeguards.mjs"
