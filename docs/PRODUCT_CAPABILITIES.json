@@ -1,0 +1,346 @@
+[
+  {
+    "id": "SPECTRA-OPEN-001",
+    "area": "OPEN",
+    "name": "Start desktop and switch repositories in Live Explorer",
+    "requirement_source": "README.md",
+    "criticality": "P0",
+    "user": "Developer",
+    "platforms": [
+      "Windows",
+      "macOS",
+      "Linux"
+    ],
+    "preconditions": "Use an isolated test profile and synthetic records. Exercise allowed and denied access.",
+    "acceptance": [
+      "Index real files and show distinct spatial structure for the selected repository"
+    ],
+    "implementation": [
+      "src-tauri/src/lib.rs",
+      "src-tauri/crates/spectra-core/src/index.rs",
+      "src-tauri/crates/spectra-core/src/scene.rs"
+    ],
+    "verification": [
+      {
+        "path": "src-tauri/crates/spectra-core/src/index.rs",
+        "case": "indexes_real_structure_with_counts",
+        "runner": "cargo"
+      },
+      {
+        "path": "e2e/smoke.mjs",
+        "case": "assert.",
+        "runner": "separate"
+      }
+    ],
+    "dimensions": [
+      "controls",
+      "integration",
+      "accessibility"
+    ],
+    "status": "implemented, runtime unverified",
+    "limitations": "Needs packaged desktop with isolated agents and real worktrees. Service fixtures cannot establish live availability.",
+    "recovery": "Interrupt before confirmation, reopen and retry. Check for loss, false success or duplicates.",
+    "accessibility": "Complete with named controls and check focus and failure feedback using keyboard and screen reader"
+  },
+  {
+    "id": "SPECTRA-EDIT-001",
+    "area": "EDIT",
+    "name": "Edit through Editor Genesis and inspect Source Control",
+    "requirement_source": "README.md",
+    "criticality": "P1",
+    "user": "Developer",
+    "platforms": [
+      "Windows",
+      "macOS",
+      "Linux"
+    ],
+    "preconditions": "Use an isolated test profile and synthetic records. Exercise allowed and denied access.",
+    "acceptance": [
+      "Reject stale saves and reflect repository state without overwriting conflicts"
+    ],
+    "implementation": [
+      "src-tauri/crates/spectra-core/src/source.rs",
+      "src-tauri/crates/spectra-core/src/git.rs",
+      "src-tauri/src/genesis.rs"
+    ],
+    "verification": [
+      {
+        "path": "src-tauri/crates/spectra-core/src/source.rs",
+        "case": "saves_only_from_the_current_version",
+        "runner": "cargo"
+      },
+      {
+        "path": "src-tauri/crates/spectra-core/src/git.rs",
+        "case": "reads_real_repository_state",
+        "runner": "cargo"
+      }
+    ],
+    "dimensions": [
+      "persistence",
+      "recovery",
+      "integration"
+    ],
+    "status": "implemented, runtime unverified",
+    "limitations": "Needs packaged desktop with isolated agents and real worktrees. Service fixtures cannot establish live availability.",
+    "recovery": "Interrupt before confirmation, reopen and retry. Check for loss, false success or duplicates.",
+    "accessibility": "Complete with named controls and check focus and failure feedback using keyboard and screen reader"
+  },
+  {
+    "id": "SPECTRA-AGENT-001",
+    "area": "AGENT",
+    "name": "Discover Claude Code or Codex and start a scoped session",
+    "requirement_source": "README.md",
+    "criticality": "P1",
+    "user": "Developer",
+    "platforms": [
+      "Windows",
+      "macOS",
+      "Linux"
+    ],
+    "preconditions": "Use an isolated test profile and synthetic records. Exercise allowed and denied access.",
+    "acceptance": [
+      "Bind execution to the authorized repository and deny stale grants"
+    ],
+    "implementation": [
+      "src-tauri/src/agents.rs",
+      "src-tauri/src/execution.rs",
+      "src-tauri/crates/spectra-core/src/guardian.rs"
+    ],
+    "verification": [
+      {
+        "path": "src-tauri/crates/spectra-core/tests/guardian.rs",
+        "case": "substitution_overbooking_and_stale_grants_are_denied",
+        "runner": "cargo"
+      },
+      {
+        "path": "src-tauri/crates/spectra-core/tests/guardian.rs",
+        "case": "a_repository_lists_only_its_own_current_approvals",
+        "runner": "cargo"
+      }
+    ],
+    "dimensions": [
+      "contract",
+      "controls"
+    ],
+    "status": "implemented, runtime unverified",
+    "limitations": "Needs packaged desktop with isolated agents and real worktrees. Service fixtures cannot establish live availability.",
+    "recovery": "Interrupt before confirmation, reopen and retry. Check for loss, false success or duplicates.",
+    "accessibility": "Complete with named controls and check focus and failure feedback using keyboard and screen reader"
+  },
+  {
+    "id": "SPECTRA-TALK-001",
+    "area": "TALK",
+    "name": "Send a message and coordinate authorized agents",
+    "requirement_source": "README.md",
+    "criticality": "P0",
+    "user": "Developer",
+    "platforms": [
+      "Windows",
+      "macOS",
+      "Linux"
+    ],
+    "preconditions": "Use an isolated test profile and synthetic records. Exercise allowed and denied access.",
+    "acceptance": [
+      "Allow conversation within budget without per-message prompts and deny any message-based authority expansion"
+    ],
+    "implementation": [
+      "src-tauri/src/talks.rs",
+      "src-tauri/crates/spectra-core/src/guardian/talk.rs"
+    ],
+    "verification": [
+      {
+        "path": "src-tauri/crates/spectra-core/tests/talk.rs",
+        "case": "turns_flow_without_per_message_approval_until_the_budget_is_used",
+        "runner": "cargo"
+      },
+      {
+        "path": "src-tauri/crates/spectra-core/tests/talk.rs",
+        "case": "a_turn_must_match_the_prepared_prompt_recipient_and_source",
+        "runner": "cargo"
+      },
+      {
+        "path": "src-tauri/crates/spectra-core/tests/guardian.rs",
+        "case": "repository_text_cannot_grant_operations",
+        "runner": "cargo"
+      }
+    ],
+    "dimensions": [
+      "contract",
+      "integration"
+    ],
+    "status": "implemented, runtime unverified",
+    "limitations": "Needs packaged desktop with isolated agents and real worktrees. Service fixtures cannot establish live availability.",
+    "recovery": "Interrupt before confirmation, reopen and retry. Check for loss, false success or duplicates.",
+    "accessibility": "Complete with named controls and check focus and failure feedback using keyboard and screen reader"
+  },
+  {
+    "id": "SPECTRA-GUARD-001",
+    "area": "GUARD",
+    "name": "Observe Guardian activity and quarantine a failed session",
+    "requirement_source": "README.md",
+    "criticality": "P0",
+    "user": "Developer",
+    "platforms": [
+      "Windows",
+      "macOS",
+      "Linux"
+    ],
+    "preconditions": "Use an isolated test profile and synthetic records. Exercise allowed and denied access.",
+    "acceptance": [
+      "Invalidate pending requests and detect audit tampering after restart"
+    ],
+    "implementation": [
+      "src-tauri/crates/spectra-core/src/guardian.rs",
+      "src-tauri/src/guardian.rs"
+    ],
+    "verification": [
+      {
+        "path": "src-tauri/crates/spectra-core/tests/guardian.rs",
+        "case": "quarantine_isolates_failed_sessions_and_invalidates_pending_requests",
+        "runner": "cargo"
+      },
+      {
+        "path": "src-tauri/crates/spectra-core/tests/guardian.rs",
+        "case": "audit_detects_edits_truncation_and_missing_files_without_storing_subject",
+        "runner": "cargo"
+      },
+      {
+        "path": "src-tauri/crates/spectra-core/tests/guardian.rs",
+        "case": "incident_survives_restart_and_slot_change_and_rejects_valid_prefix_rollback",
+        "runner": "cargo"
+      }
+    ],
+    "dimensions": [
+      "persistence",
+      "recovery",
+      "contract"
+    ],
+    "status": "implemented, runtime unverified",
+    "limitations": "Needs packaged desktop with isolated agents and real worktrees. Service fixtures cannot establish live availability.",
+    "recovery": "Interrupt before confirmation, reopen and retry. Check for loss, false success or duplicates.",
+    "accessibility": "Complete with named controls and check focus and failure feedback using keyboard and screen reader"
+  },
+  {
+    "id": "SPECTRA-STOP-001",
+    "area": "STOP",
+    "name": "Stop authorized execution",
+    "requirement_source": "README.md",
+    "criticality": "P0",
+    "user": "Developer",
+    "platforms": [
+      "Windows",
+      "macOS",
+      "Linux"
+    ],
+    "preconditions": "Use an isolated test profile and synthetic records. Exercise allowed and denied access.",
+    "acceptance": [
+      "End descendants holding output open and invalidate prepared conversation turns"
+    ],
+    "implementation": [
+      "src-tauri/src/proc.rs",
+      "src-tauri/src/execution.rs"
+    ],
+    "verification": [
+      {
+        "path": "src-tauri/src/proc.rs",
+        "case": "stopping_ends_descendants_that_hold_the_output_pipe",
+        "runner": "cargo"
+      },
+      {
+        "path": "src-tauri/crates/spectra-core/tests/talk.rs",
+        "case": "a_stop_ends_the_conversation_and_its_prepared_turn",
+        "runner": "cargo"
+      }
+    ],
+    "dimensions": [
+      "controls",
+      "recovery"
+    ],
+    "status": "implemented, runtime unverified",
+    "limitations": "Needs packaged desktop with isolated agents and real worktrees. Service fixtures cannot establish live availability.",
+    "recovery": "Interrupt before confirmation, reopen and retry. Check for loss, false success or duplicates.",
+    "accessibility": "Complete with named controls and check focus and failure feedback using keyboard and screen reader"
+  },
+  {
+    "id": "SPECTRA-HISTORY-001",
+    "area": "HISTORY",
+    "name": "Recover interrupted work and replay activity",
+    "requirement_source": "README.md",
+    "criticality": "P1",
+    "user": "Developer",
+    "platforms": [
+      "Windows",
+      "macOS",
+      "Linux"
+    ],
+    "preconditions": "Use an isolated test profile and synthetic records. Exercise allowed and denied access.",
+    "acceptance": [
+      "Preserve concurrent conversations and show touched files in replay"
+    ],
+    "implementation": [
+      "src-tauri/crates/spectra-core/src/history.rs",
+      "src/state/replay.ts"
+    ],
+    "verification": [
+      {
+        "path": "src-tauri/crates/spectra-core/src/history.rs",
+        "case": "concurrent_saves_keep_every_conversation",
+        "runner": "cargo"
+      },
+      {
+        "path": "src/state/replay.test.ts",
+        "case": "lists touched files, most recent first, without repeats",
+        "runner": "separate"
+      }
+    ],
+    "dimensions": [
+      "persistence",
+      "recovery"
+    ],
+    "status": "implemented, runtime unverified",
+    "limitations": "Needs packaged desktop with isolated agents and real worktrees. Service fixtures cannot establish live availability.",
+    "recovery": "Interrupt before confirmation, reopen and retry. Check for loss, false success or duplicates.",
+    "accessibility": "Complete with named controls and check focus and failure feedback using keyboard and screen reader"
+  },
+  {
+    "id": "SPECTRA-WORKTREE-001",
+    "area": "WORKTREE",
+    "name": "Inspect workspace activity and worktrees",
+    "requirement_source": "README.md",
+    "criticality": "P1",
+    "user": "Developer",
+    "platforms": [
+      "Windows",
+      "macOS",
+      "Linux"
+    ],
+    "preconditions": "Use an isolated test profile and synthetic records. Exercise allowed and denied access.",
+    "acceptance": [
+      "Keep worktree metadata out of the index and journal held messages for notices"
+    ],
+    "implementation": [
+      "src-tauri/crates/spectra-core/src/index.rs",
+      "src-tauri/src/watcher.rs",
+      "src-tauri/crates/spectra-core/src/notices.rs"
+    ],
+    "verification": [
+      {
+        "path": "src-tauri/crates/spectra-core/src/index.rs",
+        "case": "worktree_git_pointer_file_is_not_indexed",
+        "runner": "cargo"
+      },
+      {
+        "path": "src-tauri/crates/spectra-core/tests/talk.rs",
+        "case": "a_held_message_is_journaled_for_the_audit_and_notices",
+        "runner": "cargo"
+      }
+    ],
+    "dimensions": [
+      "integration"
+    ],
+    "status": "implemented, runtime unverified",
+    "limitations": "Needs packaged desktop with isolated agents and real worktrees. Service fixtures cannot establish live availability.",
+    "recovery": "Interrupt before confirmation, reopen and retry. Check for loss, false success or duplicates.",
+    "accessibility": "Complete with named controls and check focus and failure feedback using keyboard and screen reader"
+  }
+]

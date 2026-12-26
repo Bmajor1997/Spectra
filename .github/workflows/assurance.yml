@@ -3,6 +3,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: '19 6 * * 1'
   workflow_dispatch:
 permissions:
   contents: read
@@ -138,6 +140,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+          fetch-depth: 2
       - name: Linux native dependencies
         if: runner.os == 'Linux'
         run: |
@@ -146,7 +149,23 @@ jobs:
       - run: npm ci --ignore-scripts
       - name: Native workspace tests
         working-directory: src-tauri
-        run: cargo test --locked --workspace
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test --locked --workspace | tee ../native-results.log
+      - name: Check product journeys (cargo)
+        if: always() && runner.os == 'Linux'
+        working-directory: .
+        run: |
+          python3 scripts/check-functional-test.py
+          python3 scripts/check-functional.py --suite cargo --log native-results.log
+      - name: Keep functional evidence (cargo)
+        if: always() && runner.os == 'Linux'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: functional-cargo
+          path: functional-report.json
+          if-no-files-found: error
       - name: Lint the Rust code for this system
         # The native job lints Windows; code behind cfg(target_os) is only compiled on its own system.
         if: runner.os != 'Windows'

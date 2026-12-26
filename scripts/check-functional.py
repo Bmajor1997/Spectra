@@ -1,0 +1,208 @@
+"""Join named execution results to product contracts. Run from repository root."""
+import argparse
+import datetime
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+
+INVENTORY = "docs/PRODUCT_CAPABILITIES.json"
+REGISTER = "docs/FUNCTIONAL_GAPS.json"
+DIMENSIONS = "controls integration persistence accessibility recovery contract".split()
+FLAGS = re.compile(r"\b(?:unimplemented!|todo!)\(|throw new Error\(['\"](?:not implemented|placeholder)|on(?:Click|Press|Submit)=\{\(\) => \{\}\}|catch\s*(?:\([^)]*\))?\s*\{\s*\}", re.I)
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args], text=True).strip()
+
+
+def read(path):
+    file = Path(path)
+    require(file.resolve().is_relative_to(Path.cwd()) and file.is_file()
+            and not file.is_symlink(), f"Invalid reference {path}")
+    data = file.read_text(encoding="utf8")
+    require(data.strip(), f"Empty reference {path}")
+    return data
+
+
+def unique(rows, key):
+    require(isinstance(rows, list) and rows, "Expected nonempty list")
+    values = [row[key].strip().casefold() for row in rows]
+    require(all(values) and len(values) == len(set(values)), f"Empty or duplicate {key}")
+
+
+def validate(caps, gaps):
+    unique(caps, "id")
+    unique(caps, "name")
+    unique(gaps, "id")
+    ids = {c["id"] for c in caps}
+    for cap in caps:
+        key = cap["id"]
+        require(re.fullmatch(r"[A-Z]+-[A-Z]+-[0-9]{3}", key), key)
+        require(cap["criticality"] in ("P0", "P1"), key)
+        require(cap["status"] == "implemented, runtime unverified", key)
+        for field in ("user", "area", "limitations", "preconditions", "accessibility", "recovery"):
+            require(cap[field].strip(), f"{key} missing {field}")
+        for field in ("acceptance", "implementation", "platforms", "dimensions"):
+            items = cap[field]
+            require(isinstance(items, list) and items and all(i.strip() for i in items)
+                    and len(items) == len(set(items)), f"{key} invalid {field}")
+        require(set(cap["platforms"]) <= {"Web","Android","iOS","Linux","macOS","Windows"}, key)
+        require(set(cap["dimensions"]) <= set(DIMENSIONS), key)
+        read(cap["requirement_source"])
+        for path in cap["implementation"]:
+            read(path)
+        unique(cap["verification"], "case")
+        for test in cap["verification"]:
+            path, name = test["path"], test["case"]
+            expected = "node" if path.endswith(".test.js") else "cargo" if path.endswith(".rs") else "separate"
+            require(test["runner"] == expected, path)
+            source = read(path)
+            if expected == "node":
+                found = re.search(r'(?m)^\s*test\(["\']' + re.escape(name) + r'["\'],', source)
+            elif expected == "cargo":
+                found = f"fn {name}(" in source and "#[test]" in source
+            else:
+                found = name in source
+            require(found, f"{key} disconnected test {path} {name}")
+    for gap in gaps:
+        require(gap["capability"] in ids and gap["status"] in ("open","resolved","returned"), gap["id"])
+        require(gap["classification"] in ("verification blocker", "confirmed defect"), gap["id"])
+        if gap["classification"] == "confirmed defect":
+            require(gap["severity"] in ("P0", "P1"), gap["id"])
+        if gap["status"] == "resolved":
+            require(gap["resolution"], gap["id"])
+
+
+def ui_results(log):
+    if not log:
+        return {}
+    data = json.loads(log)
+    results = {}
+    for suite in data.get("testResults", []):
+        for test in suite["assertionResults"]:
+            results[(suite["name"], test["title"])] = test["status"]
+
+    def visit(suite):
+        for spec in suite.get("specs", []):
+            runs = [t["status"] for t in spec["tests"]]
+            results[(spec["file"], spec["title"])] = (
+                "passed" if runs and all(r == "expected" for r in runs) else "unverified")
+        for child in suite.get("suites", []):
+            visit(child)
+    visit(data)
+    return results
+
+
+def outcome(test, log, suite, ui):
+    case = re.escape(test["case"])
+    if suite == "ui" and test["runner"] == "separate":
+        hits = [status for (file, title), status in ui.items()
+                if test["path"].endswith(file) or file.endswith(test["path"])
+                if title == test["case"]]
+        return hits[0] if len(hits) == 1 else "missing or ambiguous"
+    if test["runner"] != suite:
+        return "separate suite, result uncollected"
+    if test["runner"] == "node":
+        hits = re.findall(r"^([✔✖]) " + case + r" \([\d.]+m?s\)\s*$", log, re.M)
+    else:
+        hits = re.findall(r"^test (?:[\w:]+::)?"+case+r" \.\.\. (ok|FAILED)$", log, re.M)
+    if len(hits) != 1:
+        return "missing or ambiguous"
+    return "passed" if hits[0] in ("✔","ok") else "failed"
+
+
+def inspect_sources(paths):
+    findings = []
+    for path in sorted(paths):
+        for index, line in enumerate(read(path).splitlines(), 1):
+            if FLAGS.search(line) and not line.strip().startswith("//"):
+                findings.append({"path":path, "line":index, "review":"possible stub or silent handler"})
+    return findings
+
+
+def main():
+    cli = argparse.ArgumentParser()
+    cli.add_argument("--log", type=Path)
+    cli.add_argument("--suite", choices=["node", "cargo", "ui"], default="node")
+    cli.add_argument("--previous", type=Path)
+    args = cli.parse_args()
+    caps = json.loads(read(INVENTORY))
+    gaps = json.loads(read(REGISTER))
+    validate(caps, gaps)
+    sha = git("rev-parse","HEAD")
+    repo = caps[0]["id"].split("-")[0].capitalize()
+    log = args.log.read_text() if args.log and args.log.exists() else ""
+    log = re.sub(r"\x1b\[[0-9;]*m","",log)
+    ui = ui_results(log) if args.suite == "ui" else {}
+    base = os.getenv("COMPARISON_SHA") or git("rev-parse","HEAD^")
+    require(re.fullmatch("[0-9a-f]{40}", base), "Invalid comparison SHA")
+    changes = set(git("diff","--name-only","--no-renames",base,sha).splitlines())
+    previous = {}
+    if args.previous:
+        prior = json.loads(args.previous.read_text())
+        require(prior["suite"] == args.suite and prior["repository"] == repo and prior["regression"] == "passed"
+                and prior["sha"] == base, "Expected successful report for comparison commit")
+        previous = prior["journeys"]
+    errors, journeys, sources = [], {}, set()
+    for path in changes:
+        if (path.endswith((".js", ".tsx", ".ts", ".rs")) and Path(path).is_file()
+                and not re.search(r"(^|/)(tests?|code_checks|fixtures|mocks|e2e|scripts|dev|browser)/|\.(test|spec)\.", path)
+                and Path(path).stat().st_size in range(1, 500000)):
+            sources.add(path)
+    for cap in caps:
+        key = cap["id"]
+        sources.update(cap["implementation"])
+        tests = [dict(t, result=outcome(t, log, args.suite, ui)) for t in cap["verification"]]
+        passed = [t["case"] for t in tests if t["result"] == "passed"]
+        for test in tests:
+            if test["result"] not in ("separate suite, result uncollected", "passed"):
+                errors.append(f'{key}: {test["case"]} ({test["result"]})')
+        lost = set(previous.get(key, {}).get("passed", [])) - set(passed)
+        if lost:
+            errors.append(f"{key} lost {sorted(lost)}")
+        refs = [cap["requirement_source"], *cap["implementation"], *(t["path"] for t in tests)]
+        journeys[key] = dict(status=cap["status"], tests=tests, passed=passed,
+                             affected=sorted(changes.intersection(refs)),
+                             blocker=cap["limitations"], dimensions=cap["dimensions"])
+    for key in previous.keys() - journeys.keys():
+        errors.append(f"Removed {key}")
+    if args.log and not any(t["result"] == "passed" for row in journeys.values() for t in row["tests"]):
+        errors.append("No successful check for selected suite")
+    status = ("failed" if errors else "passed") if args.log else "not executed"
+    defects = [g for g in gaps if g["classification"] == "confirmed defect" and g["status"] != "resolved"]
+    for gap in defects:
+        journeys[gap["capability"]]["status"] = "broken"
+    broken = sum(row["status"] == "broken" for row in journeys.values())
+    report = dict(repository=repo, suite=args.suite, confirmed=defects, sha=sha, date=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                  platforms=caps[0]["platforms"], total=len(caps), operational=0,
+                  unverified=len(caps)-broken, partial=0, missing=0, broken=broken, configuration_dependent=0,
+                  regression=status, errors=errors, journeys=journeys, comparison=base,
+                  previous_results="compared" if previous else "unavailable",
+                  gaps=gaps, potential=inspect_sources(sources),
+                  dimensions={d:[k for k,v in journeys.items() if d in v["dimensions"]] for d in DIMENSIONS})
+    Path("functional-report.json").write_text(json.dumps(report, indent=2)+"\n")
+    lines = [f"## {repo} Product Functional Assurance", f"{sha} · {report['date']}",
+             f"{len(caps)-broken} runtime unverified, {broken} broken. Named {args.suite} checks {status}.",
+             "Only named checks are counted. Other suites and live services remain unconfirmed.",
+             "", "| Journey | Named checks passed / mapped | Changed references |","|---|---|---|"]
+    for key, row in journeys.items():
+        lines.append(f"| {key} | {len(row['passed'])} / {len(row['tests'])} | {len(row['affected'])} |")
+    lines.append(f"Review candidates {len(report['potential'])}. See functional-report.json for limitations.")
+    summary = "\n".join(lines)+"\n"
+    print(summary)
+    if os.getenv("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as stream:
+            stream.write(summary)
+    if args.log and errors:
+        raise SystemExit("\n".join(errors))
+
+
+if __name__ == "__main__":
+    main()
