@@ -98,15 +98,17 @@ const rows = (text) =>
   [
     ...text.matchAll(/\.each\(\s*\[\n([\s\S]*?)\n\s*\]\s*(?:as const)?\s*\)/g),
   ].reduce((sum, match) => sum + total(match[1], /^\s*[[{"'`]/gm), 0);
-/** The texts a pattern finds, less those that were there before. */
-const extra = (was, now, pattern) => {
-  const left = (was.match(pattern) ?? []).map(tidy);
-  return (now.match(pattern) ?? []).map(tidy).filter((text) => {
-    const i = left.indexOf(text);
+/** The texts that were not there before, matched one for one and ignoring spacing. */
+const without = (now, was) => {
+  const left = was.map(tidy);
+  return now.filter((text) => {
+    const i = left.indexOf(tidy(text));
     if (i >= 0) left.splice(i, 1);
     return i < 0;
   });
 };
+const extra = (was, now, pattern) =>
+  without(now.match(pattern) ?? [], was.match(pattern) ?? []).map(tidy);
 const tidy = (text) => text.replace(/\s+/g, " ").trim();
 
 /** The commands and pinned versions in a package.json, or null when it cannot be read. */
@@ -141,8 +143,8 @@ export function find_weakened(changes) {
   const report = (path, problem) => findings.push({ path, problem });
   for (const change of changes) {
     const { path, old_path, status, before, after, added, removed } = change;
-    const old_lines = removed.map(tidy);
-    const fresh = added.filter((line) => !old_lines.includes(tidy(line)));
+    // A moved or re-indented line is not new; a second copy of it is.
+    const fresh = without(added, removed);
     const was_test = TEST_FILE.test(old_path);
     const still_run = RUN_BY_NAME.test(path) || !RUN_BY_NAME.test(old_path);
     if (was_test && (status === "D" || !TEST_FILE.test(path) || !still_run))

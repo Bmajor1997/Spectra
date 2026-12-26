@@ -478,6 +478,22 @@ test("losses that a count alone would hide are caught", () => {
     assert.notDeepEqual(compare(...plain(texts)), [], name);
 });
 
+test("a second copy of a moved exception is new", () => {
+  const line = "// eslint-" + "disable-next-line no-alert";
+  const found = find_weakened([
+    {
+      path: "src/a.js",
+      old_path: "src/a.js",
+      status: "M",
+      before: line,
+      after: `  ${line}\n  ${line}`,
+      added: ["  " + line, "  " + line],
+      removed: [line],
+    },
+  ]);
+  assert.equal(found.length, 1);
+});
+
 test("ordinary edits stay quiet", () => {
   const cases = {
     "rename a test": [t, js, js.replace('"two"', '"second"')],
