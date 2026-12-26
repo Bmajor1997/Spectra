@@ -24,6 +24,7 @@ const CODE_FILE =
   /\.(js|mjs|cjs|ts|mts|tsx|py|rs|kt|sh|ps1|ya?ml|gradle|css|html)$/;
 // Files that decide what is checked, or how strictly.
 const PROTECTED = [
+  /^docs\/(PRODUCT_CAPABILITIES|FUNCTIONAL_GAPS)\.json$|^docs\/FUNCTIONAL_ASSURANCE\.md$/,
   /^\.github\/(workflows|reviewer|signer)\//,
   /^\.github\/CODEOWNERS$/,
   /(^|\/)(eslint\.config\.\w+|\.eslintrc[\w.]*|\.stylelintrc[\w.]*|\.htmlvalidate\.json|\.prettierignore|tsconfig[\w.]*\.json|knip(\.config)?\.json)$/,
@@ -203,7 +204,8 @@ export function find_weakened(changes) {
       for (const line of fresh)
         if (SILENCED.test(line) && !EXPLAINED.test(line))
           report(path, `check silenced: ${line.trim()}`);
-    const guarded = PROTECTED.some((p) => p.test(old_path) || p.test(path));
+    const guarded =
+      change.functional || PROTECTED.some((p) => p.test(old_path) || p.test(path));
     // A new check or config adds protection; the patterns above still read its lines. A new workflow can also ask for
     // write access and publish a passing result, so a person has to see it.
     if ([old_path, path].some((name) => SUPPRESSION.test(name)))
@@ -269,6 +271,12 @@ const git = (...args) =>
 
 export function read_changes(base, head) {
   const from = git("merge-base", base, head).trim();
+  const inventory = "docs/PRODUCT_CAPABILITIES.json";
+  const mapped = new Set();
+  if (git("ls-tree", "--name-only", from, "--", inventory).trim()) {
+    for (const cap of JSON.parse(git("show", `${from}:${inventory}`)))
+      for (const test of cap.verification) mapped.add(test.path);
+  }
   const fields = git("diff", "--name-status", "-M", "-z", from, head).split(
     "\0",
   );
@@ -310,6 +318,7 @@ export function read_changes(base, head) {
       else if (in_hunk && lines[line[0]]) lines[line[0]].push(line.slice(1));
     }
     changes.push({
+      functional: mapped.has(old_path) || mapped.has(path),
       path,
       old_path,
       status,
