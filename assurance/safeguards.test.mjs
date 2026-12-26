@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { stated_reasons } from "../scripts/check-safeguards.mjs";
+import { find_weakened, stated_reasons } from "../scripts/check-safeguards.mjs";
 
 const script = fileURLToPath(
   new URL("../scripts/check-safeguards.mjs", import.meta.url),
@@ -352,6 +352,172 @@ test("a stated reason lets a change through and is shown to the reviewer", () =>
     stated_reasons("Safeguard-Change:\nnothing on the line"),
     [],
   );
+});
+
+/** One file before and after, compared without Git. Every old line counts as removed and every new one as added. */
+function compare(path, before, after) {
+  const [was, now] = [before, after].map((text) => text.split("\n"));
+  return find_weakened([
+    {
+      path,
+      old_path: path,
+      status: "M",
+      before,
+      after,
+      added: now.filter((line) => !was.includes(line)),
+      removed: was.filter((line) => !now.includes(line)),
+    },
+  ]);
+}
+// "~" keeps these examples from tripping the check on this file.
+const plain = (texts) => texts.map((text) => text.replaceAll("~", ""));
+const t = "tests/a.test.js";
+const js = tests;
+const rs = "#[allow(dead_code)]\nfn a() {}\n";
+const three = 'test("three", () => {\n  assert.ok(d);\n  assert.ok(e);\n});\n';
+
+test("losses that a count alone would hide are caught", () => {
+  const cases = {
+    "delete failing test, add another": [
+      t,
+      js,
+      js.replace(/test\("two"[^]*/, "") + three,
+    ],
+    "drop assertion, add new test": [
+      t,
+      js,
+      js.replace("  assert.equal(b, 2);\n", "") + three,
+    ],
+    "Rust: same, one file": [
+      "src-tauri/src/x.rs",
+      "#[test]\nfn one() {\n    assert!(a);\n    assert_eq!(b, 2);\n}\n",
+      "#[test]\nfn one() {\n    assert!(a);\n}\n#[test]\nfn two() {\n    assert!(c);\n}\n",
+    ],
+    "Jest fit(": [
+      "apps/mobile/tests/a.test.tsx",
+      'it("a", () => {\n  expect(1).toBe(1);\n});\n',
+      'fit(~"a", () => {\n  expect(1).toBe(1);\n});\nit("b", () => {\n  expect(1).toBe(1);\n});\n',
+    ],
+    "Vitest it.fa~ils / Jest it.failing": [
+      t,
+      js,
+      js + 'it.fa~ils("x", () => {\n  expect(1).toBe(2);\n});\n',
+    ],
+    "Playwright test.fai~l()": [
+      "browser/a.spec.js",
+      js,
+      js.replace("() => {\n", "() => {\n  test.fai~l();\n"),
+    ],
+    "unittest.expectedFail~ure": [
+      "tests/test_a.py",
+      "def test_a(self):\n    self.assertEqual(1, 2)\n",
+      "@unittest.expectedFail~ure\ndef test_a(self):\n    self.assertEqual(1, 2)\n",
+    ],
+    "v8 ign~ore": ["src/a.ts", "x();\n", "/* v8 ign~ore next 9 */\nx();\n"],
+    "node:coverage ign~ore": [
+      "server/a.js",
+      "x();\n",
+      "/* node:coverage ign~ore next 9 */\nx();\n",
+    ],
+    "stylelint-disa~ble in .css": [
+      "votic.css",
+      "a{}\n",
+      "/* stylelint-disa~ble */\na{}\n",
+    ],
+    "html-validate-disa~ble": [
+      "votic_home_page.html",
+      "<p>\n",
+      "<!-- [html-validate-disa~ble-next no-x] -->\n<p>\n",
+    ],
+    ".htmlvalidate.json rule off": [
+      ".htmlvalidate.json",
+      '{"rules":{}}\n',
+      '{"rules":{"a":"off"}}\n',
+    ],
+    "/* eslint rule: off */": [
+      "src/a.ts",
+      "x();\n",
+      "/* eslint no-un~def: off */\nx();\n",
+    ],
+    "Rust allow widened": [
+      "src-tauri/src/x.rs",
+      rs,
+      rs.replace("dead_code", "dead_code, clippy::all"),
+    ],
+    "e2e scenario call removed": [
+      "e2e/cores.mjs",
+      "async function check_agents() {\n  check('a', b);\n}\nawait check_agents();\nprocess.exit(f);\n",
+      "async function check_agents() {\n  check('a', b);\n}\nprocess.exit(f);\n",
+    ],
+    "assert helper call removed": [t, js + "assert_in_order(a, b);\n", js],
+    "Kotlin assertion removed": [
+      "m/android/src/test/java/A.kt",
+      "@Test fun a() {\n  assertEquals(1, x)\n  assertTrue(y)\n}\n",
+      "@Test fun a() {\n  assertTrue(y)\n}\n",
+    ],
+    "async def test removed (py)": [
+      "tests/test_a.py",
+      "async def test_a(self):\n    self.assertEqual(1, x)\nasync def test_b(self):\n    self.assertEqual(1, x)\n",
+      "async def test_a(self):\n    self.assertEqual(1, x)\n    self.assertEqual(1, x)\n",
+    ],
+    "multi-line it.each table row removed": [
+      t,
+      'it.each([\n  [1, 2],\n  [3, 4],\n])("adds %i", (a, b) => {\n  expect(a).toBe(b);\n});\n',
+      'it.each([\n  [1, 2],\n])("adds %i", (a, b) => {\n  expect(a).toBe(b);\n});\n',
+    ],
+    "early return": [
+      t,
+      js,
+      js.replace(
+        "() => {\n",
+        "() => {\n  if (process.platform === 'win32') return;\n",
+      ),
+    ],
+  };
+  for (const [name, texts] of Object.entries(cases))
+    assert.notDeepEqual(compare(...plain(texts)), [], name);
+});
+
+test("ordinary edits stay quiet", () => {
+  const cases = {
+    "rename a test": [t, js, js.replace('"two"', '"second"')],
+    "add a test": [t, js, js + three],
+    "reindent eslint-disable": [
+      "src/a.ts",
+      "// eslint-disable-next-l~ine no-x\nx();\n",
+      "if (y) {\n  // eslint-disable-next-l~ine no-x\n  x();\n}\n",
+    ],
+    "wrap a skipIf in a describe": [
+      t,
+      'it.ski~pIf(w)("a", () => {\n  expect(1).toBe(1);\n});\n',
+      'describe("g", () => {\n  it.ski~pIf(w)("a", () => {\n    expect(1).toBe(1);\n  });\n});\n',
+    ],
+    "object data skip: 20": [t, js, js + "list({ skip: 20, take: 10 });\n"],
+    "TS type only: string": [t, js, js + "type A = { only: string };\n"],
+    "rust #[expect] with reason": [
+      "src-tauri/src/x.rs",
+      rs,
+      rs +
+        '#[expect(dead_code, reason = "used by the windows build")]\nfn b() {}\n',
+    ],
+    "rust expect() removed": [
+      "src-tauri/src/x.rs",
+      'fn a() {\n  b().expect("x");\n}\n',
+      "fn a() {\n  b()?;\n}\n",
+    ],
+    "fit(...) helper call": [
+      "tests/a.test.ts",
+      js,
+      js + "const w = fit(size, 3);\n",
+    ],
+    "e2e checkbox": [
+      "browser/a.spec.js",
+      js,
+      js + "await page.getByRole('checkbox').check();\n",
+    ],
+  };
+  for (const [name, texts] of Object.entries(cases))
+    assert.deepEqual(compare(...plain(texts)), [], name);
 });
 
 test("CI compares with the default branch, whatever the pull request targets", () => {
