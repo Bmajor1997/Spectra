@@ -281,6 +281,8 @@ const journeys = {
     assert.deepEqual(profile.runs().slice(5).map((r) => r.agent), ['codex', 'claude']);
     assert.equal((await app.windows()).length, 1);
     assert.match(profile.audit(), / talk-held /);
+    await app.click('button[aria-label^="Attention"]');
+    await shows(app, 'Guardian held a message from');
   },
 
   async 'stops every agent with its child processes and starts none until dispatch resumes'() {

@@ -109,7 +109,7 @@
     "correction": "Needs packaged desktop with isolated agents and real worktrees. Service fixtures cannot establish live availability.",
     "status": "resolved",
     "issue": null,
-    "resolution": "e2e/desktop.mjs, \"opens a worktree as its own workspace and leaves its git file off the map\", runs on the built Linux app in the desktop job of Assurance."
+    "resolution": "e2e/desktop.mjs, \"opens a worktree as its own workspace and leaves its git file off the map\" for the worktree and \"lets agents talk within one approved budget and gives a message no authority\" for the held message, its audit entry and its notice, run on the built Linux app in the desktop job of Assurance."
   },
   {
     "id": "EVIDENCE-SPECTRA-OPEN-002",

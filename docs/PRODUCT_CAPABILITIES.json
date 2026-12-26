@@ -388,6 +388,11 @@
         "path": "e2e/desktop.mjs",
         "case": "opens a worktree as its own workspace and leaves its git file off the map",
         "runner": "desktop"
+      },
+      {
+        "path": "e2e/desktop.mjs",
+        "case": "lets agents talk within one approved budget and gives a message no authority",
+        "runner": "desktop"
       }
     ],
     "dimensions": [
