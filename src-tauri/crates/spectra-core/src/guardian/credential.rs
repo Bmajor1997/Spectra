@@ -87,15 +87,45 @@ fn digits_and_letters(value: &str) -> bool {
         && value.contains(|c: char| c.is_ascii_alphabetic())
 }
 
+/// A whole reference, call or mask: `$TOKEN`, `${TOKEN}`, `<token>`, `%TOKEN%`,
+/// `%s`, `load(…`, `keys[0`, `ab***`. The same characters inside a password
+/// (`Tricky%492Pass`) are part of its value.
+fn refers_or_masks(value: &str, quoted: bool) -> bool {
+    let path = |s: &str| {
+        !s.is_empty()
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ':'))
+    };
+    if value.contains("${") || value.contains("{{") || value.contains("***") {
+        return true;
+    }
+    // `token => …` is a function, and no password is written with these marks.
+    if value.starts_with('>') || value.contains(['…', '•']) {
+        return true;
+    }
+    if let Some(rest) = value.strip_prefix('%') {
+        return rest.len() == 1 || rest.strip_suffix('%').is_some_and(path);
+    }
+    let opened = value.trim_start_matches(['$', '{', '<', '(']);
+    if opened.len() < value.len() && path(opened.trim_end_matches(['}', '>', ')', '['])) {
+        return true;
+    }
+    // In quotes a bracket is only a character.
+    !quoted
+        && opened.find(['(', '[', '<']).is_some_and(|at| {
+            path(&opened[..at]) && !opened[..at].contains(|c: char| c.is_ascii_digit())
+        })
+}
+
 /// A name or a placeholder rather than a literal: `settings.token`, `$TOKEN`,
 /// `<token>`, `getToken()`, `password`, `sha256`.
-fn stands_for_a_value(value: &str) -> bool {
+fn stands_for_a_value(value: &str, quoted: bool) -> bool {
     let lower = value.to_ascii_lowercase();
     let name = |part: &str| {
         part.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
             && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
     };
-    lower.contains(['$', '<', '>', '{', '(', '[', '%', '*', '…', '•'])
+    refers_or_masks(value, quoted)
         || KEYS
             .iter()
             .any(|k| lower.trim_end_matches('s').ends_with(k))
@@ -154,7 +184,7 @@ fn authorization(text: &str, lower: &str) -> Option<String> {
     let scheme = |at: usize, least: usize| {
         let rest = text[at..].trim_start_matches([' ', '\t', '"', '\'', '\\']);
         let value = token(rest);
-        value.len() >= least && varied(value) && !stands_for_a_value(value) && {
+        value.len() >= least && varied(value) && !stands_for_a_value(value, false) && {
             // Prose has words here ("Bearer authentication"); a key has digits,
             // base64 padding or capitals inside it.
             digits_and_letters(value)
@@ -191,8 +221,9 @@ fn assignment(text: &str, lower: &str) -> Option<String> {
             let mut rest = &text[at + key.len()..];
             // `secret_key`, `token_value`; `token_type` and `token_ttl` hold no secret.
             for part in ["_access_key", "_key", "-key", "_value", "-value"] {
-                if let Some(after) = rest.strip_prefix(part) {
-                    rest = after;
+                // Names come in any case: AWS_SECRET_ACCESS_KEY.
+                if lower[at + key.len()..].starts_with(part) {
+                    rest = &rest[part.len()..];
                     break;
                 }
             }
@@ -211,14 +242,12 @@ fn assignment(text: &str, lower: &str) -> Option<String> {
             let end = line
                 .find(|c: char| {
                     c.is_whitespace()
-                        || matches!(
-                            c,
-                            '"' | '\'' | '`' | ',' | ';' | '&' | '\\' | ')' | '}' | ']' | '|'
-                        )
+                        || matches!(c, '"' | '\'' | '`' | '\\')
+                        || (!quoted && matches!(c, ',' | ';' | '&' | ')' | '}' | ']' | '|'))
                 })
                 .unwrap_or(line.len());
             let (value, left) = line.split_at(end);
-            if !varied(value) || stands_for_a_value(value) {
+            if !varied(value) || stands_for_a_value(value, quoted) {
                 continue;
             }
             let ends_line = left
@@ -257,7 +286,7 @@ fn url_login(text: &str) -> Option<String> {
         let (login, _) = rest[..end].rsplit_once('@')?;
         let secret = login.split_once(':').map_or(login, |(_, secret)| secret);
         let found = if login.contains(':') {
-            !secret.is_empty() && !stands_for_a_value(secret)
+            !secret.is_empty() && !stands_for_a_value(secret, true)
         } else {
             login.len() >= 20 && digits_and_letters(login)
         };
@@ -347,6 +376,12 @@ mod tests {
             "Rotate the private key: see the runbook",
             "git clone ssh://git@github.com/owner/repo and mail me@example.invalid",
             "postgres://user:password@localhost/db",
+            "postgres://user:$DB_PASS@localhost/db and ://%s:%s@host",
+            "password=\"${DB_PASSWORD}\" token=\"<your-token-1>\" secret='{{ vault1 }}'",
+            "password=%DB_PASSWORD1% password=\"%s\" secret=$(cat secret1)",
+            "token=load_token(path1) secret=keys[0] password=ab12***",
+            "tokens.map(token=>token.value1)",
+            "AWS_SECRET_ACCESS_KEY=$AWS_SECRET_ACCESS_KEY",
             "All finished \u{1F468}\u{200D}\u{1F4BB} \u{1F3F3}\u{FE0F}\u{200D}\u{1F308}",
         ] {
             assert_eq!(unsafe_text(text), None, "{text}");
@@ -371,6 +406,12 @@ mod tests {
             join(&["TOKEN", "=abc ./release"]),
             join(&["password: ", "hunter2"]),
             join(&["use password = ", "synthetic"]),
+            join(&["AWS_SECRET_ACCESS_KEY", "=", tail]),
+            join(&["DB_SECRET_KEY", ": \"", tail, "\""]),
+            join(&["password", "=\"Tricky%492Pass\""]),
+            join(&["password", "=Tri$ky*492<Pass"]),
+            join(&["password", "=\"a,b(1){9}[x]\""]),
+            join(&["https://name:", "sam%40pl$e*9", "@example.invalid"]),
             join(&["use token = ", "synthetic"]),
             join(&["{\"access_token\": \"", tail, "\"}"]),
             join(&["{\\\"client_secret\\\": \\\"", tail, "\\\"}"]),
