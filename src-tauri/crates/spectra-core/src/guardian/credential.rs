@@ -59,6 +59,25 @@ const ORDINARY: [&str; 26] = [
     "await",
 ];
 
+/// Words that tools put in brackets where a value was taken out.
+const MASKS: [&str; 6] = [
+    "redacted", "removed", "hidden", "masked", "filtered", "omitted",
+];
+
+/// `[REDACTED]`, `[redacted-token]`: only a mask word, and plain words after it,
+/// inside one pair of brackets. Unquoted, the value was cut at the closing one.
+fn bracketed_mask(value: &str) -> bool {
+    let Some(inner) = value.strip_prefix('[') else {
+        return false;
+    };
+    let inner = inner.strip_suffix(']').unwrap_or(inner);
+    let mut words = inner.split(['_', '-', ':']);
+    words
+        .next()
+        .is_some_and(|w| MASKS.iter().any(|m| w.eq_ignore_ascii_case(m)))
+        && words.all(|w| w.chars().all(|c| c.is_ascii_alphabetic()))
+}
+
 fn token_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/' | '+' | '=' | '~')
 }
@@ -101,6 +120,9 @@ fn refers_or_masks(value: &str, quoted: bool) -> bool {
     }
     // `token => …` is a function, and no password is written with these marks.
     if value.starts_with('>') || value.contains(['…', '•']) {
+        return true;
+    }
+    if bracketed_mask(value) {
         return true;
     }
     if let Some(rest) = value.strip_prefix('%') {
@@ -380,6 +402,8 @@ mod tests {
             "password=\"${DB_PASSWORD}\" token=\"<your-token-1>\" secret='{{ vault1 }}'",
             "password=%DB_PASSWORD1% password=\"%s\" secret=$(cat secret1)",
             "token=load_token(path1) secret=keys[0] password=ab12***",
+            "password=\"[REDACTED]\" token=[REDACTED] secret='[redacted-token]'",
+            "{\"api_key\": \"[Filtered]\"} https://name:[REDACTED]@example.invalid",
             "tokens.map(token=>token.value1)",
             "AWS_SECRET_ACCESS_KEY=$AWS_SECRET_ACCESS_KEY",
             "All finished \u{1F468}\u{200D}\u{1F4BB} \u{1F3F3}\u{FE0F}\u{200D}\u{1F308}",
@@ -411,6 +435,8 @@ mod tests {
             join(&["password", "=\"Tricky%492Pass\""]),
             join(&["password", "=Tri$ky*492<Pass"]),
             join(&["password", "=\"a,b(1){9}[x]\""]),
+            join(&["password", "=\"[REDACTED]Tricky492\""]),
+            join(&["password", "=\"[Tricky492]\""]),
             join(&["https://name:", "sam%40pl$e*9", "@example.invalid"]),
             join(&["use token = ", "synthetic"]),
             join(&["{\"access_token\": \"", tail, "\"}"]),
