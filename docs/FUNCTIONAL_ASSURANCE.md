@@ -26,8 +26,8 @@ Use `--manual observations.json` only with reviewed evidence. Supply an array wi
 capability and platform. Include capability ID in `capability`, exact checkout `sha`, `platform`, `version`,
 `procedure`, `observed`, `reviewer`, `evidence` link, the full `criteria` array from acceptance and
 `result` of passed or failed. Record settings, profile, control outcomes, restart and recovery steps.
-Where UI and backend run separately, pass the successful UI report as `--companion` when processing
-backend output for the same SHA. Only complete mapped results plus independent manual evidence
+UI, desktop and backend checks run separately. Pass the successful UI and desktop reports, each as its
+own `--companion`, when processing backend output for the same SHA. Only complete mapped results plus independent manual evidence
 on all declared platforms qualify. The script validates structure, not reviewer identity.
 Keep the evidence link and observed outcome in review. Never infer native, live provider or screen reader success from component or contract checks.
 A failed check needs triage. Reuse the existing register ID on recurrence, mark returned and retain prior

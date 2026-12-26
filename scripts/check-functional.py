@@ -144,7 +144,8 @@ def main():
     cli.add_argument("--log", type=Path)
     cli.add_argument("--suite", choices=["node", "cargo", "ui", "desktop"], default="node")
     cli.add_argument("--smoke", type=Path)
-    cli.add_argument("--companion", type=Path, help="UI report for the same checkout")
+    cli.add_argument("--companion", type=Path, action="append", default=[],
+                     help="Report of another suite for the same checkout. Repeat for each suite")
     cli.add_argument("--manual", type=Path, help="Independent manual observations for this checkout")
     cli.add_argument("--previous", type=Path)
     args = cli.parse_args()
@@ -169,13 +170,14 @@ def main():
         require(prior["suite"] == args.suite and prior["repository"] == repo and prior["regression"] == "passed"
                 and prior["sha"] == base, "Expected successful report for comparison commit")
         previous = prior["journeys"]
-    companion = {}
-    if args.companion:
-        other = json.loads(args.companion.read_text())
-        require(args.suite != "ui" and other["suite"] == "ui" and other["sha"] == sha
+    companions = {}
+    for path in args.companion:
+        other = json.loads(path.read_text())
+        runner = {"ui": "separate", "desktop": "desktop"}.get(other["suite"])
+        require(runner and other["suite"] != args.suite and runner not in companions and other["sha"] == sha
                 and other["repository"] == repo and other["regression"] == "passed",
-                "Expected successful UI report for this commit")
-        companion = other["journeys"]
+                "Expected one successful UI or desktop report for this commit")
+        companions[runner] = other["journeys"]
     errors, journeys, sources = [], {}, set()
     for path in changes:
         if (path.endswith((".js", ".tsx", ".ts", ".rs")) and Path(path).is_file()
@@ -186,13 +188,12 @@ def main():
         key = cap["id"]
         sources.update(cap["implementation"])
         tests = [dict(t, result=outcome(t, log, args.suite, ui)) for t in cap["verification"]]
-        if companion:
-            for test in tests:
-                if test["runner"] == "separate":
-                    matches = [t for t in companion[key]["tests"]
-                               if t["path"] == test["path"] and t["case"] == test["case"]]
-                    require(len(matches) == 1, f"Missing or ambiguous UI result for {key}")
-                    test["result"] = matches[0]["result"]
+        for test in tests:
+            if test["runner"] in companions:
+                matches = [t for t in companions[test["runner"]][key]["tests"]
+                           if t["path"] == test["path"] and t["case"] == test["case"]]
+                require(len(matches) == 1, f"Missing or ambiguous companion result for {key}")
+                test["result"] = matches[0]["result"]
         passed = [t["case"] for t in tests if t["result"] == "passed"]
         for test in tests:
             if test["result"] not in ("separate suite, result uncollected", "passed"):

@@ -33,6 +33,8 @@ const answer = (text) => {
 };
 say(codex ? { type: 'thread.started', thread_id: 'th_1' } : { type: 'system', subtype: 'init', session_id: 's-1', cwd: process.cwd(), model: 'stand-in', tools: [], mcp_servers: [] });
 if (prompt.includes('change the value')) {
+  // Finishes only while another agent is running too.
+  while (prompt.includes('together') && fs.readFileSync(log, 'utf8').trim().split('\\n').length < 2) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
   const file = path.join(process.cwd(), 'src/value.ts');
   fs.writeFileSync(file, 'export const value = 43;\\n');
   say({ type: 'item.completed', item: { id: 'f1', type: 'file_change', changes: [{ path: file, kind: 'update' }], status: 'completed' } });
@@ -288,11 +290,13 @@ const journeys = {
     await allow_worktree(app);
     await send(app, 'keep working');
     await decide(app, 'Approve once');
-    const pids = await until('the agent and its child work', () => {
-      const file = path.join(profile.home, 'working');
-      const list = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split(' ').map(Number) : [];
-      return list.length === 2 && list.every(alive) && list;
-    });
+    const working = () =>
+      until('the agent and its child work', () => {
+        const file = path.join(profile.home, 'working');
+        const list = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split(' ').map(Number) : [];
+        return list.length === 2 && list.every(alive) && list;
+      });
+    let pids = await working();
     await app.click('button', 'Stop all agents');
     await until('both processes end', () => !pids.some(alive));
     await shows(app, 'CLI #1 · stopped');
@@ -306,6 +310,21 @@ const journeys = {
     await app.press('Control', 'Enter');
     await decide(app, 'Approve once');
     await shows(app, 'Noted by Codex.');
+    // A conversation stopped during a turn is over: resuming dispatch doesn't bring back its remaining turns.
+    await app.click('summary', 'Relay');
+    await app.type('input', 'Developer objective', 'keep working');
+    await app.click('button', 'Let them talk…');
+    await decide(app, 'Approve once');
+    pids = await working();
+    await app.click('button', 'Stop all agents');
+    await until('the turn and its child end', () => !pids.some(alive));
+    await app.click('button', 'Resume dispatch');
+    await decide(app, 'Approve once');
+    await shows(app, 'Agent conversations (1)');
+    await wait(3000);
+    assert.deepEqual(profile.runs().map((r) => r.agent), ['codex', 'codex', 'claude']);
+    assert.equal((await app.windows()).length, 1);
+    await until('the conversation has ended', () => app.run(() => [...document.querySelectorAll('details')].some((d) => /^Agent conversations/.test(d.innerText) && !d.open)));
   },
 
   async 'cancels an open request when the worktree is stopped and reports a changed audit file'() {
@@ -342,13 +361,18 @@ const journeys = {
     let app = await profile.start(alpha);
     await open_console(app);
     await allow_worktree(app);
-    await send(app, 'please change the value');
+    // Codex waits for Claude to be running, so both conversations are open at once.
+    await send(app, 'please change the value together');
     await decide(app, 'Approve once');
-    await shows(app, 'The value is 43 now.');
+    await until('Codex runs', () => profile.runs().length === 1);
     await app.click('button', 'Claude Code');
     await send(app, 'say hello');
+    await app.click('button', 'Raise limit to 2 and send…');
+    await decide(app, 'Approve once');
     await decide(app, 'Approve once');
     await shows(app, 'Noted by Claude.');
+    await app.click('button', 'Codex');
+    await shows(app, 'The value is 43 now.');
     // Conversations are saved a moment after they change.
     await wait(1500);
     app.crash();

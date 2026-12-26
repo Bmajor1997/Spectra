@@ -1,9 +1,12 @@
 """Negative controls for evidence collection. No application or provider access."""
 import copy
 import json
+import os
 from pathlib import Path
 import runpy
+import tempfile
 import unittest
+from unittest import mock
 
 audit = runpy.run_path("scripts/check-functional.py")
 
@@ -61,6 +64,47 @@ class FunctionalEvidence(unittest.TestCase):
         test = {"path":"tests/editor.ts", "case":"saves", "runner":"separate"}
         result = audit["outcome"](test,"","ui",[("tests/list.ts","saves","passed")])
         self.assertNotEqual(result,"passed")
+
+    def test_every_suite_and_platform_is_needed_to_verify(self):
+        caps = json.loads(Path(audit["INVENTORY"]).read_text())
+        cap = next(c for c in caps if {t["runner"] for t in c["verification"]} == {"cargo", "separate", "desktop"})
+        sha = audit["git"]("rev-parse", "HEAD")
+        report = Path("functional-report.json")
+        before = report.read_bytes() if report.exists() else None
+        with tempfile.TemporaryDirectory() as folder:
+            def write(name, data):
+                path = Path(folder, name)
+                path.write_text(data if isinstance(data, str) else json.dumps(data))
+                return str(path)
+            def companion(suite, runner):
+                journeys = {c["id"]: {"tests": [dict(t, result="passed") for t in c["verification"]
+                                                 if t["runner"] == runner]} for c in caps}
+                return write(suite, {"suite":suite, "sha":sha, "repository":"Spectra",
+                                     "regression":"passed", "journeys":journeys})
+            log = write("cargo", "\n".join(sorted({f'test {t["case"]} ... ok' for c in caps
+                                                    for t in c["verification"] if t["runner"] == "cargo"})))
+            manual = write("manual", [dict(capability=cap["id"], sha=sha, criteria=cap["acceptance"], result="passed",
+                                           platform=platform, version="1", procedure="p", observed="o",
+                                           reviewer="r", evidence="e") for platform in cap["platforms"]])
+            ui, desktop = companion("ui", "separate"), companion("desktop", "desktop")
+            def status(*companions):
+                args = ["check", "--suite", "cargo", "--log", log, "--manual", manual]
+                for path in companions:
+                    args += ["--companion", path]
+                quiet = {k: v for k, v in os.environ.items() if k != "GITHUB_STEP_SUMMARY"}
+                with mock.patch("sys.argv", args), mock.patch("builtins.print"), mock.patch.dict(os.environ, quiet, clear=True):
+                    audit["main"]()
+                return json.loads(report.read_text())["journeys"][cap["id"]]["status"]
+            try:
+                self.assertEqual(status(ui, desktop), "verified operational")
+                self.assertEqual(status(ui), "implemented, runtime unverified")
+                self.assertEqual(status(desktop), "implemented, runtime unverified")
+                with self.assertRaises(ValueError):
+                    status(ui, ui)
+            finally:
+                report.unlink(missing_ok=True)
+                if before is not None:
+                    report.write_bytes(before)
 
 
 if __name__ == "__main__":

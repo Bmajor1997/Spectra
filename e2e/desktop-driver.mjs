@@ -33,12 +33,25 @@ export async function open_app({ binary, args = [], env, port = Number(process.e
     if (!response.ok) throw new Error(`${value.error}: ${value.message}`);
     return value;
   };
-  await until('WebKitWebDriver answers', () => call('GET', '/status'));
-  const { sessionId } = await call('POST', '/session', {
-    capabilities: { alwaysMatch: { 'webkitgtk:browserOptions': { binary, args } } },
-  });
-  const at = `/session/${sessionId}`;
-  const main = await call('GET', `${at}/window`);
+  // The next app uses the same port and, after a restart, the same files.
+  const end_driver = async () => {
+    if (driver.exitCode !== null || driver.signalCode !== null) return;
+    const ended = once(driver, 'exit');
+    driver.kill();
+    await ended;
+  };
+  let at, main;
+  try {
+    await until('WebKitWebDriver answers', () => call('GET', '/status'));
+    const { sessionId } = await call('POST', '/session', {
+      capabilities: { alwaysMatch: { 'webkitgtk:browserOptions': { binary, args } } },
+    });
+    at = `/session/${sessionId}`;
+    main = await call('GET', `${at}/window`);
+  } catch (e) {
+    await end_driver();
+    throw e;
+  }
   const choose = (handle) => call('POST', `${at}/window`, { handle });
   const app = {
     main_window: () => choose(main),
@@ -91,17 +104,13 @@ export async function open_app({ binary, args = [], env, port = Number(process.e
     screenshot: async () => Buffer.from(await call('GET', `${at}/screenshot`), 'base64'),
     /** Ends the app as a crash or power loss would, with no chance to save. */
     crash() {
-      const children = readFileSync(`/proc/${driver.pid}/task/${driver.pid}/children`, 'utf8').trim().split(' ');
+      const children = readFileSync(`/proc/${driver.pid}/task/${driver.pid}/children`, 'utf8').split(' ').filter(Boolean);
+      if (!children.length) throw new Error('The app is not running');
       for (const pid of children) process.kill(Number(pid), 'SIGKILL');
     },
     async close() {
       await call('DELETE', at).catch(() => {});
-      // The next app uses the same port and, after a restart, the same files.
-      if (driver.exitCode === null && driver.signalCode === null) {
-        const ended = once(driver, 'exit');
-        driver.kill();
-        await ended;
-      }
+      await end_driver();
     },
   };
   return app;
