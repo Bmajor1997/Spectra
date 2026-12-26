@@ -237,6 +237,10 @@ test("each way of weakening a check is caught", () => {
     ],
     [{ ".github/workflows/ci.yml": null }, /check removed/],
     [
+      { ".github/workflows/extra.yml": "permissions: write-all\n" },
+      /workflow added/,
+    ],
+    [
       { "package.json": start["package.json"].replace("node --test", "true") },
       /"test" command changed/,
     ],

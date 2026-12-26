@@ -125,6 +125,8 @@ fn a_message_to_a_group_has_a_length_limit_and_a_hold_stops_it() {
     assert!(g.note_check("repo", id, &longest).is_ok());
     assert!(g.note_check("repo", id, &too_long).is_err());
     assert!(g.note_check("other", id, "Hello").is_err());
+    g.pause("repo".into());
+    assert!(g.note_check("repo", id, "Hello").is_err(), "paused");
 }
 
 #[test]

@@ -22,7 +22,7 @@ All of these must be true:
 - Codex's own account has posted its usage limit notice on the pull request in the last 24 hours, and has not
   completed a review of the latest commit.
 - **Required assurance** passed on that commit.
-- The pull request is open, not a draft, and not from a fork.
+- The pull request is open, not a draft, not from a fork, and targets `main`.
 - Claude has not reviewed that commit yet.
 
 It starts when Assurance passes or when Codex posts the notice. If the notice is old, comment `@codex review`: Codex
@@ -44,3 +44,7 @@ resolve the conversations; the new commit gets a new review. Each review uses yo
   whether it has a successful approval job named for the exact commit.
 
 It is still a model's review and can miss problems or be misled. It does not replace the tests.
+
+GitHub cannot tell one workflow's result from another's. Someone who can already push to this repository could add a
+workflow that reports a passing review itself, or push a tag called `main`. The safeguard check reports every new or
+changed workflow so that a reviewer sees it, but only trusted people should have write access.

@@ -150,7 +150,7 @@ const sha = 'a'.repeat(40), now = Date.parse('2026-12-24T12:00:00Z');
 const codex = {id: BOT_ID, type: 'Bot'};
 const limit = {user: codex, created_at: '2026-12-24T11:00:00Z', body: 'You have reached your Codex usage limits for code reviews. See the dashboard.'};
 const state = status => ({user: codex, created_at: '2026-12-24T11:30:00Z', body: '<!-- codex-review-state:v1 ' + JSON.stringify({code_review: {commit_sha: sha, status}}) + ' -->'});
-const base = {pr: {state: 'open', draft: false, head: {sha, repo: {full_name: 'o/r'}}}, repository: 'o/r', comments: [limit], reviews: [], assured: true, manual: false, now};
+const base = {pr: {state: 'open', draft: false, base: {ref: 'main', repo: {default_branch: 'main'}}, head: {sha, repo: {full_name: 'o/r'}}}, repository: 'o/r', comments: [limit], reviews: [], assured: true, manual: false, now};
 const due = extra => fallback_due({...base, ...extra}) === null;
 const reviewed = [{user: {login: 'github-actions[bot]'}, commit_id: sha, body: '<!-- claude-fallback-review:v1 run=1 -->'}];
 assert.equal(due({}), true, 'Codex is out of usage');
@@ -165,6 +165,7 @@ assert.equal(due({reviews: reviewed}), false, 'once per commit');
 assert.equal(due({pr: {...base.pr, draft: true}}), false, 'draft');
 assert.equal(due({pr: {...base.pr, head: {sha, repo: {full_name: 'evil/r'}}}}), false, 'fork');
 assert.equal(due({pr: {...base.pr, head: {sha, repo: null}}, manual: true}), false, 'deleted fork');
+assert.equal(due({pr: {...base.pr, base: {ref: 'feature', repo: {default_branch: 'main'}}}, manual: true}), false, 'reviewed against another branch');
 """)
 
     def test_what_a_review_posts(self):

@@ -123,11 +123,14 @@ export function find_weakened(changes) {
         if (SILENCED.test(line) && !EXPLAINED.test(line))
           report(path, `check silenced: ${line.trim()}`);
     const guarded = PROTECTED.some((p) => p.test(old_path) || p.test(path));
-    // A new check or config adds protection; the patterns above still read its lines.
+    // A new check or config adds protection; the patterns above still read its lines. A new workflow can also ask for
+    // write access and publish a passing result, so a person has to see it.
     if ([old_path, path].some((name) => SUPPRESSION.test(name)))
       report(path, "file that hides findings added or changed");
     else if (guarded && status !== "A" && !only_pins(added, removed))
       report(path, status === "D" ? "check removed" : "check changed");
+    else if (guarded && status === "A" && /^\.github\/workflows\//.test(path))
+      report(path, "workflow added");
     if ([old_path, path].some((name) => CAPABILITY.test(name)))
       report(path, "what the app may do changed");
     if (TAURI_CONFIG.test(path) && status !== "D") {
