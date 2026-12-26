@@ -19,6 +19,10 @@ const start = {
     'test("one", () => {\n  assert.equal(a, 1);\n  assert.equal(b, 2);\n});\ntest("two", () => {\n  assert.ok(c);\n});\n',
   "src/a.js": "export const a = 1;\n",
   "scripts/smoke.sh": "docker build .\n",
+  "app/src/a.rs":
+    "pub fn a() {}\n#[test]\nfn first() {\n    assert!(true);\n}\n#[test]\nfn second() {\n    assert!(true);\n}\n",
+  "app/tauri.conf.json":
+    '{"version":"0.1.0","app":{"security":{"csp":"default-src \'self\'"}}}\n',
   ".github/workflows/ci.yml": pin("a".repeat(40)) + "      - run: npm test\n",
   "package.json":
     '{"scripts":{"test":"node --test","start":"node a.js"},"overrides":{"x":"1.0.0"}}\n',
@@ -70,6 +74,8 @@ function check(files, message = "Change") {
   }
 }
 const tests = start["tests/a.test.js"];
+const rust = start["app/src/a.rs"];
+const config = start["app/tauri.conf.json"];
 const workflow = start[".github/workflows/ci.yml"];
 
 test("ordinary work passes without a reason", () => {
@@ -84,6 +90,19 @@ test("ordinary work passes without a reason", () => {
     { "tests/a.test.js": tests.replace('"two"', '"second"') },
     { "tests/a.test.js": tests + "// a note\nconst glob = 'src/**/*.js';\n" },
     { "scripts/check-new.js": "console.log(1);\n" },
+    {
+      "app/src/a.rs":
+        "/// Local reads only: nothing is written.\n" +
+        rust +
+        "fn b(it: I) { it.skip(1); }\n",
+    },
+    { "app/tauri.conf.json": config.replace("0.1.0", "0.1.1") },
+    {
+      "package.json": start["package.json"].replace(
+        '"start"',
+        '"preview":"vite preview","start"',
+      ),
+    },
   ]) {
     const { passed, output } = check(files);
     assert.ok(passed, output);
@@ -153,6 +172,35 @@ test("each way of weakening a check is caught", () => {
         "tests/a.test.js": tests.replace('test("two"', '/*\ntest("two"') + "*/",
       },
       /1 fewer test case/,
+    ],
+    [
+      { "tests/a.test.js": tests.replace("});\ntest", "}); /*\ntest") + "*/" },
+      /1 fewer test case/,
+    ],
+    [
+      { "app/src/a.rs": rust.replace("#[test]", "#[test]\n#[" + "ignore]") },
+      /test skipped/,
+    ],
+    [
+      {
+        "app/src/a.rs": rust.replace(
+          "#[test]",
+          "#[test]\n#[cfg_attr(any(windows, unix), " + "ignore)]",
+        ),
+      },
+      /test skipped/,
+    ],
+    [
+      { "app/src/a.rs": rust.replace("first", "x").replace("second", "y") },
+      /most tests replaced, including "first"/,
+    ],
+    [
+      { "app/capabilities/extra.json": '{"windows":["*"]}\n' },
+      /what the app may do changed/,
+    ],
+    [
+      { "app/tauri.conf.json": config.replace("'self'", "*") },
+      /security settings changed/,
     ],
     [{ ".gitleaksignore": "abc\n" }, /hides findings/],
     [{ ".github/zizmor.yml": "rules: {}\n" }, /hides findings/],

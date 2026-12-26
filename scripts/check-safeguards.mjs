@@ -30,32 +30,37 @@ const PROTECTED = [
   /^(scripts|security)\/[^/]+\.(sh|ps1)$/,
   /^scripts\/(check[-_][\w-]+|coverage[\w-]*|indexed-access)\.(mjs|js|py|json)$/,
   /^assurance\/[^/]+\.py$/,
-  /(^|\/)capabilities\/[^/]+\.json$/,
 ];
+// A Tauri app allows what every file in this folder lists, so a new one widens access.
+const CAPABILITY = /(^|\/)capabilities\/[^/]+\.(json|toml)$/;
+const TAURI_CONFIG = /(^|\/)tauri(\.\w+)?\.conf\.json$/;
 // Files whose only purpose is to make a scanner or a diff look away, so adding one counts too.
 const SUPPRESSION =
   /(^|\/)(\.gitleaks\.toml|\.gitleaksignore|\.semgrepignore|osv-scanner\.toml|\.?zizmor\.ya?ml|\.trivyignore|\.gitattributes)$/;
 const SKIPPED =
-  /\b(describe|it|test|suite|t|ctx|context)\.(skip|only|todo|fixme|skipIf|runIf)\b|\bx(it|describe|test)\(|\b(skip|only|todo):\s*(?!false\b)\S|#\[ignore\b|@unittest\.skip|\bself\.skipTest\(|@pytest\.mark\.(skip|xfail)/;
+  /\b(describe|it|test|suite|t|ctx|context)\.(skip|only|todo|fixme|skipIf|runIf)\b|\bx(it|describe|test)\(|\b(skip|only|todo):\s*(?!false\b)\S|@unittest\.skip|\bself\.skipTest\(|@pytest\.mark\.(skip|xfail)/;
+const SKIPPED_RUST = /#\[ignore\b|#\[cfg_attr\(.*\bignore\b/;
 const SILENCED =
   /eslint-disable|stylelint-disable|@ts-(ignore|nocheck|expect-error)|#!?\[allow\(|#\s*noqa|#\s*type:\s*ignore|nosemgrep|gitleaks:allow|zizmor:\s*ignore|codeql\[|continue-on-error:\s*true/;
 // A reason written beside the exception, in the forms the tools themselves accept.
 const EXPLAINED =
   /eslint-disable[^\n]* -- \S.{9,}|@ts-expect-error[:\s-]+\S.{9,}|zizmor:\s*ignore\[[^\]]+\]\s*--\s*\S.{9,}/;
 const CASE =
-  /^\s*(?:await\s+)?(?:(?:it|test)(?:\.each\([^\n]*)?\s*\(|def test_|#\[(?:tokio::)?test\])/gm;
+  /^\s*(?:await\s+)?(?:(?:it|test)(?:\.each\([^\n]*)?\s*\(|def test_|#\[(?:tokio::)?test(?:\([^\]]*\))?\])/gm;
 const ASSERTION =
   /\bassert(?:\.\w+|_\w+!|!)?\s*\(|\bexpect\s*\(|\bself\.assert\w+\(/g;
 const TITLE =
-  /^\s*(?:await\s+)?(?:it|test)(?:\.each\([^\n]*)?\s*\(\s*(["'`])(.+?)\1|^\s*(?:async\s+)?def (test_\w+)/gm;
+  /^\s*(?:await\s+)?(?:it|test)(?:\.each\([^\n]*)?\s*\(\s*(["'`])(.+?)\1|^\s*(?:async\s+)?def (test_\w+)|^\s*#\[(?:tokio::)?test(?:\([^\]]*\))?\]\s*(?:#\[[^\]]*\]\s*)*(?:async\s+)?fn (\w+)/gm;
 const REASON = /^Safeguard-Change:[ \t]*(\S.*)$/gim;
 
 const titles = (text) =>
-  new Set([...text.matchAll(TITLE)].map((match) => match[2] ?? match[3]));
+  new Set(
+    [...text.matchAll(TITLE)].map((match) => match[2] ?? match[3] ?? match[4]),
+  );
 /** Code without its comments, so that a commented-out test or assertion no longer counts. */
 const live = (text, path) =>
   text
-    .replace(/^\s*\/\*[\s\S]*?\*\//gm, "")
+    .replace(/(^|[;}])\s*\/\*[\s\S]*?\*\//gm, "$1")
     .replace(path.endsWith(".py") ? /^\s*#.*$/gm : /^\s*\/\/.*$/gm, "");
 const total = (text, pattern) => (text.match(pattern) ?? []).length;
 
@@ -108,9 +113,11 @@ export function find_weakened(changes) {
       else if (gone.length > 1 && gone.length * 2 > old.length)
         report(path, `most tests replaced, including "${gone[0]}"`);
     }
+    // "only:" and "skip(1)" are ordinary in Rust, where tests also sit beside the code.
+    const skipped = RUST_FILE.test(path) ? SKIPPED_RUST : SKIPPED;
     if (TEST_FILE.test(path) || RUST_FILE.test(path))
       for (const line of added)
-        if (SKIPPED.test(line)) report(path, `test skipped: ${line.trim()}`);
+        if (skipped.test(line)) report(path, `test skipped: ${line.trim()}`);
     if (CODE_FILE.test(path))
       for (const line of added)
         if (SILENCED.test(line) && !EXPLAINED.test(line))
@@ -121,6 +128,19 @@ export function find_weakened(changes) {
       report(path, "file that hides findings added or changed");
     else if (guarded && status !== "A" && !only_pins(added, removed))
       report(path, status === "D" ? "check removed" : "check changed");
+    if ([old_path, path].some((name) => CAPABILITY.test(name)))
+      report(path, "what the app may do changed");
+    if (TAURI_CONFIG.test(path) && status !== "D") {
+      const policy = (text) => {
+        try {
+          return JSON.stringify(JSON.parse(text).app?.security ?? null);
+        } catch {
+          return text;
+        }
+      };
+      if (policy(before || "{}") !== policy(after))
+        report(path, "the app's security settings changed");
+    }
     if (/(^|\/)package\.json$/.test(path) && status === "M") {
       const old = settings(before);
       const now = settings(after);
@@ -129,10 +149,18 @@ export function find_weakened(changes) {
         for (const [name, command] of Object.entries(old.scripts))
           if (now.scripts[name] !== command)
             report(path, `"${name}" command changed or removed`);
-        // npm runs these around the command they are named after.
-        for (const name of Object.keys(now.scripts))
-          if (/^(pre|post)/.test(name) && !(name in old.scripts))
+        // npm runs these around the command they are named after, or around its own.
+        for (const name of Object.keys(now.scripts)) {
+          const around = /^(?:pre|post)(.+)$/.exec(name)?.[1];
+          const own =
+            /^(install|pack|publish|version|test|start|stop|restart)$/;
+          if (
+            around &&
+            !(name in old.scripts) &&
+            (around in now.scripts || own.test(around))
+          )
             report(path, `"${name}" runs around another command`);
+        }
         for (const name of Object.keys(old.overrides))
           if (!(name in now.overrides))
             report(path, `pinned dependency "${name}" removed`);
@@ -163,8 +191,9 @@ export function read_changes(base, head) {
     const path = status === "R" || status === "C" ? fields[i++] : old_path;
     const relevant = [old_path, path].some(
       (p) =>
-        [CODE_FILE, SUPPRESSION, ...PROTECTED].some((q) => q.test(p)) ||
-        p.endsWith("package.json"),
+        [CODE_FILE, SUPPRESSION, CAPABILITY, TAURI_CONFIG, ...PROTECTED].some(
+          (q) => q.test(p),
+        ) || p.endsWith("package.json"),
     );
     if (!relevant) continue;
     // A submodule has no text of its own.
