@@ -106,6 +106,17 @@ class FunctionalEvidence(unittest.TestCase):
                 if before is not None:
                     report.write_bytes(before)
 
+    def test_a_browser_run_that_never_began_still_leaves_a_report(self):
+        with tempfile.TemporaryDirectory() as folder:
+            args = ["check", "--suite", "ui", "--smoke", str(Path(folder, "none.json"))]
+            wrote = {}
+            with mock.patch("sys.argv", args), mock.patch("builtins.print"), \
+                    mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": os.devnull}), \
+                    mock.patch.object(Path, "write_text", lambda path, text: wrote.update({path.name: json.loads(text)})), \
+                    self.assertRaises(SystemExit):
+                audit["main"]()
+            self.assertNotEqual(wrote["functional-report.json"]["regression"], "passed")
+
     def test_combined_report_counts_each_check_once_and_never_hides_one(self):
         def report(suite, *results, **changes):
             tests = [dict(path=f"{n}.test", case=n, runner=n, result=r) for n, r in zip(("a", "b", "c"), results)]
