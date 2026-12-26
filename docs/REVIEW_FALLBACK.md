@@ -25,6 +25,9 @@ All of these must be true:
 - The pull request is open, not a draft, not from a fork, and targets `main`.
 - Claude has not reviewed that commit yet.
 
+An approval from Codex stops counting when the pull request is pointed at a different base branch. If Codex is out of
+usage by then, push a new commit so that Claude can review it.
+
 It starts when Assurance passes or when Codex posts the notice. If the notice is old, comment `@codex review`: Codex
 either reviews or posts a new notice. To start it by hand, run **Claude fallback review** from the Actions tab with the
 pull request's number.

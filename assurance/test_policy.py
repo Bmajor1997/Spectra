@@ -147,7 +147,8 @@ const cases = [
     def test_a_codex_approval_from_before_a_base_change(self):
         self.run_node("const BOT_ID = 199175422;\n" + workflow_function("review-readiness.yml", "function current_evidence(") + """
 const user = {id: BOT_ID, type: 'Bot'};
-const summary = {user, updated_at: '2026-11-22T12:00:00Z', body: '<!-- codex-pull-request-review-summary -->'};
+const report = state => ({user, updated_at: '2026-11-22T12:00:00Z', body: '<!-- codex-pull-request-review-summary --><!-- codex-review-state:v1 ' + JSON.stringify({code_review: state}) + ' -->'});
+const summary = report({has_any_findings: false});
 const notice = {user, updated_at: '2026-11-22T12:00:00Z', body: 'You have reached your Codex usage limits for code reviews.'};
 const approval = {user, state: 'APPROVED', submitted_at: '2026-11-22T12:00:00Z'}, objection = {...approval, state: 'CHANGES_REQUESTED'};
 const kept = (created_at, event = 'base_ref_changed') => {
@@ -155,6 +156,8 @@ const kept = (created_at, event = 'base_ref_changed') => {
   return comments.length + reviews.length;
 };
 assert.equal(kept('2026-11-22T13:00:00Z', 'renamed'), 4);
+for (const state of [{has_any_findings: true}, {has_any_findings: false, has_unresolved_findings: true}])
+  assert.equal(current_evidence({comments: [report(state)], reviews: [], events: [{event: 'base_ref_changed', created_at: '2026-11-22T13:00:00Z'}]}).comments.length, 1, 'findings stay');
 assert.equal(kept('2026-11-22T11:00:00Z'), 4, 'reviewed after the change');
 for (const date of ['2026-11-22T13:00:00Z', 'unreadable']) assert.equal(kept(date), 2, date);
 assert.equal(kept('2026-11-22T13:00:00Z', 'automatic_base_change_succeeded'), 2);

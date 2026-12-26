@@ -79,14 +79,16 @@ jobs:
             }
 
             // A Codex review covers the difference from the base branch. After the base changes, its earlier results describe
-            // another change, so only later ones count. Requests for changes always count. Claude reviews only against main.
+            // another change, so an approval counts only if it is later. Findings always count. Claude reviews only against main.
             function current_evidence({ comments, reviews, events }) {
               const changes = events.filter(item => ["base_ref_changed", "automatic_base_change_succeeded"].includes(item.event));
               // An unreadable date counts as a change after every review.
               const changed = Math.max(0, ...changes.map(item => Date.parse(item.created_at) || Infinity));
               const outdated = (item, date) => changed > 0 && item.user?.id === BOT_ID && !(Date.parse(date) > changed);
+              const approves = body => body.startsWith("<!-- codex-review-receipt:v1 -->") ? /Didn't find any major issues/.test(body)
+                : body.startsWith("<!-- codex-pull-request-review-summary -->") && /"has_any_findings"\s*:\s*false/.test(body) && !/"has_unresolved_findings"\s*:\s*true/.test(body);
               return {
-                comments: comments.filter(item => !(/^<!-- codex-(pull-request-review-summary|review-receipt:v1) -->/.test(item.body || "") && outdated(item, item.updated_at))),
+                comments: comments.filter(item => !(approves(item.body || "") && outdated(item, item.updated_at))),
                 reviews: reviews.filter(item => !(item.state === "APPROVED" && outdated(item, item.submitted_at))),
               };
             }
