@@ -119,7 +119,7 @@
     "evidence": "e2e/desktop.mjs",
     "journey": "Complete the desktop journeys in the Windows and macOS apps",
     "impact": "Only packaging, installation and the first window are checked on Windows and macOS",
-    "reproduce": "Run the eight journeys of e2e/desktop.mjs by hand in the installed Windows and macOS apps",
+    "reproduce": "Run the nine journeys of e2e/desktop.mjs by hand in the installed Windows and macOS apps",
     "correction": "Manual evidence on both systems, or a driver for their web views. macOS offers none for apps.",
     "status": "open",
     "issue": null,
