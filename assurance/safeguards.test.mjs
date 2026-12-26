@@ -33,6 +33,7 @@ const start = {
   "app/tauri.conf.json":
     '{"version":"0.1.0","app":{"security":{"csp":"default-src \'self\'"}}}\n',
   ".github/workflows/ci.yml": pin("a".repeat(40)) + "      - run: npm test\n",
+  "src/b.rs": 'fn b() { c().expect("d"); }\n',
   "package.json":
     '{"scripts":{"test":"node --test","start":"node a.js"},"overrides":{"x":"1.0.0"}}\n',
 };
@@ -113,6 +114,9 @@ test("ordinary work passes without a reason", () => {
         rust +
         "fn b(it: I) { it.skip(1); }\n",
     },
+    { "src/b.rs": "fn b() { c()?; }\n" },
+    { "tests/a.test.js": tests + "find({ skip: (item) => item.old });\n" },
+    { "tests/a.test.js": tests + "// Files only: the rest is ignored.\n" },
     { "app/tauri.conf.json": config.replace("0.1.0", "0.1.1") },
     {
       "package.json": start["package.json"].replace(
@@ -244,6 +248,41 @@ test("each way of weakening a check is caught", () => {
     [
       { "e2e/a11y.mjs": start["e2e/a11y.mjs"].replace(', "list"', "") },
       /a11y\.mjs: check changed/,
+    ],
+    ...[
+      "test('a long title',\n  { " + "skip: true },\n  () => {});",
+      "test('a', {\n  " + "skip: disabled,\n});",
+      "test(name, { " + "skip: true }, () => {});",
+      "test('a', { plan: {}, " + "skip: true }, () => {});",
+      "test('a', { " + "only: 'x' }, () => {});",
+    ].map((text) => [{ "tests/b.test.js": text + "\n" }, /test skipped/]),
+    [
+      {
+        "app/src/a.rs": rust.replace(
+          "#[test]",
+          "#[test]\n#[cfg_attr(\n    windows,\n    " + "ignore\n)]",
+        ),
+      },
+      /test skipped/,
+    ],
+    ...["#[allow(dead_code)]", "#[expect(\n    dead_code\n)]"].map((line) => [
+      { "app/src/a.rs": line + "\n" + rust },
+      /check silenced/,
+    ]),
+    [
+      {
+        "app/src/a.rs":
+          rust.replace("    assert!(true);\n", "") +
+          'fn b() { c().expect("d"); }\n',
+      },
+      /1 fewer assertion/,
+    ],
+    [
+      {
+        ".github/workflows/ci.yml": null,
+        "docs/ci.yml": workflow.replace(/a{40}/, "b".repeat(40)),
+      },
+      /check changed|check removed/,
     ],
     [{ ".gitleaksignore": "abc\n" }, /hides findings/],
     [{ ".github/zizmor.yml": "rules: {}\n" }, /hides findings/],

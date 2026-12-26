@@ -7,7 +7,7 @@
 //
 //   node scripts/check-safeguards.mjs BASE HEAD
 //
-// CI runs the copy on the base branch, so a pull request cannot loosen the rules it is checked against. Someone could
+// CI runs the copy on the default branch, so a pull request cannot loosen the rules it is checked against. Someone could
 // still remove the CI step itself, which the reviewer has to notice.
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
@@ -41,12 +41,17 @@ const SUPPRESSION =
   /(^|\/)(\.gitleaks\.toml|\.gitleaksignore|\.semgrepignore|osv-scanner\.toml|\.?zizmor\.ya?ml|\.trivyignore|\.gitattributes)$/;
 const SKIPPED =
   /\b(describe|it|test|suite|t|ctx|context)\.(skip|only|todo|fixme|skipIf|runIf)\b|\bx(it|describe|test)\(|@unittest\.skip|\bself\.skipTest\(|@pytest\.mark\.(skip|xfail)/;
-// The option form: in a test's own options, or alone on its line. "only: null" elsewhere is ordinary data.
+// The option form, whatever its value, unless the value is empty, a new object or a function: "only: null" and
+// "only: new Set(ids)" are ordinary data.
 const SKIP_OPTION =
-  /\b(it|test|describe|suite)\s*\(\s*(["'`]).*?\2\s*,\s*\{[^}]*\b(skip|only|todo):\s*(?!false\b|null\b|undefined\b)\S|^\s*(skip|only|todo):\s*(true\b|["'`!(]|process\.)/;
-const SKIPPED_RUST = /#\[ignore\b|#\[cfg_attr\(.*\bignore\b/;
+  /(?:^|[{,])\s*(?:skip|only|todo):\s*(?:$|(?!(?:false|null|undefined|new)\b|[[{]|\([^)]*\)\s*=>)\S)/;
+// Attributes can span lines, so these are counted in the whole file.
+const SKIPPED_RUST = /#\[(?:ignore\b|cfg_attr\([^\]]*\bignore\b)/g;
+const SILENCED_RUST =
+  /#!?\[(?:(?:allow|expect)\(|cfg_attr\([^\]]*\b(?:allow|expect)\()/g;
+const RUST_ASSERTION = /\b(?:debug_)?assert\w*!\s*\(/g;
 const SILENCED =
-  /eslint-disable|stylelint-disable|@ts-(ignore|nocheck|expect-error)|#!?\[allow\(|#\s*noqa|#\s*type:\s*ignore|nosemgrep|gitleaks:allow|zizmor:\s*ignore|codeql\[|continue-on-error:\s*true/;
+  /eslint-disable|stylelint-disable|@ts-(ignore|nocheck|expect-error)|#\s*noqa|#\s*type:\s*ignore|nosemgrep|gitleaks:allow|zizmor:\s*ignore|codeql\[|continue-on-error:\s*true/;
 // A reason written beside the exception, in the forms the tools themselves accept.
 const EXPLAINED =
   /eslint-disable[^\n]* -- \S.{9,}|@ts-expect-error[:\s-]+\S.{9,}|zizmor:\s*ignore\[[^\]]+\]\s*--\s*\S.{9,}/;
@@ -112,7 +117,7 @@ export function find_weakened(changes) {
       const [was, now] = [live(before, old_path), live(after, path)];
       const cases = total(was, CASE) - total(now, CASE);
       const count = (text) =>
-        total(text, ASSERTION) +
+        total(text, RUST_FILE.test(path) ? RUST_ASSERTION : ASSERTION) +
         (BROWSER_SCRIPT.test(path) ? total(text, SCRIPT_CHECK) : 0);
       const checks = count(was) - count(now);
       const kept = titles(now);
@@ -124,14 +129,16 @@ export function find_weakened(changes) {
       else if (gone.length > 1 && gone.length * 2 > old.length)
         report(path, `most tests replaced, including "${gone[0]}"`);
     }
-    // "skip(1)" is ordinary in Rust, where tests also sit beside the code.
-    const skips = (line) =>
-      RUST_FILE.test(path)
-        ? SKIPPED_RUST.test(line)
-        : SKIPPED.test(line) || SKIP_OPTION.test(line);
-    if (TEST_FILE.test(path) || RUST_FILE.test(path))
+    if (RUST_FILE.test(path) && status !== "D") {
+      const [was, now] = [live(before, old_path), live(after, path)];
+      if (total(now, SKIPPED_RUST) > total(was, SKIPPED_RUST))
+        report(path, "test skipped");
+      if (total(now, SILENCED_RUST) > total(was, SILENCED_RUST))
+        report(path, "check silenced: a new allow or expect attribute");
+    } else if (TEST_FILE.test(path))
       for (const line of added)
-        if (skips(line)) report(path, `test skipped: ${line.trim()}`);
+        if (SKIPPED.test(line) || SKIP_OPTION.test(line))
+          report(path, `test skipped: ${line.trim()}`);
     if (CODE_FILE.test(path))
       for (const line of added)
         if (SILENCED.test(line) && !EXPLAINED.test(line))
@@ -141,7 +148,11 @@ export function find_weakened(changes) {
     // write access and publish a passing result, so a person has to see it.
     if ([old_path, path].some((name) => SUPPRESSION.test(name)))
       report(path, "file that hides findings added or changed");
-    else if (guarded && status !== "A" && !only_pins(added, removed))
+    else if (
+      guarded &&
+      status !== "A" &&
+      !(status === "M" && only_pins(added, removed))
+    )
       report(path, status === "D" ? "check removed" : "check changed");
     else if (guarded && status === "A" && /^\.github\/workflows\//.test(path))
       report(path, "workflow added");
