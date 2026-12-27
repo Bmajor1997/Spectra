@@ -48,6 +48,10 @@ def git(*args):
     return subprocess.check_output(["git", *args], text=True).strip()
 
 
+# What a criterion can ask for, from no particular check to a journey in the built product.
+LEVELS = [None, "contract", "component", "journey"]
+
+
 def method(test):
     """How strong a check is: a journey in the built product, a component of it, or the logic on its own."""
     if test["runner"] in ("device", "desktop") or test["path"].startswith("browser/"):
@@ -297,7 +301,7 @@ def compare_contracts(before, now, reasons):
                 continue
             if " ".join(item["text"].split()) != " ".join(kept[name]["text"].split()):
                 changed(name, f"criterion reworded from: {item['text']}")
-            if set(item["covers"]) - set(kept[name]["covers"]) or (item.get("method") == "journey" != kept[name].get("method")):
+            if set(item["covers"]) - set(kept[name]["covers"]) or LEVELS.index(item.get("method")) > LEVELS.index(kept[name].get("method")):
                 changed(name, "criterion asks for less evidence")
             if kept[name].get("blocker") and not item.get("blocker"):
                 changed(name, "criterion no longer verified")

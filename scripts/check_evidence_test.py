@@ -186,6 +186,15 @@ class Controls(unittest.TestCase):
                     self.assertIn("unauthorized change", {k for k, _ in kinds(run(caps, reasons=reasons)[0])})
                 self.assertNotIn("unauthorized change", {k for k, _ in kinds(run(caps, reasons=[f"agreed for {right}"])[0])})
 
+    def test_a_lower_level_of_evidence_needs_a_reason(self):
+        levels = [None, "contract", "component", "journey"]
+        for i, old in enumerate(levels):
+            for j, new in enumerate(levels):
+                before, caps = product(), product()
+                before[0]["acceptance"][0]["method"], caps[0]["acceptance"][0]["method"] = old, new
+                with self.subTest(old=old, new=new):
+                    self.assertEqual(("unauthorized change", "X-SAVE-001-A1") in kinds(run(caps, before=before)[0]), j < i)
+
     def test_a_deleted_or_renamed_check_needs_a_reason(self):
         for name in (None, "keeps every note"):
             caps = product()
