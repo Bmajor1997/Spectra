@@ -103,7 +103,7 @@ function make_profile() {
     async start(...args) {
       const app = await open_app({ binary, args, env });
       running = app;
-      await until('the workspace is ready', async () => /\d+ files|RECENT REPOSITORIES/.test(await app.text()));
+      await until('the workspace is ready', async () => /\d+ files/.test(await status(app)) || /RECENT REPOSITORIES/.test(await app.text()));
       if (first) await app.click('button', 'Continue later');
       first = false;
       return app;
@@ -114,6 +114,8 @@ function make_profile() {
 const git = (root, ...args) =>
   execFileSync('git', ['-C', root, '-c', 'user.name=Journey', '-c', 'user.email=journey@example.com', ...args], { encoding: 'utf8' });
 const SMALL = { 'README.md': '# Alpha\n', 'src/value.ts': 'export const value = 42;\n' };
+/** The status bar's text. A narrow window hides its counts, so this reads them also when they are not visible. */
+const status = (app) => app.run(() => document.querySelector('.statusbar')?.textContent ?? '');
 const shows = (app, text) => until(`the page shows ${text}`, async () => (await app.text()).includes(text));
 
 /** Answers the next request in Guardian's own window, as the person at the screen. */
@@ -184,7 +186,7 @@ const journeys = {
     const alpha = profile.repository('alpha', SMALL);
     const beta = profile.repository('beta', { 'docs/guide.md': '# Guide\n', 'lib/a/one.ts': 'export {};\n', 'lib/b/two.ts': 'export {};\n' });
     let app = await profile.start(beta);
-    await shows(app, '3 files');
+    await until('three files are open', async () => (await status(app)).includes('3 files'));
     await app.close();
     app = await profile.start(alpha);
     await app.click('[role=radio]', 'List');
@@ -197,7 +199,7 @@ const journeys = {
     app = await profile.start();
     // Windows writes the full path with its \\?\ prefix here.
     await app.click('button', `beta\n${WINDOWS ? '\\\\?\\' : ''}${beta}`);
-    await shows(app, '3 files');
+    await until('three files are open', async () => (await status(app)).includes('3 files'));
   },
 
   async 'saves an edit, refuses a stale save and shows both in Source Control'() {
@@ -485,7 +487,7 @@ const journeys = {
     const app = await profile.start(alpha);
     await app.click('.switcher__current');
     await app.click('.switcher__panel button', `side\n${side.replaceAll('\\', '/')}`);
-    await shows(app, '3 files');
+    await until('three files are open', async () => (await status(app)).includes('3 files'));
     await app.click('[role=radio]', 'List');
     const rows = await until('the map lists the worktree', async () => (await map_rows(app)).includes('NOTES.md') && map_rows(app));
     assert.ok(!rows.includes('.git'), String(rows));
