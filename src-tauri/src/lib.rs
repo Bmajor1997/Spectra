@@ -1268,7 +1268,6 @@ pub fn run() {
         .filter(|p| p.is_dir());
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_notification::init())
         // Configured with no key: only Spectra's own update commands, with the
         // key compiled in, use it. The webview has no updater permission.
         .plugin(tauri_plugin_updater::Builder::new().build())
