@@ -152,6 +152,11 @@ class FunctionalEvidence(unittest.TestCase):
             for wrong in ([], [node, node]):
                 with self.assertRaises(ValueError):
                     audit["combine"](wrong)
+            # Reports that disagree about a result, or about which checks exist, are refused in either order.
+            for lie in (report("ui", "✖", "passed", away), report("ui", away, "passed")):
+                for order in ([node, lie], [lie, node]):
+                    with self.assertRaises(ValueError):
+                        audit["combine"](order)
             other = json.loads(ui.read_text())
             ui.write_text(json.dumps(dict(other, sha="2")))
             with self.assertRaises(ValueError):

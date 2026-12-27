@@ -113,7 +113,7 @@ def judge(cap, tests):
         mine = [t for t in tests if item["id"] in t["criteria"]]
         results = [t["result"] for t in mine]
         failed = [r for r in results if r not in ("passed", "not run")]
-        result = ("blocked" if item.get("blocker") else "failed" if failed else "not run" if "not run" in results else "passed")
+        result = ("blocked" if item.get("blocker") else "failed" if failed else "not run" if not results or "not run" in results else "passed")
         rows.append(dict(id=item["id"], text=item["text"], covers=item["covers"], result=result, method=item.get("method"),
                          platforms=sorted({platform(t) for t in mine if t["result"] == "passed"} - {None}),
                          tests=[t["case"] for t in mine], blocker=item.get("blocker")))
@@ -445,8 +445,21 @@ def summarize(report, rows):
     return "\n".join(lines) + "\n"
 
 
+def same_checks(report, caps):
+    """The report holds exactly the checks this checkout lists, and a result only where its suite ran."""
+    require(set(report["journeys"]) == {cap["id"] for cap in caps}, "The report lists other capabilities than this checkout")
+    for cap in caps:
+        tests = report["journeys"][cap["id"]]["tests"]
+        listed, found = (sorted((t["path"], t["case"], t["runner"]) for t in part) for part in (cap["verification"], tests))
+        require(listed == found, f"The report lists other checks for {cap['id']} than this checkout")
+        for test in tests:
+            suite = "ui" if test["runner"] == "separate" else test["runner"]
+            require(test["result"] == "not run" or suite in report["suites"], f"{test['case']} has a result, but its suite {suite} did not run")
+
+
 def evaluate(report, caps, gaps, rows, *, before, baseline, source, reasons, expected, jobs, controls):
     """Adds everything above to the combined report. Returns the events that must stop a merge."""
+    same_checks(report, caps)
     for cap in caps:
         row = report["journeys"][cap["id"]]
         by_name = {(t["path"], t["case"]): t["criteria"] for t in cap["verification"]}

@@ -286,6 +286,29 @@ class Controls(unittest.TestCase):
         for api in (Reviewed("pending", "success"), Reviewed(), Reviewed("success", login="someone"), Reviewed("success", merged=NEW)):
             self.assertFalse(ev.was_reviewed(api, OLD))
 
+    def test_a_report_must_hold_exactly_the_listed_checks(self):
+        def missing(report):
+            report["journeys"]["X-READ-001"]["tests"].clear()
+
+        def twice(report):
+            report["journeys"]["X-READ-001"]["tests"] *= 2
+
+        def other_runner(report):
+            report["journeys"]["X-READ-001"]["tests"][0]["runner"] = "device"
+
+        def suite_that_never_ran(report):
+            report["suites"].remove("node")
+
+        def unknown_capability(report):
+            report["journeys"]["X-OTHER-001"] = report["journeys"]["X-READ-001"]
+        self.assertEqual(run()[0], [])
+        for change in (missing, twice, other_runner, suite_that_never_ran, unknown_capability):
+            report = combined(product())
+            change(report)
+            with self.subTest(change.__name__), self.assertRaises(ValueError):
+                run(report=report)
+        self.assertEqual(ev.judge(product()[1], [])[0]["result"], "not run")
+
     def test_a_requirement_for_journeys_needs_a_journey(self):
         rows = [dict(matrix()[0], verification=[f"journey:{key}"]) for key in ("X-SAVE-001", "X-READ-001")]
         _, report, _ = run(rows=rows)

@@ -124,6 +124,8 @@ def combine(files):
     for name in ("sha", "repository"):
         require(len({r[name] for r in reports}) == 1, f"Reports differ in {name}")
     require(len({r["suite"] for r in reports}) == len(reports), "Expected one report for each suite")
+    listed = [{key: [(t["path"], t["case"], t["runner"]) for t in row["tests"]] for key, row in r["journeys"].items()} for r in reports]
+    require(all(one == listed[0] for one in listed), "Reports list different checks")
     waiting = [g for g in first["gaps"] if g["status"] != "resolved"]
     totals = dict.fromkeys(("passed", "failed", "not run"), 0)
     journeys, rows = {}, []
@@ -133,6 +135,7 @@ def combine(files):
             found = [t["result"] for r in reports if r["executed"] for t in r["journeys"][key]["tests"]
                      if (t["path"], t["case"]) == (test["path"], test["case"])
                      and t["result"] != UNCOLLECTED and t["path"] not in r["unstarted"]]
+            require(len(set(found)) <= 1, f"Reports disagree about {test['case']}")
             tests.append(dict(test, result=found[0] if found else "not run"))
         counts = {name: sum(t["result"] == name for t in tests) for name in ("passed", "not run")}
         counts["failed"] = len(tests) - sum(counts.values())
