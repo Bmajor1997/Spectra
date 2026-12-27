@@ -221,7 +221,14 @@ def was_reviewed(api, sha, app=""):
 def was_audited(api, branch, now=None):
     """Whether the weekly functional audit finished on the default branch in the last 15 days."""
     now = now or datetime.datetime.now(datetime.timezone.utc)
-    for run in successful_runs(api, AUDIT, branch):
+    try:
+        runs = list(successful_runs(api, AUDIT, branch))
+    except urllib.error.HTTPError as problem:
+        if problem.code != 404:
+            raise
+        # GitHub knows a scheduled workflow only once it is on the default branch.
+        return None
+    for run in runs:
         if run["path"].split("@")[0] == f".github/workflows/{AUDIT}" and run["head_branch"] == branch and run["event"] in ("schedule", "workflow_dispatch"):
             return now - datetime.datetime.fromisoformat(run["created_at"]) < datetime.timedelta(days=15) or None
     return None

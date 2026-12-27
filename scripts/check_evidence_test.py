@@ -319,6 +319,15 @@ class Controls(unittest.TestCase):
             with self.subTest(**change):
                 self.assertFalse(ev.was_audited(Audited(dict(audit, **change)), "main", now))
         self.assertFalse(ev.was_audited(Audited(), "main", now))
+        # Before the workflow is on the default branch, GitHub does not know it.
+        for code, unknown in ((404, True), (403, False)):
+            class Absent:
+                def json(self, _path, code=code):
+                    raise urllib.error.HTTPError("https://api.github.com", code, "", {}, None)
+            if unknown:
+                self.assertIsNone(ev.was_audited(Absent(), "main", now))
+            else:
+                self.assertRaises(urllib.error.HTTPError, ev.was_audited, Absent(), "main", now)
 
     def test_the_weekly_audit_can_only_report(self):
         workflow = Path(f".github/workflows/{ev.AUDIT}").read_text()
