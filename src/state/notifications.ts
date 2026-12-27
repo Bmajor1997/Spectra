@@ -114,7 +114,9 @@ export function run_notice(e: RunEnded, at = Date.now()): Notice | null {
   const who = `${AGENT_NAME[e.agent]} ${participant(e.agent, e.slot)}`;
   const [tone, verb]: [Notice['tone'], string] = e.stopped
     ? ['info', 'was stopped']
-    : e.ok
+    : e.ok && e.refused
+      ? ['warning', 'ended with some actions refused']
+      : e.ok
       ? ['ok', 'finished']
       : ['error', 'failed'];
   return {
@@ -125,7 +127,11 @@ export function run_notice(e: RunEnded, at = Date.now()): Notice | null {
     category: 'agent',
     title: `${who} ${verb}`,
     // The CLI's own exit report; review changes in Git before relying on them.
-    detail: e.detail ?? (e.ok && !e.stopped ? 'Review its changes before relying on them.' : undefined),
+    detail:
+      e.detail ??
+      (e.ok && e.refused && !e.stopped
+        ? 'Its work may be missing. Open the session to see what was refused.'
+        : e.ok && !e.stopped ? 'Review its changes before relying on them.' : undefined),
     target: { kind: 'session', agent: e.agent, slot: e.slot },
   };
 }

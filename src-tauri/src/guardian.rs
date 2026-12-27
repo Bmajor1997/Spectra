@@ -564,11 +564,10 @@ pub fn request(
     let relay = assignment.parent.is_some();
     let result = g.request(assignment, prompt, resume);
     if result.is_err() {
-        if relay || spectra_core::guardian::sensitive(prompt) {
-            g.quarantine(
-                &session,
-                "Rejected handoff or sensitive input. Review before release.",
-            );
+        // A prompt the developer typed is only refused: nothing has run, and
+        // the other agents did nothing wrong. A rejected handoff is contained.
+        if relay {
+            g.quarantine(&session, "Rejected handoff. Review before release.");
             let ids = g.active(&session.repo);
             let saved = g
                 .journal

@@ -29,7 +29,7 @@ export interface RunUsage {
   agent: AgentKind;
   startedMs: number;
   endedMs: number | null;
-  outcome: 'completed' | 'failed' | 'stopped' | null;
+  outcome: 'completed' | 'incomplete' | 'failed' | 'stopped' | null;
   meter: Meter;
 }
 export interface ResourceReport {

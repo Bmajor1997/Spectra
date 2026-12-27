@@ -4,7 +4,7 @@ import { session_address, overlapping_edits, participant, providers } from '../a
 import { useGenesis } from './genesis';
 import { create } from 'zustand';
 import { bridge, type AgentAvailability, type AgentKind, type RunEnded, type RunEvent } from '../bridge';
-import { AGENT_NAME, Conversation } from '../agents/conversation';
+import { AGENT_NAME, Conversation, has_answered } from '../agents/conversation';
 import { COMPLETED_MS } from '../agents/presence';
 import type { Actor } from '../scene/activity';
 import { useDiagnostics } from './diagnostics';
@@ -58,7 +58,8 @@ interface AgentsState {
   ask_about(agent: AgentKind, text: string): void;
   conversation(repoId: string): Conversation;
   refresh_availability(): Promise<void>;
-  send(agent: AgentKind, prompt: string, continueConversation: boolean): Promise<void>;
+  /** `mayEdit`: the user lets this one run edit files. */
+  send(agent: AgentKind, prompt: string, continueConversation: boolean, mayEdit?: boolean): Promise<void>;
   stop(runId: number): Promise<void>;
   new_conversation(agent: AgentKind): Promise<void>;
   ingest(e: RunEvent): void;
@@ -138,17 +139,23 @@ export const useAgents = create<AgentsState>((set, get) => ({
   async refresh_availability() {
     set({ availability: await bridge.agent_availability().catch(() => []) });
   },
-  async send(agent, prompt, continueConversation) {
+  async send(agent, prompt, continueConversation, mayEdit = false) {
     const repoId = useSpectra.getState().repoId;
     if (!repoId) throw new Error('Open a repository first.');
     const slot = get().slot;
     const key = session_address(repoId, agent, slot);
     if (get().conversation(key).running().length) throw Error('This session is busy');
     const current = current_scope();
-    const runId = await providers.dispatch(agent, repoId, slot, prompt, continueConversation, [
-      current.branch,
-      current.head,
-    ]);
+    const runId = await providers.dispatch(
+      agent,
+      repoId,
+      slot,
+      prompt,
+      continueConversation,
+      [current.branch, current.head],
+      undefined,
+      mayEdit,
+    );
     const drafts = new Map(get().drafts);
     if (drafts.get(key) === prompt) drafts.delete(key);
     set({ drafts });
@@ -319,7 +326,7 @@ export async function decide(a: Assignment, approve: boolean) {
     if (
       !origin.entries.some((e) => e.id === a.message.id && e.text === a.message.text && e.runId === a.message.runId) ||
       origin.runs.get(a.message.runId!)?.workspace !== scope_key(a) ||
-      origin.runs.get(a.message.runId!)?.status !== 'done' ||
+      !has_answered(origin.runs.get(a.message.runId!)) ||
       destination.runs.size ||
       store.drafts.get(target) ||
       relay.records.some(

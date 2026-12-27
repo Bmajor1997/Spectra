@@ -47,6 +47,7 @@ pub fn describe(event: &str) -> (&'static str, Severity, &'static str) {
         "launch-approved" => ("Agent", Moderate, "Started"),
         "launch-denied" => ("Agent", Low, "Denied"),
         "process-success" => ("Agent", Info, "Completed"),
+        "process-incomplete" => ("Agent", Low, "Ended with actions refused"),
         "process-failed" => ("Agent", Low, "Failed"),
         "interrupt-exit" => ("Agent", Low, "Stopped"),
         "relay-request" => ("Communication", Info, "Handoff requested"),

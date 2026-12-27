@@ -177,6 +177,15 @@ describe('agents and Guardian in Replay', () => {
     const r = [e({ event: 'global-pause', actor: 'You' }), e({ event: 'launch-approved', summary: 'run #1 · CL-01' })];
     expect(agents_at(r, 1).guardian.level).toBe('monitoring');
   });
+  it('do not call a run completed whose actions were refused', () => {
+    t = 0;
+    const r = [
+      e({ event: 'launch-approved', summary: 'run #1 · CL-01' }),
+      e({ event: 'process-incomplete', summary: 'run #1 · CL-01' }),
+    ];
+    expect(state_at(r, 1).runs[0].status).toBe('incomplete');
+    expect(agents_at(r, 1).agents[0].state).toBe('failed');
+  });
   it('keep the runs of two launches apart, though their numbers are the same', () => {
     t = 0;
     const r = [

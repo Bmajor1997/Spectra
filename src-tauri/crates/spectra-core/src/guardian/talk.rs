@@ -217,7 +217,7 @@ pub fn rules() -> impl Iterator<Item = (&'static str, Severity, Severity, &'stat
 /// runs in Guardian's offline container, where the same words carry less risk.
 pub fn screen(text: &str, isolated: bool) -> Vec<Finding> {
     let mut out = Vec::new();
-    if super::sensitive(text) {
+    if super::unsafe_text(text).is_some() {
         out.push(Finding {
             rule: "Credential, secret or hidden control characters",
             severity: Severity::Critical,

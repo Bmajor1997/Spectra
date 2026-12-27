@@ -49,6 +49,53 @@ fn a_prompt_must_have_a_real_scope_and_no_secret() {
 }
 
 #[test]
+fn a_prompt_with_a_credential_is_refused_and_says_what_was_found_without_its_value() {
+    let mut g = Guardian::default();
+    g.configure(2).unwrap();
+    launch(&mut g, 1, &agent("work", "claude-code", 1), "inspect");
+    let a = agent("work", "codex", 1);
+    let refused = |g: &Guardian, text: &str| g.request(a.clone(), text, false).err();
+    let why = refused(&g, "deploy with password=hunter2").unwrap();
+    assert!(why.contains("password=••••"), "{why}");
+    assert!(!why.contains("hunter2"), "{why}");
+    // Only the prompt is refused: the other agent runs on and this one can start.
+    assert_eq!(g.active("work"), [1]);
+    assert!(!g.paused("work"));
+    for text in [
+        "Fix token refresh: users are logged out after an hour",
+        "Password field: masked by default",
+        "All finished \u{1F468}\u{200D}\u{1F4BB}",
+    ] {
+        assert_eq!(refused(&g, text), None, "{text}");
+    }
+}
+
+#[test]
+fn a_released_session_says_why_its_conversation_cannot_continue() {
+    let mut g = Guardian::default();
+    let a = agent("work", "codex", 1);
+    launch(&mut g, 1, &a, "inspect");
+    g.incident(1, "what looks like a credential (password=••••)");
+    g.finish(1, false, vec![]);
+    assert!(g.report("work")["incidents"]
+        .to_string()
+        .contains("password=••••"));
+    g.release("work", g.epoch()).unwrap();
+    let why = g.request(a.clone(), "go on", true).err().unwrap();
+    assert!(why.contains("quarantined"), "{why}");
+    assert!(allowed(&g, &a));
+    // A changed revision is still named as one.
+    launch(&mut g, 2, &a, "inspect");
+    g.finish(2, true, vec![]);
+    let moved = Assignment {
+        revision: "head2".into(),
+        ..a
+    };
+    let why = g.request(moved, "go on", true).err().unwrap();
+    assert!(why.contains("changing revision"), "{why}");
+}
+
+#[test]
 fn a_paused_repository_refuses_runs_and_others_do_not() {
     let mut g = Guardian::default();
     g.pause("work".into());

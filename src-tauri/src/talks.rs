@@ -95,7 +95,8 @@ pub fn start_turn(app: &AppHandle, repo_id: RepoId, root: PathBuf, next: Next) {
                     next.resume,
                     ticket,
                     permit,
-                    false,
+                    // Approving a conversation never gives its agents edit access.
+                    crate::agents::Access::Settings,
                 )
             };
             match within {

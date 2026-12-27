@@ -27,6 +27,7 @@ const SEVERE = new Set(['high', 'critical']);
 const KEY_CATEGORIES = new Set(['Incident', 'Quarantine', 'Recovery', 'Emergency stop', 'Policy violation']);
 const KEY_EVENTS = new Set([
   'process-success',
+  'process-incomplete',
   'process-failed',
   'interrupt-exit',
   'launch-failed',
@@ -70,7 +71,7 @@ interface FileState {
 interface RunState {
   run: number;
   actor: string;
-  status: 'requested' | 'running' | 'completed' | 'failed' | 'stopped' | 'not started';
+  status: 'requested' | 'running' | 'completed' | 'incomplete' | 'failed' | 'stopped' | 'not started';
   messages: number;
 }
 
@@ -105,6 +106,7 @@ const RUN_STATUS: Record<string, RunState['status']> = {
   'launch-approved': 'running',
   'relay-approved': 'running',
   'process-success': 'completed',
+  'process-incomplete': 'incomplete',
   'process-failed': 'failed',
   'interrupt-exit': 'stopped',
   'launch-failed': 'not started',
@@ -198,6 +200,7 @@ const RUN_TO_STATE: Record<RunState['status'], SessionState> = {
   requested: 'waiting',
   running: 'working',
   completed: 'completed',
+  incomplete: 'failed',
   failed: 'failed',
   stopped: 'stopped',
   'not started': 'failed',

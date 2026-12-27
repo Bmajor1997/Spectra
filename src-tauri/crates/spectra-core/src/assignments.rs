@@ -129,6 +129,8 @@ pub enum Role {
 #[serde(rename_all = "lowercase")]
 pub enum Outcome {
     Succeeded,
+    /// The CLI finished, but refused some of what the agent tried.
+    Incomplete,
     Failed,
     Stopped,
     /// Spectra closed before the run ended; the result is unknown.

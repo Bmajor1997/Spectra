@@ -101,6 +101,15 @@ describe('the state of a session', () => {
     expect(state(c, facts({ now: at + 1 }))).toBe('completed');
     expect(state(c, facts({ now: at + COMPLETED_MS }))).toBe('idle');
   });
+  it('is not completed after a run that was refused some actions', () => {
+    const c = session('codex', 1, 'b.ts');
+    c.end({ runId: 1, repoId: 'r', agent: 'codex', ok: true, refused: true, detail: null });
+    const at = [...c.runs.values()][0].endedAt!;
+    expect(session_view('CX-01', c, facts({ now: at + 1 }))).toEqual({
+      state: 'failed',
+      note: 'its last run was refused some actions',
+    });
+  });
   it('waits while it asks for permission, and works again once it goes on', () => {
     const c = session('codex', 1, 'b.ts');
     const event = (kind: object) =>

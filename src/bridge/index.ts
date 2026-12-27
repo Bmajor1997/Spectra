@@ -260,6 +260,7 @@ class TauriBridge implements SpectraBridge {
     slot: number,
     revision?: [string | null, string | null],
     relayFrom?: number,
+    mayEdit?: boolean,
   ) {
     return this.invoke<number>('start_agent_run', {
       repoId,
@@ -269,6 +270,7 @@ class TauriBridge implements SpectraBridge {
       slot,
       revision,
       relayFrom,
+      mayEdit,
     });
   }
   stop_agent_run(runId: number) {

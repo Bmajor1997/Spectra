@@ -126,6 +126,8 @@ export interface RunEnded {
   repoId: string;
   agent: AgentKind;
   ok: boolean;
+  /** The CLI refused some of what the agent tried, though it ended without an error. */
+  refused?: boolean;
   detail: string | null;
 }
 
@@ -428,6 +430,8 @@ export interface SpectraBridge {
     slot: number,
     revision?: [string | null, string | null],
     relayFrom?: number,
+    /** The user lets this one run edit files; Guardian's window says so. Never set for a handoff. */
+    mayEdit?: boolean,
   ): Promise<number>;
   stop_agent_run(runId: number): Promise<boolean>;
   new_agent_conversation(repoId: string, agent: AgentKind, slot: number): Promise<void>;

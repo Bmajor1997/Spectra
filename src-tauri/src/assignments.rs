@@ -469,6 +469,9 @@ pub struct RunRequest {
     slot: u16,
     role: Role,
     instructions: String,
+    /// The developer ticked "May edit files" for this run.
+    #[serde(default)]
+    may_edit: bool,
     revision: Option<(Option<String>, Option<String>)>,
 }
 
@@ -549,6 +552,7 @@ pub async fn assignment_run(
             None,
             ticket,
             Some(task),
+            request.may_edit,
         )
         .map(|run_id| Started {
             run_id,

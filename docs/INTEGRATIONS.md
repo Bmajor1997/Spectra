@@ -11,9 +11,15 @@ not yet tested against a live agent.
 ## Managed runs (both agents)
 
 Spectra starts an agent after native approval of **Send** or an explicit [Relay](RELAY.md) request, using the agent's own documented command-line interface, in the
-repository root, with the prompt on stdin. It passes **no** permission,
+repository root, with the prompt on stdin. By default it passes **no** permission,
 approval, sandbox or model overrides, so each agent applies the user's own
-configuration and approvals unchanged. Spectra sees only what the
+configuration and approvals unchanged. These modes cannot ask during a run, so
+an agent with default settings is refused its edits. **May edit files** allows
+them for one run: the user ticks it beside Send or when starting a work run on
+the Assignment Board, and Guardian's window names it before approval. It is
+never passed for a Relay handoff or a conversation turn. Commands, such as
+tests, need an allow rule in Claude Code's own settings; Codex runs them in its
+sandbox. A run that was refused something ends as **incomplete**. Spectra sees only what the
 documented output stream reports; reasoning/thinking content is dropped.
 "Continue conversation" resumes the agent's last session for that
 repository (`--resume <session>` / `resume <thread>`); "New conversation"
@@ -28,6 +34,7 @@ on that star, with the session as evidence).
 |---|---|---|
 | Command | `claude -p --output-format stream-json --verbose` | `codex exec --experimental-json --cd <root>` |
 | Continue | `--resume <session_id>` | `resume <thread_id> -` |
+| May edit files | `--permission-mode acceptEdits` | `--sandbox workspace-write` |
 | Parser | `spectra-agents/src/claude_stream.rs` | `spectra-agents/src/codex.rs` |
 | Verified against | `SDKMessage` types of `@anthropic-ai/claude-agent-sdk@0.3.352`; a live `claude` 2.1.352 stream (replay test, gated on `SPECTRA_LIVE_CLAUDE_STREAM`); a live run inside the desktop app | `@openai/codex-sdk@0.178.0` declarations |
 | Live status | **Verified live** (Linux) | **Unverified live**: the Codex CLI was not available in the build environment |

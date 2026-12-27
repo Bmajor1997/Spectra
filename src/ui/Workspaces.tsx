@@ -534,6 +534,10 @@ export function ConnectionsPage() {
                           Read-only runs (Observer level, verification):{" "}
                           <code>{launch.readOnly}</code>
                         </li>
+                        <li>
+                          Runs you allow to edit files:{" "}
+                          <code>{launch.edit}</code>
+                        </li>
                       </ul>
                       <p className="muted">
                         These are the arguments Spectra passes. Whether this

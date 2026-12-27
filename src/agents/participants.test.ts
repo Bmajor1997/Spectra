@@ -98,6 +98,25 @@ it('refuses a different ACP protocol version before opening sessions', async () 
   ).rejects.toThrow();
 });
 
+it('passes on edit access only when the user chose it for that run', async () => {
+  const manager = new Providers();
+  const calls: unknown[][] = [];
+  manager.register({
+    id: 'test',
+    symbol: 'TS',
+    protocol: 'native',
+    capabilities: ['prompt'],
+    async start(...args) {
+      calls.push(args);
+      return 1;
+    },
+  });
+  await manager.dispatch('test', 'work', 1, 'A', false);
+  await manager.dispatch('test', 'work', 1, 'A', false, undefined, undefined, true);
+  await manager.dispatch('test', 'work', 1, 'A', false);
+  expect(calls.map((c) => c[6])).toEqual([undefined, true, undefined]);
+});
+
 it('routes concurrent launches separately and rejects duplicate pending launches', async () => {
   const manager = new Providers();
   const calls: string[] = [];
