@@ -18,6 +18,7 @@ export interface GuardianReport {
   monitored: boolean;
   capacity: number;
   relayUsed: number;
+  completedRuns?: number[];
   active: [number, { session: GuardianSession; parent: number | null }][];
   incidents: [GuardianSession, string][];
   audit: string[];
@@ -176,6 +177,9 @@ export async function require_room(repoId: string) {
     throw Error(
       `Launch ceiling reached: ${activeEverywhere} of ${capacity} agent runs are active. Wait for one to end, then approve this request.`,
     );
+  // A local transcript can outlive Guardian's native record after a pause or policy change.
+  const report = await invoke<GuardianReport>('guardian_control', { repoId, action: 'status', epoch: 0, capacity: 1 });
+  return report.completedRuns ?? [];
 }
 
 /** Ask Guardian to raise the limit; resolves once its window approved it, and rejects otherwise. */

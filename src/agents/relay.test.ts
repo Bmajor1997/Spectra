@@ -86,6 +86,7 @@ it('routes only selected evidence to the approved fresh session, once', async ()
     expect(store.conversation('root/CL-03').runs.has(71)).toBe(true);
     expect(c.runs.has(71)).toBe(false);
   } finally {
+    relay.records.splice(0);
     start.mockRestore();
     useSpectra.setState(original);
     useAgents.setState(originalAgents);
@@ -98,7 +99,8 @@ it('asks Guardian nothing while its limit is full or the answer is no longer the
   const original = useSpectra.getState();
   const originalAgents = useAgents.getState();
   const usage = { activeEverywhere: 2, capacity: 2 };
-  invoke.mockImplementation(async () => ({ ...usage }));
+  const completedRuns = [11];
+  invoke.mockImplementation(async (command) => command === 'guardian_control' ? { completedRuns } : { ...usage });
   try {
     const here = { ...scope, repo: 'room' };
     useSpectra.setState({ repoId: 'room', model: { scene: { repo: here } } as unknown as SceneModel });
@@ -113,7 +115,7 @@ it('asks Guardian nothing while its limit is full or the answer is no longer the
         event: { agent: 'codex', sessionId: 's', receivedAt: 200, provenance: 'verified', kind: { type: 'agentMessage', text } },
       });
       c.end({ runId, repoId: 'room', slot: 2, ok: true, agent: 'codex', detail: null });
-      return c.entries.find((e) => e.text === text)!;
+      return c.entries.find((e) => e.text === text && e.runId === runId)!;
     };
     const entry = answer(11, 'The first answer');
     const a = relay.propose(here, 'codex', 2, entry, 3, 'Handoff', 'Go on');
@@ -123,10 +125,21 @@ it('asks Guardian nothing while its limit is full or the answer is no longer the
     expect(a.status).toBe('pending');
     expect(start).not.toHaveBeenCalled();
     usage.activeEverywhere = 1;
-    answer(12, 'The second answer');
+    const latest = answer(12, 'The second answer');
     await expect(decide(a, true)).rejects.toThrow('Check source completion');
     expect(a.status).toBe('blocked');
     expect(start).not.toHaveBeenCalled();
+    const stale = relay.propose(here, 'codex', 2, latest, 4, 'Handoff', 'Verify independently');
+    completedRuns.length = 0;
+    await expect(decide(stale, true)).rejects.toThrow('no longer has this answer');
+    expect(stale.status).toBe('blocked');
+    expect(start).not.toHaveBeenCalled();
+    // A fresh answer with identical text is still eligible. The stale request used no turn.
+    const fresh = answer(13, 'The second answer');
+    completedRuns.push(13);
+    const next = relay.propose(here, 'codex', 2, fresh, 4, 'Handoff', 'Verify independently');
+    await decide(next, true);
+    expect(start).toHaveBeenCalledExactlyOnceWith('room', 'claude-code', next.prompt, false, 4, ['feature', 'abc'], 13);
   } finally {
     relay.records.splice(0);
     invoke.mockReset();

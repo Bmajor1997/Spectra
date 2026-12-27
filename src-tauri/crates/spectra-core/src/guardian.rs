@@ -543,7 +543,14 @@ impl Guardian {
             .iter()
             .filter(|(_, a)| a.session.repo == repo)
             .collect();
-        serde_json::json!({"monitored":self.monitored(repo),"capacity":self.capacity(),"memoryCeilingMib":self.memory_ceiling_mib,"paused":self.paused(repo),"incidents":incidents,"active":active,"epoch":self.epoch,"relayUsed":self.used.len(),"audit":&self.journal.recent()[..self.journal.recent().len().min(24)]})
+        // Only run IDs in this worktree. Evidence and authorization stay native.
+        let completed: Vec<_> = self
+            .completed
+            .iter()
+            .filter(|(_, a, _)| a.session.repo == repo)
+            .map(|(id, _, _)| *id)
+            .collect();
+        serde_json::json!({"completedRuns":completed,"monitored":self.monitored(repo),"capacity":self.capacity(),"memoryCeilingMib":self.memory_ceiling_mib,"paused":self.paused(repo),"incidents":incidents,"active":active,"epoch":self.epoch,"relayUsed":self.used.len(),"audit":&self.journal.recent()[..self.journal.recent().len().min(24)]})
     }
     fn validate(&self, a: &Assignment, text: &str, resume: bool) -> Result<(), String> {
         let s = &a.session;

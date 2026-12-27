@@ -314,9 +314,9 @@ export async function decide(a: Assignment, approve: boolean) {
   const store = useAgents.getState();
   const [source, target] = endpoints(a);
   delete a.failure;
-  if (approve && bridge.canRunAgents) await require_room(a.repo);
+  const completed = approve && bridge.canRunAgents ? await require_room(a.repo) : null;
   try {
-    relay.decide(a, approve, current_scope());
+    relay.decide(a, approve, current_scope(), Date.now(), completed);
   } catch (error) {
     if (a.status === 'expired' || a.status === 'blocked') a.failure = String(error);
     refresh_relay();

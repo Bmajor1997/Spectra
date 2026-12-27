@@ -370,3 +370,15 @@ fn a_change_that_would_be_refused_is_refused_before_asking() {
     let why = g.check_change("work", "capacity", e, 3).unwrap_err();
     assert!(why.contains("at most 2"), "{why}");
 }
+
+#[test]
+fn relay_sources_are_local_to_the_worktree_and_expire_on_release() {
+    let mut g = Guardian::default();
+    launch(&mut g, 1, client("work", "codex"));
+    g.finish(1, true, vec![digest("answer")]);
+    assert_eq!(g.report("work")["completedRuns"], serde_json::json!([1]));
+    assert_eq!(g.report("other")["completedRuns"], serde_json::json!([]));
+    g.pause("work".into());
+    g.release("work", g.epoch()).unwrap();
+    assert_eq!(g.report("work")["completedRuns"], serde_json::json!([]));
+}

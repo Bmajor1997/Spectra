@@ -87,7 +87,7 @@ export class Relay {
     this.records.unshift(record);
     return record;
   }
-  decide(record: Assignment, approve: boolean, current: Scope, now = Date.now()) {
+  decide(record: Assignment, approve: boolean, current: Scope, now = Date.now(), completed: readonly number[] | null = null) {
     if (!this.records.includes(record) || record.status !== 'pending') throw Error('Decision already consumed');
     record.decided = now;
     if (!approve) {
@@ -98,6 +98,8 @@ export class Relay {
     if (scope_key(record) !== scope_key(current) || now < record.at || now - record.at >= 120000)
       throw Error('Expired or changed worktree. Review again.');
     record.status = 'blocked';
+    if (completed && !completed.includes(record.message.runId!))
+      throw Error('Guardian no longer has this answer. Ask the source agent again before relaying.');
     const key = fingerprint(record.message.text);
     if (!key || this.used.has(key)) throw Error('Repeated message. Inspect the original exchange.');
     if (this.used.size >= this.limit || this.records.some((r) => r.status === 'submitted'))
