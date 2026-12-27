@@ -159,5 +159,18 @@
     "tried": "The pinned programs of both agents run in an isolated container against recorded answers, and the desktop journeys use stand-in agents. Neither shows that a signed-in account still answers.",
     "owner_action": "In a disposable repository, approve one run of each signed-in agent, read its answer and stop one that is working.",
     "cost": "A few cents of each account's own usage"
+  },
+  {
+    "id": "DEFECT-SPECTRA-TALK-001",
+    "capability": "SPECTRA-TALK-001",
+    "classification": "confirmed defect",
+    "severity": "P1",
+    "evidence": "src-tauri/src/guardian.rs",
+    "journey": "Send a message and coordinate authorized agents",
+    "impact": "Relay is offered on every answer, but relaying one that is not its session's latest quarantines the worktree and stops the agents working in it. A handoff refused only because the limit on agents is reached does the same",
+    "reproduce": "Let CX-01 answer twice, choose Relay on its first answer, preview and approve. Guardian answers that the native response is missing or expired, and holds the worktree",
+    "correction": "For the owner to decide, because it changes a Guardian rule: refuse a missing or expired answer and a full limit without a hold, keep the hold for altered evidence or identity, and offer Relay only on the latest answer",
+    "status": "open",
+    "issue": null
   }
 ]

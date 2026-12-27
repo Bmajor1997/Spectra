@@ -103,7 +103,7 @@ function make_profile() {
     async start(...args) {
       const app = await open_app({ binary, args, env });
       running = app;
-      await until('the workspace is ready', async () => /\d+ files|RECENT REPOSITORIES/.test(await app.text()));
+      await until('the workspace is ready', async () => /\d+ files/.test(await status(app)) || /RECENT REPOSITORIES/.test(await app.text()));
       if (first) await app.click('button', 'Continue later');
       first = false;
       return app;
@@ -114,6 +114,8 @@ function make_profile() {
 const git = (root, ...args) =>
   execFileSync('git', ['-C', root, '-c', 'user.name=Journey', '-c', 'user.email=journey@example.com', ...args], { encoding: 'utf8' });
 const SMALL = { 'README.md': '# Alpha\n', 'src/value.ts': 'export const value = 42;\n' };
+/** The status bar's text. A narrow window hides its counts, so this reads them also when they are not visible. */
+const status = (app) => app.run(() => document.querySelector('.statusbar')?.textContent ?? '');
 const shows = (app, text) => until(`the page shows ${text}`, async () => (await app.text()).includes(text));
 
 /** Answers the next request in Guardian's own window, as the person at the screen. */
@@ -184,7 +186,7 @@ const journeys = {
     const alpha = profile.repository('alpha', SMALL);
     const beta = profile.repository('beta', { 'docs/guide.md': '# Guide\n', 'lib/a/one.ts': 'export {};\n', 'lib/b/two.ts': 'export {};\n' });
     let app = await profile.start(beta);
-    await shows(app, '3 files');
+    await until('three files are open', async () => (await status(app)).includes('3 files'));
     await app.close();
     app = await profile.start(alpha);
     await app.click('[role=radio]', 'List');
@@ -197,7 +199,7 @@ const journeys = {
     app = await profile.start();
     // Windows writes the full path with its \\?\ prefix here.
     await app.click('button', `beta\n${WINDOWS ? '\\\\?\\' : ''}${beta}`);
-    await shows(app, '3 files');
+    await until('three files are open', async () => (await status(app)).includes('3 files'));
   },
 
   async 'saves an edit, refuses a stale save and shows both in Source Control'() {
@@ -227,6 +229,49 @@ const journeys = {
     await open_view(app, 3, 'Changes');
     const changes = await until('Source Control lists the change', () => app.run(() => document.querySelector('.git-group--unstaged')?.innerText));
     assert.match(changes, /src\/value\.ts\s+modified/);
+  },
+
+  async 'stages one file after approval and commits exactly what was reviewed'() {
+    const profile = make_profile();
+    const alpha = profile.repository('alpha', SMALL);
+    git(alpha, 'config', 'user.name', 'Journey');
+    git(alpha, 'config', 'user.email', 'journey@example.com');
+    git(alpha, 'config', 'commit.gpgsign', 'false');
+    fs.writeFileSync(path.join(alpha, 'src/value.ts'), 'reviewed\n');
+    fs.writeFileSync(path.join(alpha, 'README.md'), 'left out\n');
+    const app = await profile.start(alpha);
+    const before = git(alpha, 'rev-parse', 'HEAD');
+    const staged = () => git(alpha, 'diff', '--cached', '--name-only').trim();
+    await open_view(app, 3, 'Changes');
+    await app.click('[aria-label="Stage src/value.ts"]');
+    await decide(app, 'Deny');
+    assert.equal(staged(), '');
+    await app.click('[aria-label="Stage src/value.ts"]');
+    assert.match(await decide(app, 'Approve once'), /value\.ts/);
+    await until('one file is staged', () => staged() === 'src/value.ts');
+    await app.click('button', '3 Commit');
+    await app.type('textarea', 'Commit message', 'Change the value');
+    const review = async () => {
+      await app.click('button', 'Review staged');
+      await shows(app, 'reviewed');
+    };
+    await review();
+    // The staged text changes after it was reviewed, so that approval is worth nothing.
+    fs.writeFileSync(path.join(alpha, 'src/value.ts'), 'not reviewed\n');
+    git(alpha, 'add', 'src/value.ts');
+    const commit = async () => {
+      await app.click('.git-panel--page button', 'Commit');
+      assert.match(await decide(app, 'Approve once'), /commit/i);
+    };
+    await commit();
+    await shows(app, 'Review the current staged changes first');
+    assert.equal(git(alpha, 'rev-parse', 'HEAD'), before);
+    await review();
+    await commit();
+    await until('the commit is made', () => git(alpha, 'rev-parse', 'HEAD~1') === before);
+    assert.equal(git(alpha, 'show', '--format=%s', '--name-only', 'HEAD').trim(), 'Change the value\n\nsrc/value.ts');
+    assert.equal(git(alpha, 'show', 'HEAD:src/value.ts'), 'not reviewed\n');
+    assert.equal(git(alpha, 'diff', '--name-only').trim(), 'README.md');
   },
 
   async 'runs an agent only after approval and refuses an approval for an older revision'() {
@@ -441,7 +486,7 @@ const journeys = {
     const app = await profile.start(alpha);
     await app.click('.switcher__current');
     await app.click('.switcher__panel button', `side\n${side.replaceAll('\\', '/')}`);
-    await shows(app, '3 files');
+    await until('three files are open', async () => (await status(app)).includes('3 files'));
     await app.click('[role=radio]', 'List');
     const rows = await until('the map lists the worktree', async () => (await map_rows(app)).includes('NOTES.md') && map_rows(app));
     assert.ok(!rows.includes('.git'), String(rows));
