@@ -154,10 +154,17 @@ const address = (text) =>
     .split(/[?#]/)[0]
     .replace(/\/\([^)]*\)/g, "")
     .replace(/(.)\/$/, "$1") || "/";
-const same_screen = (screen, wanted) =>
-  new RegExp(
-    `^${screen.replace(/[.*+?^${}()|\\]/g, "\\$&").replace(/\[[^\]]+\]/g, "[^/]+")}$`,
-  ).test(wanted);
+/** A part in brackets stands for any one part of an address. */
+const same_screen = (screen, wanted) => {
+  const parts = screen.split("/"),
+    asked = wanted.split("/");
+  return (
+    parts.length === asked.length &&
+    parts.every((part, i) =>
+      /^\[.+\]$/.test(part) ? asked[i] !== "" : part === asked[i],
+    )
+  );
+};
 
 /** Code that may be unfinished. Each rule reads the structure of the code, and a comment that explains it is enough. */
 export function inspect(path, tree, text) {
@@ -224,8 +231,7 @@ export function inspect(path, tree, text) {
     if (node.type === "CatchClause") {
       if (nothing(node.body) && !explained(node.body))
         add("failure is hidden", node);
-      if (says_success(node.body))
-        add("failure is reported as success", node);
+      if (says_success(node.body)) add("failure is reported as success", node);
     }
     if (
       node.type === "CallExpression" &&
@@ -250,11 +256,10 @@ export function inspect(path, tree, text) {
       CONTROL.test(node.name.name ?? "")
     ) {
       const names = node.attributes.map((a) => a.name?.name ?? "...");
-      const acts = names.some(
-        (name) =>
-          /^on(_[a-z]|[A-Z])|^\.\.\.$|^(href|type|disabled|asChild|action|ref)$/.test(
-            name,
-          ),
+      const acts = names.some((name) =>
+        /^on(_[a-z]|[A-Z])|^\.\.\.$|^(href|type|disabled|asChild|action|ref)$/.test(
+          name,
+        ),
       );
       const inside_link = parents.some(
         (p) =>
@@ -285,19 +290,30 @@ export function inspect_checks(root, parse, capabilities) {
       let body;
       const add = (rule) => {
         if (!found.some((item) => item.rule === rule && item.text === title))
-          found.push({ rule, path, line: body?.loc.start.line ?? 1, text: title });
+          found.push({
+            rule,
+            path,
+            line: body?.loc.start.line ?? 1,
+            text: title,
+          });
       };
       walk(tree, (node) => {
         if (node.type !== "CallExpression") return;
-        if (is_function(node.arguments.at(-1)) && fixed(node.arguments[0])?.text === title)
+        if (
+          is_function(node.arguments.at(-1)) &&
+          fixed(node.arguments[0])?.text === title
+        )
           body = node.arguments.at(-1);
         const of_module =
-          node.callee.property?.name === "mock" && /^(jest|vi)$/.test(node.callee.object?.name);
+          node.callee.property?.name === "mock" &&
+          /^(jest|vi)$/.test(node.callee.object?.name);
         const name = of_module ? fixed(node.arguments[0])?.text : undefined;
         if (
           name?.startsWith(".") &&
           cap.implementation.some(
-            (file) => file.replace(CODE, "") === join(dirname(path), name).replace(CODE, ""),
+            (file) =>
+              file.replace(CODE, "") ===
+              join(dirname(path), name).replace(CODE, ""),
           )
         )
           add("check replaces the code it should prove");
@@ -314,10 +330,41 @@ export function inspect_checks(root, parse, capabilities) {
         if (start) matchers.push(name);
         else if (ACTS.test(name)) acts = true;
       });
-      if (matchers.length && !acts && matchers.every((name) => PRESENCE.test(name)))
+      if (
+        matchers.length &&
+        !acts &&
+        matchers.every((name) => PRESENCE.test(name))
+      )
         add("check only looks that something is shown");
     }
   return found;
+}
+
+/** Whether this address decides which code answers: a key in a table of routes, or a branch that is taken for it. */
+function routes(node, parents) {
+  const line = [...parents, node];
+  if (parents.at(-1)?.type === "Property" && parents.at(-1).key === node)
+    return true;
+  const at = line.findLastIndex((n) => n.type === "IfStatement");
+  const branch = line[at];
+  if (at < 0 || line[at + 1] !== branch.test) return false;
+  const inside = line.slice(at + 1);
+  const only =
+    branch.consequent.type === "BlockStatement" &&
+    branch.consequent.body.length === 1
+      ? branch.consequent.body[0]
+      : branch.consequent;
+  // A branch that only refuses a request does not answer it.
+  return (
+    only.type !== "ThrowStatement" &&
+    !inside.some(
+      (n) =>
+        n.type === "ConditionalExpression" ||
+        n.operator === "!" ||
+        n.operator === "!==" ||
+        n.operator === "!=",
+    )
+  );
 }
 
 /** Everything the product offers, and everything its own code asks for. */
@@ -354,9 +401,9 @@ export async function discover(root, config, capabilities = []) {
   const asked = new Map();
   const mentioned_names = new Set();
   for (const path of code(config.endpoints))
-    strings(path, ({ text, whole }) => {
+    strings(path, ({ text, whole }, node, parents) => {
       const match = /^(?:[A-Z]+ )?(\/api\/[\w./-]+)$/.exec(text);
-      if (match && whole) endpoints.add(match[1]);
+      if (match && whole && routes(node, parents)) endpoints.add(match[1]);
     });
   const ask = (text, whole, path, node) => {
     const name = text.split("?")[0];
@@ -411,13 +458,46 @@ export async function discover(root, config, capabilities = []) {
   }
 
   // Named actions and views that one general endpoint runs
-  for (const { kind, file, object, used_in, keys } of config.objects ?? []) {
+  for (const {
+    kind,
+    file,
+    object,
+    used_in,
+    keys,
+    table,
+    attribute,
+  } of config.objects ?? []) {
     // Loading the module gives the real names, including the ones it works out itself.
     const module = await import(pathToFileURL(resolve(root, file)).href);
     const names = new Set(Object.keys(module[object]));
     const wanted = new Map();
-    for (const path of code(used_in))
-      walk(read(path).tree, (node) => {
+    for (const path of code(used_in)) {
+      const { text, tree } = read(path);
+      // The page may name one in its own HTML, or keep a table of the ones it shows.
+      if (attribute)
+        for (const { index, 1: name } of text.matchAll(/([\w-]+="[\w-]+)"/g)) {
+          const [key, value] = name.split('="');
+          if (key === attribute)
+            wanted.set(value, [
+              path,
+              {
+                loc: {
+                  start: { line: text.slice(0, index).split("\n").length },
+                },
+              },
+            ]);
+        }
+      walk(tree, (node) => {
+        if (
+          table &&
+          node.type === "VariableDeclarator" &&
+          node.id.name === table
+        )
+          walk(node.init, (item) => {
+            if (item.type === "Property")
+              for (const value of values(item.value))
+                if (value.whole) wanted.set(value.text, [path, item]);
+          });
         if (
           node.type === "Property" &&
           keys.includes(node.key.name ?? node.key.value)
@@ -425,6 +505,7 @@ export async function discover(root, config, capabilities = []) {
           for (const value of values(node.value))
             if (value.whole) wanted.set(value.text, [path, node]);
       });
+    }
     // The page may also send one by its address.
     for (const [address, { path, line, whole }] of asked)
       if (whole && address.startsWith(`/api/${kind}/`))
@@ -434,8 +515,11 @@ export async function discover(root, config, capabilities = []) {
         ]);
     for (const name of names) {
       surfaces.add(`${kind}:${name}`);
-      if (keys.length && !wanted.has(name))
-        candidates.push({ rule: `${kind} no form names`, text: name });
+      if (used_in.length && !wanted.has(name))
+        candidates.push({
+          rule: `${kind} no ${table ? "page" : "form"} names`,
+          text: name,
+        });
     }
     for (const [name, [path, node]] of wanted)
       if (!names.has(name))
@@ -588,7 +672,9 @@ export function compare(found, list, capabilities) {
     if (!(entry.reason?.length > 20))
       problems.push(`${entry.rule}: ${entry.text}: give the reason`);
     if (!found.candidates.some((item) => same(entry, item)))
-      problems.push(`Reviewed but no longer there: ${entry.rule}: ${entry.text}`);
+      problems.push(
+        `Reviewed but no longer there: ${entry.rule}: ${entry.text}`,
+      );
   }
   return {
     problems,

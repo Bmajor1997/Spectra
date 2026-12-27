@@ -17,6 +17,10 @@ FILES = {
     "server.js": """
 const routes = { "/api/save": save, "GET /api/list": list };
 if (url.pathname.startsWith("/api/action/")) run(url);
+if (req.method === "POST" && url.pathname === "/api/upload") store(req);
+const most = url.pathname === "/api/upload" ? 9000 : 10;
+if (!["/api/upload", "/api/save"].includes(url.pathname) && large(req)) refuse();
+if (["/api/upload"].includes(url.pathname) && !agreed(req)) throw new Error("Agree first");
 db.exec("CREATE TABLE IF NOT EXISTS notes (id TEXT)");
 """,
     "app/index.jsx": """
@@ -30,9 +34,13 @@ export const load = () => request(`/api/list?month=${month}`);
     "page.js": """
 api(done ? "save" : "list");
 const form = { action: "note-add" };
+const reports = { Notes: { Totals: "note-totals" } };
+const goals = `<section data-report="note-goals"></section>`;
+api("upload");
 const html = `<form data-form="save"><button type="submit">Save</button></form>`;
 """,
     "actions.mjs": 'const more = { "note-remove": 1 };\nexport const actions = { "note-add": 1, ...more };\n',
+    "views.mjs": 'export const views = { "note-totals": 1, "note-goals": 2 };\n',
     "native.rs": "tauri::generate_handler![notes::read_note, // reads\n notes::write_note,]",
     "bridge.js": 'export const read = () => invoke("read_note");\nexport const write = (n) => poll("write_note", n);\n',
     "modules/audio/index.js": "",
@@ -42,10 +50,12 @@ it("keeps a note", () => { press("Save"); expect(saved()).toEqual(["a"]); });
 """,
 }
 READ = dict(parser=PARSER, endpoints=["server.js"], requests=dict(files=["app", "page.js"], call="api"), screens="app",
-            objects=[dict(kind="action", file="actions.mjs", object="actions", used_in=["page.js"], keys=["action"])],
+            objects=[dict(kind="action", file="actions.mjs", object="actions", used_in=["page.js"], keys=["action"]),
+                     dict(kind="view", file="views.mjs", object="views", used_in=["page.js"], keys=[], table="reports", attribute="data-report")],
             commands=dict(handler="native.rs", callers=["bridge.js"]), source=["app", "page.js"], tables=["server.js"], native=["modules"])
 SURFACES = ["action:note-add", "action:note-remove", "command:read_note", "command:write_note", "endpoint:/api/action/", "endpoint:/api/list",
-            "endpoint:/api/save", "native:audio", "screen:/", "screen:/note/[id]", "table:notes"]
+            "endpoint:/api/save", "endpoint:/api/upload", "native:audio", "screen:/", "screen:/note/[id]", "table:notes",
+            "view:note-goals", "view:note-totals"]
 CAPS = [dict(id="X-NOTE-001", implementation=["src/note.js"], verification=[dict(path="tests/note.test.js", case="keeps a note")])]
 KNOWN = [dict(rule="action no form names", text="note-remove", reason="Another page of the product offers it."),
          dict(rule="endpoint the app never asks", text="/api/action/", reason="Forms reach it through their action name.")]
@@ -97,7 +107,10 @@ class Controls(unittest.TestCase):
         self.assertEqual(self.whole["code"], 0)
 
     def test_a_removed_surface_of_a_capability_is_broken(self):
-        for change, name in ((after("server.js", '"GET /api/list": list', ""), "endpoint:/api/list"), ({"app/note/[id].jsx": None}, "screen:/note/[id]"),
+        for change, name in ((after("server.js", '"GET /api/list": list', ""), "endpoint:/api/list"),
+                             (after("server.js", 'if (req.method === "POST" && url.pathname === "/api/upload") store(req);', ""), "endpoint:/api/upload"),
+                             (after("views.mjs", ', "note-goals": 2', ""), "view:note-goals"),
+                             ({"app/note/[id].jsx": None}, "screen:/note/[id]"),
                              (after("server.js", "IF NOT EXISTS notes", "IF NOT EXISTS other"), "table:notes"),
                              (after("native.rs", "notes::write_note,", ""), "command:write_note"),
                              (after("actions.mjs", '"note-add": 1, ', ""), "action:note-add")):
@@ -112,7 +125,9 @@ class Controls(unittest.TestCase):
                                  (after("page.js", 'data-form="save"', 'data-form="store"'), ("request without an endpoint", "/api/store")),
                                  (after("app/index.jsx", "/note/1", "/nota/1"), ("navigation to a missing screen", "/nota/1")),
                                  (after("bridge.js", 'invoke("read_note")', 'invoke("read_nota")'), ("command that does not exist", "read_nota")),
-                                 (after("page.js", '"note-add"', '"note-ad"'), ("action that does not exist", "note-ad"))):
+                                 (after("page.js", '"note-add"', '"note-ad"'), ("action that does not exist", "note-ad")),
+                                 (after("page.js", '"note-totals"', '"note-total"'), ("view that does not exist", "note-total")),
+                                 (after("page.js", 'data-report="note-goals"', 'data-report="note-goal"'), ("view that does not exist", "note-goal"))):
             with self.subTest(expected):
                 self.assertIn(expected, problems(look(change)))
 

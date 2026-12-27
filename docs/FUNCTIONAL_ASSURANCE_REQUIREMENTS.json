@@ -718,10 +718,14 @@
     "evidence": "Performance record of the run",
     "capabilities": [],
     "implementation": [
-      "docs/FUNCTIONAL_ASSURANCE.md"
+      "scripts/check_performance.mjs",
+      "docs/PERFORMANCE_BASELINES.json"
     ],
-    "verification": [],
-    "remaining": "Added with the coverage and platform change"
+    "verification": [
+      "control:test_a_slow_result_is_a_hint_and_an_incomplete_baseline_an_error",
+      "event:performance"
+    ],
+    "remaining": ""
   },
   {
     "id": "SPECTRA-REQ-25-01",

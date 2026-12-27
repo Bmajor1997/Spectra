@@ -44,6 +44,13 @@ reviewer, not defects. A reviewed one goes under `reviewed` with its reason, and
 `scripts/check_breaks_test.py` changes one line of the product in a temporary copy, for each entry of
 scripts/check_breaks.json, and expects the check of that criterion to fail and to pass again afterwards.
 
+## Performance
+
+`node scripts/check_performance.mjs` measures the workloads in scripts/check_performance_workloads.mjs at least ten times
+each, on made-up data. docs/PERFORMANCE_BASELINES.json keeps earlier measurements with their revision, system, runner, data
+and method. A result is only named for review when it is slower than every kept measurement and its median is more than half as long again.
+Shared runners are noisy, so this never stops a merge. An incomplete baseline does.
+
 ## Requirements
 
 docs/FUNCTIONAL_ASSURANCE_REQUIREMENTS.json lists what this framework must do, by section of the owner's original

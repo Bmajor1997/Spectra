@@ -5,7 +5,6 @@ python3 scripts/check_evidence_test.py --save controls.json   also keeps each re
 import copy
 import datetime
 import hashlib
-import importlib
 import io
 import json
 from pathlib import Path
@@ -345,6 +344,26 @@ class Controls(unittest.TestCase):
             self.assertNotIn(hostile, text)
         self.assertNotEqual(shown(priority="P9").returncode, 0)
 
+    def test_a_slow_result_is_a_hint_and_an_incomplete_baseline_an_error(self):
+        script = """
+          import { check_baselines, compare } from "./scripts/check_performance.mjs";
+          const plan = [{ name: "Opens", data: "10 files", unit: "ms" }];
+          const kept = { name: "Opens", data: "10 files", unit: "ms", revision: "a".repeat(40), date: "2026-01-01", platform: "Linux",
+            runner: "2 threads", method: "Open it", samples: [10, 11, 12, 10, 11, 12, 10, 11, 12, 13] };
+          const problems = (change) => check_baselines([{ ...kept, ...change }], plan).length;
+          console.log(JSON.stringify({
+            whole: problems({}), short: problems({ samples: [10] }), broken: problems({ samples: Array(10).fill(null) }), other: problems({ data: "1 file" }),
+            unknown: problems({ revision: "main" }), none: check_baselines([], plan).length, extra: check_baselines([kept, { ...kept, name: "Closes" }], plan).length,
+            same: compare([10, 12, 13], kept), noisy: compare([12, 30, 40], kept), slow: compare([30, 31, 32], kept) }));"""
+        found = json.loads(subprocess.check_output(["node", "--input-type=module", "-e", script], text=True))
+        self.assertEqual([found[k] for k in ("whole", "short", "broken", "other", "unknown", "none", "extra")], [0, 1, 1, 1, 1, 1, 1])
+        self.assertEqual([found[k].split(":")[0] for k in ("same", "noisy", "slow")], ["within what was seen before"] * 2 + ["to review"])
+        report = combined(product())
+        report["performance"] = dict(problems=[], measured=[dict(name="Opens", result=found["slow"])])
+        stop, report, _ = run(report=report)
+        self.assertEqual(stop, [])
+        self.assertIn(("performance to review", "Opens"), kinds(report["analysis"]))
+
     def test_a_report_must_hold_exactly_the_listed_checks(self):
         def missing(report):
             report["journeys"]["X-READ-001"]["tests"].clear()
@@ -429,8 +448,9 @@ class Controls(unittest.TestCase):
 
     def test_the_requirement_list_is_complete_and_holds_no_results(self):
         caps, gaps, rows = (json.loads(Path(p).read_text()) for p in (ev.INVENTORY, ev.REGISTER, ev.MATRIX))
-        files = ("check_evidence_test", "check_surfaces_test", "check_breaks_test")
-        known = {name for file in files for name in dir(importlib.import_module(file).Controls) if name.startswith("test_")}
+        import check_breaks_test
+        import check_surfaces_test
+        known = {name for cases in (Controls, check_surfaces_test.Controls, check_breaks_test.Controls) for name in dir(cases) if name.startswith("test_")}
         ev.validate_matrix(rows, caps, gaps, known)
         row = next(r for r in rows if r["verification"] and not r.get("not_applicable"))
         for change in (dict(classification="IMPLEMENTED_VERIFIED"), dict(verification=["control:test_none"]), dict(capabilities=["X-NO-001"]),
