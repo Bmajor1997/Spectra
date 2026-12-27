@@ -337,14 +337,20 @@ def compare_results(report, baseline, chosen):
     events = []
     now = dict(sha=report["sha"], date=report["date"])
     for key, row in report["journeys"].items():
-        old = {(t["path"], t["case"]): t for t in (baseline or {"journeys": {}})["journeys"].get(key, {"tests": []})["tests"]}
+        previous = (baseline or {"journeys": {}})["journeys"].get(key, {})
+        old = {(t["path"], t["case"], t.get("runner")): t for t in previous.get("tests", [])}
+        prior_criteria = {c["id"]: c for c in previous.get("criteria", []) if isinstance(c, dict)}
+        unchanged = {c["id"] for c in row.get("criteria", [])
+                     if c["id"] in prior_criteria and all(
+                         c.get(field) == prior_criteria[c["id"]].get(field)
+                         for field in ("text", "method", "covers", "blocker"))}
         for test in row["tests"]:
-            earlier = old.get((test["path"], test["case"]), {})
+            earlier = old.get((test["path"], test["case"], test["runner"]), {})
             proof = earlier.get("proof") or (dict(sha=baseline["sha"], date=baseline["date"])
                                              if earlier.get("result") == "passed" else None)
             suite = "ui" if test["runner"] == "separate" else test["runner"]
             if test["result"] == "passed":
-                test["proof"] = now
+                test["proof"] = dict(now, criteria=test.get("criteria", []))
                 if baseline and not proof:
                     events.append(dict(kind="newly verified", id=key, detail=test["case"]))
             elif test["result"] != "not run" or suite in report["suites"]:
@@ -353,7 +359,9 @@ def compare_results(report, baseline, chosen):
             elif suite in chosen:
                 events.append(dict(kind="missing evidence", id=key, detail=f"{test['case']}: the {suite} suite left no result"))
             elif proof:
-                test["proof"] = proof
+                # Never expand historical evidence through repeated partial runs.
+                covered = proof.get("criteria", earlier.get("criteria", []) if earlier.get("result") == "passed" else [])
+                test["proof"] = dict(proof, criteria=sorted(unchanged.intersection(covered, test.get("criteria", []))))
             else:
                 events.append(dict(kind="newly unverified", id=key, detail=test["case"]))
         lost = set() if not baseline else {platform(dict(t, runner=t.get("runner", ""))) for t in old.values() if t["result"] == "passed" or t.get("proof")}
@@ -411,7 +419,12 @@ def classify(row, proved):
 
 def prover(report, jobs, controls, surfaces):
     criteria = {c["id"]: c["result"] for row in report["journeys"].values() for c in row["criteria"]}
-    fresh = {c["id"]: all(t.get("proof") for t in row["tests"] if c["id"] in t["criteria"])
+
+    def covered(row, name):
+        checks = [t for t in row["tests"] if name in t["criteria"]]
+        return bool(checks) and all(name in t.get("proof", {}).get("criteria", []) for t in checks)
+
+    fresh = {c["id"]: covered(row, c["id"])
              for row in report["journeys"].values() for c in row["criteria"]}
 
     def criterion(name):
