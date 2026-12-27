@@ -108,7 +108,8 @@ class FunctionalEvidence(unittest.TestCase):
 
     def test_a_browser_run_that_never_began_still_leaves_a_report(self):
         with tempfile.TemporaryDirectory() as folder:
-            args = ["check", "--suite", "ui", "--smoke", str(Path(folder, "none.json"))]
+            args = ["check", "--suite", "ui", "--log", str(Path(folder, "none")),
+                    "--smoke", str(Path(folder, "none.json"))]
             wrote = {}
             with mock.patch("sys.argv", args), mock.patch("builtins.print"), \
                     mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": os.devnull}), \
