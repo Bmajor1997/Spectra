@@ -216,9 +216,9 @@ def main():
     log = args.log.read_text() if args.log and args.log.exists() else ""
     log = re.sub(r"\x1b\[[0-9;]*m","",log)
     ui = ui_results(log) if args.suite == "ui" else desktop_results(log) if args.suite == "desktop" else []
-    # The browser run is skipped when a step before it fails.
-    unstarted = [SMOKE] if args.smoke and not args.smoke.exists() else []
-    if args.smoke and not unstarted:
+    # The browser run makes this folder first and writes its results last. It is skipped when a step before it fails.
+    unstarted = [SMOKE] if args.smoke and not args.smoke.parent.exists() else []
+    if args.smoke and args.smoke.exists():
         for item in json.loads(args.smoke.read_text()):
             ui.append((SMOKE, item["name"], "passed" if item["ok"] is True else "failed"))
     base = os.getenv("COMPARISON_SHA") or git("rev-parse","HEAD^")
