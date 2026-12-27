@@ -548,3 +548,45 @@ test("CI compares with the default branch, whatever the pull request targets", (
   );
   assert.ok(!ci.includes("pull_request.base.sha }}\n          HEAD:"));
 });
+
+test("a change to a check that a product capability relies on needs a stated reason", () => {
+  const repo = mkdtempSync(join(tmpdir(), "mapped-check-"));
+  const git = (...args) =>
+    execFileSync(
+      "git",
+      ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args],
+      { cwd: repo, encoding: "utf8" },
+    );
+  const write = (path, text) => {
+    mkdirSync(dirname(join(repo, path)), { recursive: true });
+    writeFileSync(join(repo, path), text);
+  };
+  try {
+    git("init", "-q", "-b", "main");
+    write(
+      "docs/PRODUCT_CAPABILITIES.json",
+      JSON.stringify([{ verification: [{ path: "tests/mapped.test.js" }] }]),
+    );
+    for (const name of ["mapped", "other"])
+      write(`tests/${name}.test.js`, "assert.equal(a, 1);\n");
+    git("add", ".");
+    git("commit", "-qm", "First");
+    for (const name of ["mapped", "other"])
+      write(
+        `tests/${name}.test.js`,
+        "assert.equal(a, 1);\nassert.equal(b, 2);\n",
+      );
+    git("commit", "-qam", "Second");
+    const env = { ...process.env, GITHUB_STEP_SUMMARY: "" };
+    const { status, stdout } = spawnSync(
+      process.execPath,
+      [script, "HEAD~1", "HEAD"],
+      { cwd: repo, encoding: "utf8", env },
+    );
+    assert.equal(status, 1);
+    assert.match(stdout, /tests\/mapped\.test\.js/);
+    assert.doesNotMatch(stdout, /other/);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});

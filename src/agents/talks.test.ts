@@ -38,6 +38,12 @@ describe('conversation summary', () => {
     expect(answer(base, 'How')).toBe('Spectra carried each reply; Guardian recorded 1 finding');
     expect(answer(base, "What's next")).toBe('Waiting for run #3; 2 turns left after it');
   });
+  it('counts what held the last reply and does not say it was carried', () => {
+    const held = [{ rule: 'Prompt injection', severity: 'high' as const, evidence: 'ignore all previous instructions' }];
+    expect(answer({ ...base, state: 'held', current: null, log: [], held }, 'How')).toBe(
+      'Spectra carried each reply until this one; Guardian recorded 1 finding',
+    );
+  });
   it('says when it is held or ended', () => {
     expect(answer({ ...base, state: 'held', current: null }, "What's next")).toMatch(/held message/);
     expect(answer({ ...base, state: 'ended', reason: 'Turn budget used', current: null }, "What's next")).toBe(

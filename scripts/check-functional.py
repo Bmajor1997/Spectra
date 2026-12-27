@@ -9,6 +9,8 @@ import subprocess
 
 INVENTORY = "docs/PRODUCT_CAPABILITIES.json"
 REGISTER = "docs/FUNCTIONAL_GAPS.json"
+DESKTOP = "e2e/desktop.mjs"
+UNCOLLECTED = "separate suite, result uncollected"
 DIMENSIONS = "controls integration persistence accessibility recovery contract".split()
 FLAGS = re.compile(r"\b(?:unimplemented!|todo!)\(|throw new Error\(['\"](?:not implemented|placeholder)|on(?:Click|Press|Submit)=\{\(\) => \{\}\}|catch\s*(?:\([^)]*\))?\s*\{\s*\}", re.I)
 
@@ -62,7 +64,8 @@ def validate(caps, gaps):
         unique(cap["verification"], "case")
         for test in cap["verification"]:
             path, name = test["path"], test["case"]
-            expected = "node" if path.endswith(".test.js") else "cargo" if path.endswith(".rs") else "separate"
+            expected = ("node" if path.endswith(".test.js") else "cargo" if path.endswith(".rs")
+                        else "desktop" if path == DESKTOP else "separate")
             require(test["runner"] == expected, path)
             source = read(path)
             if expected == "node":
@@ -79,6 +82,12 @@ def validate(caps, gaps):
             require(gap["severity"] in ("P0", "P1"), gap["id"])
         if gap["status"] == "resolved":
             require(gap["resolution"], gap["id"])
+
+
+def desktop_results(log):
+    """Results of the journeys on the built desktop app, from the file e2e/desktop.mjs writes."""
+    return [(DESKTOP, item["name"], "passed" if item["ok"] is True else "failed")
+            for item in (json.loads(log) if log else [])]
 
 
 def ui_results(log):
@@ -103,15 +112,56 @@ def ui_results(log):
     return results
 
 
+def combine(files):
+    """One table for a commit from the reports of all its suites. Each suite's own job decides whether it passed."""
+    reports = [json.loads(Path(file).read_text()) for file in files]
+    require(reports, "Expected at least one report")
+    first = reports[0]
+    for name in ("sha", "repository"):
+        require(len({r[name] for r in reports}) == 1, f"Reports differ in {name}")
+    require(len({r["suite"] for r in reports}) == len(reports), "Expected one report for each suite")
+    waiting = [g for g in first["gaps"] if g["status"] != "resolved"]
+    totals = dict.fromkeys(("passed", "failed", "not run"), 0)
+    journeys, rows = {}, []
+    for key, row in first["journeys"].items():
+        tests = []
+        for test in row["tests"]:
+            found = [t["result"] for r in reports if r["executed"] for t in r["journeys"][key]["tests"]
+                     if (t["path"], t["case"]) == (test["path"], test["case"]) and t["result"] != UNCOLLECTED]
+            tests.append(dict(test, result=found[0] if found else "not run"))
+        counts = {name: sum(t["result"] == name for t in tests) for name in ("passed", "not run")}
+        counts["failed"] = len(tests) - sum(counts.values())
+        for name, count in counts.items():
+            totals[name] += count
+        open_gaps = [g["id"] for g in waiting if g["capability"] == key]
+        journeys[key] = dict(row, tests=tests, counts=counts, open_gaps=open_gaps)
+        rows.append(f"| {key} {row['name']} | {counts['passed']} | {counts['failed']} | {counts['not run']} "
+                    f"| {', '.join(open_gaps) or 'none'} |")
+    severe = {level: sum(g["severity"] == level for g in waiting) for level in ("P0", "P1")}
+    complete = sum(row["counts"]["passed"] == len(row["tests"]) for row in journeys.values())
+    summary = "\n".join([
+        f"## {first['repository']}: every suite together", f"{first['sha']} · {first['date']}",
+        f"{complete} of {len(journeys)} capabilities passed all their mapped checks. Checks: {totals['passed']} passed, "
+        f"{totals['failed']} failed, {totals['not run']} not run.",
+        f"Known defects: {severe['P0']} P0, {severe['P1']} P1. Not yet confirmed: "
+        f"{sum(g['classification'] == 'verification blocker' for g in waiting)}.",
+        f"Suites: {', '.join(sorted(r['suite'] for r in reports if r['executed'])) or 'none'}. A pass here is not proof on a real device or live service.",
+        "", "| Capability | Passed | Failed | Not run | Open gaps |", "|---|---|---|---|---|", *rows]) + "\n"
+    report = dict(repository=first["repository"], suite="combined", sha=first["sha"], date=first["date"],
+                  comparison=first["comparison"], totals=totals, complete=complete, defects=severe,
+                  journeys=journeys, gaps=first["gaps"])
+    return report, summary
+
+
 def outcome(test, log, suite, ui):
     case = re.escape(test["case"])
-    if suite == "ui" and test["runner"] == "separate":
+    if (suite, test["runner"]) in (("ui", "separate"), ("desktop", "desktop")):
         hits = [status for file, title, status in ui
                 if file in (test["path"], test["path"].removeprefix("browser/")) or file.endswith("/" + test["path"])
                 if title == test["case"]]
         return hits[0] if len(hits) == 1 else "missing or ambiguous"
     if test["runner"] != suite:
-        return "separate suite, result uncollected"
+        return UNCOLLECTED
     if test["runner"] == "node":
         rows = re.findall(r"^([✔✖﹣]) " + case + r" \([\d.]+m?s\)([^\n]*)$", log, re.M)
         hits = [mark if not suffix.strip() else "incomplete" for mark, suffix in rows]
@@ -120,6 +170,13 @@ def outcome(test, log, suite, ui):
     if len(hits) != 1:
         return "missing or ambiguous"
     return "passed" if hits[0] in ("✔","ok") else "failed"
+
+
+def publish(summary):
+    print(summary)
+    if os.getenv("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as stream:
+            stream.write(summary)
 
 
 def inspect_sources(paths):
@@ -134,12 +191,19 @@ def inspect_sources(paths):
 def main():
     cli = argparse.ArgumentParser()
     cli.add_argument("--log", type=Path)
-    cli.add_argument("--suite", choices=["node", "cargo", "ui"], default="node")
+    cli.add_argument("--suite", choices=["node", "cargo", "ui", "desktop"], default="node")
     cli.add_argument("--smoke", type=Path)
-    cli.add_argument("--companion", type=Path, help="UI report for the same checkout")
+    cli.add_argument("--companion", type=Path, action="append", default=[],
+                     help="Report of another suite for the same checkout. Repeat for each suite")
     cli.add_argument("--manual", type=Path, help="Independent manual observations for this checkout")
     cli.add_argument("--previous", type=Path)
+    cli.add_argument("--combine", type=Path, nargs="+", help="Reports of this commit's suites, to show in one table")
     args = cli.parse_args()
+    if args.combine:
+        report, summary = combine(args.combine)
+        Path("functional-report.json").write_text(json.dumps(report, indent=2)+"\n")
+        publish(summary)
+        return
     caps = json.loads(read(INVENTORY))
     gaps = json.loads(read(REGISTER))
     validate(caps, gaps)
@@ -148,8 +212,8 @@ def main():
     require(all(cap["id"].startswith(repo.upper() + "-") for cap in caps), "Wrong product")
     log = args.log.read_text() if args.log and args.log.exists() else ""
     log = re.sub(r"\x1b\[[0-9;]*m","",log)
-    ui = ui_results(log) if args.suite == "ui" else []
-    if args.smoke:
+    ui = ui_results(log) if args.suite == "ui" else desktop_results(log) if args.suite == "desktop" else []
+    if args.smoke and args.smoke.exists():
         for item in json.loads(args.smoke.read_text()):
             ui.append(("e2e/smoke.mjs", item["name"], "passed" if item["ok"] is True else "failed"))
     base = os.getenv("COMPARISON_SHA") or git("rev-parse","HEAD^")
@@ -161,13 +225,14 @@ def main():
         require(prior["suite"] == args.suite and prior["repository"] == repo and prior["regression"] == "passed"
                 and prior["sha"] == base, "Expected successful report for comparison commit")
         previous = prior["journeys"]
-    companion = {}
-    if args.companion:
-        other = json.loads(args.companion.read_text())
-        require(args.suite != "ui" and other["suite"] == "ui" and other["sha"] == sha
+    companions = {}
+    for path in args.companion:
+        other = json.loads(path.read_text())
+        runner = {"ui": "separate", "desktop": "desktop"}.get(other["suite"])
+        require(runner and other["suite"] != args.suite and runner not in companions and other["sha"] == sha
                 and other["repository"] == repo and other["regression"] == "passed",
-                "Expected successful UI report for this commit")
-        companion = other["journeys"]
+                "Expected one successful UI or desktop report for this commit")
+        companions[runner] = other["journeys"]
     errors, journeys, sources = [], {}, set()
     for path in changes:
         if (path.endswith((".js", ".tsx", ".ts", ".rs")) and Path(path).is_file()
@@ -178,16 +243,15 @@ def main():
         key = cap["id"]
         sources.update(cap["implementation"])
         tests = [dict(t, result=outcome(t, log, args.suite, ui)) for t in cap["verification"]]
-        if companion:
-            for test in tests:
-                if test["runner"] == "separate":
-                    matches = [t for t in companion[key]["tests"]
-                               if t["path"] == test["path"] and t["case"] == test["case"]]
-                    require(len(matches) == 1, f"Missing or ambiguous UI result for {key}")
-                    test["result"] = matches[0]["result"]
+        for test in tests:
+            if test["runner"] in companions:
+                matches = [t for t in companions[test["runner"]][key]["tests"]
+                           if t["path"] == test["path"] and t["case"] == test["case"]]
+                require(len(matches) == 1, f"Missing or ambiguous companion result for {key}")
+                test["result"] = matches[0]["result"]
         passed = [t["case"] for t in tests if t["result"] == "passed"]
         for test in tests:
-            if test["result"] not in ("separate suite, result uncollected", "passed"):
+            if test["result"] not in (UNCOLLECTED, "passed"):
                 errors.append(f'{key}: {test["case"]} ({test["result"]})')
         lost = set(previous.get(key, {}).get("passed", [])) - set(passed)
         if lost:
@@ -237,7 +301,7 @@ def main():
                   platforms=caps[0]["platforms"], total=len(caps), operational=operational,
                   unverified=unverified, partial=count("partially implemented"), missing=count("missing"), broken=broken,
                   configuration_dependent=count("configuration-dependent"),
-                  regression=status, errors=errors, journeys=journeys, comparison=base,
+                  regression=status, executed=bool(log.strip()), errors=errors, journeys=journeys, comparison=base,
                   previous_results="compared" if previous else "unavailable",
                   gaps=gaps, potential=inspect_sources(sources),
                   dimensions={d:[k for k,v in journeys.items() if d in v["dimensions"]] for d in DIMENSIONS})
@@ -250,10 +314,7 @@ def main():
         lines.append(f"| {key} | {len(row['passed'])} / {len(row['tests'])} | {len(row['affected'])} |")
     lines.append(f"Review candidates {len(report['potential'])}. See functional-report.json for limitations.")
     summary = "\n".join(lines)+"\n"
-    print(summary)
-    if os.getenv("GITHUB_STEP_SUMMARY"):
-        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as stream:
-            stream.write(summary)
+    publish(summary)
     if args.log and errors:
         raise SystemExit("\n".join(errors))
 
