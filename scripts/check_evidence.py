@@ -161,6 +161,9 @@ class Github:
     def file(self, path):
         return self.open(self.root + path)
 
+    def app_id(self, slug):
+        return json.loads(self.open(f"https://api.github.com/apps/{slug}"))["id"]
+
 
 def unusable(run, repository, workflow, branch):
     """Why a run's report cannot be trusted as a baseline, or None."""
@@ -196,13 +199,21 @@ def successful_runs(api, file, branch):
             return
 
 
-def was_reviewed(api, sha):
+def published_by_us(api, creator, app):
+    """This repository's own workflow, or the automation App that its settings name."""
+    if creator["login"] == "github-actions[bot]":
+        return True
+    slug = re.fullmatch(r"([A-Za-z0-9-]+)\[bot\]", creator["login"])
+    return bool(app and slug) and str(api.app_id(slug[1])) == app
+
+
+def was_reviewed(api, sha, app=""):
     """Whether Review readiness accepted the pull request that produced this commit of the default branch."""
     for pull in api.json(f"commits/{sha}/pulls"):
         if pull["merged_at"] and pull["merge_commit_sha"] == sha:
             found = [s for s in api.json(f"commits/{pull['head']['sha']}/statuses?per_page=100") if s["context"] == REVIEW]
-            # Newest first. Only the last word counts, and only from this repository's own workflow.
-            return bool(found) and found[0]["state"] == "success" and found[0]["creator"]["login"] == "github-actions[bot]"
+            # Newest first. Only the last word counts.
+            return bool(found) and found[0]["state"] == "success" and published_by_us(api, found[0]["creator"], app)
     return None
 
 
@@ -528,7 +539,7 @@ def main():
     api = Github(repository, os.environ["GITHUB_TOKEN"])
     baseline, source = find_baseline(api, repository, args.workflow, args.branch,
                                      report["repository"], is_ancestor)
-    source["reviewed"] = was_reviewed(api, source["sha"]) if source["sha"] else None
+    source["reviewed"] = was_reviewed(api, source["sha"], os.getenv("AUTOMATION_APP_ID", "")) if source["sha"] else None
     since = source["sha"] or compared
     before = json.loads(git("show", f"{since}:{INVENTORY}"))
     listed = json.loads(git("show", f"{since}:{SURFACES}"))["groups"] if git("ls-tree", since, SURFACES) else []

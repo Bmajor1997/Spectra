@@ -287,6 +287,23 @@ class Controls(unittest.TestCase):
         for api in (Reviewed("pending", "success"), Reviewed(), Reviewed("success", login="someone"), Reviewed("success", merged=NEW)):
             self.assertFalse(ev.was_reviewed(api, OLD))
 
+    def test_a_review_may_come_from_the_configured_app_only(self):
+        class Published(Api):
+            def __init__(self, login):
+                self.login = login
+
+            def json(self, path):
+                if "/statuses" in path:
+                    return [dict(context=ev.REVIEW, state="success", creator=dict(login=self.login))]
+                return [dict(merged_at="2026-01-01", merge_commit_sha=OLD, head=dict(sha=NEW))]
+
+            def app_id(self, slug):
+                return dict(helper=77, other=78)[slug]
+        self.assertTrue(ev.was_reviewed(Published("helper[bot]"), OLD, "77"))
+        for login, app in (("helper[bot]", ""), ("other[bot]", "77"), ("helper", "77")):
+            with self.subTest(login=login, app=app):
+                self.assertFalse(ev.was_reviewed(Published(login), OLD, app))
+
     def test_a_report_must_hold_exactly_the_listed_checks(self):
         def missing(report):
             report["journeys"]["X-READ-001"]["tests"].clear()
