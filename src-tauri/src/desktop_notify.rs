@@ -10,7 +10,6 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, State};
-use tauri_plugin_notification::NotificationExt;
 
 /// When the last notification was shown, and notices held until the gap ends.
 #[derive(Default)]
@@ -102,11 +101,54 @@ fn focused(app: &AppHandle) -> bool {
 }
 
 fn show(app: &AppHandle, title: String, body: Option<String>) -> bool {
-    let mut builder = app.notification().builder().title(title);
+    let mut notice = notify_rust::Notification::new();
+    notice.summary(&title).auto_icon();
     if let Some(body) = body {
-        builder = builder.body(body);
+        notice.body(&body);
     }
-    builder.show().is_ok()
+    let identifier = &app.config().identifier;
+    #[cfg(windows)]
+    {
+        // Windows knows this name only for an installed app. A build folder borrows PowerShell's.
+        let built_here = tauri::utils::platform::current_exe().is_ok_and(|exe| {
+            exe.parent()
+                .is_some_and(|dir| dir.ends_with("target/debug") || dir.ends_with("target/release"))
+        });
+        if !built_here {
+            notice.app_id(identifier);
+        }
+    }
+    #[cfg(target_os = "macos")]
+    let _ = notify_rust::set_application(if tauri::is_dev() {
+        "com.apple.Terminal"
+    } else {
+        identifier
+    });
+    #[cfg(target_os = "linux")]
+    let _ = identifier;
+    std::thread::Builder::new()
+        .name("notification".into())
+        .spawn(move || send(&notice))
+        .is_ok()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn send(notice: &notify_rust::Notification) {
+    let _ = notice.show();
+}
+
+/// GNOME closes a notification when the connection that sent it ends, so the latest ones keep theirs.
+#[cfg(target_os = "linux")]
+fn send(notice: &notify_rust::Notification) {
+    const KEPT: usize = 8;
+    static SHOWN: Mutex<std::collections::VecDeque<notify_rust::NotificationHandle>> =
+        Mutex::new(std::collections::VecDeque::new());
+    let Ok(handle) = notice.show() else { return };
+    let Ok(mut shown) = SHOWN.lock() else { return };
+    shown.push_back(handle);
+    if shown.len() > KEPT {
+        shown.pop_front();
+    }
 }
 
 /// Show a desktop notification while the window is not focused. Returns
@@ -212,5 +254,119 @@ mod tests {
             admit(&mut s, start + MIN_GAP * 2, "d".into(), None),
             Decision::Show
         ));
+    }
+
+    /// Run by the test below in a process of its own, which has a private bus as its session bus.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "a helper of the next test"]
+    fn send_two_notifications() {
+        for title in ["first", "second"] {
+            let mut notice = notify_rust::Notification::new();
+            send(notice.summary(title));
+        }
+        std::thread::sleep(Duration::from_secs(30));
+    }
+
+    /// Against a stand-in notification server: it checks Spectra's calls, not how GNOME draws them.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_notification_keeps_its_connection_while_the_next_one_shows() {
+        use gio::glib::{self, prelude::*};
+        use std::io::{BufRead, BufReader};
+        use std::process::{Child, Command, Stdio};
+
+        const NAME: &str = "org.freedesktop.Notifications";
+        const XML: &str = r#"<node><interface name="org.freedesktop.Notifications">
+ <method name="Notify"><arg type="s" direction="in"/><arg type="u" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="as" direction="in"/><arg type="a{sv}" direction="in"/><arg type="i" direction="in"/><arg type="u" direction="out"/></method>
+</interface></node>"#;
+        struct Stopped(Child);
+        impl Drop for Stopped {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+        let Ok(mut daemon) = Command::new("dbus-daemon")
+            .args(["--session", "--nofork", "--print-address=1"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map(Stopped)
+        else {
+            eprintln!("dbus-daemon is not installed: notification test not run");
+            return;
+        };
+        let mut address = String::new();
+        BufReader::new(daemon.0.stdout.as_mut().unwrap())
+            .read_line(&mut address)
+            .unwrap();
+        let address = address.trim().to_owned();
+
+        let ctx = glib::MainContext::new();
+        ctx.with_thread_default(|| {
+            let bus = gio::DBusConnection::for_address_sync(
+                &address,
+                gio::DBusConnectionFlags::AUTHENTICATION_CLIENT
+                    | gio::DBusConnectionFlags::MESSAGE_BUS_CONNECTION,
+                None,
+                gio::Cancellable::NONE,
+            )
+            .unwrap();
+            let ask = |method: &str, given: glib::Variant| {
+                bus.call_sync(
+                    Some("org.freedesktop.DBus"),
+                    "/org/freedesktop/DBus",
+                    "org.freedesktop.DBus",
+                    method,
+                    Some(&given),
+                    None,
+                    gio::DBusCallFlags::NONE,
+                    5000,
+                    gio::Cancellable::NONE,
+                )
+                .unwrap()
+            };
+            ask("RequestName", (NAME, 4u32).to_variant());
+            let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::<(String, String)>::new()));
+            let calls = seen.clone();
+            let node = gio::DBusNodeInfo::for_xml(XML).unwrap();
+            bus.register_object(
+                "/org/freedesktop/Notifications",
+                &node.lookup_interface(NAME).unwrap(),
+            )
+            .method_call(move |_, sender, _, _, _, given, call| {
+                let title = given.child_value(3).str().unwrap().to_owned();
+                calls.borrow_mut().push((sender.unwrap().to_owned(), title));
+                let id = calls.borrow().len() as u32;
+                call.return_value(Some(&(id,).to_variant()));
+            })
+            .build()
+            .unwrap();
+
+            let _app = Stopped(
+                Command::new(std::env::current_exe().unwrap())
+                    .args(["--ignored", "send_two_notifications"])
+                    .env("DBUS_SESSION_BUS_ADDRESS", &address)
+                    .stdout(Stdio::null())
+                    .spawn()
+                    .unwrap(),
+            );
+            let end = Instant::now() + Duration::from_secs(20);
+            while seen.borrow().len() < 2 && Instant::now() < end {
+                ctx.iteration(false);
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            // A dropped connection takes a moment to leave the bus.
+            std::thread::sleep(Duration::from_millis(500));
+            let seen = seen.borrow();
+            let titles: Vec<_> = seen.iter().map(|(_, title)| title.as_str()).collect();
+            assert_eq!(titles, ["first", "second"]);
+            for (sender, title) in seen.iter() {
+                let there = ask("NameHasOwner", (sender.as_str(),).to_variant());
+                assert_eq!(there.child_value(0).get(), Some(true), "{title}");
+            }
+        })
+        .unwrap();
     }
 }
