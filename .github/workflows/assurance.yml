@@ -407,9 +407,9 @@ jobs:
           COMPARISON_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           GITHUB_TOKEN: ${{ github.token }}
           RESULTS: ${{ toJSON(needs) }}
-          SUITES: cargo ui desktop
+          NEEDED: cargo ui desktop
         run: |
-          read -ra suites <<< "$SUITES"
+          read -ra suites <<< "$NEEDED"
           python3 scripts/check_evidence.py --workflow .github/workflows/assurance.yml --controls controls.json --jobs "$RESULTS" --expect "${suites[@]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: ${{ !cancelled() }}
