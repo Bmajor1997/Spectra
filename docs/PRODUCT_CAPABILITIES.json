@@ -758,6 +758,16 @@
         "criteria": [
           "SPECTRA-ASSIGN-001-A3"
         ]
+      },
+      {
+        "path": "e2e/desktop.mjs",
+        "case": "runs an assignment only in its own sessions and calls it verified only after another session checked it",
+        "runner": "desktop",
+        "criteria": [
+          "SPECTRA-ASSIGN-001-A1",
+          "SPECTRA-ASSIGN-001-A2",
+          "SPECTRA-ASSIGN-001-A3"
+        ]
       }
     ],
     "dimensions": [

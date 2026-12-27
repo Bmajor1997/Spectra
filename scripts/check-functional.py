@@ -86,6 +86,10 @@ def validate(caps, gaps):
             require(gap["severity"] in ("P0", "P1"), gap["id"])
         if gap["status"] == "resolved":
             require(gap["resolution"], gap["id"])
+        elif gap["classification"] == "verification blocker":
+            # What is missing, why nothing else will do, and what the owner can do about it at what cost.
+            for field in ("unavailable", "tried", "owner_action", "cost"):
+                require(gap.get(field), f"{gap['id']} needs {field}")
 
 
 def desktop_results(log):

@@ -72,10 +72,10 @@ Keep CI logs and artifacts with the review.
 For the UI report, pass Vitest JSON via `--suite ui --log` and the browser output via
 `--smoke test-results/e2e/results.json`. The development bridge does not prove native behavior.
 
-`e2e/desktop.mjs` does. It completes one journey per capability on the built Linux app: real windows,
+`e2e/desktop.mjs` does. It completes one journey per capability on the built Linux and Windows apps: real windows,
 Guardian's own approval window, Git repositories, worktrees, processes and restarts. Pass its results via
 `--suite desktop --log test-results/desktop/results.json`. The agent programs are stand-ins, so it says
-nothing about signed-in agents, and it does not drive the Windows or macOS app.
+nothing about signed-in agents, and it does not drive the macOS app.
 
 ## Manual evidence
 

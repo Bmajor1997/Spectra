@@ -192,7 +192,7 @@
       "journey:SPECTRA-ASSIGN-001",
       "capability:SPECTRA-ASSIGN-001"
     ],
-    "remaining": "Added with the coverage and platform change: a journey for SPECTRA-ASSIGN-001"
+    "remaining": ""
   },
   {
     "id": "SPECTRA-REQ-09-01",
@@ -305,7 +305,7 @@
       "criterion:SPECTRA-OPEN-001-A4",
       "criterion:SPECTRA-OPEN-001-A5"
     ],
-    "remaining": "Added with the coverage and platform change: spoken output and other systems, for every open accessibility gap"
+    "remaining": "Waits for the owner: what a screen reader says, which the open accessibility gaps describe"
   },
   {
     "id": "SPECTRA-REQ-13-02",
@@ -561,7 +561,7 @@
     "verification": [
       "capability:SPECTRA-OPEN-001"
     ],
-    "remaining": "Added with the coverage and platform change: EVIDENCE-SPECTRA-OPEN-002"
+    "remaining": "Waits for the owner: EVIDENCE-SPECTRA-OPEN-002"
   },
   {
     "id": "SPECTRA-REQ-23-02",
@@ -599,7 +599,7 @@
     "verification": [
       "capability:SPECTRA-AGENT-001"
     ],
-    "remaining": "Added with the coverage and platform change: EVIDENCE-SPECTRA-AGENT-002"
+    "remaining": "Waits for the owner: EVIDENCE-SPECTRA-AGENT-002"
   },
   {
     "id": "SPECTRA-REQ-23-04",

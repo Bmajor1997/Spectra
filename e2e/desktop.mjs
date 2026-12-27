@@ -1,7 +1,7 @@
 // The critical journeys from docs/PRODUCT_CAPABILITIES.json on the built desktop
 // app: the real window, Guardian's own approval window, real repositories,
 // worktrees and processes. Only the agent programs are stand-ins, so nothing
-// here reaches a provider or shows that one is available. Linux only.
+// here reaches a provider or shows that one is available. Linux and Windows.
 //   dbus-run-session -- xvfb-run -a node e2e/desktop.mjs <spectra binary> [outDir] [part of a name]
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
-import { open_app, until } from './desktop-driver.mjs';
+import { open_app, until, WINDOWS } from './desktop-driver.mjs';
 
 const [binary, out = 'test-results/desktop', only = ''] = process.argv.slice(2);
 assert.ok(binary && fs.existsSync(binary), 'Name the built Spectra binary');
@@ -18,8 +18,9 @@ fs.mkdirSync(out, { recursive: true });
 // One program for both agents. What it does follows from the prompt it is given.
 const AGENT = `#!/usr/bin/env node
 const fs = require('node:fs'), path = require('node:path'), { spawn } = require('node:child_process');
+const home = path.dirname(__dirname);
 const codex = path.basename(process.argv[1]) === 'codex';
-const prompt = fs.readFileSync(0, 'utf8'), log = process.env.HOME + '/runs.jsonl';
+const prompt = fs.readFileSync(0, 'utf8'), log = home + '/runs.jsonl';
 fs.appendFileSync(log, JSON.stringify({ agent: codex ? 'codex' : 'claude', cwd: process.cwd(), prompt }) + '\\n');
 const say = (line) => console.log(JSON.stringify(line));
 const answer = (text) => {
@@ -40,8 +41,8 @@ if (prompt.includes('change the value')) {
   say({ type: 'item.completed', item: { id: 'f1', type: 'file_change', changes: [{ path: file, kind: 'update' }], status: 'completed' } });
   answer('The value is 43 now.');
 } else if (prompt.includes('keep working')) {
-  const child = spawn('sleep', ['600'], { stdio: ['ignore', 'inherit', 'ignore'] });
-  fs.writeFileSync(process.env.HOME + '/working', process.pid + ' ' + child.pid);
+  const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 600000)'], { stdio: ['ignore', 'inherit', 'ignore'] });
+  fs.writeFileSync(home + '/working', process.pid + ' ' + child.pid);
   setInterval(() => {}, 1000);
 } else if (prompt.includes('show a secret')) {
   answer('password: **made-up-4821**');
@@ -54,14 +55,23 @@ let running;
 const homes = [];
 /** A home folder of its own with the stand-in agents on its PATH. */
 function make_profile() {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'spectra-journey-'));
+  const home = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'spectra-journey-'));
   homes.push(home);
   fs.mkdirSync(path.join(home, 'bin'));
-  for (const name of ['claude', 'codex']) fs.writeFileSync(path.join(home, 'bin', name), AGENT, { mode: 0o755 });
+  for (const name of ['claude', 'codex']) {
+    fs.writeFileSync(path.join(home, 'bin', name), AGENT, { mode: 0o755 });
+    if (WINDOWS) fs.writeFileSync(path.join(home, 'bin', `${name}.cmd`), `@node "%~dp0${name}" %*\r\n`);
+  }
+  if (WINDOWS) {
+    assert.ok(process.env.CI, 'On Windows this sets a policy of the machine, so it only runs on a CI machine');
+    // Without these, Windows names no folder at all and the app keeps nothing.
+    for (const name of ['Roaming', 'Local']) fs.mkdirSync(path.join(home, 'AppData', name), { recursive: true });
+  }
   const env = {
-    ...process.env,
-    HOME: home,
-    PATH: `${home}/bin:${process.env.PATH}`,
+    // Windows writes it Path, and two spellings would hide one of them.
+    ...Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toUpperCase() !== 'PATH')),
+    ...(WINDOWS ? { USERPROFILE: home, APPDATA: path.join(home, 'AppData/Roaming'), LOCALAPPDATA: path.join(home, 'AppData/Local') } : { HOME: home }),
+    PATH: `${path.join(home, 'bin')}${path.delimiter}${process.env.PATH}`,
     XDG_DATA_HOME: `${home}/data`,
     XDG_CONFIG_HOME: `${home}/config`,
     XDG_CACHE_HOME: `${home}/cache`,
@@ -73,7 +83,7 @@ function make_profile() {
   let first = true;
   const profile = {
     home,
-    audit_file: path.join(home, 'data/dev.spectra.desktop/guardian-v1.log'),
+    audit_file: path.join(home, WINDOWS ? 'AppData/Local' : 'data', 'dev.spectra.desktop', 'guardian-v1.log'),
     audit: () => fs.readFileSync(profile.audit_file, 'utf8'),
     runs: () => {
       const log = path.join(home, 'runs.jsonl');
@@ -149,7 +159,7 @@ const alive = (pid) => {
   try {
     process.kill(pid, 0);
     // A finished process whose parent has not collected it yet no longer runs.
-    return !/\) Z /.test(fs.readFileSync(`/proc/${pid}/stat`, 'utf8'));
+    return WINDOWS || !/\) Z /.test(fs.readFileSync(`/proc/${pid}/stat`, 'utf8'));
   } catch {
     return false;
   }
@@ -185,7 +195,8 @@ const journeys = {
     // Started again without being told which repository, the app still knows both.
     await app.close();
     app = await profile.start();
-    await app.click('button', `beta\n${beta}`);
+    // Windows writes the full path with its \\?\ prefix here.
+    await app.click('button', `beta\n${WINDOWS ? '\\\\?\\' : ''}${beta}`);
     await shows(app, '3 files');
   },
 
@@ -428,7 +439,7 @@ const journeys = {
     fs.writeFileSync(path.join(side, 'NOTES.md'), 'Side\n');
     const app = await profile.start(alpha);
     await app.click('.switcher__current');
-    await app.click('.switcher__panel button', `side\n${side}`);
+    await app.click('.switcher__panel button', `side\n${side.replaceAll('\\', '/')}`);
     await shows(app, '3 files');
     await app.click('[role=radio]', 'List');
     const rows = await until('the map lists the worktree', async () => (await map_rows(app)).includes('NOTES.md') && map_rows(app));
@@ -439,9 +450,57 @@ const journeys = {
     await send(app, 'please change the value');
     await decide(app, 'Approve once');
     await shows(app, 'The value is 43 now.');
-    assert.equal(profile.runs()[0].cwd, side);
+    assert.equal(fs.realpathSync.native(profile.runs()[0].cwd), side);
     assert.match(fs.readFileSync(path.join(side, 'src/value.ts'), 'utf8'), /43/);
     assert.match(fs.readFileSync(path.join(alpha, 'src/value.ts'), 'utf8'), /42/);
+  },
+
+  async 'runs an assignment only in its own sessions and calls it verified only after another session checked it'() {
+    const profile = make_profile();
+    const alpha = profile.repository('alpha', SMALL);
+    let app = await profile.start(alpha);
+    await open_console(app);
+    await allow_worktree(app);
+    const open_board = () => app.click('nav button, [role=tab], button', 'Assignments and handoffs');
+    await open_board();
+    await app.click('button', 'New assignment…');
+    await app.type('input', 'Title', 'Raise the value');
+    await app.type('textarea', 'Objective', 'please change the value');
+    await app.type('input', 'Participating sessions', 'CX-01');
+    await app.click('button', 'Create assignment');
+    assert.match(await decide(app, 'Approve once'), /Raise the value/);
+    await app.click('button', 'Assignment 1: Raise the value');
+    // An assignment that was only planned starts no agent.
+    assert.deepEqual(profile.runs(), []);
+    await app.click('button', 'Start');
+    await app.click('button', 'Start work…');
+    await app.click('[aria-label="Start work"] input[type=checkbox]');
+    await app.click('button', 'Start work run');
+    await decide(app, 'Approve once');
+    await shows(app, 'CLI finished successfully');
+    assert.equal(fs.readFileSync(path.join(alpha, 'src/value.ts'), 'utf8'), 'export const value = 43;\n');
+    await shows(app, 'Not verified. A participant’s report of success does not count.');
+    await app.click('button', 'Mark work completed');
+    // The session that did the work can't check it.
+    await app.click('button', 'Request verification…');
+    await app.type('input[placeholder^="A session that did not do the work"]', undefined, 'CX-01');
+    await app.click('button', 'Request verification');
+    await shows(app, 'Independent verification needs a session that did not do the work.');
+    assert.equal(profile.runs().length, 1);
+    await app.type('input[placeholder^="A session that did not do the work"]', undefined, '\uE003'.repeat(5) + 'CL-01');
+    await app.click('button', 'Request verification');
+    await decide(app, 'Approve once');
+    await shows(app, 'by CL-01 finished successfully');
+    assert.deepEqual(profile.runs().map((r) => r.agent), ['codex', 'claude']);
+    await app.click('button', 'Accept verification');
+    assert.match(await decide(app, 'Approve once'), /Raise the value/);
+    await shows(app, 'Accepted by you');
+    // The board is kept when the app ends.
+    await app.close();
+    app = await profile.start(alpha);
+    await open_board();
+    await app.click('button', 'Assignment 1: Raise the value');
+    await shows(app, 'Accepted by you');
   },
 };
 async function dump(app, name) {
@@ -464,6 +523,6 @@ for (const [name, journey] of Object.entries(journeys)) {
   results.push({ name, ok });
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`);
 }
-for (const home of homes) fs.rmSync(home, { recursive: true, force: true });
+for (const home of homes) fs.rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 fs.writeFileSync(path.join(out, 'results.json'), JSON.stringify(results, null, 2));
 process.exit(results.length && results.every((r) => r.ok) ? 0 : 1);
