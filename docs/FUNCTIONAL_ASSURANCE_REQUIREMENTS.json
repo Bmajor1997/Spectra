@@ -171,13 +171,21 @@
       "e2e/desktop.mjs"
     ],
     "verification": [
+      "journey:SPECTRA-OPEN-001",
       "capability:SPECTRA-OPEN-001",
+      "journey:SPECTRA-EDIT-001",
       "capability:SPECTRA-EDIT-001",
+      "journey:SPECTRA-AGENT-001",
       "capability:SPECTRA-AGENT-001",
+      "journey:SPECTRA-TALK-001",
       "capability:SPECTRA-TALK-001",
+      "journey:SPECTRA-GUARD-001",
       "capability:SPECTRA-GUARD-001",
+      "journey:SPECTRA-STOP-001",
       "capability:SPECTRA-STOP-001",
+      "journey:SPECTRA-HISTORY-001",
       "capability:SPECTRA-HISTORY-001",
+      "journey:SPECTRA-WORKTREE-001",
       "capability:SPECTRA-WORKTREE-001"
     ],
     "remaining": ""
@@ -374,6 +382,7 @@
       "control:test_a_trusted_report_is_found_and_used",
       "control:test_a_report_from_an_untrusted_run_is_refused",
       "control:test_a_damaged_or_foreign_report_is_refused",
+      "control:test_an_older_trusted_report_is_found_behind_many_newer_runs",
       "control:test_without_a_report_the_first_run_starts_safely",
       "control:test_a_github_failure_is_not_a_missing_report"
     ],
@@ -778,10 +787,12 @@
     "evidence": "Review readiness on the merged change",
     "capabilities": [],
     "implementation": [
-      ".github/workflows/review-readiness.yml"
+      ".github/workflows/review-readiness.yml",
+      "scripts/check_evidence.py"
     ],
     "verification": [
-      "job:baseline"
+      "event:review",
+      "control:test_only_an_accepted_review_proves_a_review"
     ],
     "remaining": ""
   },

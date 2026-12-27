@@ -22,7 +22,7 @@ promises, using the inventory of the base commit. That run's report can become t
 | regression | Passed before, now failed, skipped, missing or without its platform | Yes |
 | failed check | Failed without an earlier pass | Yes |
 | missing evidence | A suite this change needed left no result | Yes |
-| unauthorized change | A capability, criterion, check, platform or priority was removed or weakened | Yes, until a `Safeguard-Change:` reason names its ID |
+| unauthorized change | A capability, criterion, check, platform or priority was removed or weakened | Yes, until a `Safeguard-Change:` reason names its exact ID |
 | authorized retirement or requirement change | The same, with such a reason | No, the reviewer judges the reason |
 | newly verified, newly unverified, new capability, configuration change | Information | No |
 

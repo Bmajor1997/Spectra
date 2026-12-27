@@ -24,6 +24,7 @@ REGISTER = "docs/FUNCTIONAL_GAPS.json"
 MATRIX = "docs/FUNCTIONAL_ASSURANCE_REQUIREMENTS.json"
 REPORT = "functional-report.json"
 ARTIFACT = "combined-functional-report"
+REVIEW = "Review readiness"
 SCHEMA = 2
 COVERS = {"screen", "server", "storage", "access", "recovery", "service", "accessibility", "integration"}
 # Which system each kind of check really runs on. Checks of one component or one server function prove no platform.
@@ -185,11 +186,29 @@ def open_report(data, digest, sha, name):
     return report
 
 
+def successful_runs(api, file, branch):
+    """Newest first. A change that started long ago builds on a run far down this list."""
+    for page in range(1, 11):
+        runs = api.json(f"actions/workflows/{file}/runs?branch={branch}&status=success&per_page=100&page={page}")["workflow_runs"]
+        yield from runs
+        if len(runs) < 100:
+            return
+
+
+def was_reviewed(api, sha):
+    """Whether Review readiness accepted the pull request that produced this commit of the default branch."""
+    for pull in api.json(f"commits/{sha}/pulls"):
+        if pull["merged_at"] and pull["merge_commit_sha"] == sha:
+            found = [s for s in api.json(f"commits/{pull['head']['sha']}/statuses?per_page=100") if s["context"] == REVIEW]
+            # Newest first. Only the last word counts, and only from this repository's own workflow.
+            return bool(found) and found[0]["state"] == "success" and found[0]["creator"]["login"] == "github-actions[bot]"
+    return None
+
+
 def find_baseline(api, repository, workflow, branch, name, is_ancestor):
     """The newest report of a successful run on the default branch that this commit builds on."""
-    file = workflow.rsplit("/", 1)[-1]
     refused = []
-    for run in api.json(f"actions/workflows/{file}/runs?branch={branch}&status=success&per_page=30")["workflow_runs"]:
+    for run in successful_runs(api, workflow.rsplit("/", 1)[-1], branch):
         why = unusable(run, repository, workflow, branch) or (None if is_ancestor(run["head_sha"]) else "not an ancestor")
         if not why:
             kept = [a for a in api.json(f"actions/runs/{run['id']}/artifacts?name={ARTIFACT}")["artifacts"]
@@ -199,19 +218,18 @@ def find_baseline(api, repository, workflow, branch, name, is_ancestor):
             else:
                 try:
                     report = open_report(api.file(f"actions/artifacts/{kept[0]['id']}/zip"), kept[0]["digest"], run["head_sha"], name)
-                    return report, dict(run=run["id"], sha=run["head_sha"], date=report["date"], refused=refused)
+                    return report, dict(run=run["id"], sha=run["head_sha"], date=report["date"], refused=refused[:20])
                 except (ValueError, KeyError, zipfile.BadZipFile) as problem:
                     why = str(problem)
         refused.append(f"{run['id']}: {why}")
-    return None, dict(run=None, sha=None, refused=refused)
+    return None, dict(run=None, sha=None, refused=refused[:20])
 
 
 # Comparison
 
 def explained(key, reasons):
-    """A commit gave a reason that names this capability or criterion."""
-    return any(re.search(re.escape(name) + r"(?![\w-])", reason)
-               for reason in reasons for name in {key, re.sub(r"-A[0-9]+$", "", key)})
+    """A commit gave a reason that names exactly this capability or criterion. Naming one never covers the other."""
+    return any(re.search(r"(?<![\w-])" + re.escape(key) + r"(?![\w-])", reason) for reason in reasons)
 
 
 def tests_of(cap):
@@ -236,8 +254,11 @@ def compare_contracts(before, now, reasons):
             lost = sorted(set(old[field]) - set(new[field]))
             if lost:
                 changed(key, f"{field} no longer covered: {', '.join(lost)}")
-        for path, case in sorted(tests_of(old) - tests_of(new)):
-            changed(key, f"check removed or renamed: {case} ({path})")
+        gone = tests_of(old) - tests_of(new)
+        for test in old["verification"]:
+            if (test["path"], test["case"]) in gone:
+                for name in test.get("criteria", [key]):
+                    changed(name, f"check removed or renamed: {test['case']} ({test['path']})")
         # Reports and inventories from before criteria had IDs hold plain sentences.
         promised = {c["id"]: c for c in old["acceptance"] if isinstance(c, dict)}
         kept = {c["id"]: c for c in new["acceptance"]}
@@ -318,7 +339,7 @@ def validate_matrix(rows, caps, gaps, controls):
             kind, _, name = ref.partition(":")
             require((kind == "criterion" and name in criteria) or (kind == "capability" and name in known)
                     or (kind == "control" and name in controls) or (kind == "job" and name)
-                    or (kind == "event" and name == "baseline"), f"{key}: unknown reference {ref}")
+                    or (kind == "journey" and name in known) or (kind == "event" and name in ("baseline", "review")), f"{key}: unknown reference {ref}")
         for name in row.get("blockers", []):
             require(name in waiting and waiting[name]["classification"] == "verification blocker"
                     and waiting[name].get("owner_action"), f"{key}: {name} names no owner action")
@@ -356,10 +377,13 @@ def prover(report, jobs, controls):
         if kind == "capability":
             results = [criterion(c["id"]) for c in report["journeys"][name]["criteria"] if not c["blocker"]]
             return False if False in results else None if None in results else True
+        if kind == "journey":
+            tests = [t for t in report["journeys"][name]["tests"] if method(t) == "journey"]
+            return False if not tests or any(t["result"] not in ("passed", "not run") for t in tests) else all(t.get("proof") for t in tests) or None
         if kind == "control":
             return {"passed": True, "failed": False}.get(controls.get(name))
         if kind == "event":
-            return True if report["baseline"]["sha"] else None
+            return True if report["baseline"]["sha"] and (name == "baseline" or report["baseline"].get("reviewed")) else None
         return {"success": True, "failure": False}.get(jobs.get(name, {}).get("result"))
     return proved
 
@@ -378,6 +402,8 @@ def analyze(caps, gaps, report, events):
             found[("returned", gap["id"])] = gap["journey"]
     for cap in caps:
         row = report["journeys"][cap["id"]]
+        if not any(method(t) == "journey" for t in row["tests"]):
+            found[("no journey in the built product", cap["id"])] = cap["name"]
         proved = {platform(t) for t in row["tests"] if t.get("proof")}
         for name in cap["platforms"]:
             if name not in proved | covered.get(cap["id"], set()):
@@ -458,8 +484,10 @@ def main():
     def is_ancestor(sha):
         return subprocess.run(["git", "merge-base", "--is-ancestor", sha, compared], capture_output=True).returncode == 0
     repository = os.environ["GITHUB_REPOSITORY"]
-    baseline, source = find_baseline(Github(repository, os.environ["GITHUB_TOKEN"]), repository, args.workflow, args.branch,
+    api = Github(repository, os.environ["GITHUB_TOKEN"])
+    baseline, source = find_baseline(api, repository, args.workflow, args.branch,
                                      report["repository"], is_ancestor)
+    source["reviewed"] = was_reviewed(api, source["sha"]) if source["sha"] else None
     since = source["sha"] or compared
     before = json.loads(git("show", f"{since}:{INVENTORY}"))
     reasons = re.findall(r"(?mi)^Safeguard-Change:[ \t]*(\S.*)$", git("log", "--format=%B", f"{since}..HEAD"))

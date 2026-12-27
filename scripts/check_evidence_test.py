@@ -82,7 +82,9 @@ class Api:
         self.artifact = dict(id=9, name=ev.ARTIFACT, expired=expired, digest=digest or "sha256:" + hashlib.sha256(self.data).hexdigest())
 
     def json(self, path):
-        return {"artifacts": [self.artifact]} if "artifacts" in path else {"workflow_runs": [self.run]}
+        if "artifacts" in path:
+            return {"artifacts": [self.artifact]}
+        return {"workflow_runs": [self.run] if path.endswith("&page=1") else []}
 
     def file(self, _):
         return self.data
@@ -97,7 +99,7 @@ class Controls(unittest.TestCase):
         stop, report, _ = run()
         self.assertEqual((stop, report["changes"]), ([], []))
         # Reading is checked by its logic alone, which proves no platform, and the report says so.
-        self.assertEqual(kinds(report["analysis"]), {("no evidence on a platform", "X-READ-001 Android")})
+        self.assertEqual(kinds(report["analysis"]), {("no evidence on a platform", "X-READ-001 Android"), ("no journey in the built product", "X-READ-001")})
         self.assertEqual([c["result"] for row in report["journeys"].values() for c in row["criteria"]], ["passed"] * 3)
 
     # Contract
@@ -171,12 +173,16 @@ class Controls(unittest.TestCase):
 
         def fewer_platforms(cap):
             cap["platforms"] = ["Web"]
-        for change in (reword, drop, easier, unlink, lower, fewer_platforms):
+        # A criterion is explained by its own ID, a capability by its own. Neither reason covers the other.
+        for change, right, wrong in ((reword, "X-SAVE-001-A1", "X-SAVE-001"), (drop, "X-SAVE-001-A1", "X-SAVE-001"), (easier, "X-SAVE-001-A1", "X-SAVE-001-A2"),
+                                     (unlink, "X-SAVE-001-A1", "X-SAVE-001"), (lower, "X-SAVE-001", "X-SAVE-001-A1"),
+                                     (fewer_platforms, "X-SAVE-001", "X-SAVE-001-A1")):
             caps = product()
             change(caps[0])
             with self.subTest(change.__name__):
-                self.assertIn("unauthorized change", {k for k, _ in kinds(run(caps)[0])})
-                self.assertNotIn("unauthorized change", {k for k, _ in kinds(run(caps, reasons=["agreed for X-SAVE-001"])[0])})
+                for reasons in ([], [f"agreed for {wrong}"]):
+                    self.assertIn("unauthorized change", {k for k, _ in kinds(run(caps, reasons=reasons)[0])})
+                self.assertNotIn("unauthorized change", {k for k, _ in kinds(run(caps, reasons=[f"agreed for {right}"])[0])})
 
     def test_a_deleted_or_renamed_check_needs_a_reason(self):
         for name in (None, "keeps every note"):
@@ -186,7 +192,8 @@ class Controls(unittest.TestCase):
             else:
                 caps[0]["verification"].pop(0)
             with self.subTest(name=name):
-                self.assertIn(("unauthorized change", "X-SAVE-001"), kinds(run(caps)[0]))
+                self.assertIn(("unauthorized change", "X-SAVE-001-A1"), kinds(run(caps)[0]))
+                self.assertNotIn("unauthorized change", {k for k, _ in kinds(run(caps, reasons=["renamed for X-SAVE-001-A1"])[0])})
 
     def test_a_reason_must_name_what_it_explains(self):
         caps = product()[1:]
@@ -210,7 +217,7 @@ class Controls(unittest.TestCase):
         caps = product()
         caps[0]["verification"].pop(0)
         caps[0]["acceptance"].pop(0)
-        stop, _, _ = run(caps, reasons=["agreed for X-SAVE-001"])
+        stop, _, _ = run(caps, reasons=["agreed for X-SAVE-001-A1"])
         self.assertEqual([e["detail"] for e in stop], ["no longer verified on Android"])
 
     def test_a_suite_that_should_have_run_is_not_success(self):
@@ -256,6 +263,33 @@ class Controls(unittest.TestCase):
     def test_a_trusted_report_is_found_and_used(self):
         report, source = baseline_from(Api())
         self.assertEqual((report["sha"], source["sha"], source["refused"]), (OLD, OLD, []))
+
+    def test_an_older_trusted_report_is_found_behind_many_newer_runs(self):
+        class Busy(Api):
+            def json(self, path):
+                if "artifacts" in path:
+                    return super().json(path)
+                newer = dict(self.run, id=8, head_sha=NEW)
+                return {"workflow_runs": [newer] * 100 if path.endswith("&page=1") else [self.run]}
+        self.assertEqual(baseline_from(Busy(), lambda sha: sha == OLD)[1]["sha"], OLD)
+
+    def test_only_an_accepted_review_proves_a_review(self):
+        class Reviewed(Api):
+            def __init__(self, *states, merged=OLD, login="github-actions[bot]"):
+                self.statuses = [dict(context=ev.REVIEW, state=state, creator=dict(login=login)) for state in states]
+                self.pull = dict(merged_at="2026-01-01", merge_commit_sha=merged, head=dict(sha=NEW))
+
+            def json(self, path):
+                return self.statuses if "/statuses" in path else [self.pull]
+        self.assertTrue(ev.was_reviewed(Reviewed("success"), OLD))
+        self.assertTrue(ev.was_reviewed(Reviewed("success", "failure"), OLD))
+        for api in (Reviewed("pending", "success"), Reviewed(), Reviewed("success", login="someone"), Reviewed("success", merged=NEW)):
+            self.assertFalse(ev.was_reviewed(api, OLD))
+
+    def test_a_requirement_for_journeys_needs_a_journey(self):
+        rows = [dict(matrix()[0], verification=[f"journey:{key}"]) for key in ("X-SAVE-001", "X-READ-001")]
+        _, report, _ = run(rows=rows)
+        self.assertEqual([r["classification"] for r in report["requirements"]["rows"]], ["IMPLEMENTED_VERIFIED", "PARTIALLY_IMPLEMENTED"])
 
     def test_a_report_from_an_untrusted_run_is_refused(self):
         for field in (dict(conclusion="failure"), dict(conclusion="cancelled"), dict(status="in_progress", conclusion=None),
