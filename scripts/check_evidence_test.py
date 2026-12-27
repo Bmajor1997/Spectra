@@ -3,6 +3,7 @@
 python3 scripts/check_evidence_test.py --save controls.json   also keeps each result for the requirement matrix.
 """
 import copy
+import datetime
 import hashlib
 import importlib
 import io
@@ -11,6 +12,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import textwrap
 import unittest
 import urllib.error
 import zipfile
@@ -303,6 +305,45 @@ class Controls(unittest.TestCase):
         for login, app in (("helper[bot]", ""), ("other[bot]", "77"), ("helper", "77")):
             with self.subTest(login=login, app=app):
                 self.assertFalse(ev.was_reviewed(Published(login), OLD, app))
+
+    def test_only_a_recent_audit_of_main_counts(self):
+        class Audited(Api):
+            def __init__(self, *runs):
+                self.found = list(runs)
+
+            def json(self, path):
+                return dict(workflow_runs=self.found)
+        now = datetime.datetime(2026, 2, 1, tzinfo=datetime.timezone.utc)
+        audit = dict(path=f".github/workflows/{ev.AUDIT}", head_branch="main", event="schedule", created_at="2026-01-28T09:00:00Z")
+        self.assertTrue(ev.was_audited(Audited(audit), "main", now))
+        for change in (dict(created_at="2026-01-10T09:00:00Z"), dict(path=".github/workflows/other.yml"), dict(head_branch="other"), dict(event="pull_request")):
+            with self.subTest(**change):
+                self.assertFalse(ev.was_audited(Audited(dict(audit, **change)), "main", now))
+        self.assertFalse(ev.was_audited(Audited(), "main", now))
+
+    def test_the_weekly_audit_can_only_report(self):
+        workflow = Path(f".github/workflows/{ev.AUDIT}").read_text()
+        jobs = dict(zip(*[iter(re.split(r"(?m)^  (prepare|audit|publish):$", workflow.split("\njobs:\n")[1])[1:])] * 2))
+        self.assertNotRegex(workflow, r"(?m)^[^#\n]*: write\b")
+        self.assertIn("\npermissions: {}\n", workflow)
+        self.assertEqual([name for name, text in jobs.items() if "secrets." in text], ["audit"])
+        self.assertIn("environment: claude-review", jobs["audit"])
+        script = Path(".github/reviewer/review.sh").read_text()
+        for flag in ("--restricted", "--safe-mode", "--strict-mcp-config", "--permission-mode dontAsk", "--tools 'Read,Grep,Glob'"):
+            self.assertIn(flag, script)
+        # The code that writes the summary, as shipped, with text that tries to get out of its cell.
+        code = textwrap.dedent(jobs["publish"].split("<<'NODE'\n")[1].split("\n          NODE")[0])
+        code = code.split("const result =")[0] + "console.log(audit_summary(JSON.parse(process.argv[1])));"
+        found = dict(priority="P1", kind="missing evidence", capability="X-1", path="a.js", line=3, title="<img src=x> | [a](https://x.test) @someone", steps="a\nb", correction="c")
+
+        def shown(**change):
+            result = dict(summary="Read it.", findings=[dict(found, **change)])
+            return subprocess.run(["node", "-e", code, json.dumps(result)], capture_output=True, text=True)
+        text = shown().stdout
+        self.assertIn("| P1 | missing evidence | X-1 | a.js:3 |", text)
+        for hostile in ("<img", "](", "://", "@someone"):
+            self.assertNotIn(hostile, text)
+        self.assertNotEqual(shown(priority="P9").returncode, 0)
 
     def test_a_report_must_hold_exactly_the_listed_checks(self):
         def missing(report):

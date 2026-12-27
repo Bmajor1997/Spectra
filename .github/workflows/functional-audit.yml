@@ -1,0 +1,136 @@
+name: Functional audit
+# Every week Claude Code reads the product beside its inventory and names what may be missing, for a person to
+# judge. It reports only: no job can write to this repository, and no result is required for a merge.
+#
+# It uses the credential of the fallback review (docs/REVIEW_FALLBACK.md) and the owner's own subscription. Jobs:
+#   prepare  packs the files of main and its last functional report as data; has no secret
+#   audit    runs Claude with read-only file tools, a read-only token and no shell
+#   publish  writes the findings to the summary of the run; runs no model
+on:
+  schedule:
+    - cron: "37 10 * * 3"
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: functional-audit
+  cancel-in-progress: false
+jobs:
+  prepare:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read # read the files of main
+      actions: read # the last functional report of main
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          path: product
+      - name: Pack the product, its recent changes and its last report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          git -C product log --since='8 days ago' --stat --format='%n%h %s' > recent.txt
+          mkdir reports
+          # Older reports expire. The audit then says so instead of failing.
+          number=0
+          for run in $(gh api "repos/$REPOSITORY/actions/workflows/assurance.yml/runs?branch=$BRANCH&status=success&per_page=2" --jq '.workflow_runs[].id'); do
+            number=$((number + 1))
+            gh run download "$run" --repo "$REPOSITORY" --name combined-functional-report --dir "reports/$number" || echo "Run $run kept no report." >> reports/missing.txt
+          done
+          find product reports -type l -delete
+          tar --exclude=product/.git -cf audit.tar product reports recent.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: audit-input
+          path: audit.tar
+          if-no-files-found: error
+          retention-days: 1
+  audit:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: claude-review
+    permissions:
+      contents: read # check out main's reviewer
+    outputs:
+      result: ${{ steps.claude.outputs.result }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/reviewer
+          sparse-checkout-cone-mode: false
+          path: trusted
+      - name: Install Claude Code only
+        working-directory: trusted/.github/reviewer
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: audit-input
+          path: input
+      - name: Unpack the product as data
+        run: |
+          set -euo pipefail
+          mkdir audit
+          tar -xf input/audit.tar -C audit --no-same-owner --no-same-permissions
+          # Links could point the file tools outside this folder.
+          find audit -type l -delete
+      - name: Audit with Claude
+        id: claude
+        working-directory: audit
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
+        run: |
+          set -euo pipefail
+          reviewer="$GITHUB_WORKSPACE/trusted/.github/reviewer"
+          if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
+            echo '::error::CLAUDE_CODE_OAUTH_TOKEN is not set in the claude-review environment. See docs/REVIEW_FALLBACK.md.'
+            exit 1
+          fi
+          bash "$reviewer/review.sh" "$reviewer/node_modules/@anthropic-ai/claude-code-linux-x64/claude" "$RUNNER_TEMP/result.json" audit-
+          # The token must never reach a report.
+          if grep -qF -- "$CLAUDE_CODE_OAUTH_TOKEN" "$RUNNER_TEMP/result.json" || grep -qE 'sk-ant-[a-z0-9]+-[A-Za-z0-9_-]{20}' "$RUNNER_TEMP/result.json"; then
+            echo '::error::The audit contained a credential and was discarded.'
+            exit 1
+          fi
+          printf 'result=%s\n' "$(cat "$RUNNER_TEMP/result.json")" >> "$GITHUB_OUTPUT"
+  publish:
+    needs: audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Write the findings for a person to judge
+        env:
+          RESULT: ${{ needs.audit.outputs.result }}
+        run: |
+          node <<'NODE'
+          const fs = require("node:fs");
+          function audit_summary(result) {
+            if (typeof result?.summary !== "string" || !Array.isArray(result.findings)) throw new Error("The audit has no summary or findings list");
+            // Model output is plain text here: no links, no hidden markers, no table breaks.
+            const plain = (text, length) => String(text).replace(/[<>&|`[\]\\]/g, " ").replace(/\s+/g, " ").replace(/@(?=[\w-])/g, "@\u200b").replace(/:\/\//g, " ").slice(0, length);
+            const kinds = ["missing functionality", "incomplete functionality", "missing evidence", "owner question"];
+            const rows = result.findings.map((item) => {
+              if (!/^P[01]$/.test(item.priority) || !kinds.includes(item.kind) || typeof item.path !== "string" || !Number.isInteger(item.line)) throw new Error("A finding is malformed");
+              return `| ${item.priority} | ${item.kind} | ${plain(item.capability, 40)} | ${plain(item.path, 200)}:${item.line} | ${plain(item.title, 200)} ${plain(item.steps, 700)} | ${plain(item.correction, 500)} |`;
+            });
+            return ["## Functional audit", "Written by a model from the files of main. Nothing here is confirmed: reproduce a finding before it enters docs/FUNCTIONAL_GAPS.json.", plain(result.summary, 2000),
+              rows.length ? ["| Priority | Kind | Capability | Where | What to try | Smallest correction |", "|---|---|---|---|---|---|", ...rows].join("\n") : "No findings.", ""].join("\n\n");
+          }
+          const result = JSON.parse(process.env.RESULT);
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, audit_summary(result));
+          fs.writeFileSync("functional-audit.json", JSON.stringify(result, null, 2));
+          NODE
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: functional-audit
+          path: functional-audit.json
+          if-no-files-found: error

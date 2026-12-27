@@ -498,10 +498,15 @@
     "evidence": "A completed audit run",
     "capabilities": [],
     "implementation": [
-      "docs/FUNCTIONAL_ASSURANCE.md"
+      ".github/workflows/functional-audit.yml",
+      ".github/reviewer/audit-prompt.md"
     ],
-    "verification": [],
-    "remaining": "Added with the AI audit change, using the existing review credential"
+    "verification": [
+      "control:test_the_weekly_audit_can_only_report",
+      "control:test_only_a_recent_audit_of_main_counts",
+      "event:audit"
+    ],
+    "remaining": ""
   },
   {
     "id": "SPECTRA-REQ-20-01",

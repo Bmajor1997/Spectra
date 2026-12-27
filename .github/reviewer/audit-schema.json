@@ -1,0 +1,56 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["summary", "findings"],
+  "properties": {
+    "summary": {
+      "type": "string",
+      "description": "Which journeys were followed, what could not be read, and the overall result, in one to four sentences."
+    },
+    "findings": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "priority",
+          "kind",
+          "capability",
+          "path",
+          "line",
+          "title",
+          "steps",
+          "correction"
+        ],
+        "properties": {
+          "priority": { "type": "string", "enum": ["P0", "P1"] },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "missing functionality",
+              "incomplete functionality",
+              "missing evidence",
+              "owner question"
+            ]
+          },
+          "capability": {
+            "type": "string",
+            "description": "The capability ID, or none."
+          },
+          "path": {
+            "type": "string",
+            "description": "Repository-relative path, without the leading product/."
+          },
+          "line": { "type": "integer", "minimum": 1 },
+          "title": { "type": "string" },
+          "steps": {
+            "type": "string",
+            "description": "How to see it, and what it means for a person."
+          },
+          "correction": { "type": "string" }
+        }
+      }
+    }
+  }
+}

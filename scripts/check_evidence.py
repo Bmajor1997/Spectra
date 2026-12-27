@@ -24,6 +24,7 @@ REGISTER = "docs/FUNCTIONAL_GAPS.json"
 MATRIX = "docs/FUNCTIONAL_ASSURANCE_REQUIREMENTS.json"
 SURFACES = "docs/PRODUCT_SURFACES.json"
 REPORT = "functional-report.json"
+AUDIT = "functional-audit.yml"
 ARTIFACT = "combined-functional-report"
 REVIEW = "Review readiness"
 SCHEMA = 2
@@ -217,6 +218,15 @@ def was_reviewed(api, sha, app=""):
     return None
 
 
+def was_audited(api, branch, now=None):
+    """Whether the weekly functional audit finished on the default branch in the last 15 days."""
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    for run in successful_runs(api, AUDIT, branch):
+        if run["path"].split("@")[0] == f".github/workflows/{AUDIT}" and run["head_branch"] == branch and run["event"] in ("schedule", "workflow_dispatch"):
+            return now - datetime.datetime.fromisoformat(run["created_at"]) < datetime.timedelta(days=15) or None
+    return None
+
+
 def find_baseline(api, repository, workflow, branch, name, is_ancestor):
     """The newest report of a successful run on the default branch that this commit builds on."""
     refused = []
@@ -367,7 +377,7 @@ def validate_matrix(rows, caps, gaps, controls):
             kind, _, name = ref.partition(":")
             require((kind == "criterion" and name in criteria) or (kind == "capability" and name in known)
                     or (kind == "control" and name in controls) or (kind == "job" and name)
-                    or (kind == "journey" and name in known) or (kind == "event" and name in ("baseline", "review")) or (kind == "surfaces" and name in ("listed", "connected")), f"{key}: unknown reference {ref}")
+                    or (kind == "journey" and name in known) or (kind == "event" and name in ("baseline", "review", "audit")) or (kind == "surfaces" and name in ("listed", "connected")), f"{key}: unknown reference {ref}")
         for name in row.get("blockers", []):
             require(name in waiting and waiting[name]["classification"] == "verification blocker"
                     and waiting[name].get("owner_action"), f"{key}: {name} names no owner action")
@@ -412,6 +422,8 @@ def prover(report, jobs, controls, surfaces):
             return {"passed": True, "failed": False}.get(controls.get(name))
         if kind == "surfaces":
             return surfaces and not surfaces["broken" if name == "connected" else "unlisted"]
+        if kind == "event" and name == "audit":
+            return report["baseline"].get("audited") or None
         if kind == "event":
             return True if report["baseline"]["sha"] and (name == "baseline" or report["baseline"].get("reviewed")) else None
         return {"success": True, "failure": False}.get(jobs.get(name, {}).get("result"))
@@ -540,6 +552,7 @@ def main():
     baseline, source = find_baseline(api, repository, args.workflow, args.branch,
                                      report["repository"], is_ancestor)
     source["reviewed"] = was_reviewed(api, source["sha"], os.getenv("AUTOMATION_APP_ID", "")) if source["sha"] else None
+    source["audited"] = was_audited(api, args.branch)
     since = source["sha"] or compared
     before = json.loads(git("show", f"{since}:{INVENTORY}"))
     listed = json.loads(git("show", f"{since}:{SURFACES}"))["groups"] if git("ls-tree", since, SURFACES) else []
