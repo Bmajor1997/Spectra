@@ -394,6 +394,12 @@ const journeys = {
     await app.click('button', 'Resume dispatch');
     await decide(app, 'Approve once');
     await shows(app, 'Agent conversations (1)');
+    // The transcript is still readable, but Stop invalidated the source of the handoff.
+    await app.click('button', 'Codex');
+    await shows(app, 'Noted by Codex.');
+    await until('the expired answer has no Relay control', () =>
+      app.run(() => ![...document.querySelectorAll('summary')].some((s) => s.innerText.trim() === 'Relay')),
+    );
     await wait(3000);
     assert.deepEqual(profile.runs().map((r) => r.agent), ['codex', 'codex', 'claude']);
     assert.equal((await app.windows()).length, 1);

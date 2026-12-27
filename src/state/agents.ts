@@ -11,7 +11,7 @@ import { useDiagnostics } from './diagnostics';
 import { persist_relay } from './relayLog';
 import { useSpectra } from './store';
 import type { TurnStarted } from '../agents/talks';
-import { require_room } from './guardian';
+import { refresh_guardian, require_room } from './guardian';
 import { hides_console, useShell } from './shell';
 import { surfaces } from '../ui/operating';
 
@@ -235,6 +235,7 @@ export const useAgents = create<AgentsState>((set, get) => ({
     const key = session_address(e.repoId, e.agent, e.slot);
     if (!get().shown() || get().key() !== key) set({ unread: new Set(get().unread).add(key) });
     get().conversation(key).end(e, e.stopped === true);
+    if (useSpectra.getState().repoId === e.repoId) refresh_guardian();
     set((s) => ({ version: s.version + 1 }));
     // "Completed" is said for a while; then the session is idle.
     if (e.ok) setTimeout(() => set((s) => ({ version: s.version + 1 })), COMPLETED_MS + 50);

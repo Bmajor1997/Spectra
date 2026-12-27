@@ -238,6 +238,7 @@ export function useGuardianReport(repoId: string | null, everyMs = 5000) {
  * that could not be read is shown as unavailable.
  */
 export interface GuardianSnapshot {
+  completedRuns?: number[];
   paused: boolean;
   monitored: boolean;
   active: GuardianReport['active'];
@@ -384,6 +385,11 @@ export function standing(s: GuardianSnapshot | null, failed = false): Standing {
     paused: s.paused,
     unknown: false,
   };
+}
+
+/** The transcript can survive a release, but it does not authorize another handoff. */
+export function retains_answer(snapshot: GuardianSnapshot | null, id: number | null) {
+  return !!snapshot && !snapshot.paused && !snapshot.stopped && id !== null && !!snapshot.completedRuns?.includes(id);
 }
 
 /** The open repository's `standing`. */

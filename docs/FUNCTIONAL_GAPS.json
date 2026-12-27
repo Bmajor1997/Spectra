@@ -165,11 +165,11 @@
     "capability": "SPECTRA-TALK-001",
     "classification": "confirmed defect",
     "severity": "P1",
-    "evidence": "src-tauri/src/guardian.rs",
+    "evidence": "src-tauri/crates/spectra-core/src/guardian.rs",
     "journey": "Send a message and coordinate authorized agents",
-    "impact": "Relay is now offered only on a session's newest answer, and a full limit is found before a handoff is sent. One case is left: a pause, stop or policy change makes Guardian forget every answer, and relaying one from before it still holds the worktree",
-    "reproduce": "Let CX-01 answer, pause and resume the worktree, choose Relay on that answer, preview and approve. Guardian answers that the native response is missing or expired, and holds the worktree",
-    "correction": "For the owner to decide, because it changes a Guardian rule: refuse a missing or expired answer without a hold, and keep the hold for altered evidence or identity",
+    "impact": "An expired answer submitted from a transcript can cause Guardian to hold the worktree. The developer must release it before continuing.",
+    "reproduce": "Let CX-01 answer, pause and release the worktree or stop all agents and resume dispatch. Check whether the old answer still offers Relay. An expired preview must not dispatch.",
+    "correction": "Keep the native hold. Offer Relay only for a current answer retained by Guardian in this worktree and check again before submitting a preview. See the Guardian release test, relay.test.ts and the desktop stop and resume journey. A change after the final check remains subject to native enforcement.",
     "status": "open",
     "issue": null
   }

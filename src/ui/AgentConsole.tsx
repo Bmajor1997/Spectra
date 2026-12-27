@@ -10,7 +10,7 @@ import { can_isolate, MAX_EXCERPT } from '../state/asks';
 import { useSpectra } from '../state/store';
 import { DockPicker } from './DockPicker';
 import { RaiseLimit } from './RaiseLimit';
-import { next_limit, useGuardian } from '../state/guardian';
+import { next_limit, retains_answer, useGuardian } from '../state/guardian';
 import { GroupConversation } from './GroupConversation';
 import { sender, to_records, useHistory } from '../state/history';
 import { Replay } from './Replay';
@@ -107,7 +107,7 @@ export function AgentConsole({
   const refresh = useAgents((s) => s.refresh_availability);
   useAgents((s) => s.version); // re-render on transcript changes
   const repoId = useSpectra((s) => s.repoId);
-  useGuardian((s) => s.snapshot); // decides what may be handed to another agent
+  const guardian = useGuardian((s) => (s.repo === repoId ? s.snapshot : null));
   const model = useSpectra((s) => s.model);
   const focus_node = useSpectra((s) => s.focus_node);
   const select = useSpectra((s) => s.select);
@@ -478,7 +478,7 @@ export function AgentConsole({
                     ) : (
                       <span className="entry__text">{e.text}</span>
                     )}
-                    {e.kind === 'message' && conversation && can_relay(conversation.runs, e.runId) && (
+                    {e.kind === 'message' && conversation && retains_answer(guardian, e.runId) && can_relay(conversation.runs, e.runId) && (
                       <ForwardForm entry={e} on_error={set_error} />
                     )}
                     {/* A failure is where another agent is wanted. What Guardian holds is not passed on. */}
