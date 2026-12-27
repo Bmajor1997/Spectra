@@ -156,7 +156,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xvfb xdotool
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xvfb xdotool webkit2gtk-driver
       - run: npm ci --ignore-scripts
       - name: Native workspace tests
         working-directory: src-tauri
@@ -229,6 +229,22 @@ jobs:
             -OldMsi "$bundle/msi/Spectra_${old}_x64_en-US.msi" -NewMsi "$bundle/msi/Spectra_${next}_x64_en-US.msi" `
             -OldSetup "$bundle/nsis/Spectra_${old}_x64-setup.exe" -NewSetup "$bundle/nsis/Spectra_${next}_x64-setup.exe" `
             -OldVersion $old -NewVersion $next
+      - name: Product journeys on the built Linux app
+        # After packaging, so the binary holds its own pages. Agents are stand-ins, never a provider.
+        if: runner.os == 'Linux'
+        run: dbus-run-session -- xvfb-run -a -s '-screen 0 1400x900x24' node e2e/desktop.mjs src-tauri/target/debug/spectra test-results/desktop
+      - name: Check product journeys (desktop)
+        if: always() && runner.os == 'Linux'
+        run: python3 scripts/check-functional.py --suite desktop --log test-results/desktop/results.json
+      - name: Keep functional evidence (desktop)
+        if: always() && runner.os == 'Linux'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: functional-desktop
+          path: |
+            functional-report.json
+            test-results/desktop
+          if-no-files-found: error
       - name: macOS desktop launch smoke
         if: runner.os == 'macOS'
         shell: bash
@@ -364,6 +380,29 @@ jobs:
         shell: bash # with pipefail, so a floor that is not met fails the step
         # Floors, not goals: raise them when coverage rises, never lower them to pass.
         run: node scripts/coverage-summary.mjs "$RUNNER_TEMP/rust-coverage.json" crates=88 shell=42 | tee -a "$GITHUB_STEP_SUMMARY"
+  functional-report:
+    name: Functional report
+    if: ${{ !cancelled() }}
+    needs: [frontend, native, desktop]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: functional-*
+          path: functional-reports
+      - name: Show every capability in one table
+        run: python3 scripts/check-functional.py --combine functional-reports/*/functional-report.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          # Not "functional-", so that a job run again does not read its own last report.
+          name: combined-functional-report
+          path: functional-report.json
+          overwrite: true
+          if-no-files-found: error
   required:
     name: Required assurance
     if: always()
