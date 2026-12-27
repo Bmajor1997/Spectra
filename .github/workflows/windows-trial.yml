@@ -1,0 +1,44 @@
+name: Windows trial
+on:
+  push:
+    branches: [claude/windows-journeys-trial]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: app
+        with:
+          path: spectra.exe
+          key: trial-${{ hashFiles('src-tauri/**', 'src/**', 'package-lock.json') }}
+      - if: steps.app.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          npm ci --ignore-scripts
+          npx tauri build --debug --no-bundle
+          cp src-tauri/target/debug/spectra.exe spectra.exe
+      - if: steps.app.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: spectra.exe
+          key: ${{ steps.app.outputs.cache-primary-key }}
+      - shell: bash
+        run: |
+          env | grep -i driver
+          ls C:/SeleniumWebDrivers/EdgeDriver
+          ls "C:/Program Files (x86)/Microsoft/EdgeWebView/Application"
+          node -e 'console.log(process.env.EDGEWEBDRIVER); console.log(process.env.LOCALAPPDATA)'
+          for round in 1 2 3 4 5 6 7 8; do
+            for name in "cancels an open" "keeps conversations" "opens a worktree"; do
+              node e2e/desktop.mjs spectra.exe test-results/desktop "$name" || true
+            done
+          done
+      - if: always()
+        shell: bash
+        run: for f in test-results/desktop/*.txt; do echo "== $f"; head -c 3000 "$f"; done
