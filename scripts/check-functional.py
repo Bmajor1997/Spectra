@@ -10,6 +10,7 @@ import subprocess
 INVENTORY = "docs/PRODUCT_CAPABILITIES.json"
 REGISTER = "docs/FUNCTIONAL_GAPS.json"
 DESKTOP = "e2e/desktop.mjs"
+SMOKE = "e2e/smoke.mjs"
 UNCOLLECTED = "separate suite, result uncollected"
 DIMENSIONS = "controls integration persistence accessibility recovery contract".split()
 FLAGS = re.compile(r"\b(?:unimplemented!|todo!)\(|throw new Error\(['\"](?:not implemented|placeholder)|on(?:Click|Press|Submit)=\{\(\) => \{\}\}|catch\s*(?:\([^)]*\))?\s*\{\s*\}", re.I)
@@ -127,14 +128,16 @@ def combine(files):
         tests = []
         for test in row["tests"]:
             found = [t["result"] for r in reports if r["executed"] for t in r["journeys"][key]["tests"]
-                     if (t["path"], t["case"]) == (test["path"], test["case"]) and t["result"] != UNCOLLECTED]
+                     if (t["path"], t["case"]) == (test["path"], test["case"])
+                     and t["result"] != UNCOLLECTED and t["path"] not in r["unstarted"]]
             tests.append(dict(test, result=found[0] if found else "not run"))
         counts = {name: sum(t["result"] == name for t in tests) for name in ("passed", "not run")}
         counts["failed"] = len(tests) - sum(counts.values())
         for name, count in counts.items():
             totals[name] += count
         open_gaps = [g["id"] for g in waiting if g["capability"] == key]
-        journeys[key] = dict(row, tests=tests, counts=counts, open_gaps=open_gaps)
+        passed = [t["case"] for t in tests if t["result"] == "passed"]
+        journeys[key] = dict(row, tests=tests, passed=passed, counts=counts, open_gaps=open_gaps)
         rows.append(f"| {key} {row['name']} | {counts['passed']} | {counts['failed']} | {counts['not run']} "
                     f"| {', '.join(open_gaps) or 'none'} |")
     severe = {level: sum(g["severity"] == level for g in waiting) for level in ("P0", "P1")}
@@ -213,9 +216,11 @@ def main():
     log = args.log.read_text() if args.log and args.log.exists() else ""
     log = re.sub(r"\x1b\[[0-9;]*m","",log)
     ui = ui_results(log) if args.suite == "ui" else desktop_results(log) if args.suite == "desktop" else []
-    if args.smoke and args.smoke.exists():
+    # The browser run is skipped when a step before it fails.
+    unstarted = [SMOKE] if args.smoke and not args.smoke.exists() else []
+    if args.smoke and not unstarted:
         for item in json.loads(args.smoke.read_text()):
-            ui.append(("e2e/smoke.mjs", item["name"], "passed" if item["ok"] is True else "failed"))
+            ui.append((SMOKE, item["name"], "passed" if item["ok"] is True else "failed"))
     base = os.getenv("COMPARISON_SHA") or git("rev-parse","HEAD^")
     require(re.fullmatch("[0-9a-f]{40}", base), "Invalid comparison SHA")
     changes = set(git("diff","--name-only","--no-renames",base,sha).splitlines())
@@ -301,7 +306,7 @@ def main():
                   platforms=caps[0]["platforms"], total=len(caps), operational=operational,
                   unverified=unverified, partial=count("partially implemented"), missing=count("missing"), broken=broken,
                   configuration_dependent=count("configuration-dependent"),
-                  regression=status, executed=bool(log.strip()), errors=errors, journeys=journeys, comparison=base,
+                  regression=status, executed=bool(log.strip()), unstarted=unstarted, errors=errors, journeys=journeys, comparison=base,
                   previous_results="compared" if previous else "unavailable",
                   gaps=gaps, potential=inspect_sources(sources),
                   dimensions={d:[k for k,v in journeys.items() if d in v["dimensions"]] for d in DIMENSIONS})
