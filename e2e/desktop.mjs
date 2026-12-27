@@ -252,7 +252,6 @@ const journeys = {
     await app.click('button', '3 Commit');
     await app.type('textarea', 'Commit message', 'Change the value');
     const review = async () => {
-      await until('the review can start', () => app.run(() => [...document.querySelectorAll('button')].some((b) => b.innerText === 'Review staged' && !b.disabled)));
       await app.click('button', 'Review staged');
       await shows(app, 'reviewed');
     };
