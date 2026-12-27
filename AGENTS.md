@@ -136,4 +136,6 @@ Each acceptance criterion has an ID, its own checks and its own result. Give new
 `criteria` of every check that proves it. A check proves what a person can observe, not that a screen rendered.
 To retire or reword a criterion, or to remove or rename its check, name its ID in the `Safeguard-Change:` reason. A
 reason never excuses a failed check. Record a defect you find in the register instead of removing the check that shows it.
+Give a new screen, endpoint, command, action or table its place in docs/PRODUCT_SURFACES.json, and run
+`node scripts/check-surfaces.mjs`. Never add a reviewed exception to hide a control that does nothing.
 Follow docs/FUNCTIONAL_ASSURANCE.md alongside all existing review and release checks.

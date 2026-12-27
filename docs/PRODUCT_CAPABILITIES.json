@@ -673,5 +673,100 @@
     "limitations": "The journey runs on the built Linux app with real repositories, windows and processes, and stand-in agents. The Windows and macOS apps, signed-in agents and screen readers are not driven.",
     "recovery": "Interrupt before confirmation, reopen and retry. Check for loss, false success or duplicates.",
     "accessibility": "Complete with named controls and check focus and failure feedback using keyboard and screen reader"
+  },
+  {
+    "id": "SPECTRA-ASSIGN-001",
+    "area": "ASSIGN",
+    "name": "Authorize work on the Assignment Board and verify it",
+    "requirement_source": "docs/ASSIGNMENTS.md",
+    "criticality": "P1",
+    "user": "Developer",
+    "platforms": [
+      "Windows",
+      "macOS",
+      "Linux"
+    ],
+    "preconditions": "Use an isolated test profile and synthetic records. Exercise allowed and denied access.",
+    "acceptance": [
+      {
+        "id": "SPECTRA-ASSIGN-001-A1",
+        "text": "Only the named participants of an active assignment may work, inside the repository paths it names",
+        "covers": [
+          "access"
+        ],
+        "method": "contract"
+      },
+      {
+        "id": "SPECTRA-ASSIGN-001-A2",
+        "text": "An agent's own report of success is never verification, and nobody verifies their own work",
+        "covers": [
+          "access"
+        ],
+        "method": "contract"
+      },
+      {
+        "id": "SPECTRA-ASSIGN-001-A3",
+        "text": "The board is kept across restarts, and a file that cannot be read is never overwritten",
+        "covers": [
+          "storage",
+          "recovery"
+        ],
+        "method": "contract"
+      }
+    ],
+    "implementation": [
+      "src-tauri/src/assignments.rs",
+      "src-tauri/crates/spectra-core/src/assignments.rs"
+    ],
+    "verification": [
+      {
+        "path": "src-tauri/crates/spectra-core/src/assignments.rs",
+        "case": "only_participants_of_an_active_assignment_may_work",
+        "runner": "cargo",
+        "criteria": [
+          "SPECTRA-ASSIGN-001-A1"
+        ]
+      },
+      {
+        "path": "src-tauri/crates/spectra-core/src/assignments.rs",
+        "case": "scope_stays_inside_the_repository_and_off_protected_paths",
+        "runner": "cargo",
+        "criteria": [
+          "SPECTRA-ASSIGN-001-A1"
+        ]
+      },
+      {
+        "path": "src-tauri/crates/spectra-core/src/assignments.rs",
+        "case": "self_reported_completion_is_not_verification",
+        "runner": "cargo",
+        "criteria": [
+          "SPECTRA-ASSIGN-001-A2"
+        ]
+      },
+      {
+        "path": "src-tauri/crates/spectra-core/src/assignments.rs",
+        "case": "a_former_participant_who_did_work_cannot_verify",
+        "runner": "cargo",
+        "criteria": [
+          "SPECTRA-ASSIGN-001-A2"
+        ]
+      },
+      {
+        "path": "src-tauri/crates/spectra-core/src/assignments.rs",
+        "case": "the_store_survives_restarts_and_never_overwrites_an_unreadable_file",
+        "runner": "cargo",
+        "criteria": [
+          "SPECTRA-ASSIGN-001-A3"
+        ]
+      }
+    ],
+    "dimensions": [
+      "contract",
+      "persistence"
+    ],
+    "status": "implemented, runtime unverified",
+    "limitations": "The rules run natively and are checked there. No journey uses the board in the built app.",
+    "recovery": "Interrupt before confirmation, reopen and retry. Check for loss, false success or duplicates.",
+    "accessibility": "Complete with named controls and check focus and failure feedback using keyboard and screen reader"
   }
 ]

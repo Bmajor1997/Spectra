@@ -1,0 +1,29 @@
+[
+  {
+    "kind": "entitlement",
+    "criterion": "SPECTRA-ASSIGN-001-A1",
+    "file": "src-tauri/crates/spectra-core/src/assignments.rs",
+    "find": "if !a.participants.contains(who) {",
+    "replace": "if false && !a.participants.contains(who) {",
+    "path": "src-tauri/crates/spectra-core/src/assignments.rs",
+    "case": "only_participants_of_an_active_assignment_may_work"
+  },
+  {
+    "kind": "persistence",
+    "criterion": "SPECTRA-HISTORY-001-A1",
+    "file": "src-tauri/crates/spectra-core/src/history.rs",
+    "find": "            all.insert(key.to_owned(), records);",
+    "replace": "            all = Conversations::from([(key.to_owned(), records)]);",
+    "path": "src-tauri/crates/spectra-core/src/history.rs",
+    "case": "concurrent_saves_keep_every_conversation"
+  },
+  {
+    "kind": "success report",
+    "criterion": "SPECTRA-EDIT-001-A1",
+    "file": "src-tauri/crates/spectra-core/src/source.rs",
+    "find": "    if current.version != expected {",
+    "replace": "    if false && current.version != expected {",
+    "path": "src-tauri/crates/spectra-core/src/source.rs",
+    "case": "saves_only_from_the_current_version"
+  }
+]

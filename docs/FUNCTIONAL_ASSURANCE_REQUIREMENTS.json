@@ -78,9 +78,10 @@
       "scripts/check-functional.py"
     ],
     "verification": [
-      "job:native"
+      "job:native",
+      "surfaces:listed"
     ],
-    "remaining": "Added with the discovery and detection change: comparing the inventory with every route, endpoint and control"
+    "remaining": ""
   },
   {
     "id": "SPECTRA-REQ-06-01",
@@ -165,7 +166,8 @@
       "SPECTRA-GUARD-001",
       "SPECTRA-STOP-001",
       "SPECTRA-HISTORY-001",
-      "SPECTRA-WORKTREE-001"
+      "SPECTRA-WORKTREE-001",
+      "SPECTRA-ASSIGN-001"
     ],
     "implementation": [
       "e2e/desktop.mjs"
@@ -186,9 +188,11 @@
       "journey:SPECTRA-HISTORY-001",
       "capability:SPECTRA-HISTORY-001",
       "journey:SPECTRA-WORKTREE-001",
-      "capability:SPECTRA-WORKTREE-001"
+      "capability:SPECTRA-WORKTREE-001",
+      "journey:SPECTRA-ASSIGN-001",
+      "capability:SPECTRA-ASSIGN-001"
     ],
-    "remaining": ""
+    "remaining": "Added with the coverage and platform change: a journey for SPECTRA-ASSIGN-001"
   },
   {
     "id": "SPECTRA-REQ-09-01",
@@ -198,10 +202,14 @@
     "evidence": "Fixture results and the list of candidates",
     "capabilities": [],
     "implementation": [
-      "scripts/check-functional.py"
+      "scripts/check-surfaces.mjs"
     ],
-    "verification": [],
-    "remaining": "Added with the discovery and detection change"
+    "verification": [
+      "control:test_unfinished_code_is_found_by_its_structure",
+      "control:test_finished_code_gives_no_false_alarm",
+      "control:test_a_check_that_proves_little_is_a_hint"
+    ],
+    "remaining": ""
   },
   {
     "id": "SPECTRA-REQ-10-01",
@@ -263,7 +271,8 @@
       "SPECTRA-EDIT-001",
       "SPECTRA-GUARD-001",
       "SPECTRA-HISTORY-001",
-      "SPECTRA-WORKTREE-001"
+      "SPECTRA-WORKTREE-001",
+      "SPECTRA-ASSIGN-001"
     ],
     "implementation": [
       "e2e/desktop.mjs"
@@ -275,7 +284,8 @@
       "criterion:SPECTRA-GUARD-001-A1",
       "criterion:SPECTRA-HISTORY-001-A1",
       "criterion:SPECTRA-WORKTREE-001-A1",
-      "criterion:SPECTRA-WORKTREE-001-A2"
+      "criterion:SPECTRA-WORKTREE-001-A2",
+      "criterion:SPECTRA-ASSIGN-001-A3"
     ],
     "remaining": ""
   },
@@ -324,7 +334,8 @@
       "SPECTRA-AGENT-001",
       "SPECTRA-GUARD-001",
       "SPECTRA-STOP-001",
-      "SPECTRA-HISTORY-001"
+      "SPECTRA-HISTORY-001",
+      "SPECTRA-ASSIGN-001"
     ],
     "implementation": [
       "e2e/desktop.mjs"
@@ -336,7 +347,8 @@
       "criterion:SPECTRA-GUARD-001-A2",
       "criterion:SPECTRA-GUARD-001-A3",
       "criterion:SPECTRA-STOP-001-A1",
-      "criterion:SPECTRA-HISTORY-001-A1"
+      "criterion:SPECTRA-HISTORY-001-A1",
+      "criterion:SPECTRA-ASSIGN-001-A3"
     ],
     "remaining": ""
   },
@@ -350,10 +362,12 @@
       "SPECTRA-AGENT-001",
       "SPECTRA-TALK-001",
       "SPECTRA-GUARD-001",
-      "SPECTRA-STOP-001"
+      "SPECTRA-STOP-001",
+      "SPECTRA-ASSIGN-001"
     ],
     "implementation": [
-      "scripts/check-functional.py"
+      "scripts/check-functional.py",
+      "scripts/check-surfaces.mjs"
     ],
     "verification": [
       "criterion:SPECTRA-AGENT-001-A1",
@@ -363,9 +377,12 @@
       "criterion:SPECTRA-GUARD-001-A2",
       "criterion:SPECTRA-GUARD-001-A3",
       "criterion:SPECTRA-STOP-001-A1",
-      "criterion:SPECTRA-STOP-001-A2"
+      "criterion:SPECTRA-STOP-001-A2",
+      "criterion:SPECTRA-ASSIGN-001-A1",
+      "criterion:SPECTRA-ASSIGN-001-A2",
+      "surfaces:connected"
     ],
-    "remaining": "Added with the discovery and detection change: comparing every client request with the endpoints that exist"
+    "remaining": ""
   },
   {
     "id": "SPECTRA-REQ-16-01",
@@ -431,10 +448,14 @@
     "evidence": "Negative controls",
     "capabilities": [],
     "implementation": [
-      "scripts/check_evidence.py"
+      "scripts/check_evidence.py",
+      "scripts/check-surfaces.mjs"
     ],
-    "verification": [],
-    "remaining": "Added with the discovery and detection change"
+    "verification": [
+      "control:test_a_surface_that_leads_nowhere_stops_a_merge",
+      "surfaces:connected"
+    ],
+    "remaining": ""
   },
   {
     "id": "SPECTRA-REQ-17-01",
@@ -596,6 +617,24 @@
   {
     "id": "SPECTRA-REQ-23-05",
     "section": 23,
+    "obligation": "Work assignments and independent verification",
+    "done_when": "Every criterion of these capabilities passed",
+    "evidence": "Criteria in the combined report",
+    "capabilities": [
+      "SPECTRA-ASSIGN-001"
+    ],
+    "implementation": [
+      "src-tauri/src/assignments.rs",
+      "src-tauri/crates/spectra-core/src/assignments.rs"
+    ],
+    "verification": [
+      "capability:SPECTRA-ASSIGN-001"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-23-06",
+    "section": 23,
     "obligation": "Guardian monitoring, audit and quarantine",
     "done_when": "Every criterion of these capabilities passed",
     "evidence": "Criteria in the combined report",
@@ -612,7 +651,7 @@
     "remaining": ""
   },
   {
-    "id": "SPECTRA-REQ-23-06",
+    "id": "SPECTRA-REQ-23-07",
     "section": 23,
     "obligation": "Emergency stop",
     "done_when": "Every criterion of these capabilities passed",
@@ -630,7 +669,7 @@
     "remaining": ""
   },
   {
-    "id": "SPECTRA-REQ-23-07",
+    "id": "SPECTRA-REQ-23-08",
     "section": 23,
     "obligation": "Recovery of interrupted work and Replay",
     "done_when": "Every criterion of these capabilities passed",
@@ -648,7 +687,7 @@
     "remaining": ""
   },
   {
-    "id": "SPECTRA-REQ-23-08",
+    "id": "SPECTRA-REQ-23-09",
     "section": 23,
     "obligation": "Workspace activity, notices and worktrees",
     "done_when": "Every criterion of these capabilities passed",
@@ -827,9 +866,13 @@
       "control:test_a_weakened_criterion_needs_a_reason",
       "control:test_passed_to_failed_or_skipped_is_a_regression",
       "control:test_losing_a_platform_is_a_regression",
-      "control:test_a_damaged_or_foreign_report_is_refused"
+      "control:test_a_damaged_or_foreign_report_is_refused",
+      "control:test_a_surface_that_leads_nowhere_stops_a_merge",
+      "control:test_broken_entitlement",
+      "control:test_broken_persistence",
+      "control:test_broken_success_report"
     ],
-    "remaining": "Added with the discovery and detection change: breaking the product itself in a temporary copy"
+    "remaining": ""
   },
   {
     "id": "SPECTRA-REQ-34-01",

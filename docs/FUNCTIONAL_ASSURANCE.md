@@ -22,12 +22,27 @@ promises, using the inventory of the base commit. That run's report can become t
 | regression | Passed before, now failed, skipped, missing or without its platform | Yes |
 | failed check | Failed without an earlier pass | Yes |
 | missing evidence | A suite this change needed left no result | Yes |
+| disconnected | A listed screen, endpoint, command, action or table is gone, or the product opens or asks for something that does not exist | Yes |
 | unauthorized change | A capability, criterion, check, platform or priority was removed or weakened | Yes, until a `Safeguard-Change:` reason names its exact ID |
 | authorized retirement or requirement change | The same, with such a reason | No, the reviewer judges the reason |
 | newly verified, newly unverified, new capability, configuration change | Information | No |
 
 A suite that a change did not need keeps its earlier proof with that commit and date, so a partial run cannot replace a
 complete one. A reason never excuses a failed check.
+
+## Screens, endpoints and controls
+
+`node scripts/check-surfaces.mjs` reads the syntax of the product and lists each screen, endpoint, command, form action,
+stored table and native module. docs/PRODUCT_SURFACES.json gives each one a place: the capability it serves, or a class
+with a reason. An "ambiguous" surface waits for the owner. A new one is reported and never blocks.
+Something that is asked for and does not exist, or a listed surface that is gone, stops a merge.
+
+The script also names code that may be unfinished: a control without an action, a hidden failure, a failure reported as
+success, sample data, a screen nothing opens, and a check that only looks that something is shown. These are hints for a
+reviewer, not defects. A reviewed one goes under `reviewed` with its reason, and a reason that no longer matches fails.
+
+`scripts/check_breaks_test.py` changes one line of the product in a temporary copy, for each entry of
+scripts/check_breaks.json, and expects the check of that criterion to fail and to pass again afterwards.
 
 ## Requirements
 

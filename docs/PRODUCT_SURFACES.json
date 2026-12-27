@@ -1,0 +1,220 @@
+{
+  "read": {
+    "parser": [
+      "."
+    ],
+    "commands": {
+      "handler": "src-tauri/src/lib.rs",
+      "callers": [
+        "src"
+      ]
+    },
+    "source": [
+      "src"
+    ]
+  },
+  "groups": [
+    {
+      "class": "established critical capability",
+      "capability": "SPECTRA-OPEN-001",
+      "surfaces": [
+        "command:initial_repository",
+        "command:list_library",
+        "command:open_library_repository",
+        "command:pick_repository",
+        "command:read_source_file",
+        "command:rescan_repository",
+        "command:watch_repository"
+      ]
+    },
+    {
+      "class": "sub-capability",
+      "capability": "SPECTRA-OPEN-001",
+      "surfaces": [
+        "command:forget_repository",
+        "command:set_repository_favorite"
+      ]
+    },
+    {
+      "class": "established critical capability",
+      "capability": "SPECTRA-EDIT-001",
+      "surfaces": [
+        "command:genesis_clear",
+        "command:genesis_committed",
+        "command:genesis_version",
+        "command:genesis_watch",
+        "command:ready_to_close",
+        "command:set_unsaved",
+        "command:source_file_version",
+        "command:write_source_file"
+      ]
+    },
+    {
+      "class": "established critical capability",
+      "capability": "SPECTRA-AGENT-001",
+      "surfaces": [
+        "command:agent_availability",
+        "command:agent_connections",
+        "command:controlled_review",
+        "command:execute_task",
+        "command:new_agent_conversation",
+        "command:start_agent_run"
+      ]
+    },
+    {
+      "class": "established critical capability",
+      "capability": "SPECTRA-TALK-001",
+      "surfaces": [
+        "command:interoperate",
+        "command:relay_group_continue",
+        "command:relay_group_note",
+        "command:relay_group_open",
+        "command:relay_log",
+        "command:relay_talk_open",
+        "command:relay_talk_stop",
+        "command:relay_talks"
+      ]
+    },
+    {
+      "class": "established critical capability",
+      "capability": "SPECTRA-GUARD-001",
+      "surfaces": [
+        "command:guardian_activity",
+        "command:guardian_anchor_accept",
+        "command:guardian_anchor_check",
+        "command:guardian_audit",
+        "command:guardian_control",
+        "command:guardian_decide",
+        "command:guardian_pending",
+        "command:guardian_policies",
+        "command:guardian_protects",
+        "command:guardian_request",
+        "command:observe_apply",
+        "command:observe_plan",
+        "command:observe_status",
+        "command:observe_targets"
+      ]
+    },
+    {
+      "class": "established critical capability",
+      "capability": "SPECTRA-STOP-001",
+      "surfaces": [
+        "command:agent_pause_state",
+        "command:pause_agents",
+        "command:resume_agents",
+        "command:stop_agent_run"
+      ]
+    },
+    {
+      "class": "established critical capability",
+      "capability": "SPECTRA-HISTORY-001",
+      "surfaces": [
+        "command:checkpoint",
+        "command:conversation_history",
+        "command:timeline_clear",
+        "command:timeline_read"
+      ]
+    },
+    {
+      "class": "established critical capability",
+      "capability": "SPECTRA-WORKTREE-001",
+      "surfaces": [
+        "command:notice_history",
+        "command:open_worktree"
+      ]
+    },
+    {
+      "class": "established critical capability",
+      "capability": "SPECTRA-ASSIGN-001",
+      "surfaces": [
+        "command:assignment_create",
+        "command:assignment_levels",
+        "command:assignment_run",
+        "command:assignment_transition",
+        "command:assignment_update",
+        "command:assignments_list"
+      ]
+    },
+    {
+      "class": "existing verification coverage",
+      "reason": "Running a repository's own checks and reading their problems. docs/FEATURE_STATUS.md lists it with unit and desktop evidence.",
+      "surfaces": [
+        "command:ci_failures",
+        "command:findings_accept_loss",
+        "command:findings_read",
+        "command:run_check",
+        "command:stop_check"
+      ]
+    },
+    {
+      "class": "existing verification coverage",
+      "reason": "Debugger and language servers that are already installed. docs/FEATURE_STATUS.md lists them with unit and desktop evidence.",
+      "surfaces": [
+        "command:debug_available",
+        "command:debug_programs",
+        "command:debug_send",
+        "command:debug_start",
+        "command:debug_stop",
+        "command:lsp_send",
+        "command:lsp_servers",
+        "command:lsp_start",
+        "command:lsp_stop"
+      ]
+    },
+    {
+      "class": "existing verification coverage",
+      "reason": "Windows, panels, notices, resource use and updates. docs/FEATURE_STATUS.md lists them with unit and desktop evidence. Losing one would not stop work.",
+      "surfaces": [
+        "command:desktop_notify",
+        "command:displays_now",
+        "command:get_window_behavior",
+        "command:panel_close",
+        "command:panel_context",
+        "command:panel_dock",
+        "command:panel_open",
+        "command:panel_reveal",
+        "command:panel_state",
+        "command:panel_timeline",
+        "command:resource_usage",
+        "command:set_compact_window",
+        "command:set_window_behavior",
+        "command:update_check",
+        "command:update_info",
+        "command:update_install",
+        "command:window_to_display"
+      ]
+    }
+  ],
+  "reviewed": [
+    {
+      "rule": "failure is hidden",
+      "text": "send(session, { method: '$/cancelRequest', params: { id } }).catch(() => {})",
+      "reason": "Cancelling an answer nobody waits for. If the language server is gone there is nothing to cancel.",
+      "path": "src/ui/lspClient.ts"
+    },
+    {
+      "rule": "failure is hidden",
+      "text": "save() .catch(() => {})",
+      "reason": "The window is closing and each failed save has already been reported where it happened.",
+      "path": "src/bridge/index.ts"
+    },
+    {
+      "rule": "failure is hidden",
+      "text": "send(s.id, { method: 'textDocument/didOpen', params: { textDocument: { uri, languageId: model.getLanguageId(), version: ",
+      "reason": "The language server is an extra. If it stops, its own status says so and editing goes on.",
+      "path": "src/ui/lspClient.ts"
+    },
+    {
+      "rule": "failure is hidden",
+      "text": "send(s.id, { method: 'textDocument/didChange', params: { textDocument: { uri, version: model.getVersionId() }, contentCh",
+      "reason": "The language server is an extra. If it stops, its own status says so and editing goes on.",
+      "path": "src/ui/lspClient.ts"
+    },
+    {
+      "rule": "failure is hidden",
+      "text": "send(s.id, { method: 'textDocument/didClose', params: { textDocument: { uri } } }).catch(() => {})",
+      "reason": "The language server is an extra. If it stops, its own status says so and editing goes on.",
+      "path": "src/ui/lspClient.ts"
+    }
+  ]
+}

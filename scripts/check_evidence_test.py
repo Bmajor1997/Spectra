@@ -4,6 +4,7 @@ python3 scripts/check_evidence_test.py --save controls.json   also keeps each re
 """
 import copy
 import hashlib
+import importlib
 import io
 import json
 from pathlib import Path
@@ -50,7 +51,7 @@ def matrix():
                  capabilities=["X-SAVE-001"], implementation=[], verification=["capability:X-SAVE-001"], remaining="")]
 
 
-def run(caps=None, before=None, baseline=True, report=None, reasons=(), expected=("node", "device"), gaps=(), rows=None, jobs=None):
+def run(caps=None, before=None, baseline=True, report=None, reasons=(), expected=("node", "device"), gaps=(), rows=None, jobs=None, surfaces=None, listed=()):
     """One comparison. Returns what stops the merge, the events and the whole report."""
     caps = caps or product()
     before = before or product()
@@ -60,7 +61,7 @@ def run(caps=None, before=None, baseline=True, report=None, reasons=(), expected
     report = report or combined(caps)
     source = dict(run=1 if baseline else None, sha=OLD if baseline else None, date="2026-01-01", refused=[])
     stop, summary = ev.evaluate(report, caps, list(gaps), rows or matrix(), before=before, baseline=earlier, source=source,
-                                reasons=list(reasons), expected=list(expected), jobs=jobs or {}, controls={})
+                                reasons=list(reasons), expected=list(expected), jobs=jobs or {}, controls={}, surfaces=surfaces, listed=listed)
     return stop, report, summary
 
 
@@ -309,6 +310,21 @@ class Controls(unittest.TestCase):
                 run(report=report)
         self.assertEqual(ev.judge(product()[1], [])[0]["result"], "not run")
 
+    def test_a_surface_that_leads_nowhere_stops_a_merge(self):
+        group = {"class": "established critical capability", "capability": "X-SAVE-001", "surfaces": ["screen:/", "endpoint:/api/save"]}
+
+        def seen(*names, broken=(), unlisted=()):
+            return dict(surfaces=[dict(name=name) for name in names], broken=list(broken), unlisted=list(unlisted), candidates=[], decisions=[])
+        both = seen(*group["surfaces"], unlisted=["screen:/new"])
+        stop, report, _ = run(surfaces=both, listed=[group])
+        self.assertEqual(stop, [])
+        self.assertIn(("new surface without a place in the list", "screen:/new"), kinds(report["analysis"]))
+        gone = dict(problem="listed surface is gone", name="endpoint:/api/save", capability="X-SAVE-001")
+        self.assertEqual(kinds(run(surfaces=seen("screen:/", broken=[gone]), listed=[group])[0]), {("disconnected", "X-SAVE-001")})
+        # Taking it off the list as well needs a reason that names the capability.
+        self.assertEqual(kinds(run(surfaces=seen("screen:/"), listed=[group])[0]), {("unauthorized change", "X-SAVE-001")})
+        self.assertEqual(run(surfaces=seen("screen:/"), listed=[group], reasons=["the owner retired it: X-SAVE-001"])[0], [])
+
     def test_a_requirement_for_journeys_needs_a_journey(self):
         rows = [dict(matrix()[0], verification=[f"journey:{key}"]) for key in ("X-SAVE-001", "X-READ-001")]
         _, report, _ = run(rows=rows)
@@ -355,7 +371,8 @@ class Controls(unittest.TestCase):
 
     def test_the_requirement_list_is_complete_and_holds_no_results(self):
         caps, gaps, rows = (json.loads(Path(p).read_text()) for p in (ev.INVENTORY, ev.REGISTER, ev.MATRIX))
-        known = {name for name in dir(Controls) if name.startswith("test_")}
+        files = ("check_evidence_test", "check_surfaces_test", "check_breaks_test")
+        known = {name for file in files for name in dir(importlib.import_module(file).Controls) if name.startswith("test_")}
         ev.validate_matrix(rows, caps, gaps, known)
         row = next(r for r in rows if r["verification"] and not r.get("not_applicable"))
         for change in (dict(classification="IMPLEMENTED_VERIFIED"), dict(verification=["control:test_none"]), dict(capabilities=["X-NO-001"]),
@@ -420,13 +437,20 @@ class Controls(unittest.TestCase):
         self.assertIn("AGENTS.md", Path("CLAUDE.md").read_text())
 
 
-if __name__ == "__main__":
-    save = None
+def finish(cases):
+    """Run the controls of one file. "--save" adds their results to a list that the report reads."""
+    result = unittest.TextTestRunner(verbosity=1).run(unittest.defaultTestLoader.loadTestsFromTestCase(cases))
     if "--save" in sys.argv:
-        save = sys.argv[sys.argv.index("--save") + 1]
-    result = unittest.TextTestRunner(verbosity=1).run(unittest.defaultTestLoader.loadTestsFromTestCase(Controls))
-    if save:
-        broken = {test.id().rsplit(".", 1)[-1].split(" ")[0] for test, _ in [*result.failures, *result.errors]}
-        names = [name for name in dir(Controls) if name.startswith("test_")]
-        Path(save).write_text(json.dumps({name: "failed" if any(name in b for b in broken) else "passed" for name in names}, indent=1))
+        save = Path(sys.argv[sys.argv.index("--save") + 1])
+        known = json.loads(save.read_text()) if save.exists() else {}
+        broken = [test.id() for test, _ in [*result.failures, *result.errors]]
+        # A failure while preparing belongs to no single control, so none of them counts.
+        whole = any("setUpClass" in name for name in broken)
+        for name in filter(lambda n: n.startswith("test_"), dir(cases)):
+            known[name] = "failed" if whole or any(name in b for b in broken) else "passed"
+        save.write_text(json.dumps(known, indent=1))
     sys.exit(not result.wasSuccessful())
+
+
+if __name__ == "__main__":
+    finish(Controls)

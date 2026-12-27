@@ -22,6 +22,7 @@ import zipfile
 INVENTORY = "docs/PRODUCT_CAPABILITIES.json"
 REGISTER = "docs/FUNCTIONAL_GAPS.json"
 MATRIX = "docs/FUNCTIONAL_ASSURANCE_REQUIREMENTS.json"
+SURFACES = "docs/PRODUCT_SURFACES.json"
 REPORT = "functional-report.json"
 ARTIFACT = "combined-functional-report"
 REVIEW = "Review readiness"
@@ -31,7 +32,7 @@ COVERS = {"screen", "server", "storage", "access", "recovery", "service", "acces
 PLATFORM = {"device": "Android", "desktop": "Linux", "browser": "Web"}
 CLASSES = ("IMPLEMENTED_VERIFIED", "IMPLEMENTED_RUNTIME_UNVERIFIED", "PARTIALLY_IMPLEMENTED", "MISSING",
            "BLOCKED_EXTERNAL", "NOT_APPLICABLE")
-BLOCKING = {"regression", "missing evidence", "unauthorized change"}
+BLOCKING = {"regression", "missing evidence", "unauthorized change", "disconnected"}
 ASSERTION = re.compile(r"\bassert\w*!?(?:\.\w+)*\s*\(|\bexpect\w*(?:\.\w+)?\s*\(|\bcheck\w*\s*\(|\bt\.assert\.")
 MANUAL = "platform version device settings procedure expected observed reviewer evidence date".split()
 LIMIT = 20_000_000
@@ -283,6 +284,22 @@ def compare_contracts(before, now, reasons):
     return events
 
 
+def compare_surfaces(before, found, reasons):
+    """Screens, endpoints, commands and stored tables that lead nowhere, or that left the list since an earlier commit."""
+    events = [dict(kind="disconnected", id=item.get("capability") or item["name"],
+                   detail=f"{item['problem']}: {item['name']}" + (f" ({item['path']}:{item['line']})" if item.get("path") else ""))
+              for item in found["broken"]]
+    # What check-surfaces.mjs lists as gone is already above. Here the list itself was shortened.
+    kept = {s["name"] for s in found["surfaces"]} | {item["name"] for item in found["broken"]}
+    for group in before:
+        lost = [name for name in group["surfaces"] if name not in kept]
+        key = group.get("capability") or "PRODUCT_SURFACES"
+        for name in lost:
+            events.append(dict(kind="authorized requirement change" if explained(key, reasons) else "unauthorized change",
+                               id=key, detail=f"no longer offered: {name}"))
+    return events
+
+
 def compare_results(report, baseline, chosen):
     """What passed before, compared with this run. A suite this change did not need keeps its earlier proof."""
     events = []
@@ -339,7 +356,7 @@ def validate_matrix(rows, caps, gaps, controls):
             kind, _, name = ref.partition(":")
             require((kind == "criterion" and name in criteria) or (kind == "capability" and name in known)
                     or (kind == "control" and name in controls) or (kind == "job" and name)
-                    or (kind == "journey" and name in known) or (kind == "event" and name in ("baseline", "review")), f"{key}: unknown reference {ref}")
+                    or (kind == "journey" and name in known) or (kind == "event" and name in ("baseline", "review")) or (kind == "surfaces" and name in ("listed", "connected")), f"{key}: unknown reference {ref}")
         for name in row.get("blockers", []):
             require(name in waiting and waiting[name]["classification"] == "verification blocker"
                     and waiting[name].get("owner_action"), f"{key}: {name} names no owner action")
@@ -360,7 +377,7 @@ def classify(row, proved):
     return "BLOCKED_EXTERNAL" if row.get("blockers") else "IMPLEMENTED_VERIFIED"
 
 
-def prover(report, jobs, controls):
+def prover(report, jobs, controls, surfaces):
     criteria = {c["id"]: c["result"] for row in report["journeys"].values() for c in row["criteria"]}
     fresh = {c["id"]: all(t.get("proof") for t in row["tests"] if c["id"] in t["criteria"])
              for row in report["journeys"].values() for c in row["criteria"]}
@@ -382,13 +399,15 @@ def prover(report, jobs, controls):
             return False if not tests or any(t["result"] not in ("passed", "not run") for t in tests) else all(t.get("proof") for t in tests) or None
         if kind == "control":
             return {"passed": True, "failed": False}.get(controls.get(name))
+        if kind == "surfaces":
+            return surfaces and not surfaces["broken" if name == "connected" else "unlisted"]
         if kind == "event":
             return True if report["baseline"]["sha"] and (name == "baseline" or report["baseline"].get("reviewed")) else None
         return {"success": True, "failure": False}.get(jobs.get(name, {}).get("result"))
     return proved
 
 
-def analyze(caps, gaps, report, events):
+def analyze(caps, gaps, report, events, surfaces):
     """What is still missing, one line for each cause. Only the register confirms a defect."""
     found = {}
     covered = {}
@@ -411,6 +430,12 @@ def analyze(caps, gaps, report, events):
         for item in row["criteria"]:
             if item["result"] == "failed":
                 found[("criterion failed", item["id"])] = item["text"]
+    for name in surfaces["unlisted"] if surfaces else ():
+        found[("new surface without a place in the list", name)] = f"Add it to {SURFACES}"
+    for item in surfaces["candidates"] if surfaces else ():
+        found[(f"to review: {item['rule']}", f"{item.get('path', '')}:{item.get('line', '')}")] = item["text"]
+    for item in surfaces["decisions"] if surfaces else ():
+        found[(item["kind"], ", ".join(item["surfaces"]))] = item["reason"]
     for event in events:
         if event["kind"] in BLOCKING:
             found.setdefault((event["kind"], event["id"]), event["detail"])
@@ -457,7 +482,7 @@ def same_checks(report, caps):
             require(test["result"] == "not run" or suite in report["suites"], f"{test['case']} has a result, but its suite {suite} did not run")
 
 
-def evaluate(report, caps, gaps, rows, *, before, baseline, source, reasons, expected, jobs, controls):
+def evaluate(report, caps, gaps, rows, *, before, baseline, source, reasons, expected, jobs, controls, surfaces=None, listed=()):
     """Adds everything above to the combined report. Returns the events that must stop a merge."""
     same_checks(report, caps)
     for cap in caps:
@@ -470,8 +495,10 @@ def evaluate(report, caps, gaps, rows, *, before, baseline, source, reasons, exp
         row["not_run"] = [t["case"] for t in row["tests"] if t["result"] == "not run"]
         row["platforms"] = cap["platforms"]
     events = compare_contracts(before, caps, reasons) + compare_results(report, baseline, expected)
-    report.update(schema=SCHEMA, baseline=source, changes=events, analysis=analyze(caps, gaps, report, events))
-    proved = prover(report, jobs, controls)
+    if surfaces:
+        events += compare_surfaces(listed, surfaces, reasons)
+    report.update(schema=SCHEMA, baseline=source, changes=events, analysis=analyze(caps, gaps, report, events, surfaces))
+    proved = prover(report, jobs, controls, surfaces)
     judged = [dict(row, classification=classify(row, proved)) for row in rows]
     report["requirements"] = dict(counts={name: sum(r["classification"] == name for r in judged) for name in CLASSES}, rows=judged)
     return [e for e in events if e["kind"] in BLOCKING or e["kind"] == "failed check"], summarize(report, judged)
@@ -482,6 +509,7 @@ def main():
     cli.add_argument("--expect", nargs="+", required=True, help="Suites this run had to finish")
     cli.add_argument("--jobs", default="{}", help="Results of this run's jobs")
     cli.add_argument("--controls", type=Path, required=True, help="Results of the checks on these scripts themselves")
+    cli.add_argument("--surfaces", type=Path, required=True, help="What check-surfaces.mjs found in this commit")
     cli.add_argument("--workflow", required=True)
     cli.add_argument("--branch", default="main")
     args = cli.parse_args()
@@ -503,9 +531,11 @@ def main():
     source["reviewed"] = was_reviewed(api, source["sha"]) if source["sha"] else None
     since = source["sha"] or compared
     before = json.loads(git("show", f"{since}:{INVENTORY}"))
+    listed = json.loads(git("show", f"{since}:{SURFACES}"))["groups"] if git("ls-tree", since, SURFACES) else []
     reasons = re.findall(r"(?mi)^Safeguard-Change:[ \t]*(\S.*)$", git("log", "--format=%B", f"{since}..HEAD"))
     stop, summary = evaluate(report, caps, gaps, rows, before=before, baseline=baseline, source=source, reasons=reasons,
-                             expected=args.expect, jobs=json.loads(args.jobs), controls=controls)
+                             expected=args.expect, jobs=json.loads(args.jobs), controls=controls,
+                             surfaces=json.loads(args.surfaces.read_text()), listed=listed)
     report["assessed"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
     Path(REPORT).write_text(json.dumps(report, indent=2) + "\n")
     print(summary)
