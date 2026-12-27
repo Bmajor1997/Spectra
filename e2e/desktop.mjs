@@ -319,8 +319,9 @@ const journeys = {
     assert.equal(profile.runs().length, 1);
     await app.click('button', 'Resume dispatch');
     await decide(app, 'Approve once');
-    await app.click('textarea');
-    await app.press('Control', 'Enter');
+    // The same message goes out once agents may run again and the button allows it.
+    await until('dispatch has resumed', async () => !(await app.text()).includes('Resume dispatch'));
+    await app.click('button', 'Send to Codex');
     await decide(app, 'Approve once');
     await shows(app, 'Noted by Codex.');
     // A conversation stopped during a turn is over: resuming dispatch doesn't bring back its remaining turns.
@@ -518,6 +519,7 @@ for (const [name, journey] of Object.entries(journeys)) {
     ok = false;
     console.error(e);
     if (running) await dump(running, name.slice(0, 40)).catch(() => {});
+    if (running) console.error(await running.text().catch(String));
   }
   await running?.close();
   results.push({ name, ok });
