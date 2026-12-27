@@ -142,10 +142,6 @@ Not done or limited:
   window remembered on a missing monitor was.
 - **Loading states** were seen in passing (indexing, Guardian's state before
   it loads), not slowed down to inspect.
-- **Console noise.** Each window logs a refused `notification.is_permission_granted`
-  call made by the notification plugin's own start-up script. It has no
-  visible effect. Granting it would give Guardian's window a plugin
-  permission it deliberately has none of, so it was left as it is.
 - Windows, macOS and a screen reader, as above.
 
 ## Not checked, or limited

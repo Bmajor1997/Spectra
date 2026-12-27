@@ -49,7 +49,8 @@ spectra-agents = { path = "crates/spectra-agents" }
 
 tempfile.workspace = true
 notify = "8"
-tauri-plugin-notification = "2"
+# Shows desktop notifications (desktop_notify.rs).
+notify-rust = "4.19"
 tauri-plugin-updater = { version = "2", default-features = false, features = ["native-tls", "system-proxy", "zip"] }
 # The observation listener's per-launch token (observe.rs); already in the
 # dependency tree through tempfile.
