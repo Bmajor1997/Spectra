@@ -229,6 +229,50 @@ const journeys = {
     assert.match(changes, /src\/value\.ts\s+modified/);
   },
 
+  async 'stages one file after approval and commits exactly what was reviewed'() {
+    const profile = make_profile();
+    const alpha = profile.repository('alpha', SMALL);
+    git(alpha, 'config', 'user.name', 'Journey');
+    git(alpha, 'config', 'user.email', 'journey@example.com');
+    git(alpha, 'config', 'commit.gpgsign', 'false');
+    fs.writeFileSync(path.join(alpha, 'src/value.ts'), 'reviewed\n');
+    fs.writeFileSync(path.join(alpha, 'README.md'), 'left out\n');
+    const app = await profile.start(alpha);
+    const before = git(alpha, 'rev-parse', 'HEAD');
+    const staged = () => git(alpha, 'diff', '--cached', '--name-only').trim();
+    await open_view(app, 3, 'Changes');
+    await app.click('[aria-label="Stage src/value.ts"]');
+    await decide(app, 'Deny');
+    assert.equal(staged(), '');
+    await app.click('[aria-label="Stage src/value.ts"]');
+    assert.match(await decide(app, 'Approve once'), /value\.ts/);
+    await until('one file is staged', () => staged() === 'src/value.ts');
+    await app.click('button', '3 Commit');
+    await app.type('textarea', 'Commit message', 'Change the value');
+    const review = async () => {
+      await until('the review can start', () => app.run(() => [...document.querySelectorAll('button')].some((b) => b.innerText === 'Review staged' && !b.disabled)));
+      await app.click('button', 'Review staged');
+      await shows(app, 'reviewed');
+    };
+    await review();
+    // The staged text changes after it was reviewed, so that approval is worth nothing.
+    fs.writeFileSync(path.join(alpha, 'src/value.ts'), 'not reviewed\n');
+    git(alpha, 'add', 'src/value.ts');
+    const commit = async () => {
+      await app.click('.git-panel--page button', 'Commit');
+      assert.match(await decide(app, 'Approve once'), /commit/i);
+    };
+    await commit();
+    await shows(app, 'Review the current staged changes first');
+    assert.equal(git(alpha, 'rev-parse', 'HEAD'), before);
+    await review();
+    await commit();
+    await until('the commit is made', () => git(alpha, 'rev-parse', 'HEAD~1') === before);
+    assert.equal(git(alpha, 'show', '--format=%s', '--name-only', 'HEAD').trim(), 'Change the value\n\nsrc/value.ts');
+    assert.equal(git(alpha, 'show', 'HEAD:src/value.ts'), 'not reviewed\n');
+    assert.equal(git(alpha, 'diff', '--name-only').trim(), 'README.md');
+  },
+
   async 'runs an agent only after approval and refuses an approval for an older revision'() {
     const profile = make_profile();
     const alpha = profile.repository('alpha', SMALL);
