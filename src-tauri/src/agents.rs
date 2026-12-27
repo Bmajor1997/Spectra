@@ -604,10 +604,7 @@ impl Runs {
                         break 'output;
                     }
                     failed |= matches!(event.kind, EventKind::TurnFailed { .. });
-                    match &event.kind {
-                        EventKind::PermissionDenied { .. } => denied = true,
-                        _ => {}
-                    }
+                    denied |= matches!(event.kind, EventKind::PermissionDenied { .. });
                     let rel_path = match &event.kind {
                         EventKind::FileTouched { path, .. } => rel_path(&reported_root, path),
                         _ => None,
