@@ -106,7 +106,19 @@ function make_profile() {
       await until('the workspace is ready', async () => /\d+ files/.test(await status(app)) || /RECENT REPOSITORIES/.test(await app.text()), 60000).catch(async (e) => {
         throw new Error(`${e.message}. The status bar said: ${await status(app)}`, { cause: e });
       });
-      if (first) await app.click('button', 'Continue later');
+      // A fresh WebKit driver session can have no web storage after a restart.
+      // Use the visible control again in that case. A saved pause must still be respected.
+      const guide = () => app.run(() => Boolean(document.querySelector('.ob[role="dialog"]')));
+      if (first || (await guide())) {
+        if (!first) {
+          const paused = await app.run(() => JSON.parse(localStorage.getItem('spectra.onboarding.v1') ?? 'null')?.paused);
+          assert.ok(!paused, 'The setup guide reopened despite its saved pause');
+          console.warn('Setup guide returned without a saved pause on relaunch');
+        }
+        await app.click('button', 'Continue later');
+        await until('the setup guide closes', async () => !(await guide()));
+        assert.equal(await app.run(() => JSON.parse(localStorage.getItem('spectra.onboarding.v1') ?? 'null')?.paused), true);
+      }
       first = false;
       return app;
     },
@@ -199,8 +211,8 @@ const journeys = {
     // Started again without being told which repository, the app still knows both.
     await app.close();
     app = await profile.start();
-    // Windows writes the full path with its \\?\ prefix here.
-    await app.click('button', `beta\n${WINDOWS ? '\\\\?\\' : ''}${beta}`);
+    // The recent repository button shows the user-facing path on both systems.
+    await app.click('button', `beta\n${beta}`);
     await until('three files are open', async () => (await status(app)).includes('3 files'));
   },
 
