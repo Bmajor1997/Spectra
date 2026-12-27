@@ -231,6 +231,48 @@ class Controls(unittest.TestCase):
         stop, _, _ = run(caps, reasons=["agreed for X-SAVE-001-A1"])
         self.assertEqual([e["detail"] for e in stop], ["no longer verified on Android"])
 
+    def test_prior_success_cannot_prove_a_new_criterion_on_a_skipped_suite(self):
+        old = product()
+        _, prior, _ = run(old, baseline=False)
+        caps = product()
+        name = "X-SAVE-001-A3"
+        caps[0]["acceptance"].append(dict(caps[0]["acceptance"][0], id=name,
+                                         text="Deletion survives another restart"))
+        caps[0]["verification"][0]["criteria"].append(name)
+        rows = [dict(matrix()[0], verification=["criterion:" + name])]
+        for sha in ("c" * 40, "d" * 40):
+            current = combined(caps, sha=sha, suites=("node",))
+            ev.evaluate(current, caps, [], rows, before=old, baseline=prior,
+                        source=dict(run=1, sha=prior["sha"], date=prior["date"], refused=[]),
+                        reasons=[], expected=["node"], jobs={}, controls={})
+            self.assertEqual(current["requirements"]["counts"]["IMPLEMENTED_RUNTIME_UNVERIFIED"], 1)
+            proved = ev.prover(current, {}, {}, None)
+            self.assertTrue(proved("criterion:X-SAVE-001-A1"))
+            self.assertIsNone(proved("criterion:" + name))
+            prior, old = current, caps
+        self.assertEqual(run(caps, rows=rows)[1]["requirements"]["counts"]["IMPLEMENTED_VERIFIED"], 1)
+
+    def test_legacy_evidence_only_covers_matching_criteria_and_runners(self):
+        caps = product()
+        for change in ("unchanged", "text", "runner", "unattributed"):
+            _, prior, _ = run(caps, baseline=False)
+            original = prior["journeys"]["X-SAVE-001"]
+            test = original["tests"][0]
+            test["proof"].pop("criteria")
+            if change == "text":
+                original["criteria"][0]["text"] = "A different promise"
+            elif change == "runner":
+                test["runner"] = "node"
+            elif change == "unattributed":
+                test["result"] = "not run"
+            current = combined(caps, suites=("node",))
+            ev.evaluate(current, caps, [], matrix(), before=caps, baseline=prior,
+                        source=dict(run=1, sha=prior["sha"], date=prior["date"], refused=[]),
+                        reasons=[], expected=["node"], jobs={}, controls={})
+            proved = ev.prover(current, {}, {}, None)
+            with self.subTest(change=change):
+                self.assertIs(proved("criterion:X-SAVE-001-A1"), True if change == "unchanged" else None)
+
     def test_a_suite_that_should_have_run_is_not_success(self):
         for baseline in (True, False):
             stop, _, _ = run(report=combined(product(), suites=("node",)), baseline=baseline)
