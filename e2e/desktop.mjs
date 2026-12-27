@@ -103,7 +103,9 @@ function make_profile() {
     async start(...args) {
       const app = await open_app({ binary, args, env });
       running = app;
-      await until('the workspace is ready', async () => /\d+ files/.test(await status(app)) || /RECENT REPOSITORIES/.test(await app.text()));
+      await until('the workspace is ready', async () => /\d+ files/.test(await status(app)) || /RECENT REPOSITORIES/.test(await app.text()), 60000).catch(async (e) => {
+        throw new Error(`${e.message}. The status bar said: ${await status(app)}`, { cause: e });
+      });
       if (first) await app.click('button', 'Continue later');
       first = false;
       return app;

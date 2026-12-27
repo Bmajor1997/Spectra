@@ -4,13 +4,14 @@ import { session_address, overlapping_edits, participant, providers } from '../a
 import { useGenesis } from './genesis';
 import { create } from 'zustand';
 import { bridge, type AgentAvailability, type AgentKind, type RunEnded, type RunEvent } from '../bridge';
-import { AGENT_NAME, Conversation, has_answered } from '../agents/conversation';
+import { AGENT_NAME, Conversation, can_relay } from '../agents/conversation';
 import { COMPLETED_MS } from '../agents/presence';
 import type { Actor } from '../scene/activity';
 import { useDiagnostics } from './diagnostics';
 import { persist_relay } from './relayLog';
 import { useSpectra } from './store';
 import type { TurnStarted } from '../agents/talks';
+import { require_room } from './guardian';
 import { hides_console, useShell } from './shell';
 import { surfaces } from '../ui/operating';
 
@@ -312,6 +313,8 @@ export function refresh_relay() {
 export async function decide(a: Assignment, approve: boolean) {
   const store = useAgents.getState();
   const [source, target] = endpoints(a);
+  delete a.failure;
+  if (approve && bridge.canRunAgents) await require_room(a.repo);
   try {
     relay.decide(a, approve, current_scope());
   } catch (error) {
@@ -326,7 +329,7 @@ export async function decide(a: Assignment, approve: boolean) {
     if (
       !origin.entries.some((e) => e.id === a.message.id && e.text === a.message.text && e.runId === a.message.runId) ||
       origin.runs.get(a.message.runId!)?.workspace !== scope_key(a) ||
-      !has_answered(origin.runs.get(a.message.runId!)) ||
+      !can_relay(origin.runs, a.message.runId) ||
       destination.runs.size ||
       store.drafts.get(target) ||
       relay.records.some(

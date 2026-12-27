@@ -19,7 +19,7 @@ Baseline 5a367fe45fc708e3ffc1c8128c447686132eac92 includes #5, #6 and #7. At ins
 ## Local operation
 
 1. Open a trusted worktree and a managed session. Check CLI settings and billing first. Every Send requires a native confirmation. Cancel if any part of the prompt is obscured or unexpected.
-2. On a completed response choose Relay, a fresh slot of the other provider, a request type and a local objective. Preview the exact outgoing prompt. Deny and create a new request to change the recipient. The console can close without cancelling runs.
+2. On the newest completed response of a session choose Relay, a fresh slot of the other provider, a request type and a local objective. Preview the exact outgoing prompt. Deny and create a new request to change the recipient. The console can close without cancelling runs.
 3. Inspect the six questions, quoted content, session IDs and worktree. Approve once, then confirm in the native dialog. Only the chosen response and developer request are forwarded. The recipient independently has access to whatever its own CLI permits. Never forward confidential text.
 4. Open the recipient or expand Mission Control history. Compare source and destination turns, event IDs, times, reported commands and file references. Locate indexed paths in space. Check actual diffs and run verification separately. No summary service or background forwarding runs.
 5. Stop a session or use Stop all agents across worktrees. Inspect interruption reports and check the processes. Resume dispatch requires native confirmation. No restart, rollback or external session control. Use a fresh assignment for recovery.

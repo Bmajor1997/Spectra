@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { bridge } from '../bridge';
 import { CLEAR, session_id, type Standing } from '../agents/presence';
 import type { Activity, PendingInfo, Section } from '../guardian/center';
+import type { ResourceReport } from './resources';
 import { useSpectra } from './store';
 
 interface GuardianSession {
@@ -165,6 +166,16 @@ const LIMITS_AT_ONCE = [1, 2, 3, 6] as const;
 export function next_limit(message: string): number | null {
   const m = /^Launch ceiling reached: (\d+) of \d+ /.exec(message);
   return m ? (LIMITS_AT_ONCE.find((n) => n > Number(m[1])) ?? null) : null;
+}
+
+/** Guardian holds the worktree when a handoff is refused, so a full limit is found before one is sent. */
+export async function require_room(repoId: string) {
+  const { invoke } = await import('@tauri-apps/api/core');
+  const { activeEverywhere, capacity } = await invoke<ResourceReport>('resource_usage', { repoId });
+  if (activeEverywhere >= capacity)
+    throw Error(
+      `Launch ceiling reached: ${activeEverywhere} of ${capacity} agent runs are active. Wait for one to end, then approve this request.`,
+    );
 }
 
 /** Ask Guardian to raise the limit; resolves once its window approved it, and rejects otherwise. */

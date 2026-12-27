@@ -50,6 +50,10 @@ export const AGENT_NAME: Record<AgentKind, string> = { 'claude-code': 'Claude Co
 export const has_answered = (run: Pick<RunInfo, 'status'> | undefined) =>
   run?.status === 'done' || run?.status === 'incomplete';
 
+/** Guardian forgets a session's answer when its next run starts, so only the newest run's answer can be passed on. */
+export const can_relay = (runs: ReadonlyMap<number, Pick<RunInfo, 'status'>>, runId: number | null) =>
+  runId !== null && has_answered(runs.get(runId)) && runId === Math.max(...runs.keys());
+
 export const MAX_ENTRIES = 600;
 const MAX_EARLY = 32;
 

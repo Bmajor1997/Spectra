@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentEventKind, RunEvent } from '../bridge/types';
-import { Conversation, MAX_ENTRIES, has_answered } from './conversation';
+import { Conversation, MAX_ENTRIES, can_relay, has_answered } from './conversation';
 
 const ev = (kind: AgentEventKind, relPath: string | null = null, agent: 'claude-code' | 'codex' = 'claude-code'): RunEvent => ({
   runId: 1,
@@ -10,6 +10,19 @@ const ev = (kind: AgentEventKind, relPath: string | null = null, agent: 'claude-
 });
 
 describe('unified conversation', () => {
+  it('passes on only the answer of the newest run, which is the one Guardian still knows', () => {
+    const runs = new Map([[4, { status: 'done' as const }]]);
+    expect(can_relay(runs, 4)).toBe(true);
+    expect(can_relay(runs, null)).toBe(false);
+    expect(can_relay(runs, 3)).toBe(false);
+    for (const status of ['running', 'failed', 'stopped', 'done'] as const) {
+      const more = new Map([...runs, [9, { status }]]);
+      expect(can_relay(more, 4)).toBe(false);
+      expect(can_relay(more, 9)).toBe(status === 'done');
+    }
+    expect(can_relay(new Map(), 1)).toBe(false);
+  });
+
   it('past its limit lets the oldest agent output go, keeps the prompt and counts what it let go', () => {
     const c = new Conversation();
     c.prompt(1, 'r', 'claude-code', 'walk through the parser', 1);

@@ -4,7 +4,7 @@ import { ForwardForm, MissionControl } from './Relay';
 import { session_address, participant, matches_participant } from '../agents/participants';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { bridge, type AgentKind } from '../bridge';
-import { AGENT_NAME, MAX_ENTRIES, has_answered } from '../agents/conversation';
+import { AGENT_NAME, MAX_ENTRIES, can_relay } from '../agents/conversation';
 import { useAgents } from '../state/agents';
 import { can_isolate, MAX_EXCERPT } from '../state/asks';
 import { useSpectra } from '../state/store';
@@ -477,7 +477,7 @@ export function AgentConsole({
                     ) : (
                       <span className="entry__text">{e.text}</span>
                     )}
-                    {e.kind === 'message' && e.runId !== null && has_answered(conversation?.runs.get(e.runId)) && (
+                    {e.kind === 'message' && conversation && can_relay(conversation.runs, e.runId) && (
                       <ForwardForm entry={e} on_error={set_error} />
                     )}
                     {/* A failure is where another agent is wanted. What Guardian holds is not passed on. */}
