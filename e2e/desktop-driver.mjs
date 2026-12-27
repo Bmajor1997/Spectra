@@ -113,6 +113,8 @@ export async function open_app({ binary, args = [], env, port = Number(process.e
       until(`${action} on ${selector} ${name ?? ''}`, async () => {
         const element = await app.find(selector, name);
         await app.run((e) => e.scrollIntoView({ block: 'center' }), element);
+        // A page corrects its width when it is first drawn. A click before that lands on the control's neighbour.
+        await app.run(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => drawn(true))))));
         await call('POST', `${at}/element/${element[ELEMENT]}/${action}`, body).catch((e) => {
           // The click closed its own window, as an answer to Guardian does.
           if (!e.message.startsWith('no such window')) throw e;

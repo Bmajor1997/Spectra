@@ -43,6 +43,7 @@
         "command:genesis_committed",
         "command:genesis_version",
         "command:genesis_watch",
+        "command:interoperate",
         "command:ready_to_close",
         "command:set_unsaved",
         "command:source_file_version",
@@ -65,7 +66,6 @@
       "class": "established critical capability",
       "capability": "SPECTRA-TALK-001",
       "surfaces": [
-        "command:interoperate",
         "command:relay_group_continue",
         "command:relay_group_note",
         "command:relay_group_open",

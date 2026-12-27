@@ -153,12 +153,33 @@
           "integration"
         ],
         "method": "journey"
+      },
+      {
+        "id": "SPECTRA-EDIT-001-A3",
+        "text": "Only approved files are staged, and a commit holds exactly what was reviewed",
+        "covers": [
+          "screen",
+          "integration",
+          "access"
+        ],
+        "method": "journey"
+      },
+      {
+        "id": "SPECTRA-EDIT-001-A4",
+        "text": "A push sends only the confirmed commit to the confirmed remote, and is checked there afterwards",
+        "covers": [
+          "integration",
+          "access"
+        ],
+        "method": "contract"
       }
     ],
     "implementation": [
       "src-tauri/crates/spectra-core/src/source.rs",
       "src-tauri/crates/spectra-core/src/git.rs",
-      "src-tauri/src/genesis.rs"
+      "src-tauri/src/genesis.rs",
+      "src-tauri/src/interop.rs",
+      "src/ui/SourceControl.tsx"
     ],
     "verification": [
       {
@@ -184,6 +205,38 @@
         "criteria": [
           "SPECTRA-EDIT-001-A1",
           "SPECTRA-EDIT-001-A2"
+        ]
+      },
+      {
+        "path": "src-tauri/src/interop.rs",
+        "case": "isolated_workflow",
+        "runner": "cargo",
+        "criteria": [
+          "SPECTRA-EDIT-001-A3"
+        ]
+      },
+      {
+        "path": "src-tauri/src/interop.rs",
+        "case": "hunk_staging",
+        "runner": "cargo",
+        "criteria": [
+          "SPECTRA-EDIT-001-A3"
+        ]
+      },
+      {
+        "path": "src-tauri/src/interop.rs",
+        "case": "controlled_remote_writes",
+        "runner": "cargo",
+        "criteria": [
+          "SPECTRA-EDIT-001-A4"
+        ]
+      },
+      {
+        "path": "e2e/desktop.mjs",
+        "case": "stages one file after approval and commits exactly what was reviewed",
+        "runner": "desktop",
+        "criteria": [
+          "SPECTRA-EDIT-001-A3"
         ]
       }
     ],
