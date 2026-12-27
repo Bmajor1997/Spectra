@@ -123,7 +123,20 @@
     "correction": "Manual evidence on both systems, or a driver for their web views. macOS offers none for apps.",
     "status": "open",
     "issue": null,
-    "resolution": null
+    "resolution": null,
+    "platforms": [
+      "Windows",
+      "macOS"
+    ],
+    "also": [
+      "SPECTRA-EDIT-001",
+      "SPECTRA-AGENT-001",
+      "SPECTRA-TALK-001",
+      "SPECTRA-GUARD-001",
+      "SPECTRA-STOP-001",
+      "SPECTRA-HISTORY-001",
+      "SPECTRA-WORKTREE-001"
+    ]
   },
   {
     "id": "EVIDENCE-SPECTRA-AGENT-002",

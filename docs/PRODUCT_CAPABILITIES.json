@@ -13,7 +13,49 @@
     ],
     "preconditions": "Use an isolated test profile and synthetic records. Exercise allowed and denied access.",
     "acceptance": [
-      "Index real files and show distinct spatial structure for the selected repository"
+      {
+        "id": "SPECTRA-OPEN-001-A1",
+        "text": "The map and list show the repository's real files and folders",
+        "covers": [
+          "storage",
+          "screen"
+        ],
+        "method": "contract"
+      },
+      {
+        "id": "SPECTRA-OPEN-001-A2",
+        "text": "Switching repositories shows the other repository, and both are remembered",
+        "covers": [
+          "screen",
+          "storage"
+        ],
+        "method": "journey"
+      },
+      {
+        "id": "SPECTRA-OPEN-001-A3",
+        "text": "Selecting a file opens its source",
+        "covers": [
+          "screen"
+        ],
+        "method": "component"
+      },
+      {
+        "id": "SPECTRA-OPEN-001-A4",
+        "text": "The file list works from the keyboard and tells a screen reader which row is active",
+        "covers": [
+          "accessibility"
+        ],
+        "method": "component"
+      },
+      {
+        "id": "SPECTRA-OPEN-001-A5",
+        "text": "Replay keeps its map in a small window",
+        "covers": [
+          "screen",
+          "accessibility"
+        ],
+        "method": "component"
+      }
     ],
     "implementation": [
       "src-tauri/src/lib.rs",
@@ -24,32 +66,50 @@
       {
         "path": "src-tauri/crates/spectra-core/src/index.rs",
         "case": "indexes_real_structure_with_counts",
-        "runner": "cargo"
+        "runner": "cargo",
+        "criteria": [
+          "SPECTRA-OPEN-001-A1"
+        ]
       },
       {
         "path": "e2e/smoke.mjs",
         "case": "selecting a file star opens its source",
-        "runner": "separate"
+        "runner": "separate",
+        "criteria": [
+          "SPECTRA-OPEN-001-A3"
+        ]
       },
       {
         "path": "e2e/smoke.mjs",
         "case": "the list opens and closes folders from the keyboard",
-        "runner": "separate"
+        "runner": "separate",
+        "criteria": [
+          "SPECTRA-OPEN-001-A4"
+        ]
       },
       {
         "path": "e2e/smoke.mjs",
         "case": "the list tells a screen reader which row is active",
-        "runner": "separate"
+        "runner": "separate",
+        "criteria": [
+          "SPECTRA-OPEN-001-A4"
+        ]
       },
       {
         "path": "e2e/smoke.mjs",
         "case": "new layout: Replay keeps its map in a small window",
-        "runner": "separate"
+        "runner": "separate",
+        "criteria": [
+          "SPECTRA-OPEN-001-A5"
+        ]
       },
       {
         "path": "e2e/desktop.mjs",
         "case": "opens real repositories, switches between them and remembers them",
-        "runner": "desktop"
+        "runner": "desktop",
+        "criteria": [
+          "SPECTRA-OPEN-001-A2"
+        ]
       }
     ],
     "dimensions": [
@@ -76,7 +136,24 @@
     ],
     "preconditions": "Use an isolated test profile and synthetic records. Exercise allowed and denied access.",
     "acceptance": [
-      "Reject stale saves and reflect repository state without overwriting conflicts"
+      {
+        "id": "SPECTRA-EDIT-001-A1",
+        "text": "A save based on an older version is refused and overwrites nothing",
+        "covers": [
+          "storage",
+          "recovery"
+        ],
+        "method": "journey"
+      },
+      {
+        "id": "SPECTRA-EDIT-001-A2",
+        "text": "Source Control shows the repository's real state",
+        "covers": [
+          "screen",
+          "integration"
+        ],
+        "method": "journey"
+      }
     ],
     "implementation": [
       "src-tauri/crates/spectra-core/src/source.rs",
@@ -87,17 +164,27 @@
       {
         "path": "src-tauri/crates/spectra-core/src/source.rs",
         "case": "saves_only_from_the_current_version",
-        "runner": "cargo"
+        "runner": "cargo",
+        "criteria": [
+          "SPECTRA-EDIT-001-A1"
+        ]
       },
       {
         "path": "src-tauri/crates/spectra-core/src/git.rs",
         "case": "reads_real_repository_state",
-        "runner": "cargo"
+        "runner": "cargo",
+        "criteria": [
+          "SPECTRA-EDIT-001-A2"
+        ]
       },
       {
         "path": "e2e/desktop.mjs",
         "case": "saves an edit, refuses a stale save and shows both in Source Control",
-        "runner": "desktop"
+        "runner": "desktop",
+        "criteria": [
+          "SPECTRA-EDIT-001-A1",
+          "SPECTRA-EDIT-001-A2"
+        ]
       }
     ],
     "dimensions": [
@@ -124,7 +211,23 @@
     ],
     "preconditions": "Use an isolated test profile and synthetic records. Exercise allowed and denied access.",
     "acceptance": [
-      "Bind execution to the authorized repository and deny stale grants"
+      {
+        "id": "SPECTRA-AGENT-001-A1",
+        "text": "An agent runs only after a person approves it for that repository",
+        "covers": [
+          "access"
+        ],
+        "method": "journey"
+      },
+      {
+        "id": "SPECTRA-AGENT-001-A2",
+        "text": "An approval for an earlier revision or another request is refused",
+        "covers": [
+          "access",
+          "recovery"
+        ],
+        "method": "journey"
+      }
     ],
     "implementation": [
       "src-tauri/src/agents.rs",
@@ -135,17 +238,27 @@
       {
         "path": "src-tauri/crates/spectra-core/tests/guardian.rs",
         "case": "substitution_overbooking_and_stale_grants_are_denied",
-        "runner": "cargo"
+        "runner": "cargo",
+        "criteria": [
+          "SPECTRA-AGENT-001-A2"
+        ]
       },
       {
         "path": "src-tauri/crates/spectra-core/tests/guardian.rs",
         "case": "a_repository_lists_only_its_own_current_approvals",
-        "runner": "cargo"
+        "runner": "cargo",
+        "criteria": [
+          "SPECTRA-AGENT-001-A1"
+        ]
       },
       {
         "path": "e2e/desktop.mjs",
         "case": "runs an agent only after approval and refuses an approval for an older revision",
-        "runner": "desktop"
+        "runner": "desktop",
+        "criteria": [
+          "SPECTRA-AGENT-001-A1",
+          "SPECTRA-AGENT-001-A2"
+        ]
       }
     ],
     "dimensions": [
@@ -171,7 +284,23 @@
     ],
     "preconditions": "Use an isolated test profile and synthetic records. Exercise allowed and denied access.",
     "acceptance": [
-      "Allow conversation within budget without per-message prompts and deny any message-based authority expansion"
+      {
+        "id": "SPECTRA-TALK-001-A1",
+        "text": "Agents talk within one approved budget without a question for each message",
+        "covers": [
+          "access",
+          "integration"
+        ],
+        "method": "journey"
+      },
+      {
+        "id": "SPECTRA-TALK-001-A2",
+        "text": "A message never grants an operation or widens what an agent may do",
+        "covers": [
+          "access"
+        ],
+        "method": "journey"
+      }
     ],
     "implementation": [
       "src-tauri/src/talks.rs",
@@ -181,22 +310,35 @@
       {
         "path": "src-tauri/crates/spectra-core/tests/talk.rs",
         "case": "turns_flow_without_per_message_approval_until_the_budget_is_used",
-        "runner": "cargo"
+        "runner": "cargo",
+        "criteria": [
+          "SPECTRA-TALK-001-A1"
+        ]
       },
       {
         "path": "src-tauri/crates/spectra-core/tests/talk.rs",
         "case": "a_turn_must_match_the_prepared_prompt_recipient_and_source",
-        "runner": "cargo"
+        "runner": "cargo",
+        "criteria": [
+          "SPECTRA-TALK-001-A2"
+        ]
       },
       {
         "path": "src-tauri/crates/spectra-core/tests/guardian.rs",
         "case": "repository_text_cannot_grant_operations",
-        "runner": "cargo"
+        "runner": "cargo",
+        "criteria": [
+          "SPECTRA-TALK-001-A2"
+        ]
       },
       {
         "path": "e2e/desktop.mjs",
         "case": "lets agents talk within one approved budget and gives a message no authority",
-        "runner": "desktop"
+        "runner": "desktop",
+        "criteria": [
+          "SPECTRA-TALK-001-A1",
+          "SPECTRA-TALK-001-A2"
+        ]
       }
     ],
     "dimensions": [
@@ -222,7 +364,33 @@
     ],
     "preconditions": "Use an isolated test profile and synthetic records. Exercise allowed and denied access.",
     "acceptance": [
-      "Invalidate pending requests and detect audit tampering after restart"
+      {
+        "id": "SPECTRA-GUARD-001-A1",
+        "text": "A changed, shortened or missing audit file is reported, also after a restart",
+        "covers": [
+          "storage",
+          "recovery"
+        ],
+        "method": "journey"
+      },
+      {
+        "id": "SPECTRA-GUARD-001-A2",
+        "text": "Stopping or quarantining a session cancels its open requests",
+        "covers": [
+          "access",
+          "recovery"
+        ],
+        "method": "journey"
+      },
+      {
+        "id": "SPECTRA-GUARD-001-A3",
+        "text": "An agent that shows a secret is quarantined, and nothing starts until its hold is released",
+        "covers": [
+          "access",
+          "recovery"
+        ],
+        "method": "journey"
+      }
     ],
     "implementation": [
       "src-tauri/crates/spectra-core/src/guardian.rs",
@@ -232,27 +400,43 @@
       {
         "path": "src-tauri/crates/spectra-core/tests/guardian.rs",
         "case": "quarantine_isolates_failed_sessions_and_invalidates_pending_requests",
-        "runner": "cargo"
+        "runner": "cargo",
+        "criteria": [
+          "SPECTRA-GUARD-001-A2"
+        ]
       },
       {
         "path": "src-tauri/crates/spectra-core/tests/guardian.rs",
         "case": "audit_detects_edits_truncation_and_missing_files_without_storing_subject",
-        "runner": "cargo"
+        "runner": "cargo",
+        "criteria": [
+          "SPECTRA-GUARD-001-A1"
+        ]
       },
       {
         "path": "src-tauri/crates/spectra-core/tests/guardian.rs",
         "case": "incident_survives_restart_and_slot_change_and_rejects_valid_prefix_rollback",
-        "runner": "cargo"
+        "runner": "cargo",
+        "criteria": [
+          "SPECTRA-GUARD-001-A1"
+        ]
       },
       {
         "path": "e2e/desktop.mjs",
         "case": "cancels an open request when the worktree is stopped and reports a changed audit file",
-        "runner": "desktop"
+        "runner": "desktop",
+        "criteria": [
+          "SPECTRA-GUARD-001-A1",
+          "SPECTRA-GUARD-001-A2"
+        ]
       },
       {
         "path": "e2e/desktop.mjs",
         "case": "quarantines an agent that shows a secret and starts nothing until its hold is released",
-        "runner": "desktop"
+        "runner": "desktop",
+        "criteria": [
+          "SPECTRA-GUARD-001-A3"
+        ]
       }
     ],
     "dimensions": [
@@ -279,7 +463,23 @@
     ],
     "preconditions": "Use an isolated test profile and synthetic records. Exercise allowed and denied access.",
     "acceptance": [
-      "End descendants holding output open and invalidate prepared conversation turns"
+      {
+        "id": "SPECTRA-STOP-001-A1",
+        "text": "Stop ends every agent with its child processes",
+        "covers": [
+          "recovery",
+          "access"
+        ],
+        "method": "journey"
+      },
+      {
+        "id": "SPECTRA-STOP-001-A2",
+        "text": "Nothing starts after a stop until a person resumes dispatch",
+        "covers": [
+          "access"
+        ],
+        "method": "journey"
+      }
     ],
     "implementation": [
       "src-tauri/src/proc.rs",
@@ -289,17 +489,27 @@
       {
         "path": "src-tauri/src/proc.rs",
         "case": "stopping_ends_descendants_that_hold_the_output_pipe",
-        "runner": "cargo"
+        "runner": "cargo",
+        "criteria": [
+          "SPECTRA-STOP-001-A1"
+        ]
       },
       {
         "path": "src-tauri/crates/spectra-core/tests/talk.rs",
         "case": "a_stop_ends_the_conversation_and_its_prepared_turn",
-        "runner": "cargo"
+        "runner": "cargo",
+        "criteria": [
+          "SPECTRA-STOP-001-A2"
+        ]
       },
       {
         "path": "e2e/desktop.mjs",
         "case": "stops every agent with its child processes and starts none until dispatch resumes",
-        "runner": "desktop"
+        "runner": "desktop",
+        "criteria": [
+          "SPECTRA-STOP-001-A1",
+          "SPECTRA-STOP-001-A2"
+        ]
       }
     ],
     "dimensions": [
@@ -325,7 +535,24 @@
     ],
     "preconditions": "Use an isolated test profile and synthetic records. Exercise allowed and denied access.",
     "acceptance": [
-      "Preserve concurrent conversations and show touched files in replay"
+      {
+        "id": "SPECTRA-HISTORY-001-A1",
+        "text": "Conversations are kept after a sudden end, also when several save at once",
+        "covers": [
+          "storage",
+          "recovery"
+        ],
+        "method": "journey"
+      },
+      {
+        "id": "SPECTRA-HISTORY-001-A2",
+        "text": "Replay shows the files an agent changed, the latest first",
+        "covers": [
+          "screen",
+          "integration"
+        ],
+        "method": "journey"
+      }
     ],
     "implementation": [
       "src-tauri/crates/spectra-core/src/history.rs",
@@ -335,17 +562,27 @@
       {
         "path": "src-tauri/crates/spectra-core/src/history.rs",
         "case": "concurrent_saves_keep_every_conversation",
-        "runner": "cargo"
+        "runner": "cargo",
+        "criteria": [
+          "SPECTRA-HISTORY-001-A1"
+        ]
       },
       {
         "path": "src/state/replay.test.ts",
         "case": "lists touched files, most recent first, without repeats",
-        "runner": "separate"
+        "runner": "separate",
+        "criteria": [
+          "SPECTRA-HISTORY-001-A2"
+        ]
       },
       {
         "path": "e2e/desktop.mjs",
         "case": "keeps conversations after a sudden end and replays the files an agent changed",
-        "runner": "desktop"
+        "runner": "desktop",
+        "criteria": [
+          "SPECTRA-HISTORY-001-A1",
+          "SPECTRA-HISTORY-001-A2"
+        ]
       }
     ],
     "dimensions": [
@@ -371,7 +608,24 @@
     ],
     "preconditions": "Use an isolated test profile and synthetic records. Exercise allowed and denied access.",
     "acceptance": [
-      "Keep worktree metadata out of the index and journal held messages for notices"
+      {
+        "id": "SPECTRA-WORKTREE-001-A1",
+        "text": "A worktree opens as its own workspace, without its git file on the map",
+        "covers": [
+          "storage",
+          "screen"
+        ],
+        "method": "journey"
+      },
+      {
+        "id": "SPECTRA-WORKTREE-001-A2",
+        "text": "A held message is recorded for the audit and for notices",
+        "covers": [
+          "storage",
+          "integration"
+        ],
+        "method": "journey"
+      }
     ],
     "implementation": [
       "src-tauri/crates/spectra-core/src/index.rs",
@@ -382,22 +636,34 @@
       {
         "path": "src-tauri/crates/spectra-core/src/index.rs",
         "case": "worktree_git_pointer_file_is_not_indexed",
-        "runner": "cargo"
+        "runner": "cargo",
+        "criteria": [
+          "SPECTRA-WORKTREE-001-A1"
+        ]
       },
       {
         "path": "src-tauri/crates/spectra-core/tests/talk.rs",
         "case": "a_held_message_is_journaled_for_the_audit_and_notices",
-        "runner": "cargo"
+        "runner": "cargo",
+        "criteria": [
+          "SPECTRA-WORKTREE-001-A2"
+        ]
       },
       {
         "path": "e2e/desktop.mjs",
         "case": "opens a worktree as its own workspace and leaves its git file off the map",
-        "runner": "desktop"
+        "runner": "desktop",
+        "criteria": [
+          "SPECTRA-WORKTREE-001-A1"
+        ]
       },
       {
         "path": "e2e/desktop.mjs",
         "case": "lets agents talk within one approved budget and gives a message no authority",
-        "runner": "desktop"
+        "runner": "desktop",
+        "criteria": [
+          "SPECTRA-WORKTREE-001-A2"
+        ]
       }
     ],
     "dimensions": [

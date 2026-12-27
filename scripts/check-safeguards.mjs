@@ -24,7 +24,8 @@ const CODE_FILE =
   /\.(js|mjs|cjs|ts|mts|tsx|py|rs|kt|sh|ps1|ya?ml|gradle|css|html)$/;
 // Files that decide what is checked, or how strictly.
 const PROTECTED = [
-  /^docs\/(PRODUCT_CAPABILITIES|FUNCTIONAL_GAPS)\.json$|^docs\/FUNCTIONAL_ASSURANCE\.md$/,
+  /^docs\/(PRODUCT_CAPABILITIES|PRODUCT_SURFACES|FUNCTIONAL_GAPS|FUNCTIONAL_ASSURANCE_REQUIREMENTS|PERFORMANCE_BASELINES)\.json$/,
+  /^(docs\/FUNCTIONAL_ASSURANCE|AGENTS)\.md$/,
   /^\.github\/(workflows|reviewer|signer)\//,
   /^\.github\/CODEOWNERS$/,
   /(^|\/)(eslint\.config\.\w+|\.eslintrc[\w.]*|\.stylelintrc[\w.]*|\.htmlvalidate\.json|\.prettierignore|tsconfig[\w.]*\.json|knip(\.config)?\.json)$/,

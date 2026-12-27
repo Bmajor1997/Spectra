@@ -83,9 +83,9 @@ class FunctionalEvidence(unittest.TestCase):
                                      "regression":"passed", "journeys":journeys})
             log = write("cargo", "\n".join(sorted({f'test {t["case"]} ... ok' for c in caps
                                                     for t in c["verification"] if t["runner"] == "cargo"})))
-            manual = write("manual", [dict(capability=cap["id"], sha=sha, criteria=cap["acceptance"], result="passed",
-                                           platform=platform, version="1", procedure="p", observed="o",
-                                           reviewer="r", evidence="e") for platform in cap["platforms"]])
+            observed = {field: "x" for field in audit["check_evidence"].MANUAL if field != "platform"}
+            manual = write("manual", [dict(capability=cap["id"], sha=sha, criteria=[a["id"] for a in cap["acceptance"]], result="passed",
+                                           platform=platform, **observed) for platform in cap["platforms"]])
             ui, desktop = companion("ui", "separate"), companion("desktop", "desktop")
             def status(*companions):
                 args = ["check", "--suite", "cargo", "--log", log, "--manual", manual]

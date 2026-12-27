@@ -1,0 +1,375 @@
+"""Shows that check_evidence.py notices what it should. Uses made-up reports only: no network and no app.
+
+python3 scripts/check_evidence_test.py --save controls.json   also keeps each result for the requirement matrix.
+"""
+import copy
+import hashlib
+import io
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import unittest
+import urllib.error
+import zipfile
+
+import check_evidence as ev
+
+REPO = "owner/product"
+WORKFLOW = ".github/workflows/assurance.yml"
+OLD, NEW = "a" * 40, "b" * 40
+
+
+def product():
+    """Two capabilities: one checked by its logic and in the installed app, one by its logic only."""
+    def check(path, case, runner, *criteria):
+        return dict(path=path, case=case, runner=runner, criteria=list(criteria))
+
+    def cap(key, name, texts, checks, platforms):
+        criteria = [dict(id=f"{key}-A{i}", text=text, covers=["storage"], method=method) for i, (text, method) in enumerate(texts, 1)]
+        return dict(id=key, name=name, criticality="P0", platforms=platforms, dimensions=["persistence"], implementation=["a.js"],
+                    status="implemented, runtime unverified", acceptance=criteria, verification=checks)
+    return [cap("X-SAVE-001", "Save a note", [("A note is still there after a restart", "journey"), ("A failed save says so", "contract")],
+                [check("journeys.py", "keeps a note", "device", "X-SAVE-001-A1"), check("a.test.js", "reports it", "node", "X-SAVE-001-A2")],
+                ["Android"]),
+            cap("X-READ-001", "Read a note", [("A note opens with its own text", "contract")],
+                [check("b.test.js", "opens it", "node", "X-READ-001-A1")], ["Android"])]
+
+
+def combined(caps, sha=NEW, suites=("node", "device"), **results):
+    tests = {c["id"]: dict(name=c["name"], tests=[
+        dict(path=t["path"], case=t["case"], runner=t["runner"],
+             result=results.get(t["case"].replace(" ", "_"), "passed" if t["runner"] in suites else "not run"))
+        for t in c["verification"]]) for c in caps}
+    return dict(repository="Product", suite="combined", sha=sha, date="2026-01-01T00:00:00", suites=list(suites), journeys=tests)
+
+
+def matrix():
+    return [dict(id="X-REQ-12-01", section=12, obligation="Data survives a restart", done_when="Its checks pass", evidence="Results",
+                 capabilities=["X-SAVE-001"], implementation=[], verification=["capability:X-SAVE-001"], remaining="")]
+
+
+def run(caps=None, before=None, baseline=True, report=None, reasons=(), expected=("node", "device"), gaps=(), rows=None, jobs=None):
+    """One comparison. Returns what stops the merge, the events and the whole report."""
+    caps = caps or product()
+    before = before or product()
+    earlier = None
+    if baseline:
+        earlier = combined(before, OLD)
+    report = report or combined(caps)
+    source = dict(run=1 if baseline else None, sha=OLD if baseline else None, date="2026-01-01", refused=[])
+    stop, summary = ev.evaluate(report, caps, list(gaps), rows or matrix(), before=before, baseline=earlier, source=source,
+                                reasons=list(reasons), expected=list(expected), jobs=jobs or {}, controls={})
+    return stop, report, summary
+
+
+def kinds(events):
+    return {(e["kind"], e["id"]) for e in events}
+
+
+class Api:
+    """Stands in for GitHub."""
+
+    def __init__(self, report=None, *, digest=None, expired=False, names=(ev.REPORT,), **run_fields):
+        content = io.BytesIO()
+        with zipfile.ZipFile(content, "w") as archive:
+            for name in names:
+                archive.writestr(name, json.dumps(report or combined(product(), OLD)))
+        self.data = content.getvalue()
+        self.run = dict(dict(id=7, repository={"full_name": REPO}, head_repository={"full_name": REPO}, path=WORKFLOW, event="push",
+                             head_branch="main", status="completed", conclusion="success", head_sha=OLD), **run_fields)
+        self.artifact = dict(id=9, name=ev.ARTIFACT, expired=expired, digest=digest or "sha256:" + hashlib.sha256(self.data).hexdigest())
+
+    def json(self, path):
+        return {"artifacts": [self.artifact]} if "artifacts" in path else {"workflow_runs": [self.run]}
+
+    def file(self, _):
+        return self.data
+
+
+def baseline_from(api, is_ancestor=lambda _: True):
+    return ev.find_baseline(api, REPO, WORKFLOW, "main", "Product", is_ancestor)
+
+
+class Controls(unittest.TestCase):
+    def test_an_unchanged_product_passes(self):
+        stop, report, _ = run()
+        self.assertEqual((stop, report["changes"]), ([], []))
+        # Reading is checked by its logic alone, which proves no platform, and the report says so.
+        self.assertEqual(kinds(report["analysis"]), {("no evidence on a platform", "X-READ-001 Android")})
+        self.assertEqual([c["result"] for row in report["journeys"].values() for c in row["criteria"]], ["passed"] * 3)
+
+    # Contract
+
+    def test_every_criterion_needs_its_own_check(self):
+        caps = json.loads(Path(ev.INVENTORY).read_text())
+        gaps = json.loads(Path(ev.REGISTER).read_text())
+        ev.validate_criteria(caps, gaps)
+
+        def no_check(cap):
+            for test in cap["verification"]:
+                test["criteria"] = [cap["acceptance"][0]["id"]]
+
+        def no_criterion(cap):
+            cap["verification"][0]["criteria"] = []
+
+        def unknown(cap):
+            cap["verification"][0]["criteria"] = ["RELISH-NONE-001-A1"]
+
+        def same_id(cap):
+            cap["acceptance"][1]["id"] = cap["acceptance"][0]["id"]
+
+        def same_text(cap):
+            cap["acceptance"][1]["text"] = cap["acceptance"][0]["text"].upper()
+
+        def passing(cap):
+            cap["acceptance"][0]["result"] = "passed"
+
+        def closed_gap(cap):
+            cap["acceptance"][0]["blocker"] = "EVIDENCE-NONE"
+        for change in (no_check, no_criterion, unknown, same_id, same_text, passing, closed_gap):
+            changed = copy.deepcopy(caps)
+            change(next(c for c in changed if len(c["acceptance"]) > 1))
+            with self.subTest(change.__name__), self.assertRaises(ValueError):
+                ev.validate_criteria(changed, gaps)
+
+    def test_a_check_without_an_assertion_is_noticed(self):
+        source = 'test("opens", () => {\n  open();\n});\ntest("saves", () => {\n  assert.equal(1, 1);\n});\n'
+        self.assertIsNone(ev.ASSERTION.search(ev.body(source, "opens")))
+        self.assertIsNotNone(ev.ASSERTION.search(ev.body(source, "saves")))
+
+    def test_one_passing_check_does_not_cover_another_criterion(self):
+        _, report, _ = run(report=combined(product(), reports_it="failed"))
+        self.assertEqual([c["result"] for c in report["journeys"]["X-SAVE-001"]["criteria"]], ["passed", "failed"])
+
+    def test_a_removed_capability_needs_a_reason(self):
+        caps = product()[1:]
+        rows = [dict(matrix()[0], capabilities=[], verification=["capability:X-READ-001"])]
+        stop, _, _ = run(caps, rows=rows)
+        self.assertEqual(kinds(stop), {("unauthorized change", "X-SAVE-001")})
+        stop, report, _ = run(caps, rows=rows, reasons=["the owner retired X-SAVE-001 in issue 5"])
+        self.assertEqual(stop, [])
+        self.assertIn(("authorized retirement", "X-SAVE-001"), kinds(report["changes"]))
+
+    def test_a_weakened_criterion_needs_a_reason(self):
+        def reword(cap):
+            cap["acceptance"][0]["text"] = "A note is probably still there"
+
+        def drop(cap):
+            cap["acceptance"].pop(0)
+            cap["verification"].pop(0)
+
+        def easier(cap):
+            cap["acceptance"][0]["method"] = "contract"
+
+        def unlink(cap):
+            cap["verification"][0]["criteria"] = ["X-SAVE-001-A2"]
+
+        def lower(cap):
+            cap["criticality"] = "P1"
+
+        def fewer_platforms(cap):
+            cap["platforms"] = ["Web"]
+        for change in (reword, drop, easier, unlink, lower, fewer_platforms):
+            caps = product()
+            change(caps[0])
+            with self.subTest(change.__name__):
+                self.assertIn("unauthorized change", {k for k, _ in kinds(run(caps)[0])})
+                self.assertNotIn("unauthorized change", {k for k, _ in kinds(run(caps, reasons=["agreed for X-SAVE-001"])[0])})
+
+    def test_a_deleted_or_renamed_check_needs_a_reason(self):
+        for name in (None, "keeps every note"):
+            caps = product()
+            if name:
+                caps[0]["verification"][0]["case"] = name
+            else:
+                caps[0]["verification"].pop(0)
+            with self.subTest(name=name):
+                self.assertIn(("unauthorized change", "X-SAVE-001"), kinds(run(caps)[0]))
+
+    def test_a_reason_must_name_what_it_explains(self):
+        caps = product()[1:]
+        rows = [dict(matrix()[0], capabilities=[], verification=["capability:X-READ-001"])]
+        for reason in ("tidied the tests", "changed X-READ-001", "changed X-SAVE-0012"):
+            with self.subTest(reason):
+                self.assertTrue(run(caps, rows=rows, reasons=[reason])[0])
+
+    def test_a_reason_never_excuses_a_failed_check(self):
+        stop, _, _ = run(report=combined(product(), keeps_a_note="failed"), reasons=["agreed for X-SAVE-001"])
+        self.assertIn(("regression", "X-SAVE-001"), kinds(stop))
+
+    # Results
+
+    def test_passed_to_failed_or_skipped_is_a_regression(self):
+        for result in ("failed", "missing or ambiguous", "skipped"):
+            with self.subTest(result):
+                self.assertIn(("regression", "X-SAVE-001"), kinds(run(report=combined(product(), reports_it=result))[0]))
+
+    def test_losing_a_platform_is_a_regression(self):
+        caps = product()
+        caps[0]["verification"].pop(0)
+        caps[0]["acceptance"].pop(0)
+        stop, _, _ = run(caps, reasons=["agreed for X-SAVE-001"])
+        self.assertEqual([e["detail"] for e in stop], ["no longer verified on Android"])
+
+    def test_a_suite_that_should_have_run_is_not_success(self):
+        for baseline in (True, False):
+            stop, _, _ = run(report=combined(product(), suites=("node",)), baseline=baseline)
+            self.assertIn(("missing evidence", "X-SAVE-001"), kinds(stop))
+
+    def test_a_suite_this_change_did_not_need_keeps_its_earlier_proof(self):
+        stop, report, _ = run(report=combined(product(), suites=("node",)), expected=("node",))
+        test = report["journeys"]["X-SAVE-001"]["tests"][0]
+        self.assertEqual((stop, test["result"], test["proof"]["sha"]), ([], "not run", OLD))
+        # The proof is handed on, so a partial run cannot replace a complete one, and its age stays visible.
+        later = combined(product(), "c" * 40, suites=("node",))
+        ev.compare_results(later, report, ("node",))
+        self.assertEqual(later["journeys"]["X-SAVE-001"]["tests"][0]["proof"]["sha"], OLD)
+        failed = combined(product(), "c" * 40, keeps_a_note="failed")
+        self.assertIn("regression", {e["kind"] for e in ev.compare_results(failed, report, ("node", "device"))})
+
+    def test_without_earlier_proof_a_suite_that_did_not_run_proves_nothing(self):
+        stop, report, _ = run(report=combined(product(), suites=("node",)), expected=("node",), baseline=False)
+        self.assertEqual(stop, [])
+        self.assertIn(("newly unverified", "X-SAVE-001"), kinds(report["changes"]))
+        self.assertIn(("no evidence on a platform", "X-SAVE-001 Android"), kinds(report["analysis"]))
+        self.assertEqual(report["requirements"]["counts"]["IMPLEMENTED_RUNTIME_UNVERIFIED"], 1)
+
+    def test_new_work_is_reported_and_never_blocks(self):
+        stop, report, _ = run(before=product()[:1])
+        self.assertEqual(stop, [])
+        self.assertLessEqual({("new capability", "X-READ-001"), ("newly verified", "X-READ-001")}, kinds(report["changes"]))
+
+    def test_an_incomplete_manual_record_is_refused(self):
+        cap = product()[0]
+        record = dict({field: "x" for field in ev.MANUAL}, sha=NEW, criteria=[a["id"] for a in cap["acceptance"]], result="passed",
+                      platform="Android")
+        ev.validate_manual(record, cap, NEW)
+        for change in (dict(sha=OLD), dict(criteria=record["criteria"][:1]), dict(result="maybe"), dict(platform="Web"),
+                       *(({field: " "}) for field in ev.MANUAL)):
+            with self.subTest(**change), self.assertRaises(ValueError):
+                ev.validate_manual(dict(record, **change), cap, NEW)
+
+    # Baseline
+
+    def test_a_trusted_report_is_found_and_used(self):
+        report, source = baseline_from(Api())
+        self.assertEqual((report["sha"], source["sha"], source["refused"]), (OLD, OLD, []))
+
+    def test_a_report_from_an_untrusted_run_is_refused(self):
+        for field in (dict(conclusion="failure"), dict(conclusion="cancelled"), dict(status="in_progress", conclusion=None),
+                      dict(event="pull_request"), dict(head_branch="feature"), dict(path=".github/workflows/other.yml"),
+                      dict(head_repository={"full_name": "fork/product"}), dict(head_repository=None),
+                      dict(repository={"full_name": "other/product"})):
+            with self.subTest(**field):
+                self.assertIsNone(baseline_from(Api(**field))[0])
+        self.assertIsNone(baseline_from(Api(), lambda _: False)[0])
+
+    def test_a_damaged_or_foreign_report_is_refused(self):
+        good = combined(product(), OLD)
+        single = dict(good, suite="node")
+        future = dict(good, schema=99)
+        partial = copy.deepcopy(good)
+        del partial["journeys"]["X-SAVE-001"]["tests"][0]["result"]
+        for api in (Api(digest="sha256:0"), Api(combined(product(), NEW)), Api(dict(good, repository="Other")), Api(single), Api(future),
+                    Api(partial), Api(names=("other.json",)), Api(names=(ev.REPORT, "../extra")), Api(dict(good, journeys={}))):
+            report, source = baseline_from(api)
+            self.assertIsNone(report)
+            self.assertEqual(len(source["refused"]), 1)
+
+    def test_without_a_report_the_first_run_starts_safely(self):
+        report, source = baseline_from(Api(expired=True))
+        self.assertEqual((report, source["sha"], source["refused"]), (None, None, ["7: report expired or missing"]))
+        # The contract is still compared, and a failed check still stops the merge.
+        self.assertTrue(run(product()[1:], baseline=False, rows=[dict(matrix()[0], capabilities=[], verification=["capability:X-READ-001"])])[0])
+        stop, _, summary = run(report=combined(product(), reports_it="failed"), baseline=False)
+        self.assertEqual(kinds(stop), {("failed check", "X-SAVE-001")})
+        self.assertIn("No trusted earlier report", summary)
+
+    def test_a_github_failure_is_not_a_missing_report(self):
+        class Down(Api):
+            def json(self, path):
+                raise urllib.error.HTTPError(path, 503, "down", {}, None)
+        with self.assertRaises(urllib.error.HTTPError):
+            baseline_from(Down())
+
+    # Requirements and gaps
+
+    def test_the_requirement_list_is_complete_and_holds_no_results(self):
+        caps, gaps, rows = (json.loads(Path(p).read_text()) for p in (ev.INVENTORY, ev.REGISTER, ev.MATRIX))
+        known = {name for name in dir(Controls) if name.startswith("test_")}
+        ev.validate_matrix(rows, caps, gaps, known)
+        row = next(r for r in rows if r["verification"] and not r.get("not_applicable"))
+        for change in (dict(classification="IMPLEMENTED_VERIFIED"), dict(verification=["control:test_none"]), dict(capabilities=["X-NO-001"]),
+                       dict(implementation=["no/such/file"]), dict(verification=[], remaining=""), dict(blockers=["EVIDENCE-NONE"]),
+                       dict(not_applicable="no"), dict(done_when=" "), dict(id="bad")):
+            changed = [dict(r, **change) if r is row else r for r in rows]
+            with self.subTest(**change), self.assertRaises(ValueError):
+                ev.validate_matrix(changed, caps, gaps, known)
+        with self.assertRaises(ValueError):
+            ev.validate_matrix([r for r in rows if r["section"] != 16], caps, gaps, known)
+
+    def test_a_requirement_follows_its_evidence(self):
+        row = matrix()[0]
+        for result, extra, expected in ((True, {}, "IMPLEMENTED_VERIFIED"), (None, {}, "IMPLEMENTED_RUNTIME_UNVERIFIED"),
+                                        (False, {}, "PARTIALLY_IMPLEMENTED"), (True, dict(remaining="more"), "PARTIALLY_IMPLEMENTED"),
+                                        (True, dict(remaining="all", verification=[]), "MISSING"), (True, dict(blockers=["G"]), "BLOCKED_EXTERNAL"),
+                                        (False, dict(blockers=["G"]), "PARTIALLY_IMPLEMENTED"), (True, dict(not_applicable="x"), "NOT_APPLICABLE")):
+            with self.subTest(expected=expected, **extra):
+                self.assertEqual(ev.classify(dict(row, **extra), lambda _, r=result: r), expected)
+
+    def test_a_job_that_did_not_succeed_proves_nothing(self):
+        rows = [dict(matrix()[0], verification=["job:security"])]
+        for result, name in (("success", "IMPLEMENTED_VERIFIED"), ("failure", "PARTIALLY_IMPLEMENTED"), ("cancelled", "IMPLEMENTED_RUNTIME_UNVERIFIED"),
+                             ("skipped", "IMPLEMENTED_RUNTIME_UNVERIFIED")):
+            _, report, _ = run(rows=rows, jobs={"security": {"result": result}})
+            self.assertEqual(report["requirements"]["rows"][0]["classification"], name)
+
+    def test_gaps_are_listed_once_and_blockers_are_not_defects(self):
+        def gap(key, **fields):
+            return dict(dict(id=key, capability="X-READ-001", status="open", classification="verification blocker", severity=None,
+                             journey="Read", platforms=["Android"]), **fields)
+        gaps = [gap("G1"), gap("G2", status="returned", classification="confirmed defect", severity="P1"), gap("G3", status="resolved")]
+        _, report, _ = run(gaps=gaps, report=combined(product(), reports_it="failed"))
+        found = [(g["kind"], g["id"]) for g in report["analysis"]]
+        self.assertEqual(len(found), len(set(found)))
+        self.assertLessEqual({("verification blocker", "G1"), ("confirmed P1 defect", "G2"), ("returned", "G2"),
+                              ("criterion failed", "X-SAVE-001-A2")}, set(found))
+        self.assertNotIn("G3", {key for _, key in found})
+
+    def test_the_merge_gate_needs_the_report(self):
+        text = next(t for t in (p.read_text() for p in Path(".github/workflows").glob("*.yml")) if "\n  functional-report:\n" in t)
+        gate = text.split("\n  required:\n")[1]
+        self.assertRegex(gate, r"needs:\s*\[[^\]]*\bfunctional-report\b")
+        self.assertIn("if: always()", gate)
+        report = re.split(r"\n  \w[\w-]*:\n", text.split("\n  functional-report:\n")[1])[0]
+        self.assertIn("scripts/check_evidence.py", report)
+        self.assertNotIn("continue-on-error", report)
+
+    def test_every_piece_of_evidence_is_protected(self):
+        paths = [ev.INVENTORY, ev.REGISTER, ev.MATRIX, "docs/PRODUCT_SURFACES.json", "docs/PERFORMANCE_BASELINES.json", "docs/FUNCTIONAL_ASSURANCE.md",
+                 "AGENTS.md", "scripts/check-functional.py", "scripts/check_evidence.py", ".github/workflows/assurance.yml"]
+        script = f"""import {{ find_weakened }} from "./scripts/check-safeguards.mjs";
+            const change = path => ({{ path, old_path: path, status: "M", before: "a", after: "b", added: ["b"], removed: ["a"] }});
+            console.log(JSON.stringify({json.dumps(paths)}.filter(path => find_weakened([change(path)]).length === 0)));"""
+        found = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(found.stdout), [])
+
+    def test_the_agent_instructions_name_the_evidence(self):
+        text = Path("AGENTS.md").read_text()
+        for name in (ev.INVENTORY, ev.REGISTER, "docs/FUNCTIONAL_ASSURANCE.md", "Safeguard-Change:", "criteria"):
+            self.assertIn(name, text)
+        self.assertIn("AGENTS.md", Path("CLAUDE.md").read_text())
+
+
+if __name__ == "__main__":
+    save = None
+    if "--save" in sys.argv:
+        save = sys.argv[sys.argv.index("--save") + 1]
+    result = unittest.TextTestRunner(verbosity=1).run(unittest.defaultTestLoader.loadTestsFromTestCase(Controls))
+    if save:
+        broken = {test.id().rsplit(".", 1)[-1].split(" ")[0] for test, _ in [*result.failures, *result.errors]}
+        names = [name for name in dir(Controls) if name.startswith("test_")]
+        Path(save).write_text(json.dumps({name: "failed" if any(name in b for b in broken) else "passed" for name in names}, indent=1))
+    sys.exit(not result.wasSuccessful())
