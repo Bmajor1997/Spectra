@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { bridge, type LibraryItem, type OpenedRepository } from '../bridge';
 import { useSpectra } from '../state/store';
+import { shown_path } from './shownPath';
 
 interface Props {
   /** Runs an open request through the app's latest-request guard. */
@@ -73,11 +74,11 @@ export function RepoSwitcher({ on_open }: Props) {
           className="switcher__open"
           disabled={!i.available}
           aria-current={current ? 'true' : undefined}
-          title={i.available ? i.path : `${i.path} — folder not found`}
+          title={i.available ? shown_path(i.path) : `${shown_path(i.path)} — folder not found`}
           onClick={() => choose(bridge.open_library(i.key))}
         >
           <span className="switcher__name">{i.name}</span>
-          <span className="switcher__path mono">{i.available ? i.path : 'folder not found'}</span>
+          <span className="switcher__path mono">{i.available ? shown_path(i.path) : 'folder not found'}</span>
         </button>
         <button
           className={`icon-btn switcher__fav${i.favorite ? ' is-on' : ''}`}
@@ -152,13 +153,13 @@ export function RepoSwitcher({ on_open }: Props) {
                   <li key={w.path} className="switcher__item">
                     <button
                       className="switcher__open"
-                      title={w.path}
+                      title={shown_path(w.path)}
                       onClick={() => choose(bridge.open_worktree(repoId, w.path))}
                     >
                       <span className="switcher__name">
                         {w.branch ?? (w.head ? `detached ${w.head.slice(0, 8)}` : 'worktree')}
                       </span>
-                      <span className="switcher__path mono">{w.path}</span>
+                      <span className="switcher__path mono">{shown_path(w.path)}</span>
                     </button>
                   </li>
                 ))}

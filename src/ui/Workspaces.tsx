@@ -24,6 +24,7 @@ import { MissionControl } from "./Relay";
 import { ResourceUsage } from "./ResourceUsage";
 import { SecurityCenter } from "./SecurityCenter";
 import { SourceControl } from "./SourceControl";
+import { shown_path } from "./shownPath";
 
 const AGENTS: AgentKind[] = ["claude-code", "codex"];
 const NO_RUNS: CheckRun[] = [];
@@ -188,8 +189,8 @@ export function Overview() {
                 : "not a git repository"}
             </dd>
             <dt>Worktree</dt>
-            <dd className="mono" title={current?.path ?? repo.root}>
-              {current?.path ?? repo.root}
+            <dd className="mono" title={shown_path(current?.path ?? repo.root)}>
+              {shown_path(current?.path ?? repo.root)}
               {repo.worktrees.length > 1
                 ? ` (${repo.worktrees.length} worktrees)`
                 : ""}

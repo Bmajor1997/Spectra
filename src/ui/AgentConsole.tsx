@@ -16,6 +16,7 @@ import { sender, to_records, useHistory } from '../state/history';
 import { Replay } from './Replay';
 import type { HistoryRecord } from '../bridge';
 import { views_shown } from '../state/shell';
+import { shown_path } from './shownPath';
 
 const AGENTS: AgentKind[] = ['claude-code', 'codex'];
 const NONE: HistoryRecord[] = [];
@@ -327,7 +328,7 @@ export function AgentConsole({
           value={filter}
           onChange={(e) => set_filter(e.target.value)}
         />
-        <div>{model?.scene.repo.root}</div>
+        <div>{model && shown_path(model.scene.repo.root)}</div>
         {'human local developer'.includes(filter.toLowerCase()) && <div>Human · Local developer</div>}
         {people
           .filter((p) => matches_participant(filter, `AI ${p.id} ${AGENT_NAME[p.agent]}`, p.status, p.assignment))

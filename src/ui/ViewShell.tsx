@@ -24,6 +24,7 @@ import { RepoSwitcher } from './RepoSwitcher';
 import { Icon } from './Sidebar';
 import { useBoard } from './useBoard';
 import { Breadcrumbs, NavButtons, SearchBox } from './TopBar';
+import { shown_path } from './shownPath';
 
 const RAIL_ICON = {
   explorer: 'explorer',
@@ -280,7 +281,7 @@ function Branch() {
     : 'not a git repository';
   const trees = repo.worktrees.length;
   return (
-    <span className="tb-branch" title={`${name}${trees > 1 ? ` · one of ${trees} worktrees` : ''}\n${repo.root}`}>
+    <span className="tb-branch" title={`${name}${trees > 1 ? ` · one of ${trees} worktrees` : ''}\n${shown_path(repo.root)}`}>
       {repo.isGit && <span className="visually-hidden">Branch </span>}
       {name}
       {trees > 1 && ` · ${trees} worktrees`}

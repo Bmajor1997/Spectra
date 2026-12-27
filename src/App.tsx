@@ -57,6 +57,7 @@ import { connect_panels } from './state/panels';
 const SourcePanel = lazy(() => import('./ui/SourcePanel'));
 const GenesisPage = lazy(() => import('./ui/Genesis'));
 import { FindInFiles } from './ui/FindInFiles';
+import { shown_path } from './ui/shownPath';
 import { useFind } from './state/search';
 
 function Welcome({
@@ -93,11 +94,11 @@ function Welcome({
                   className="btn welcome__repo"
                   disabled={!c.available}
                   onClick={() => on_choose(c.key)}
-                  title={c.path}
+                  title={shown_path(c.path)}
                 >
                   {c.favorite && <span aria-label="favorite">★ </span>}
                   {c.name}
-                  <span className="mono welcome__path">{c.available ? c.path : 'folder not found'}</span>
+                  <span className="mono welcome__path">{c.available ? shown_path(c.path) : 'folder not found'}</span>
                 </button>
               </li>
             ))}
