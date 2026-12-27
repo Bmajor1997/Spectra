@@ -18,7 +18,7 @@ use crate::proc::ManagedChild;
 use crate::registry::RepoId;
 use serde::Serialize;
 use spectra_agents::claude_stream::ClaudeStreamParser;
-use spectra_agents::codex::{CodexStreamParser, PATCH_FAILED};
+use spectra_agents::codex::CodexStreamParser;
 use spectra_agents::{AgentEvent, AgentKind, EventKind};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -168,6 +168,11 @@ impl Access {
         }
     }
 
+    /// Whether refused actions mean that work may be missing. A read-only run is meant to be refused changes.
+    fn work_missing(self, refused: bool) -> bool {
+        refused && self != Access::ReadOnly
+    }
+
     /// The CLI's own documented setting for it.
     pub fn args(self, agent: AgentKind) -> &'static [&'static str] {
         match (self, agent) {
@@ -260,6 +265,10 @@ impl Parser {
             Parser::Claude(p) => p.session_id().map(str::to_string),
             Parser::Codex(p) => p.thread_id().map(str::to_string),
         }
+    }
+    /// A change Codex reported as not applied, and did not make later.
+    fn unapplied(&self) -> bool {
+        matches!(self, Parser::Codex(p) if p.unapplied())
     }
 }
 
@@ -530,9 +539,8 @@ impl Runs {
             };
             let mut failed = false;
             let mut stopped_for_write = false;
-            // Claude Code lists what it refused; Codex reports a patch that was not applied,
-            // which a later patch can make good.
-            let (mut denied, mut unapplied) = (false, false);
+            // Claude Code lists what it refused. The Codex parser knows which patches were never applied.
+            let mut denied = false;
             let mut receipts = Vec::new();
             // The last reply, carried to the other agent if this run is a conversation turn.
             let mut last: Option<String> = None;
@@ -598,8 +606,6 @@ impl Runs {
                     failed |= matches!(event.kind, EventKind::TurnFailed { .. });
                     match &event.kind {
                         EventKind::PermissionDenied { .. } => denied = true,
-                        EventKind::Error { message } if message == PATCH_FAILED => unapplied = true,
-                        EventKind::FileTouched { op, .. } if op.is_mutation() => unapplied = false,
                         _ => {}
                     }
                     let rel_path = match &event.kind {
@@ -664,7 +670,7 @@ impl Runs {
             crate::usage::sample(&app, run_id, 0);
             let (status, stopped, tail) = crate::proc::finish_run(&child, err_tail);
             let ok = !stopped && !failed && status.is_some_and(|s| s.success());
-            let refused = denied || unapplied;
+            let refused = access.work_missing(denied || parser.unapplied());
             crate::usage::ended(
                 &app,
                 run_id,
@@ -703,8 +709,7 @@ impl Runs {
                 run_id,
                 if stopped {
                     spectra_core::assignments::Outcome::Stopped
-                } else if ok && refused && access != Access::ReadOnly {
-                    // A read-only run is meant to be refused changes.
+                } else if ok && refused {
                     spectra_core::assignments::Outcome::Incomplete
                 } else if ok {
                     spectra_core::assignments::Outcome::Succeeded
@@ -820,6 +825,15 @@ mod tests {
         let end = stderr_tail(text.as_bytes());
         assert_eq!(end.chars().count(), 800);
         assert!(end.ends_with("final"));
+    }
+
+    #[test]
+    fn a_read_only_run_that_is_refused_changes_misses_nothing() {
+        assert!(!Access::ReadOnly.work_missing(true));
+        for access in [Access::Settings, Access::Edit] {
+            assert!(access.work_missing(true));
+            assert!(!access.work_missing(false));
+        }
     }
 
     #[test]

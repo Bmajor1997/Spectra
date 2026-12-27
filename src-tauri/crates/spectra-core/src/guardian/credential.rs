@@ -128,6 +128,13 @@ fn refers_or_masks(value: &str, quoted: bool) -> bool {
     if let Some(rest) = value.strip_prefix('%') {
         return rest.len() == 1 || rest.strip_suffix('%').is_some_and(path);
     }
+    // No variable's name starts with a digit, apart from `$1`: this is a password that starts with `$`.
+    if value.strip_prefix('$').is_some_and(|rest| {
+        rest.starts_with(|c: char| c.is_ascii_digit())
+            && rest.contains(|c: char| !c.is_ascii_digit())
+    }) {
+        return false;
+    }
     let opened = value.trim_start_matches(['$', '{', '<', '(']);
     if opened.len() < value.len() && path(opened.trim_end_matches(['}', '>', ')', '['])) {
         return true;
@@ -147,10 +154,14 @@ fn stands_for_a_value(value: &str, quoted: bool) -> bool {
         part.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
             && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
     };
+    // `new_password` and `API2_TOKEN` are names. One word with a digit in it (`Sup3rsecret`) is a password.
+    let one_word_with_digit =
+        value.chars().all(|c| c.is_ascii_alphanumeric()) && digits_and_letters(value);
     refers_or_masks(value, quoted)
-        || KEYS
-            .iter()
-            .any(|k| lower.trim_end_matches('s').ends_with(k))
+        || (!one_word_with_digit
+            && KEYS
+                .iter()
+                .any(|k| lower.trim_end_matches('s').ends_with(k)))
         || (value.contains('.') && value.split('.').all(name))
         || ORDINARY
             .iter()
@@ -236,7 +247,17 @@ fn authorization(text: &str, lower: &str) -> Option<String> {
         .then(|| format!("Bearer {DOTS}"))
 }
 
-/// `password=hunter2`, `DB_PASSWORD="…"`, `{"access_token": "…"}`.
+/// Past a Markdown `*` or `**`. Three or more stand in for a hidden value.
+fn past_emphasis(text: &str) -> &str {
+    let rest = text.trim_start_matches('*');
+    if text.len() - rest.len() <= 2 {
+        rest
+    } else {
+        text
+    }
+}
+
+/// `password=hunter2`, `DB_PASSWORD="…"`, `{"access_token": "…"}`, `**Password:** …`.
 fn assignment(text: &str, lower: &str) -> Option<String> {
     for key in KEYS {
         for (at, _) in lower.match_indices(key) {
@@ -250,7 +271,7 @@ fn assignment(text: &str, lower: &str) -> Option<String> {
                 }
             }
             let named = rest;
-            let rest = rest.trim_start_matches(['"', '\'', '\\', ' ', '\t']);
+            let rest = rest.trim_start_matches(['"', '\'', '`', '*', '\\', ' ', '\t']);
             let tight = named.starts_with('=');
             let equals = rest.starts_with('=');
             let Some(rest) = rest.strip_prefix(['=', ':']) else {
@@ -259,8 +280,17 @@ fn assignment(text: &str, lower: &str) -> Option<String> {
             let line = rest.lines().next().unwrap_or_default();
             let spaced = line.starts_with([' ', '\t']);
             let line = line.trim_start().trim_start_matches('\\');
-            let quoted = line.starts_with(['"', '\'']);
-            let line = line.trim_start_matches(['"', '\'']);
+            // `**Password:** x` closes the name's emphasis here; `password: **x**` opens the value's.
+            let after = past_emphasis(line);
+            let line = if after.starts_with([' ', '\t']) {
+                after.trim_start()
+            } else {
+                line
+            };
+            let plain = past_emphasis(line);
+            let emphasized = plain.len() < line.len();
+            let quoted = plain.starts_with(['"', '\'', '`']);
+            let line = plain.trim_start_matches(['"', '\'', '`']);
             let end = line
                 .find(|c: char| {
                     c.is_whitespace()
@@ -269,6 +299,11 @@ fn assignment(text: &str, lower: &str) -> Option<String> {
                 })
                 .unwrap_or(line.len());
             let (value, left) = line.split_at(end);
+            let value = if emphasized {
+                value.trim_end_matches('*')
+            } else {
+                value
+            };
             if !varied(value) || stands_for_a_value(value, quoted) {
                 continue;
             }
@@ -282,7 +317,7 @@ fn assignment(text: &str, lower: &str) -> Option<String> {
                 // In prose and code a colon or a spaced `=` is followed by words
                 // or names, so the value itself has to look like a secret.
                 (digits_and_letters(value)
-                    && (value.len() >= 20 || (value.len() >= 7 && (quoted || ends_line))))
+                    && (value.len() >= 20 || (value.len() >= 7 && (quoted || emphasized || ends_line))))
                     // `password = synthetic` on its own. A name in code usually has
                     // more after it: `response.token`, `next_token`, `;`.
                     || (equals && ends_line && !left.starts_with(';')
@@ -406,6 +441,10 @@ mod tests {
             "{\"api_key\": \"[Filtered]\"} https://name:[REDACTED]@example.invalid",
             "tokens.map(token=>token.value1)",
             "AWS_SECRET_ACCESS_KEY=$AWS_SECRET_ACCESS_KEY",
+            "**Password**: at least 12 characters, **Token:** `string`, `password`: **required**",
+            "**Password:** `$DB_PASS` and password: **your_password** and `token`: `<token>`",
+            "password=****1234 password: `***` **Password:** ****",
+            "password=$1 token=API2_TOKEN secret=new_password password=newPassword",
             "All finished \u{1F468}\u{200D}\u{1F4BB} \u{1F3F3}\u{FE0F}\u{200D}\u{1F308}",
         ] {
             assert_eq!(unsafe_text(text), None, "{text}");
@@ -438,6 +477,14 @@ mod tests {
             join(&["password", "=\"[REDACTED]Tricky492\""]),
             join(&["password", "=\"[Tricky492]\""]),
             join(&["https://name:", "sam%40pl$e*9", "@example.invalid"]),
+            join(&["password", "=\"Sup3r", "secret\""]),
+            join(&["https://name:", "Hunter2", "password@example.invalid"]),
+            join(&["password", "=$", "9fK2mQ7xLw"]),
+            join(&["DB password", ": `Sup3r", "Pass9`"]),
+            join(&["`password`", ": Sup3r", "Pass9"]),
+            join(&["**Password:", "** Sup3r", "Pass9"]),
+            join(&["**Password**: ", "**Sup3r", "Pass9** is set"]),
+            join(&["**Token:** `", tail, "`"]),
             join(&["use token = ", "synthetic"]),
             join(&["{\"access_token\": \"", tail, "\"}"]),
             join(&["{\\\"client_secret\\\": \\\"", tail, "\\\"}"]),

@@ -7,17 +7,20 @@
 
 use crate::event::{now_ms, AgentEvent, AgentKind, EventKind, FileOp, Provenance};
 use serde_json::Value;
+use std::collections::BTreeSet;
 
 pub const SCHEMA_VERIFIED_WITH: &str = "@openai/codex-sdk@0.178.0";
 
 /// Reported when Codex could not apply an edit, or its sandbox refused it.
-pub const PATCH_FAILED: &str = "patch failed to apply";
+const PATCH_FAILED: &str = "patch failed to apply";
 
 #[derive(Debug, Default)]
 pub struct CodexStreamParser {
     thread_id: Option<String>,
     /// Fallback id used until `thread.started` arrives (e.g. a resumed stream).
     provisional_id: String,
+    /// Files whose last reported patch was not applied. Empty text stands for a patch that named no file.
+    unapplied: BTreeSet<String>,
 }
 
 fn s(v: &Value, k: &str) -> Option<String> {
@@ -29,11 +32,17 @@ impl CodexStreamParser {
         Self {
             thread_id: None,
             provisional_id: provisional_id.into(),
+            unapplied: BTreeSet::new(),
         }
     }
 
     pub fn thread_id(&self) -> Option<&str> {
         self.thread_id.as_deref()
+    }
+
+    /// Whether a change is missing: a patch failed and its files were not changed afterwards.
+    pub fn unapplied(&self) -> bool {
+        !self.unapplied.is_empty()
     }
 
     /// Parse one JSONL line. Malformed lines yield an `Error` event rather
@@ -99,13 +108,13 @@ impl CodexStreamParser {
                 let Some(item) = v.get("item") else {
                     return vec![];
                 };
-                Self::item(ty, item)
+                self.item(ty, item)
             }
             _ => vec![],
         }
     }
 
-    fn item(ty: &str, item: &Value) -> Vec<EventKind> {
+    fn item(&mut self, ty: &str, item: &Value) -> Vec<EventKind> {
         let it = item.get("type").and_then(Value::as_str).unwrap_or("");
         let done = ty == "item.completed";
         match (it, ty) {
@@ -125,6 +134,7 @@ impl CodexStreamParser {
             ("file_change", _) if done => {
                 let ok = s(item, "status").as_deref() == Some("completed");
                 let mut out = Vec::new();
+                let mut named = false;
                 if let Some(changes) = item.get("changes").and_then(Value::as_array) {
                     for c in changes {
                         let Some(path) = s(c, "path") else { continue };
@@ -134,11 +144,18 @@ impl CodexStreamParser {
                             _ => FileOp::Edit,
                         };
                         if ok {
+                            self.unapplied.remove(&path);
                             out.push(EventKind::FileTouched { path, op });
+                        } else {
+                            named = true;
+                            self.unapplied.insert(path);
                         }
                     }
                 }
                 if !ok {
+                    if !named {
+                        self.unapplied.insert(String::new());
+                    }
                     out.push(EventKind::Error {
                         message: PATCH_FAILED.into(),
                     });
@@ -221,6 +238,33 @@ mod tests {
         let ev = p.parse_line(r#"{"type":"item.completed","item":{"id":"f","type":"file_change","changes":[{"path":"a","kind":"update"}],"status":"failed"}}"#);
         assert_eq!(ev.len(), 1);
         assert!(matches!(ev[0].kind, EventKind::Error { .. }));
+    }
+
+    #[test]
+    fn only_a_later_change_to_the_same_file_makes_up_for_a_failed_patch() {
+        let line = |path: &str, status: &str| {
+            format!(
+                r#"{{"type":"item.completed","item":{{"id":"f","type":"file_change","changes":[{{"path":"{path}","kind":"update"}}],"status":"{status}"}}}}"#
+            )
+        };
+        for (patches, missing) in [
+            (vec![("a", "failed"), ("b", "completed")], true),
+            (vec![("b", "completed"), ("a", "failed")], true),
+            (vec![("a", "failed"), ("a", "completed")], false),
+            (vec![("b", "completed")], false),
+        ] {
+            let mut p = CodexStreamParser::new("x");
+            for (path, status) in &patches {
+                p.parse_line(&line(path, status));
+            }
+            assert_eq!(p.unapplied(), missing, "{patches:?}");
+        }
+        let mut p = CodexStreamParser::new("x");
+        p.parse_line(
+            r#"{"type":"item.completed","item":{"id":"f","type":"file_change","status":"failed"}}"#,
+        );
+        p.parse_line(&line("b", "completed"));
+        assert!(p.unapplied());
     }
 
     #[test]
