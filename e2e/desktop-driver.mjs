@@ -1,8 +1,10 @@
-// Drives the built desktop app through WebKit's own WebDriver, so a journey
-// uses the real window, the real Rust side and the real file system. Linux only.
+// Drives the built desktop app through the WebDriver of its web view, so a journey
+// uses the real window, the real Rust side and the real file system: WebKit's own
+// on Linux and Microsoft's on Windows. macOS offers none for apps.
 import { readFileSync } from 'node:fs';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
+import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 
 const ELEMENT = 'element-6066-11e4-a52e-4f735466cecf';
@@ -25,13 +27,40 @@ export async function until(what, check, timeout = 20000) {
   throw new Error(`Never happened: ${what}`, { cause: last });
 }
 
+export const WINDOWS = process.platform === 'win32';
+
+const DEBUG_PORT = 9333;
+const debugger_answers = () => fetch(`http://127.0.0.1:${DEBUG_PORT}/json/list`).then((r) => r.json(), () => null);
+
+/** Windows' web view takes no debugging port from the environment of an app that sets its own arguments, only from a policy of the machine. */
+function start_on_windows(binary, args, env) {
+  const key = 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments';
+  execFileSync('reg', ['add', key, '/v', path.basename(binary), '/d', `--remote-debugging-port=${DEBUG_PORT}`, '/f'], { stdio: 'ignore' });
+  return spawn(path.resolve(binary), args, { env, stdio: 'inherit' });
+}
+
 export async function open_app({ binary, args = [], env, port = Number(process.env.SPECTRA_DRIVER_PORT ?? 4455) }) {
-  const driver = spawn('WebKitWebDriver', [`--port=${port}`], { env, stdio: 'inherit' });
+  const started = WINDOWS ? start_on_windows(binary, args, env) : null;
+  if (started) await until('the web view can be driven', async () => (await debugger_answers())?.length, 60000);
+  // The runner has Microsoft's driver and names its folder. It may be one version ahead of the web view.
+  const program = WINDOWS ? path.join(process.env.EDGEWEBDRIVER ?? '', 'msedgedriver.exe') : 'WebKitWebDriver';
+  const wanted = WINDOWS
+    ? { browserName: 'webview2', 'ms:edgeOptions': { debuggerAddress: `127.0.0.1:${DEBUG_PORT}` } }
+    : { 'webkitgtk:browserOptions': { binary, args } };
+  const driver = spawn(program, [`--port=${port}`, ...(WINDOWS ? ['--disable-build-check'] : [])], { env, stdio: 'inherit' });
   const call = async (method, path, body) => {
     const response = await fetch(`http://127.0.0.1:${port}${path}`, { method, body: body && JSON.stringify(body) });
     const { value } = await response.json();
     if (!response.ok) throw new Error(`${value.error}: ${value.message}`);
     return value;
+  };
+  /** Closes the window as a person does, and by force only when it stays. */
+  const end_app = async () => {
+    if (!started) return;
+    const gone = () => started.exitCode !== null || started.signalCode !== null;
+    if (!gone()) execFileSync('taskkill', ['/PID', String(started.pid)], { stdio: 'ignore' });
+    await until('the app ends', gone).catch(() => execFileSync('taskkill', ['/F', '/T', '/PID', String(started.pid)], { stdio: 'ignore' }));
+    await until('its web view ends', async () => !(await debugger_answers()));
   };
   // The next app uses the same port and, after a restart, the same files.
   const end_driver = async () => {
@@ -42,14 +71,15 @@ export async function open_app({ binary, args = [], env, port = Number(process.e
   };
   let at, main;
   try {
-    await until('WebKitWebDriver answers', () => call('GET', '/status'));
+    await until('the driver answers', () => call('GET', '/status'));
     const { sessionId } = await call('POST', '/session', {
-      capabilities: { alwaysMatch: { 'webkitgtk:browserOptions': { binary, args } } },
+      capabilities: { alwaysMatch: wanted },
     });
     at = `/session/${sessionId}`;
     main = await call('GET', `${at}/window`);
   } catch (e) {
     await end_driver();
+    await end_app();
     throw e;
   }
   const choose = (handle) => call('POST', `${at}/window`, { handle });
@@ -104,6 +134,7 @@ export async function open_app({ binary, args = [], env, port = Number(process.e
     screenshot: async () => Buffer.from(await call('GET', `${at}/screenshot`), 'base64'),
     /** Ends the app as a crash or power loss would, with no chance to save. */
     crash() {
+      if (started) return void execFileSync('taskkill', ['/F', '/PID', String(started.pid)]);
       const children = readFileSync(`/proc/${driver.pid}/task/${driver.pid}/children`, 'utf8').split(' ').filter(Boolean);
       if (!children.length) throw new Error('The app is not running');
       for (const pid of children) process.kill(Number(pid), 'SIGKILL');
@@ -111,6 +142,7 @@ export async function open_app({ binary, args = [], env, port = Number(process.e
     async close() {
       await call('DELETE', at).catch(() => {});
       await end_driver();
+      await end_app();
     },
   };
   return app;

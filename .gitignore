@@ -10,3 +10,9 @@ dist/
 *.tsbuildinfo
 __pycache__/
 /coverage
+
+# Reports of the functional checks
+functional-report.json
+functional-surfaces.json
+functional-performance.json
+/controls.json

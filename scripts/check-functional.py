@@ -7,6 +7,8 @@ from pathlib import Path
 import re
 import subprocess
 
+import check_evidence
+
 INVENTORY = "docs/PRODUCT_CAPABILITIES.json"
 REGISTER = "docs/FUNCTIONAL_GAPS.json"
 DESKTOP = "e2e/desktop.mjs"
@@ -53,7 +55,7 @@ def validate(caps, gaps):
                                   "configuration-dependent", "verification blocked"), key)
         for field in ("user", "area", "limitations", "preconditions", "accessibility", "recovery"):
             require(cap[field].strip(), f"{key} missing {field}")
-        for field in ("acceptance", "implementation", "platforms", "dimensions"):
+        for field in ("implementation", "platforms", "dimensions"):
             items = cap[field]
             require(isinstance(items, list) and items and all(i.strip() for i in items)
                     and len(items) == len(set(items)), f"{key} invalid {field}")
@@ -76,6 +78,7 @@ def validate(caps, gaps):
             else:
                 found = name in source
             require(found, f"{key} disconnected test {path} {name}")
+    check_evidence.validate_criteria(caps, gaps)
     for gap in gaps:
         require(gap["capability"] in ids and gap["status"] in ("open","resolved","returned"), gap["id"])
         require(gap["classification"] in ("verification blocker", "confirmed defect"), gap["id"])
@@ -83,6 +86,10 @@ def validate(caps, gaps):
             require(gap["severity"] in ("P0", "P1"), gap["id"])
         if gap["status"] == "resolved":
             require(gap["resolution"], gap["id"])
+        elif gap["classification"] == "verification blocker":
+            # What is missing, why nothing else will do, and what the owner can do about it at what cost.
+            for field in ("unavailable", "tried", "owner_action", "cost"):
+                require(gap.get(field), f"{gap['id']} needs {field}")
 
 
 def desktop_results(log):
@@ -121,6 +128,8 @@ def combine(files):
     for name in ("sha", "repository"):
         require(len({r[name] for r in reports}) == 1, f"Reports differ in {name}")
     require(len({r["suite"] for r in reports}) == len(reports), "Expected one report for each suite")
+    listed = [{key: [(t["path"], t["case"], t["runner"]) for t in row["tests"]] for key, row in r["journeys"].items()} for r in reports]
+    require(all(one == listed[0] for one in listed), "Reports list different checks")
     waiting = [g for g in first["gaps"] if g["status"] != "resolved"]
     totals = dict.fromkeys(("passed", "failed", "not run"), 0)
     journeys, rows = {}, []
@@ -130,6 +139,7 @@ def combine(files):
             found = [t["result"] for r in reports if r["executed"] for t in r["journeys"][key]["tests"]
                      if (t["path"], t["case"]) == (test["path"], test["case"])
                      and t["result"] != UNCOLLECTED and t["path"] not in r["unstarted"]]
+            require(len(set(found)) <= 1, f"Reports disagree about {test['case']}")
             tests.append(dict(test, result=found[0] if found else "not run"))
         counts = {name: sum(t["result"] == name for t in tests) for name in ("passed", "not run")}
         counts["failed"] = len(tests) - sum(counts.values())
@@ -151,7 +161,7 @@ def combine(files):
         f"Suites: {', '.join(sorted(r['suite'] for r in reports if r['executed'])) or 'none'}. A pass here is not proof on a real device or live service.",
         "", "| Capability | Passed | Failed | Not run | Open gaps |", "|---|---|---|---|---|", *rows]) + "\n"
     report = dict(repository=first["repository"], suite="combined", sha=first["sha"], date=first["date"],
-                  comparison=first["comparison"], totals=totals, complete=complete, defects=severe,
+                  suites=sorted(r["suite"] for r in reports if r["executed"]), comparison=first["comparison"], totals=totals, complete=complete, defects=severe,
                   journeys=journeys, gaps=first["gaps"])
     return report, summary
 
@@ -275,12 +285,8 @@ def main():
     observations = json.loads(args.manual.read_text()) if args.manual else []
     for item in observations:
         key = item["capability"]
-        require(item["sha"] == sha and key in journeys, "Wrong manual evidence revision or ID")
-        require(set(item["criteria"]) == set(next(c["acceptance"] for c in caps if c["id"] == key)),
-                "Manual evidence must cover the current acceptance criteria")
-        require(item["result"] in ("passed", "failed"), "Invalid manual result")
-        for field in ("platform", "version", "procedure", "observed", "reviewer", "evidence"):
-            require(item[field].strip(), f"Missing {field}")
+        require(key in journeys, f"Unknown capability {key}")
+        check_evidence.validate_manual(item, next(c for c in caps if c["id"] == key), sha)
         journeys[key].setdefault("manual", []).append(item)
     for cap in caps:
         row = journeys[cap["id"]]

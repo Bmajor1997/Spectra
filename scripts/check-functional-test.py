@@ -24,6 +24,16 @@ class FunctionalEvidence(unittest.TestCase):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 audit["validate"](changed, gaps)
 
+    def test_an_open_blocker_says_what_the_owner_can_do(self):
+        caps = json.loads(Path(audit["INVENTORY"]).read_text())
+        gaps = json.loads(Path(audit["REGISTER"]).read_text())
+        blocked = next(i for i, gap in enumerate(gaps) if gap["status"] == "open" and gap["classification"] == "verification blocker")
+        for field in ("unavailable", "tried", "owner_action", "cost"):
+            changed = copy.deepcopy(gaps)
+            changed[blocked][field] = ""
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                audit["validate"](caps, changed)
+
     def test_incomplete_results(self):
         for runner, line in (("node","✔ saves (12.4ms)"), ("cargo","test store::saves ... ok")):
             test = {"runner":runner, "case":"saves"}
@@ -83,9 +93,9 @@ class FunctionalEvidence(unittest.TestCase):
                                      "regression":"passed", "journeys":journeys})
             log = write("cargo", "\n".join(sorted({f'test {t["case"]} ... ok' for c in caps
                                                     for t in c["verification"] if t["runner"] == "cargo"})))
-            manual = write("manual", [dict(capability=cap["id"], sha=sha, criteria=cap["acceptance"], result="passed",
-                                           platform=platform, version="1", procedure="p", observed="o",
-                                           reviewer="r", evidence="e") for platform in cap["platforms"]])
+            observed = {field: "x" for field in audit["check_evidence"].MANUAL if field != "platform"}
+            manual = write("manual", [dict(capability=cap["id"], sha=sha, criteria=[a["id"] for a in cap["acceptance"]], result="passed",
+                                           platform=platform, **observed) for platform in cap["platforms"]])
             ui, desktop = companion("ui", "separate"), companion("desktop", "desktop")
             def status(*companions):
                 args = ["check", "--suite", "cargo", "--log", log, "--manual", manual]
@@ -152,6 +162,11 @@ class FunctionalEvidence(unittest.TestCase):
             for wrong in ([], [node, node]):
                 with self.assertRaises(ValueError):
                     audit["combine"](wrong)
+            # Reports that disagree about a result, or about which checks exist, are refused in either order.
+            for lie in (report("ui", "✖", "passed", away), report("ui", away, "passed")):
+                for order in ([node, lie], [lie, node]):
+                    with self.assertRaises(ValueError):
+                        audit["combine"](order)
             other = json.loads(ui.read_text())
             ui.write_text(json.dumps(dict(other, sha="2")))
             with self.assertRaises(ValueError):

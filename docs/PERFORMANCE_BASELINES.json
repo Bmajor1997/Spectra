@@ -1,0 +1,26 @@
+[
+  {
+    "name": "A repository is indexed and laid out",
+    "capability": "SPECTRA-OPEN-001",
+    "revision": "d6fabf62d28880fb430e9475b510b2a9f8b79770",
+    "date": "2026-12-27",
+    "platform": "Linux 6.18.44-fc-v5796, Node v24.24.0",
+    "runner": "Intel(R) Xeon(R) Processor @ 2.80GHz, 4 threads, 16 GB",
+    "method": "Release build of spectra-index: read, index, lay out and write the scene",
+    "data": "10,000 made-up files",
+    "unit": "ms",
+    "samples": [255.83, 251.94, 248.43, 255.71, 252.91, 258.23, 253.48, 258.89, 263.55, 257.79, 255.78, 256.21]
+  },
+  {
+    "name": "The spatial view prepares a repository",
+    "capability": "SPECTRA-OPEN-001",
+    "revision": "d6fabf62d28880fb430e9475b510b2a9f8b79770",
+    "date": "2026-12-27",
+    "platform": "Linux 6.18.44-fc-v5796, Node v24.24.0",
+    "runner": "Intel(R) Xeon(R) Processor @ 2.80GHz, 4 threads, 16 GB",
+    "method": "SceneModel and visible_set from the scene of the indexer",
+    "data": "10,000 made-up files",
+    "unit": "ms",
+    "samples": [3.52, 3.35, 3.42, 5.94, 2.92, 3.03, 2.99, 2.89, 3.09, 4.22, 3.11, 4, 3.42, 2.86, 2.81, 4.03, 2.86, 2.94, 2.72, 2.86]
+  }
+]

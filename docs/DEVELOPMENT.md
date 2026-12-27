@@ -40,8 +40,8 @@ npm run e2e                                      # in another shell
 The e2e smoke test (`e2e/smoke.mjs`) runs Chromium with SwiftShader WebGL
 and writes screenshots + `results.json` to `test-results/e2e`.
 
-`e2e/desktop.mjs` drives the built Linux app itself, with stand-in agents. It needs `webkit2gtk-driver` and
-`xvfb`. A last argument runs only the journeys whose name contains it.
+`e2e/desktop.mjs` drives the built app itself on Linux and Windows, with stand-in agents. On Linux it needs
+`webkit2gtk-driver` and `xvfb`. On Windows it sets a policy of the machine, so it only runs in CI. A last argument runs only the journeys whose name contains it.
 
 ```sh
 npm run tauri -- build --debug --bundles deb

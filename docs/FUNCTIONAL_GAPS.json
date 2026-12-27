@@ -117,13 +117,30 @@
     "classification": "verification blocker",
     "severity": null,
     "evidence": "e2e/desktop.mjs",
-    "journey": "Complete the desktop journeys in the Windows and macOS apps",
-    "impact": "Only packaging, installation and the first window are checked on Windows and macOS",
-    "reproduce": "Run the nine journeys of e2e/desktop.mjs by hand in the installed Windows and macOS apps",
-    "correction": "Manual evidence on both systems, or a driver for their web views. macOS offers none for apps.",
+    "journey": "Complete the desktop journeys in the macOS app",
+    "impact": "Only packaging, installation and the first window are checked on macOS",
+    "reproduce": "Run the ten journeys of e2e/desktop.mjs by hand in the installed macOS app",
+    "correction": "Manual evidence on macOS, or a driver for its web view. Apple offers none for apps.",
     "status": "open",
     "issue": null,
-    "resolution": null
+    "resolution": null,
+    "platforms": [
+      "macOS"
+    ],
+    "also": [
+      "SPECTRA-EDIT-001",
+      "SPECTRA-AGENT-001",
+      "SPECTRA-TALK-001",
+      "SPECTRA-GUARD-001",
+      "SPECTRA-STOP-001",
+      "SPECTRA-HISTORY-001",
+      "SPECTRA-WORKTREE-001",
+      "SPECTRA-ASSIGN-001"
+    ],
+    "unavailable": "A driver for the web view of an app on macOS.",
+    "tried": "The journeys run in the built Linux and Windows apps. On macOS each run builds and starts the app and runs the native tests. The drivers others offer for macOS are paid, or have to be built into the app.",
+    "owner_action": "Follow the ten journeys of e2e/desktop.mjs by hand in the installed macOS app.",
+    "cost": "None"
   },
   {
     "id": "EVIDENCE-SPECTRA-AGENT-002",
@@ -137,6 +154,10 @@
     "correction": "Manual evidence with the owner's accounts. CI holds no provider credentials.",
     "status": "open",
     "issue": null,
-    "resolution": null
+    "resolution": null,
+    "unavailable": "Signed-in Claude Code and Codex accounts.",
+    "tried": "The pinned programs of both agents run in an isolated container against recorded answers, and the desktop journeys use stand-in agents. Neither shows that a signed-in account still answers.",
+    "owner_action": "In a disposable repository, approve one run of each signed-in agent, read its answer and stop one that is working.",
+    "cost": "A few cents of each account's own usage"
   }
 ]

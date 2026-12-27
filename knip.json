@@ -16,6 +16,6 @@
     "axe-core"
   ],
   "ignoreBinaries": [
-    "WebKitWebDriver"
+    "reg"
   ]
 }

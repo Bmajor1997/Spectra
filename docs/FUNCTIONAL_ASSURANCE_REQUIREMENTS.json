@@ -1,0 +1,933 @@
+[
+  {
+    "id": "SPECTRA-REQ-01-01",
+    "section": 1,
+    "obligation": "The assurance system runs continuously, so it finds missing or broken functionality without a person asking",
+    "done_when": "Every pull request, every change to main and a weekly run judge every criterion",
+    "evidence": "Combined functional report of the run",
+    "capabilities": [],
+    "implementation": [
+      ".github/workflows/assurance.yml",
+      "scripts/check_evidence.py"
+    ],
+    "verification": [
+      "event:baseline",
+      "control:test_the_merge_gate_needs_the_report"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-02-01",
+    "section": 2,
+    "obligation": "Existing engineering checks stay in force and are reused",
+    "done_when": "The functional checks run inside the existing workflow, and the existing safeguard check passes",
+    "evidence": "Results of the existing jobs",
+    "capabilities": [],
+    "implementation": [
+      ".github/workflows/assurance.yml",
+      "scripts/check-safeguards.mjs"
+    ],
+    "verification": [
+      "job:baseline",
+      "job:native"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-03-01",
+    "section": 3,
+    "obligation": "Each run is tied to an exact revision and an earlier baseline",
+    "done_when": "The report names its commit and the trusted run it was compared with",
+    "evidence": "Baseline section of the report",
+    "capabilities": [],
+    "implementation": [
+      "scripts/check_evidence.py"
+    ],
+    "verification": [
+      "event:baseline",
+      "control:test_a_trusted_report_is_found_and_used"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-04-01",
+    "section": 4,
+    "obligation": "Only established functionality counts as a requirement",
+    "done_when": "Each capability names an existing document as its source",
+    "evidence": "Inventory validation",
+    "capabilities": [],
+    "implementation": [
+      "docs/PRODUCT_CAPABILITIES.json",
+      "scripts/check-functional.py"
+    ],
+    "verification": [
+      "control:test_every_criterion_needs_its_own_check",
+      "job:native"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-05-01",
+    "section": 5,
+    "obligation": "A machine-readable inventory holds every critical capability with its journey, platforms, recovery and accessibility needs",
+    "done_when": "The inventory passes validation and discovery finds no unlisted critical surface",
+    "evidence": "Inventory validation and discovery report",
+    "capabilities": [],
+    "implementation": [
+      "docs/PRODUCT_CAPABILITIES.json",
+      "scripts/check-functional.py"
+    ],
+    "verification": [
+      "job:native",
+      "surfaces:listed"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-06-01",
+    "section": 6,
+    "obligation": "The inventory is validated for schema, unique IDs, references, criteria, platforms and contradictions",
+    "done_when": "Each invalid form is refused by a negative control",
+    "evidence": "Negative controls",
+    "capabilities": [],
+    "implementation": [
+      "scripts/check-functional.py",
+      "scripts/check-functional-test.py",
+      "scripts/check_evidence.py"
+    ],
+    "verification": [
+      "control:test_every_criterion_needs_its_own_check",
+      "job:native"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-06-02",
+    "section": 6,
+    "obligation": "A capability cannot be removed or reclassified without a recorded reason",
+    "done_when": "Removal without a reason that names it stops the merge",
+    "evidence": "Negative controls",
+    "capabilities": [],
+    "implementation": [
+      "scripts/check_evidence.py",
+      "scripts/check-safeguards.mjs"
+    ],
+    "verification": [
+      "control:test_a_removed_capability_needs_a_reason",
+      "control:test_a_reason_must_name_what_it_explains"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-07-01",
+    "section": 7,
+    "obligation": "Requirement, capability, criterion, implementation, check and result form one chain",
+    "done_when": "Each criterion has its own ID, its own checks and its own result",
+    "evidence": "Criteria in the combined report",
+    "capabilities": [],
+    "implementation": [
+      "docs/PRODUCT_CAPABILITIES.json",
+      "scripts/check_evidence.py"
+    ],
+    "verification": [
+      "control:test_every_criterion_needs_its_own_check",
+      "control:test_one_passing_check_does_not_cover_another_criterion"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-07-02",
+    "section": 7,
+    "obligation": "Checks that assert nothing, no longer exist or were renamed are detected",
+    "done_when": "Each case is refused by a negative control",
+    "evidence": "Negative controls",
+    "capabilities": [],
+    "implementation": [
+      "scripts/check-functional.py",
+      "scripts/check_evidence.py"
+    ],
+    "verification": [
+      "control:test_a_check_without_an_assertion_is_noticed",
+      "control:test_a_deleted_or_renamed_check_needs_a_reason"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-08-01",
+    "section": 8,
+    "obligation": "Every critical journey runs end to end in the built product",
+    "done_when": "Each capability has a passed journey",
+    "evidence": "Journey results",
+    "capabilities": [
+      "SPECTRA-OPEN-001",
+      "SPECTRA-EDIT-001",
+      "SPECTRA-AGENT-001",
+      "SPECTRA-TALK-001",
+      "SPECTRA-GUARD-001",
+      "SPECTRA-STOP-001",
+      "SPECTRA-HISTORY-001",
+      "SPECTRA-WORKTREE-001",
+      "SPECTRA-ASSIGN-001"
+    ],
+    "implementation": [
+      "e2e/desktop.mjs"
+    ],
+    "verification": [
+      "journey:SPECTRA-OPEN-001",
+      "capability:SPECTRA-OPEN-001",
+      "journey:SPECTRA-EDIT-001",
+      "capability:SPECTRA-EDIT-001",
+      "journey:SPECTRA-AGENT-001",
+      "capability:SPECTRA-AGENT-001",
+      "journey:SPECTRA-TALK-001",
+      "capability:SPECTRA-TALK-001",
+      "journey:SPECTRA-GUARD-001",
+      "capability:SPECTRA-GUARD-001",
+      "journey:SPECTRA-STOP-001",
+      "capability:SPECTRA-STOP-001",
+      "journey:SPECTRA-HISTORY-001",
+      "capability:SPECTRA-HISTORY-001",
+      "journey:SPECTRA-WORKTREE-001",
+      "capability:SPECTRA-WORKTREE-001",
+      "journey:SPECTRA-ASSIGN-001",
+      "capability:SPECTRA-ASSIGN-001"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-09-01",
+    "section": 9,
+    "obligation": "Possibly incomplete production code is found by reading its structure, routes and requests",
+    "done_when": "Fixtures show that each detector finds its case and leaves correct code alone",
+    "evidence": "Fixture results and the list of candidates",
+    "capabilities": [],
+    "implementation": [
+      "scripts/check-surfaces.mjs"
+    ],
+    "verification": [
+      "control:test_unfinished_code_is_found_by_its_structure",
+      "control:test_finished_code_gives_no_false_alarm",
+      "control:test_a_check_that_proves_little_is_a_hint"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-10-01",
+    "section": 10,
+    "obligation": "Critical controls are verified by their visible effect",
+    "done_when": "Each criterion about a screen has a passed check of its outcome",
+    "evidence": "Criteria that cover the screen",
+    "capabilities": [
+      "SPECTRA-OPEN-001",
+      "SPECTRA-EDIT-001",
+      "SPECTRA-HISTORY-001",
+      "SPECTRA-WORKTREE-001"
+    ],
+    "implementation": [
+      "e2e/desktop.mjs"
+    ],
+    "verification": [
+      "criterion:SPECTRA-OPEN-001-A1",
+      "criterion:SPECTRA-OPEN-001-A2",
+      "criterion:SPECTRA-OPEN-001-A3",
+      "criterion:SPECTRA-OPEN-001-A5",
+      "criterion:SPECTRA-EDIT-001-A2",
+      "criterion:SPECTRA-HISTORY-001-A2",
+      "criterion:SPECTRA-WORKTREE-001-A1"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-11-01",
+    "section": 11,
+    "obligation": "Related features stay consistent when used together",
+    "done_when": "Each criterion about an integration has a passed check",
+    "evidence": "Criteria that cover integration",
+    "capabilities": [
+      "SPECTRA-EDIT-001",
+      "SPECTRA-TALK-001",
+      "SPECTRA-HISTORY-001",
+      "SPECTRA-WORKTREE-001"
+    ],
+    "implementation": [
+      "e2e/desktop.mjs"
+    ],
+    "verification": [
+      "criterion:SPECTRA-EDIT-001-A2",
+      "criterion:SPECTRA-TALK-001-A1",
+      "criterion:SPECTRA-HISTORY-001-A2",
+      "criterion:SPECTRA-WORKTREE-001-A2"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-12-01",
+    "section": 12,
+    "obligation": "Saved information survives restarts, failed saves and account changes in real storage",
+    "done_when": "Each criterion about storage has a passed check",
+    "evidence": "Criteria that cover storage",
+    "capabilities": [
+      "SPECTRA-OPEN-001",
+      "SPECTRA-EDIT-001",
+      "SPECTRA-GUARD-001",
+      "SPECTRA-HISTORY-001",
+      "SPECTRA-WORKTREE-001",
+      "SPECTRA-ASSIGN-001"
+    ],
+    "implementation": [
+      "e2e/desktop.mjs"
+    ],
+    "verification": [
+      "criterion:SPECTRA-OPEN-001-A1",
+      "criterion:SPECTRA-OPEN-001-A2",
+      "criterion:SPECTRA-EDIT-001-A1",
+      "criterion:SPECTRA-GUARD-001-A1",
+      "criterion:SPECTRA-HISTORY-001-A1",
+      "criterion:SPECTRA-WORKTREE-001-A1",
+      "criterion:SPECTRA-WORKTREE-001-A2",
+      "criterion:SPECTRA-ASSIGN-001-A3"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-13-01",
+    "section": 13,
+    "obligation": "Critical controls are usable with assistive technology",
+    "done_when": "Each criterion about accessibility has a passed check, and spoken output has evidence",
+    "evidence": "Criteria that cover accessibility and dated manual records",
+    "capabilities": [
+      "SPECTRA-OPEN-001"
+    ],
+    "implementation": [
+      "docs/FUNCTIONAL_ASSURANCE.md"
+    ],
+    "verification": [
+      "criterion:SPECTRA-OPEN-001-A4",
+      "criterion:SPECTRA-OPEN-001-A5"
+    ],
+    "remaining": "Waits for the owner: what a screen reader says, which the open accessibility gaps describe"
+  },
+  {
+    "id": "SPECTRA-REQ-13-02",
+    "section": 13,
+    "obligation": "Manual observations record version, commit, platform, device, settings, procedure, expected and observed result, reviewer, evidence and date",
+    "done_when": "An incomplete record is refused",
+    "evidence": "Negative controls",
+    "capabilities": [],
+    "implementation": [
+      "scripts/check_evidence.py",
+      "docs/FUNCTIONAL_ASSURANCE.md"
+    ],
+    "verification": [
+      "control:test_an_incomplete_manual_record_is_refused"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-14-01",
+    "section": 14,
+    "obligation": "Ordinary failures are simulated and users recover without loss, duplicates or false success",
+    "done_when": "Each criterion about recovery has a passed check",
+    "evidence": "Criteria that cover recovery",
+    "capabilities": [
+      "SPECTRA-EDIT-001",
+      "SPECTRA-AGENT-001",
+      "SPECTRA-GUARD-001",
+      "SPECTRA-STOP-001",
+      "SPECTRA-HISTORY-001",
+      "SPECTRA-ASSIGN-001"
+    ],
+    "implementation": [
+      "e2e/desktop.mjs"
+    ],
+    "verification": [
+      "criterion:SPECTRA-EDIT-001-A1",
+      "criterion:SPECTRA-AGENT-001-A2",
+      "criterion:SPECTRA-GUARD-001-A1",
+      "criterion:SPECTRA-GUARD-001-A2",
+      "criterion:SPECTRA-GUARD-001-A3",
+      "criterion:SPECTRA-STOP-001-A1",
+      "criterion:SPECTRA-HISTORY-001-A1",
+      "criterion:SPECTRA-ASSIGN-001-A3"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-15-01",
+    "section": 15,
+    "obligation": "Requests, permissions and errors between the parts of the product keep their contract",
+    "done_when": "Each criterion about the server or a service has a passed check, and no client request lacks an endpoint",
+    "evidence": "Criteria that cover the server, access and services",
+    "capabilities": [
+      "SPECTRA-AGENT-001",
+      "SPECTRA-TALK-001",
+      "SPECTRA-GUARD-001",
+      "SPECTRA-STOP-001",
+      "SPECTRA-ASSIGN-001"
+    ],
+    "implementation": [
+      "scripts/check-functional.py",
+      "scripts/check-surfaces.mjs"
+    ],
+    "verification": [
+      "criterion:SPECTRA-AGENT-001-A1",
+      "criterion:SPECTRA-AGENT-001-A2",
+      "criterion:SPECTRA-TALK-001-A1",
+      "criterion:SPECTRA-TALK-001-A2",
+      "criterion:SPECTRA-GUARD-001-A2",
+      "criterion:SPECTRA-GUARD-001-A3",
+      "criterion:SPECTRA-STOP-001-A1",
+      "criterion:SPECTRA-STOP-001-A2",
+      "criterion:SPECTRA-ASSIGN-001-A1",
+      "criterion:SPECTRA-ASSIGN-001-A2",
+      "surfaces:connected"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-16-01",
+    "section": 16,
+    "obligation": "The last trusted report is found automatically and checked for repository, workflow, branch, commit, integrity and format",
+    "done_when": "Reports that fail any of these are refused, and an expired one starts safely",
+    "evidence": "Negative controls and the baseline of this run",
+    "capabilities": [],
+    "implementation": [
+      "scripts/check_evidence.py"
+    ],
+    "verification": [
+      "event:baseline",
+      "control:test_a_trusted_report_is_found_and_used",
+      "control:test_a_report_from_an_untrusted_run_is_refused",
+      "control:test_a_damaged_or_foreign_report_is_refused",
+      "control:test_an_older_trusted_report_is_found_behind_many_newer_runs",
+      "control:test_without_a_report_the_first_run_starts_safely",
+      "control:test_a_github_failure_is_not_a_missing_report"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-16-02",
+    "section": 16,
+    "obligation": "Results are compared for each capability and criterion",
+    "done_when": "A lost, failed, skipped or missing check, a lost platform and a weakened criterion are each told apart",
+    "evidence": "Negative controls",
+    "capabilities": [],
+    "implementation": [
+      "scripts/check_evidence.py"
+    ],
+    "verification": [
+      "control:test_passed_to_failed_or_skipped_is_a_regression",
+      "control:test_losing_a_platform_is_a_regression",
+      "control:test_a_weakened_criterion_needs_a_reason",
+      "control:test_a_suite_that_should_have_run_is_not_success",
+      "control:test_new_work_is_reported_and_never_blocks"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-16-03",
+    "section": 16,
+    "obligation": "A partial run cannot replace complete evidence",
+    "done_when": "Earlier proof is handed on with its commit and date",
+    "evidence": "Negative controls",
+    "capabilities": [],
+    "implementation": [
+      "scripts/check_evidence.py"
+    ],
+    "verification": [
+      "control:test_a_suite_this_change_did_not_need_keeps_its_earlier_proof",
+      "control:test_without_earlier_proof_a_suite_that_did_not_run_proves_nothing"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-16-04",
+    "section": 16,
+    "obligation": "Removing a route, endpoint or control of a critical capability is detected",
+    "done_when": "A removed surface stops the merge unless a reason names it",
+    "evidence": "Negative controls",
+    "capabilities": [],
+    "implementation": [
+      "scripts/check_evidence.py",
+      "scripts/check-surfaces.mjs"
+    ],
+    "verification": [
+      "control:test_a_surface_that_leads_nowhere_stops_a_merge",
+      "surfaces:connected"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-17-01",
+    "section": 17,
+    "obligation": "Each run produces a readable summary and a machine-readable report with every state told apart",
+    "done_when": "The combined report holds every criterion, check, platform, gap, change and requirement",
+    "evidence": "Combined functional report",
+    "capabilities": [],
+    "implementation": [
+      "scripts/check-functional.py",
+      "scripts/check_evidence.py"
+    ],
+    "verification": [
+      "control:test_an_unchanged_product_passes",
+      "control:test_a_suite_that_should_have_run_is_not_success",
+      "job:native"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-18-01",
+    "section": 18,
+    "obligation": "Missing functionality, checks and platforms are listed on every run without duplicates",
+    "done_when": "Each cause appears once, and blockers stay apart from defects",
+    "evidence": "Negative controls",
+    "capabilities": [],
+    "implementation": [
+      "scripts/check_evidence.py"
+    ],
+    "verification": [
+      "control:test_gaps_are_listed_once_and_blockers_are_not_defects"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-19-01",
+    "section": 19,
+    "obligation": "A weekly read-only AI audit reviews the product against its inventory",
+    "done_when": "A scheduled run on main has published its findings for a person to review",
+    "evidence": "A completed audit run",
+    "capabilities": [],
+    "implementation": [
+      ".github/workflows/functional-audit.yml",
+      ".github/reviewer/audit-prompt.md"
+    ],
+    "verification": [
+      "control:test_the_weekly_audit_can_only_report",
+      "control:test_only_a_recent_audit_of_main_counts",
+      "event:audit"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-20-01",
+    "section": 20,
+    "obligation": "Functional assurance specific to Relish",
+    "done_when": "Verified in the Relish repository",
+    "evidence": "None here",
+    "capabilities": [],
+    "implementation": [],
+    "verification": [],
+    "remaining": "",
+    "not_applicable": "Relish is another product with its own repository and its own copy of this list"
+  },
+  {
+    "id": "SPECTRA-REQ-21-01",
+    "section": 21,
+    "obligation": "Functional assurance specific to Votic",
+    "done_when": "Verified in the Votic repository",
+    "evidence": "None here",
+    "capabilities": [],
+    "implementation": [],
+    "verification": [],
+    "remaining": "",
+    "not_applicable": "Votic is another product with its own repository and its own copy of this list"
+  },
+  {
+    "id": "SPECTRA-REQ-22-01",
+    "section": 22,
+    "obligation": "Functional assurance specific to Prism",
+    "done_when": "Verified in the Prism repository",
+    "evidence": "None here",
+    "capabilities": [],
+    "implementation": [],
+    "verification": [],
+    "remaining": "",
+    "not_applicable": "Prism is another product with its own repository and its own copy of this list"
+  },
+  {
+    "id": "SPECTRA-REQ-23-01",
+    "section": 23,
+    "obligation": "Desktop startup, repositories, Live Explorer and spatial view",
+    "done_when": "Every criterion of these capabilities passed",
+    "evidence": "Criteria in the combined report",
+    "capabilities": [
+      "SPECTRA-OPEN-001"
+    ],
+    "implementation": [
+      "src-tauri/src/lib.rs",
+      "src-tauri/crates/spectra-core/src/index.rs",
+      "src-tauri/crates/spectra-core/src/scene.rs"
+    ],
+    "verification": [
+      "capability:SPECTRA-OPEN-001"
+    ],
+    "remaining": "Waits for the owner: EVIDENCE-SPECTRA-OPEN-002"
+  },
+  {
+    "id": "SPECTRA-REQ-23-02",
+    "section": 23,
+    "obligation": "Editor Genesis, Source Control and conflicts",
+    "done_when": "Every criterion of these capabilities passed",
+    "evidence": "Criteria in the combined report",
+    "capabilities": [
+      "SPECTRA-EDIT-001"
+    ],
+    "implementation": [
+      "src-tauri/crates/spectra-core/src/source.rs",
+      "src-tauri/crates/spectra-core/src/git.rs",
+      "src-tauri/src/genesis.rs"
+    ],
+    "verification": [
+      "capability:SPECTRA-EDIT-001"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-23-03",
+    "section": 23,
+    "obligation": "Agent discovery, sessions and authorization",
+    "done_when": "Every criterion of these capabilities passed",
+    "evidence": "Criteria in the combined report",
+    "capabilities": [
+      "SPECTRA-AGENT-001"
+    ],
+    "implementation": [
+      "src-tauri/src/agents.rs",
+      "src-tauri/src/execution.rs",
+      "src-tauri/crates/spectra-core/src/guardian.rs"
+    ],
+    "verification": [
+      "capability:SPECTRA-AGENT-001"
+    ],
+    "remaining": "Waits for the owner: EVIDENCE-SPECTRA-AGENT-002"
+  },
+  {
+    "id": "SPECTRA-REQ-23-04",
+    "section": 23,
+    "obligation": "Authorized conversation without a question for each message, and messages without authority",
+    "done_when": "Every criterion of these capabilities passed",
+    "evidence": "Criteria in the combined report",
+    "capabilities": [
+      "SPECTRA-TALK-001"
+    ],
+    "implementation": [
+      "src-tauri/src/talks.rs",
+      "src-tauri/crates/spectra-core/src/guardian/talk.rs"
+    ],
+    "verification": [
+      "capability:SPECTRA-TALK-001"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-23-05",
+    "section": 23,
+    "obligation": "Work assignments and independent verification",
+    "done_when": "Every criterion of these capabilities passed",
+    "evidence": "Criteria in the combined report",
+    "capabilities": [
+      "SPECTRA-ASSIGN-001"
+    ],
+    "implementation": [
+      "src-tauri/src/assignments.rs",
+      "src-tauri/crates/spectra-core/src/assignments.rs"
+    ],
+    "verification": [
+      "capability:SPECTRA-ASSIGN-001"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-23-06",
+    "section": 23,
+    "obligation": "Guardian monitoring, audit and quarantine",
+    "done_when": "Every criterion of these capabilities passed",
+    "evidence": "Criteria in the combined report",
+    "capabilities": [
+      "SPECTRA-GUARD-001"
+    ],
+    "implementation": [
+      "src-tauri/crates/spectra-core/src/guardian.rs",
+      "src-tauri/src/guardian.rs"
+    ],
+    "verification": [
+      "capability:SPECTRA-GUARD-001"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-23-07",
+    "section": 23,
+    "obligation": "Emergency stop",
+    "done_when": "Every criterion of these capabilities passed",
+    "evidence": "Criteria in the combined report",
+    "capabilities": [
+      "SPECTRA-STOP-001"
+    ],
+    "implementation": [
+      "src-tauri/src/proc.rs",
+      "src-tauri/src/execution.rs"
+    ],
+    "verification": [
+      "capability:SPECTRA-STOP-001"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-23-08",
+    "section": 23,
+    "obligation": "Recovery of interrupted work and Replay",
+    "done_when": "Every criterion of these capabilities passed",
+    "evidence": "Criteria in the combined report",
+    "capabilities": [
+      "SPECTRA-HISTORY-001"
+    ],
+    "implementation": [
+      "src-tauri/crates/spectra-core/src/history.rs",
+      "src/state/replay.ts"
+    ],
+    "verification": [
+      "capability:SPECTRA-HISTORY-001"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-23-09",
+    "section": 23,
+    "obligation": "Workspace activity, notices and worktrees",
+    "done_when": "Every criterion of these capabilities passed",
+    "evidence": "Criteria in the combined report",
+    "capabilities": [
+      "SPECTRA-WORKTREE-001"
+    ],
+    "implementation": [
+      "src-tauri/crates/spectra-core/src/index.rs",
+      "src-tauri/src/watcher.rs",
+      "src-tauri/crates/spectra-core/src/notices.rs"
+    ],
+    "verification": [
+      "capability:SPECTRA-WORKTREE-001"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-24-01",
+    "section": 24,
+    "obligation": "Performance that decides whether the product is usable has a reproducible baseline",
+    "done_when": "Repeated measurements of a representative workload are kept with their spread",
+    "evidence": "Performance record of the run",
+    "capabilities": [],
+    "implementation": [
+      "scripts/check_performance.mjs",
+      "docs/PERFORMANCE_BASELINES.json"
+    ],
+    "verification": [
+      "control:test_a_slow_result_is_a_hint_and_an_incomplete_baseline_an_error",
+      "event:performance"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-25-01",
+    "section": 25,
+    "obligation": "Functional checks run on pull requests, on main, weekly and by hand",
+    "done_when": "The existing workflow has all four triggers and selects suites by what changed",
+    "evidence": "Workflow triggers",
+    "capabilities": [],
+    "implementation": [
+      ".github/workflows/assurance.yml"
+    ],
+    "verification": [
+      "control:test_the_merge_gate_needs_the_report",
+      "event:baseline"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-26-01",
+    "section": 26,
+    "obligation": "A functional regression stops the merge through the existing required check",
+    "done_when": "The required check needs the functional report, and a missing or skipped result is not success",
+    "evidence": "Negative controls",
+    "capabilities": [],
+    "implementation": [
+      ".github/workflows/assurance.yml",
+      "scripts/check_evidence.py"
+    ],
+    "verification": [
+      "control:test_the_merge_gate_needs_the_report",
+      "control:test_a_suite_that_should_have_run_is_not_success",
+      "control:test_a_job_that_did_not_succeed_proves_nothing",
+      "control:test_a_reason_never_excuses_a_failed_check"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-27-01",
+    "section": 27,
+    "obligation": "A register keeps every gap with evidence, impact, reproduction, correction and history",
+    "done_when": "The register passes validation and returned gaps are reported",
+    "evidence": "Register validation",
+    "capabilities": [],
+    "implementation": [
+      "docs/FUNCTIONAL_GAPS.json",
+      "scripts/check-functional.py"
+    ],
+    "verification": [
+      "control:test_gaps_are_listed_once_and_blockers_are_not_defects",
+      "job:native"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-28-01",
+    "section": 28,
+    "obligation": "Coding agents are told to follow journeys, criteria and evidence",
+    "done_when": "AGENTS.md states the functional definition of done",
+    "evidence": "Protected instructions",
+    "capabilities": [],
+    "implementation": [
+      "AGENTS.md"
+    ],
+    "verification": [
+      "control:test_the_agent_instructions_name_the_evidence"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-29-01",
+    "section": 29,
+    "obligation": "Inventories, criteria, mappings, checks, baselines and workflows are protected from quiet weakening",
+    "done_when": "The safeguard check reports a change to each of them",
+    "evidence": "Negative controls of the safeguard check",
+    "capabilities": [],
+    "implementation": [
+      "scripts/check-safeguards.mjs"
+    ],
+    "verification": [
+      "job:baseline",
+      "job:native",
+      "control:test_a_weakened_criterion_needs_a_reason",
+      "control:test_every_piece_of_evidence_is_protected"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-30-01",
+    "section": 30,
+    "obligation": "Product defects are recorded for the owner and never hidden",
+    "done_when": "Confirmed defects are counted apart from missing evidence",
+    "evidence": "Register and report",
+    "capabilities": [],
+    "implementation": [
+      "docs/FUNCTIONAL_GAPS.json"
+    ],
+    "verification": [
+      "control:test_gaps_are_listed_once_and_blockers_are_not_defects"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-31-01",
+    "section": 31,
+    "obligation": "Another reviewer than the author approves each change",
+    "done_when": "Review readiness accepts only an independent review of the exact commit",
+    "evidence": "Review readiness on the merged change",
+    "capabilities": [],
+    "implementation": [
+      ".github/workflows/review-readiness.yml",
+      "scripts/check_evidence.py"
+    ],
+    "verification": [
+      "event:review",
+      "control:test_only_an_accepted_review_proves_a_review"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-32-01",
+    "section": 32,
+    "obligation": "Main is verified after each merge",
+    "done_when": "The report compared with a successful run of main",
+    "evidence": "Baseline of this run",
+    "capabilities": [],
+    "implementation": [
+      ".github/workflows/assurance.yml"
+    ],
+    "verification": [
+      "event:baseline"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-33-01",
+    "section": 33,
+    "obligation": "The framework proves that it notices failures",
+    "done_when": "Each kind of failure has a negative control that passes",
+    "evidence": "Negative controls",
+    "capabilities": [],
+    "implementation": [
+      "scripts/check_evidence_test.py"
+    ],
+    "verification": [
+      "control:test_an_unchanged_product_passes",
+      "control:test_a_removed_capability_needs_a_reason",
+      "control:test_a_weakened_criterion_needs_a_reason",
+      "control:test_passed_to_failed_or_skipped_is_a_regression",
+      "control:test_losing_a_platform_is_a_regression",
+      "control:test_a_damaged_or_foreign_report_is_refused",
+      "control:test_a_surface_that_leads_nowhere_stops_a_merge",
+      "control:test_broken_entitlement",
+      "control:test_broken_persistence",
+      "control:test_broken_success_report"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-34-01",
+    "section": 34,
+    "obligation": "Reports separate the framework from the product's health and use a stated denominator",
+    "done_when": "Requirement and criterion counts are worked out from evidence on each run",
+    "evidence": "Requirement counts in the report",
+    "capabilities": [],
+    "implementation": [
+      "scripts/check_evidence.py",
+      "docs/FUNCTIONAL_ASSURANCE_REQUIREMENTS.json"
+    ],
+    "verification": [
+      "control:test_a_requirement_follows_its_evidence",
+      "control:test_the_requirement_list_is_complete_and_holds_no_results"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-35-01",
+    "section": 35,
+    "obligation": "Limits of the evidence are stated with every result",
+    "done_when": "The report lists each unverified requirement with what remains",
+    "evidence": "Combined functional report",
+    "capabilities": [],
+    "implementation": [
+      "scripts/check_evidence.py"
+    ],
+    "verification": [
+      "control:test_a_requirement_follows_its_evidence"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "SPECTRA-REQ-36-01",
+    "section": 36,
+    "obligation": "The four products are assessed by the same rules without a shared service",
+    "done_when": "Each repository holds its own copy of the rules and its own evidence",
+    "evidence": "This repository's own report",
+    "capabilities": [],
+    "implementation": [
+      "scripts/check_evidence.py"
+    ],
+    "verification": [
+      "control:test_an_unchanged_product_passes"
+    ],
+    "remaining": ""
+  }
+]
