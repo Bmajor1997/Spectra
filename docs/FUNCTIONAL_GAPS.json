@@ -170,7 +170,8 @@
     "impact": "An expired answer submitted from a transcript can cause Guardian to hold the worktree. The developer must release it before continuing.",
     "reproduce": "Let CX-01 answer, pause and release the worktree or stop all agents and resume dispatch. Check whether the old answer still offers Relay. An expired preview must not dispatch.",
     "correction": "Keep the native hold. Offer Relay only for a current answer retained by Guardian in this worktree and check again before submitting a preview. See the Guardian release test, relay.test.ts and the desktop stop and resume journey. A change after the final check remains subject to native enforcement.",
-    "status": "open",
-    "issue": null
+    "status": "resolved",
+    "issue": "https://github.com/Bmajor1997/Spectra/pull/105",
+    "resolution": "The owner chose to preserve native holds. The console now hides expired answers from Relay and rechecks Guardian before submitting a handoff. At 6923df4b1439c159ad2d2d12f1a4ae1aec5d57bc, https://github.com/Bmajor1997/Spectra/actions/runs/52197653074 passed the native release test and the Linux and Windows stop, resume and authorized conversation journeys. Guardian still refuses a change during dispatch."
   }
 ]

@@ -106,19 +106,19 @@ function make_profile() {
       await until('the workspace is ready', async () => /\d+ files/.test(await status(app)) || /RECENT REPOSITORIES/.test(await app.text()), 60000).catch(async (e) => {
         throw new Error(`${e.message}. The status bar said: ${await status(app)}`, { cause: e });
       });
-      // A fresh WebKit driver session can have no web storage after a restart.
-      // Use the visible control again in that case. A saved pause must still be respected.
+      // A separate marker distinguishes a fresh WebKit automation store from lost app state.
       const guide = () => app.run(() => Boolean(document.querySelector('.ob[role="dialog"]')));
-      if (first || (await guide())) {
-        if (!first) {
-          const paused = await app.run(() => JSON.parse(localStorage.getItem('spectra.onboarding.v1') ?? 'null')?.paused);
-          assert.ok(!paused, 'The setup guide reopened despite its saved pause');
-          console.warn('Setup guide returned without a saved pause on relaunch');
-        }
+      const retained = !first && (WINDOWS || (await app.run(() => localStorage.getItem('journey-profile') === '1')));
+      if (retained) {
+        assert.equal(await app.run(() => JSON.parse(localStorage.getItem('spectra.onboarding.v1') ?? 'null')?.paused), true);
+        assert.equal(await guide(), false, 'Continue later must keep the guide closed across restarts');
+      } else if (first || (await guide())) {
+        if (!first) console.warn('WebKit driver started with a fresh store. Guide persistence unverified on this restart.');
         await app.click('button', 'Continue later');
         await until('the setup guide closes', async () => !(await guide()));
         assert.equal(await app.run(() => JSON.parse(localStorage.getItem('spectra.onboarding.v1') ?? 'null')?.paused), true);
       }
+      if (!WINDOWS) await app.run(() => localStorage.setItem('journey-profile', '1'));
       first = false;
       return app;
     },

@@ -311,11 +311,25 @@ export function refresh_relay() {
   persist_relay();
 }
 
+const checking = new WeakSet<Assignment>();
+
 export async function decide(a: Assignment, approve: boolean) {
+  // A second click while Guardian is answering cannot override the first decision.
+  // Deny and emergency revocation remain available during the check.
+  if (approve && checking.has(a)) return;
   const store = useAgents.getState();
   const [source, target] = endpoints(a);
   delete a.failure;
-  const completed = approve && bridge.canRunAgents ? await require_room(a.repo) : null;
+  let completed: number[] | null = null;
+  if (approve && bridge.canRunAgents) {
+    checking.add(a);
+    try {
+      completed = await require_room(a.repo);
+    } finally {
+      checking.delete(a);
+    }
+    if (a.status === 'denied') return;
+  }
   try {
     relay.decide(a, approve, current_scope(), Date.now(), completed);
   } catch (error) {
