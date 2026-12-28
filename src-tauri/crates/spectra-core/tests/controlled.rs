@@ -96,10 +96,16 @@ fn cloud_approval_is_single_use_and_cannot_be_delegated_or_downgraded() {
     let mut child = a.clone();
     child.parent = Some(2);
     assert!(g.request(child, text, false).is_err());
+    g.set_mode("monitored".into(), true).unwrap();
     let old = g.request(a.clone(), text, false).unwrap();
     let permit = g.request(a.clone(), text, false).unwrap();
     g.admit(1, permit, text, false).unwrap();
+    assert_eq!(g.report("monitored")["running"], 1);
+    assert_eq!(g.report("monitored")["relayConflict"], true);
+    assert_eq!(g.report("a")["relayConflict"], false);
     g.finish(1, true, vec![]);
+    assert_eq!(g.report("monitored")["running"], 0);
+    assert_eq!(g.report("monitored")["relayConflict"], false);
     assert!(g.admit(2, old, text, false).is_err());
     let permit = g.request(a.clone(), text, false).unwrap();
     assert!(g.admit(3, permit, "new scope", false).is_err());

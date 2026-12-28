@@ -4,6 +4,8 @@ import { decide, useAgents } from '../state/agents';
 import { useSpectra } from '../state/store';
 import { bridge } from '../bridge';
 import type { SceneModel } from '../scene/model';
+const invoke = vi.hoisted(() => vi.fn());
+vi.mock('@tauri-apps/api/core', () => ({ invoke }));
 const scope = { repo: 'root', root: '/work', branch: 'feature', head: 'abc' };
 const message = { speaker: 'codex', kind: 'message', id: 2, at: 200, runId: 1, text: 'Review parsing?' } as const;
 function request(r: Relay, text: string = message.text) {
@@ -84,6 +86,69 @@ it('routes only selected evidence to the approved fresh session, once', async ()
     expect(store.conversation('root/CL-03').runs.has(71)).toBe(true);
     expect(c.runs.has(71)).toBe(false);
   } finally {
+    relay.records.splice(0);
+    start.mockRestore();
+    useSpectra.setState(original);
+    useAgents.setState(originalAgents);
+  }
+});
+
+it('asks Guardian nothing while its limit is full or the answer is no longer the newest', async () => {
+  const start = vi.spyOn(bridge, 'start_agent_run').mockResolvedValue(91);
+  const native = vi.spyOn(bridge, 'canRunAgents', 'get').mockReturnValue(true);
+  const original = useSpectra.getState();
+  const originalAgents = useAgents.getState();
+  const usage = { running: 2, capacity: 2, relayConflict: false };
+  const completedRuns = [11];
+  invoke.mockImplementation(async (command) => command === 'guardian_control' ? { completedRuns, ...usage } : { activeEverywhere: 0, capacity: 2 });
+  try {
+    const here = { ...scope, repo: 'room' };
+    useSpectra.setState({ repoId: 'room', model: { scene: { repo: here } } as unknown as SceneModel });
+    const c = useAgents.getState().conversation('room/CX-02');
+    const answer = (runId: number, text: string) => {
+      c.prompt(runId, 'room', 'codex', 'question', 100, scope_key(here));
+      c.apply({
+        repoId: 'room',
+        runId,
+        slot: 2,
+        relPath: null,
+        event: { agent: 'codex', sessionId: 's', receivedAt: 200, provenance: 'verified', kind: { type: 'agentMessage', text } },
+      });
+      c.end({ runId, repoId: 'room', slot: 2, ok: true, agent: 'codex', detail: null });
+      return c.entries.find((e) => e.text === text && e.runId === runId)!;
+    };
+    const entry = answer(11, 'The first answer');
+    const a = relay.propose(here, 'codex', 2, entry, 3, 'Handoff', 'Go on');
+    await expect(decide(a, true)).rejects.toThrow('2 of 2 agent runs are active');
+    expect(invoke).toHaveBeenCalledWith('guardian_control', expect.objectContaining({ repoId: 'room', action: 'status' }));
+    // The request stays open, so it can be approved once there is room.
+    expect(a.status).toBe('pending');
+    expect(start).not.toHaveBeenCalled();
+    usage.running = 1;
+    usage.relayConflict = true;
+    await expect(decide(a, true)).rejects.toThrow('cloud review or controlled task');
+    expect(a.status).toBe('pending');
+    expect(start).not.toHaveBeenCalled();
+    usage.relayConflict = false;
+    const latest = answer(12, 'The second answer');
+    await expect(decide(a, true)).rejects.toThrow('Check source completion');
+    expect(a.status).toBe('blocked');
+    expect(start).not.toHaveBeenCalled();
+    const stale = relay.propose(here, 'codex', 2, latest, 4, 'Handoff', 'Verify independently');
+    completedRuns.length = 0;
+    await expect(decide(stale, true)).rejects.toThrow('no longer has this answer');
+    expect(stale.status).toBe('blocked');
+    expect(start).not.toHaveBeenCalled();
+    // A fresh answer with identical text is still eligible. The stale request used no turn.
+    const fresh = answer(13, 'The second answer');
+    completedRuns.push(13);
+    const next = relay.propose(here, 'codex', 2, fresh, 4, 'Handoff', 'Verify independently');
+    await decide(next, true);
+    expect(start).toHaveBeenCalledExactlyOnceWith('room', 'claude-code', next.prompt, false, 4, ['feature', 'abc'], 13);
+  } finally {
+    relay.records.splice(0);
+    invoke.mockReset();
+    native.mockRestore();
     start.mockRestore();
     useSpectra.setState(original);
     useAgents.setState(originalAgents);

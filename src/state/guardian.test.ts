@@ -1,7 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { QUIET, guardian_view, standing, useGuardian, type GuardianSignals, type GuardianSnapshot } from './guardian';
+import { QUIET, guardian_view, retains_answer, standing, useGuardian, type GuardianSignals, type GuardianSnapshot } from './guardian';
 
 const base: GuardianSnapshot = { paused: false, monitored: false, active: [], incidents: [] };
+it('offers Relay only while Guardian retains the answer in an available worktree', () => {
+  const live = { ...base, completedRuns: [12] };
+  expect(retains_answer(live, 12)).toBe(true);
+  expect(retains_answer(live, 11)).toBe(false);
+  expect(retains_answer(live, null)).toBe(false);
+  expect(retains_answer(null, 12)).toBe(false);
+  expect(retains_answer({ ...live, stopped: true }, 12)).toBe(false);
+  expect(retains_answer({ ...live, paused: true }, 12)).toBe(false);
+  expect(retains_answer({ ...live, completedRuns: [] }, 12)).toBe(false);
+});
+
 const cl1 = { provider: 'claude-code', slot: 1 };
 const run = (id: number): GuardianSnapshot['active'][number] => [id, { session: cl1, parent: null }];
 

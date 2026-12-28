@@ -8,6 +8,7 @@ import { useAgents } from '../state/agents';
 import { useDiagnostics } from '../state/diagnostics';
 import { Emblem } from './Emblem';
 import { EmergencyStop } from './Relay';
+import { shown_path } from './shownPath';
 
 /** 16 px line icons on a 16-unit grid; stroke follows the text colour. */
 const ICON: Record<Workspace | 'settings', ReactNode> = {
@@ -143,7 +144,7 @@ export function Sidebar({ on_settings, settingsOpen }: { on_settings: () => void
       </div>
 
       {repo && !collapsed && (
-        <div className="sidebar__repo" title={repo.root}>
+        <div className="sidebar__repo" title={shown_path(repo.root)}>
           <span className="sidebar__repo-name">{repo.name}</span>
           <span className="sidebar__repo-meta mono">
             {repo.isGit

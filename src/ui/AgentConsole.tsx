@@ -4,18 +4,19 @@ import { ForwardForm, MissionControl } from './Relay';
 import { session_address, participant, matches_participant } from '../agents/participants';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { bridge, type AgentKind } from '../bridge';
-import { AGENT_NAME, MAX_ENTRIES, has_answered } from '../agents/conversation';
+import { AGENT_NAME, MAX_ENTRIES, can_relay } from '../agents/conversation';
 import { useAgents } from '../state/agents';
 import { can_isolate, MAX_EXCERPT } from '../state/asks';
 import { useSpectra } from '../state/store';
 import { DockPicker } from './DockPicker';
 import { RaiseLimit } from './RaiseLimit';
-import { next_limit, useGuardian } from '../state/guardian';
+import { next_limit, retains_answer, useGuardian } from '../state/guardian';
 import { GroupConversation } from './GroupConversation';
 import { sender, to_records, useHistory } from '../state/history';
 import { Replay } from './Replay';
 import type { HistoryRecord } from '../bridge';
 import { views_shown } from '../state/shell';
+import { shown_path } from './shownPath';
 
 const AGENTS: AgentKind[] = ['claude-code', 'codex'];
 const NONE: HistoryRecord[] = [];
@@ -106,7 +107,7 @@ export function AgentConsole({
   const refresh = useAgents((s) => s.refresh_availability);
   useAgents((s) => s.version); // re-render on transcript changes
   const repoId = useSpectra((s) => s.repoId);
-  useGuardian((s) => s.snapshot); // decides what may be handed to another agent
+  const guardian = useGuardian((s) => (s.repo === repoId ? s.snapshot : null));
   const model = useSpectra((s) => s.model);
   const focus_node = useSpectra((s) => s.focus_node);
   const select = useSpectra((s) => s.select);
@@ -327,7 +328,7 @@ export function AgentConsole({
           value={filter}
           onChange={(e) => set_filter(e.target.value)}
         />
-        <div>{model?.scene.repo.root}</div>
+        <div>{model && shown_path(model.scene.repo.root)}</div>
         {'human local developer'.includes(filter.toLowerCase()) && <div>Human · Local developer</div>}
         {people
           .filter((p) => matches_participant(filter, `AI ${p.id} ${AGENT_NAME[p.agent]}`, p.status, p.assignment))
@@ -477,7 +478,7 @@ export function AgentConsole({
                     ) : (
                       <span className="entry__text">{e.text}</span>
                     )}
-                    {e.kind === 'message' && e.runId !== null && has_answered(conversation?.runs.get(e.runId)) && (
+                    {e.kind === 'message' && conversation && retains_answer(guardian, e.runId) && can_relay(conversation.runs, e.runId) && (
                       <ForwardForm entry={e} on_error={set_error} />
                     )}
                     {/* A failure is where another agent is wanted. What Guardian holds is not passed on. */}

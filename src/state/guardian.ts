@@ -17,6 +17,9 @@ export interface GuardianReport {
   monitored: boolean;
   capacity: number;
   relayUsed: number;
+  running?: number;
+  relayConflict?: boolean;
+  completedRuns?: number[];
   active: [number, { session: GuardianSession; parent: number | null }][];
   incidents: [GuardianSession, string][];
   audit: string[];
@@ -167,6 +170,22 @@ export function next_limit(message: string): number | null {
   return m ? (LIMITS_AT_ONCE.find((n) => n > Number(m[1])) ?? null) : null;
 }
 
+/** Guardian holds the worktree when a handoff is refused, so a full limit is found before one is sent. */
+export async function require_room(repoId: string) {
+  const { invoke } = await import('@tauri-apps/api/core');
+  const report = await invoke<GuardianReport>('guardian_control', { repoId, action: 'status', epoch: 0, capacity: 1 });
+  const { running: activeEverywhere, capacity, relayConflict } = report;
+  if (activeEverywhere === undefined || relayConflict === undefined) throw Error('Guardian capacity is unavailable.');
+  if (activeEverywhere >= capacity)
+    throw Error(
+      `Launch ceiling reached: ${activeEverywhere} of ${capacity} agent runs are active. Wait for one to end, then approve this request.`,
+    );
+  // A local transcript can outlive Guardian's native record after a pause or policy change.
+  if (relayConflict) throw Error('Wait for the cloud review or controlled task to finish before relaying.');
+  if (report.paused) throw Error('The worktree is paused.');
+  return report.completedRuns ?? [];
+}
+
 /** Ask Guardian to raise the limit; resolves once its window approved it, and rejects otherwise. */
 export async function raise_limit(repoId: string, capacity: number) {
   const { epoch } = await read_status(repoId);
@@ -223,6 +242,7 @@ export function useGuardianReport(repoId: string | null, everyMs = 5000) {
  * that could not be read is shown as unavailable.
  */
 export interface GuardianSnapshot {
+  completedRuns?: number[];
   paused: boolean;
   monitored: boolean;
   active: GuardianReport['active'];
@@ -369,6 +389,11 @@ export function standing(s: GuardianSnapshot | null, failed = false): Standing {
     paused: s.paused,
     unknown: false,
   };
+}
+
+/** The transcript can survive a release, but it does not authorize another handoff. */
+export function retains_answer(snapshot: GuardianSnapshot | null, id: number | null) {
+  return !!snapshot && !snapshot.paused && !snapshot.stopped && id !== null && !!snapshot.completedRuns?.includes(id);
 }
 
 /** The open repository's `standing`. */

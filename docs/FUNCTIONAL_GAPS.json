@@ -119,7 +119,7 @@
     "evidence": "e2e/desktop.mjs",
     "journey": "Complete the desktop journeys in the macOS app",
     "impact": "Only packaging, installation and the first window are checked on macOS",
-    "reproduce": "Run the ten journeys of e2e/desktop.mjs by hand in the installed macOS app",
+    "reproduce": "Run the journeys of e2e/desktop.mjs by hand in the installed macOS app",
     "correction": "Manual evidence on macOS, or a driver for its web view. Apple offers none for apps.",
     "status": "open",
     "issue": null,
@@ -139,7 +139,7 @@
     ],
     "unavailable": "A driver for the web view of an app on macOS.",
     "tried": "The journeys run in the built Linux and Windows apps. On macOS each run builds and starts the app and runs the native tests. The drivers others offer for macOS are paid, or have to be built into the app.",
-    "owner_action": "Follow the ten journeys of e2e/desktop.mjs by hand in the installed macOS app.",
+    "owner_action": "Follow the journeys of e2e/desktop.mjs by hand in the installed macOS app.",
     "cost": "None"
   },
   {
@@ -165,11 +165,11 @@
     "capability": "SPECTRA-TALK-001",
     "classification": "confirmed defect",
     "severity": "P1",
-    "evidence": "src-tauri/src/guardian.rs",
+    "evidence": "src-tauri/crates/spectra-core/src/guardian.rs",
     "journey": "Send a message and coordinate authorized agents",
-    "impact": "Relay is offered on every answer, but relaying one that is not its session's latest quarantines the worktree and stops the agents working in it. A handoff refused only because the limit on agents is reached does the same",
-    "reproduce": "Let CX-01 answer twice, choose Relay on its first answer, preview and approve. Guardian answers that the native response is missing or expired, and holds the worktree",
-    "correction": "For the owner to decide, because it changes a Guardian rule: refuse a missing or expired answer and a full limit without a hold, keep the hold for altered evidence or identity, and offer Relay only on the latest answer",
+    "impact": "An expired answer submitted from a transcript can cause Guardian to hold the worktree. The developer must release it before continuing.",
+    "reproduce": "Let CX-01 answer, pause and release the worktree or stop all agents and resume dispatch. Check whether the old answer still offers Relay. An expired preview must not dispatch.",
+    "correction": "Keep the native hold. Offer Relay only for a current answer retained by Guardian in this worktree and check again before submitting a preview. See the Guardian release test, relay.test.ts and the desktop stop and resume journey. A change after the final check remains subject to native enforcement.",
     "status": "open",
     "issue": null
   }

@@ -77,6 +77,15 @@ await page.waitForSelector('canvas', { timeout: 30000 });
 const later = page.getByRole('button', { name: 'Continue later' });
 if (await later.isVisible().catch(() => false)) {
   await audit('Setup guide');
+  // In a short window the guide's text scrolls, so its buttons are never cut off.
+  const { width, height } = page.viewportSize();
+  await page.setViewportSize({ width: 800, height: 480 });
+  await page.locator('.ob-step').nth(2).click();
+  const [box, body] = await Promise.all([page.locator('.ob').boundingBox(), page.locator('.ob-body').boundingBox()]);
+  const cut = body.y + body.height > box.y + box.height;
+  failures += cut ? 1 : 0;
+  console.log(`${cut ? 'FAIL' : 'PASS'}  the setup guide scrolls in a short window`);
+  await page.setViewportSize({ width, height });
   await later.click();
 }
 await page.waitForTimeout(1500);

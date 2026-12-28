@@ -543,7 +543,20 @@ impl Guardian {
             .iter()
             .filter(|(_, a)| a.session.repo == repo)
             .collect();
-        serde_json::json!({"monitored":self.monitored(repo),"capacity":self.capacity(),"memoryCeilingMib":self.memory_ceiling_mib,"paused":self.paused(repo),"incidents":incidents,"active":active,"epoch":self.epoch,"relayUsed":self.used.len(),"audit":&self.journal.recent()[..self.journal.recent().len().min(24)]})
+        // Only run IDs in this worktree. Evidence and authorization stay native.
+        let completed: Vec<_> = self
+            .completed
+            .iter()
+            .filter(|(_, a, _)| a.session.repo == repo)
+            .map(|(id, _, _)| *id)
+            .collect();
+        // Controlled runs do not all appear in the desktop resource sampler.
+        let conflict = self.active.values().any(|run| {
+            let cell = run.session.provider.ends_with("-cell");
+            (cell && run.session.repo == repo)
+                || (self.monitored(repo) && (cell || run.session.provider.ends_with("-api")))
+        });
+        serde_json::json!({"running":self.running(),"relayConflict":conflict,"completedRuns":completed,"monitored":self.monitored(repo),"capacity":self.capacity(),"memoryCeilingMib":self.memory_ceiling_mib,"paused":self.paused(repo),"incidents":incidents,"active":active,"epoch":self.epoch,"relayUsed":self.used.len(),"audit":&self.journal.recent()[..self.journal.recent().len().min(24)]})
     }
     fn validate(&self, a: &Assignment, text: &str, resume: bool) -> Result<(), String> {
         let s = &a.session;

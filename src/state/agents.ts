@@ -4,13 +4,14 @@ import { session_address, overlapping_edits, participant, providers } from '../a
 import { useGenesis } from './genesis';
 import { create } from 'zustand';
 import { bridge, type AgentAvailability, type AgentKind, type RunEnded, type RunEvent } from '../bridge';
-import { AGENT_NAME, Conversation, has_answered } from '../agents/conversation';
+import { AGENT_NAME, Conversation, can_relay } from '../agents/conversation';
 import { COMPLETED_MS } from '../agents/presence';
 import type { Actor } from '../scene/activity';
 import { useDiagnostics } from './diagnostics';
 import { persist_relay } from './relayLog';
 import { useSpectra } from './store';
 import type { TurnStarted } from '../agents/talks';
+import { refresh_guardian, require_room } from './guardian';
 import { hides_console, useShell } from './shell';
 import { surfaces } from '../ui/operating';
 
@@ -234,6 +235,7 @@ export const useAgents = create<AgentsState>((set, get) => ({
     const key = session_address(e.repoId, e.agent, e.slot);
     if (!get().shown() || get().key() !== key) set({ unread: new Set(get().unread).add(key) });
     get().conversation(key).end(e, e.stopped === true);
+    if (useSpectra.getState().repoId === e.repoId) refresh_guardian();
     set((s) => ({ version: s.version + 1 }));
     // "Completed" is said for a while; then the session is idle.
     if (e.ok) setTimeout(() => set((s) => ({ version: s.version + 1 })), COMPLETED_MS + 50);
@@ -312,8 +314,10 @@ export function refresh_relay() {
 export async function decide(a: Assignment, approve: boolean) {
   const store = useAgents.getState();
   const [source, target] = endpoints(a);
+  delete a.failure;
+  const completed = approve && bridge.canRunAgents ? await require_room(a.repo) : null;
   try {
-    relay.decide(a, approve, current_scope());
+    relay.decide(a, approve, current_scope(), Date.now(), completed);
   } catch (error) {
     if (a.status === 'expired' || a.status === 'blocked') a.failure = String(error);
     refresh_relay();
@@ -326,7 +330,7 @@ export async function decide(a: Assignment, approve: boolean) {
     if (
       !origin.entries.some((e) => e.id === a.message.id && e.text === a.message.text && e.runId === a.message.runId) ||
       origin.runs.get(a.message.runId!)?.workspace !== scope_key(a) ||
-      !has_answered(origin.runs.get(a.message.runId!)) ||
+      !can_relay(origin.runs, a.message.runId) ||
       destination.runs.size ||
       store.drafts.get(target) ||
       relay.records.some(

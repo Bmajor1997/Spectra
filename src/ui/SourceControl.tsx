@@ -10,6 +10,7 @@ import { open_from_event, type MenuItem } from './ContextMenu';
 import { file_change_menu } from './menus';
 import { ReadyToMerge, ReviewChecks } from './ReviewParts';
 import { parse_status, type Change, type GitStatus } from './gitStatus';
+import { shown_path } from './shownPath';
 
 /** Operations that act on the typed value: nothing to ask Guardian about without one. */
 const NEEDS_VALUE = new Set(['create', 'branch', 'switch', 'worktree', 'worktree-remove', 'pr', 'patch', 'comments', 'checks', 'create-pr', 'reviewer']);
@@ -392,7 +393,7 @@ export function SourceControl({ repoId, page = false, step }: { repoId: string; 
             )}
           </header>
           <small>
-            {repo?.root} · Only run Git in trusted repositories. Local hooks and configuration apply. Refresh after
+            {repo && shown_path(repo.root)} · Only run Git in trusted repositories. Local hooks and configuration apply. Refresh after
             external edits.
           </small>
           {step && unread && (
