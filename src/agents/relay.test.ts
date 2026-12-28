@@ -142,8 +142,14 @@ it('asks Guardian nothing while its limit is full or the answer is no longer the
     // A fresh answer with identical text is still eligible. The stale request used no turn.
     const fresh = answer(13, 'The second answer');
     completedRuns.push(13);
+    const cancelled = relay.propose(here, 'codex', 2, fresh, 5, 'Handoff', 'Cancel during the check');
+    await Promise.all([decide(cancelled, true), decide(cancelled, false)]);
+    expect(cancelled.status).toBe('denied');
+    expect(start).not.toHaveBeenCalled();
     const next = relay.propose(here, 'codex', 2, fresh, 4, 'Handoff', 'Verify independently');
-    await decide(next, true);
+    await Promise.all([decide(next, true), decide(next, true)]);
+    expect(next.status).toBe('started');
+    expect(next.failure).toBeUndefined();
     expect(start).toHaveBeenCalledExactlyOnceWith('room', 'claude-code', next.prompt, false, 4, ['feature', 'abc'], 13);
   } finally {
     relay.records.splice(0);
