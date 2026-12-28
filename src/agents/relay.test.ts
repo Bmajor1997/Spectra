@@ -98,9 +98,9 @@ it('asks Guardian nothing while its limit is full or the answer is no longer the
   const native = vi.spyOn(bridge, 'canRunAgents', 'get').mockReturnValue(true);
   const original = useSpectra.getState();
   const originalAgents = useAgents.getState();
-  const usage = { activeEverywhere: 2, capacity: 2 };
+  const usage = { running: 2, capacity: 2, relayConflict: false };
   const completedRuns = [11];
-  invoke.mockImplementation(async (command) => command === 'guardian_control' ? { completedRuns } : { ...usage });
+  invoke.mockImplementation(async (command) => command === 'guardian_control' ? { completedRuns, ...usage } : { activeEverywhere: 0, capacity: 2 });
   try {
     const here = { ...scope, repo: 'room' };
     useSpectra.setState({ repoId: 'room', model: { scene: { repo: here } } as unknown as SceneModel });
@@ -120,11 +120,16 @@ it('asks Guardian nothing while its limit is full or the answer is no longer the
     const entry = answer(11, 'The first answer');
     const a = relay.propose(here, 'codex', 2, entry, 3, 'Handoff', 'Go on');
     await expect(decide(a, true)).rejects.toThrow('2 of 2 agent runs are active');
-    expect(invoke).toHaveBeenCalledWith('resource_usage', { repoId: 'room' });
+    expect(invoke).toHaveBeenCalledWith('guardian_control', expect.objectContaining({ repoId: 'room', action: 'status' }));
     // The request stays open, so it can be approved once there is room.
     expect(a.status).toBe('pending');
     expect(start).not.toHaveBeenCalled();
-    usage.activeEverywhere = 1;
+    usage.running = 1;
+    usage.relayConflict = true;
+    await expect(decide(a, true)).rejects.toThrow('cloud review or controlled task');
+    expect(a.status).toBe('pending');
+    expect(start).not.toHaveBeenCalled();
+    usage.relayConflict = false;
     const latest = answer(12, 'The second answer');
     await expect(decide(a, true)).rejects.toThrow('Check source completion');
     expect(a.status).toBe('blocked');

@@ -44,6 +44,9 @@ fn six_independent_instances_without_delegation_or_reuse() {
             .is_err());
         let p = g.request(a, "scope", false).unwrap();
         g.admit(n.into(), p, "scope", false).unwrap();
+        assert_eq!(g.report("repo-1")["running"], n);
+        assert_eq!(g.report("repo-1")["relayConflict"], true);
+        assert_eq!(g.report("other")["relayConflict"], false);
         let mut duplicate = assignment(n);
         duplicate.session.slot += 10;
         assert!(g.request(duplicate, "scope", false).is_err());

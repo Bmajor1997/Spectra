@@ -3,7 +3,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { bridge } from '../bridge';
 import { CLEAR, session_id, type Standing } from '../agents/presence';
 import type { Activity, PendingInfo, Section } from '../guardian/center';
-import type { ResourceReport } from './resources';
 import { useSpectra } from './store';
 
 interface GuardianSession {
@@ -18,6 +17,8 @@ export interface GuardianReport {
   monitored: boolean;
   capacity: number;
   relayUsed: number;
+  running?: number;
+  relayConflict?: boolean;
   completedRuns?: number[];
   active: [number, { session: GuardianSession; parent: number | null }][];
   incidents: [GuardianSession, string][];
@@ -172,13 +173,16 @@ export function next_limit(message: string): number | null {
 /** Guardian holds the worktree when a handoff is refused, so a full limit is found before one is sent. */
 export async function require_room(repoId: string) {
   const { invoke } = await import('@tauri-apps/api/core');
-  const { activeEverywhere, capacity } = await invoke<ResourceReport>('resource_usage', { repoId });
+  const report = await invoke<GuardianReport>('guardian_control', { repoId, action: 'status', epoch: 0, capacity: 1 });
+  const { running: activeEverywhere, capacity, relayConflict } = report;
+  if (activeEverywhere === undefined || relayConflict === undefined) throw Error('Guardian capacity is unavailable.');
   if (activeEverywhere >= capacity)
     throw Error(
       `Launch ceiling reached: ${activeEverywhere} of ${capacity} agent runs are active. Wait for one to end, then approve this request.`,
     );
   // A local transcript can outlive Guardian's native record after a pause or policy change.
-  const report = await invoke<GuardianReport>('guardian_control', { repoId, action: 'status', epoch: 0, capacity: 1 });
+  if (relayConflict) throw Error('Wait for the cloud review or controlled task to finish before relaying.');
+  if (report.paused) throw Error('The worktree is paused.');
   return report.completedRuns ?? [];
 }
 
