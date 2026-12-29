@@ -186,6 +186,6 @@
     "correction": "Merge incoming records by their native sequence number.",
     "status": "resolved",
     "issue": null,
-    "resolution": "Covered by the corresponding regression test."
+    "resolution": "Snapshots and live batches are merged by the native sequence number. The test repeats a snapshot's change in a live batch, and fails without the correction."
   }
 ]
