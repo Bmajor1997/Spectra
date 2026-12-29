@@ -40,7 +40,8 @@ fn failed(conclusion: &str) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Job {
-    pub id: u64,
+    /// Positive check-run IDs and negative commit-status IDs occupy separate namespaces.
+    pub id: i64,
     pub name: String,
     pub conclusion: String,
     pub url: String,
@@ -96,7 +97,7 @@ pub fn checks(answer: &str) -> Result<Checks, String> {
         if !seen.insert((s("name").to_owned(), app.to_owned(), suite)) {
             continue;
         }
-        let Some(id) = r.get("id").and_then(Value::as_u64) else {
+        let Some(id) = r.get("id").and_then(Value::as_i64).filter(|id| *id > 0) else {
             out.incomplete = true;
             continue;
         };
@@ -131,6 +132,55 @@ pub fn checks(answer: &str) -> Result<Checks, String> {
     }
     out.failed.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(out)
+}
+
+/// The combined status endpoint supplies the latest result per context. These
+/// are independent of check runs, even when both use the same name or ID.
+pub fn add_statuses(out: &mut Checks, answer: &str) -> Result<(), String> {
+    let v: Value = serde_json::from_str(answer).map_err(|_| "Invalid commit status response")?;
+    let statuses = v["statuses"].as_array().ok_or("Missing commit statuses")?;
+    out.incomplete |= v["total_count"]
+        .as_u64()
+        .is_some_and(|n| n > statuses.len() as u64);
+    for status in statuses {
+        let text = |key: &str| status[key].as_str().unwrap_or("");
+        let id = status["id"]
+            .as_i64()
+            .filter(|id| *id > 0)
+            .ok_or("Invalid commit status ID")?;
+        let state = text("state");
+        let pending = state == "pending";
+        let job = Job {
+            id: -id,
+            name: one_line(text("context")),
+            provider: "Commit statuses".into(),
+            actions: false,
+            suite: None,
+            status: if pending { "pending" } else { "completed" }.into(),
+            conclusion: state.into(),
+            started: one_line(text("created_at")),
+            finished: if pending {
+                String::new()
+            } else {
+                one_line(text("updated_at"))
+            },
+            reason: one_line(text("description")),
+            url: if text("target_url").starts_with("https://github.com/") {
+                text("target_url").to_owned()
+            } else {
+                String::new()
+            },
+        };
+        out.total += 1;
+        match state {
+            "success" => out.passed += 1,
+            "pending" => out.pending += 1,
+            "failure" | "error" => out.failed.push(job.clone()),
+            _ => out.other += 1,
+        }
+        out.entries.push(job);
+    }
+    Ok(())
 }
 
 fn one_line(s: &str) -> String {
@@ -420,6 +470,31 @@ mod tests {
         let c = checks(answer).unwrap();
         assert_eq!((c.total, c.passed, c.failed.len()), (2, 1, 1));
         assert_eq!(c.failed[0].id, 2);
+    }
+
+    #[test]
+    fn commit_statuses_cannot_be_hidden_by_passing_checks() {
+        let mut result = checks(r#"{"check_runs":[{"id":1,"name":"build","status":"completed","conclusion":"success"}]}"#).unwrap();
+        add_statuses(&mut result, r#"{"total_count":5,"statuses":[
+          {"id":1,"context":"build","state":"failure","description":"Tests failed","target_url":"javascript:alert(1)"},
+          {"id":2,"context":"release","state":"pending"},
+          {"id":3,"context":"lint","state":"success"},
+          {"id":4,"context":"security","state":"error"}
+        ]}"#).unwrap();
+        assert_eq!(
+            (
+                result.total,
+                result.passed,
+                result.pending,
+                result.failed.len()
+            ),
+            (5, 2, 1, 2)
+        );
+        assert_eq!(result.failed[0].id, -1);
+        assert_eq!(result.failed[0].url, "");
+        assert_eq!(result.failed[0].reason, "Tests failed");
+        assert!(result.incomplete);
+        assert!(add_statuses(&mut result, "{}").is_err());
     }
 
     #[test]

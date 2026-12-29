@@ -362,6 +362,22 @@
         "criteria": [
           "SPECTRA-EDIT-001-A7"
         ]
+      },
+      {
+        "path": "src-tauri/crates/spectra-core/src/ci.rs",
+        "case": "commit_statuses_cannot_be_hidden_by_passing_checks",
+        "runner": "cargo",
+        "criteria": [
+          "SPECTRA-EDIT-001-A6"
+        ]
+      },
+      {
+        "path": "src/state/ci.test.ts",
+        "case": "distinguishes a pending commit status from a queued Actions job",
+        "runner": "separate",
+        "criteria": [
+          "SPECTRA-EDIT-001-A6"
+        ]
       }
     ],
     "dimensions": [

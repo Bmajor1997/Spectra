@@ -77,3 +77,9 @@ it('discards late responses after changing repository, branch or run', async () 
     expect(accept).not.toHaveBeenCalled();
   }
 });
+
+it('distinguishes a pending commit status from a queued Actions job', () => {
+  expect(status_of('pending', null)).toBe('Pending');
+  expect(status_of('queued', null)).toBe('Queued');
+  expect(status_of('completed', 'error')).toBe('Failed');
+});

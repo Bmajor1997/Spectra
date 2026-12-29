@@ -6,6 +6,8 @@ Open **Review → Checks** or click **CI** beside the branch. Choose **Refresh**
 
 The default view uses the current branch’s single open pull request from the origin repository when available. Otherwise it reads local HEAD. Use **Pull request checks** with a PR number in Readiness to select a specific PR. **Recent runs** lists up to 20 branch runs. Choose one to inspect its jobs, then choose the first option to restore the commit summary. Compare **Checks at**, **Local HEAD** and the PR head before acting. Only a full commit query for local HEAD can update Problems. Other commits have no local source links.
 
+The **Commit statuses** group includes the latest result for each status context, including external CI and Review readiness. A pending status does not identify whether work is queued or running.
+
 Expand a workflow and choose a job to inspect its status. The summary counts jobs, or the workflow itself until it reports jobs. Failed jobs show the failing step, **Open source** for a tracked location, and a collapsible **Job log** excerpt. **View job on GitHub** uses the GitHub CLI to open an Actions job externally. GitHub sometimes supplies neither a queue reason nor a start time.
 
 **Local checks** shows commands from this session. Choose **Open problems and checks** to run a command with the usual Guardian approval. **Problems → Load CI for HEAD** still reads the checkout directly.

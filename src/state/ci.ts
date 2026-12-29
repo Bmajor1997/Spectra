@@ -4,11 +4,12 @@ import { read_ci } from '../bridge/ci';
 
 export function status_of(status: string, conclusion: string | null) {
   if (status === 'in_progress') return 'Running';
-  if (['queued', 'waiting', 'pending', 'requested'].includes(status)) return 'Queued';
+  if (status === 'pending') return 'Pending';
+  if (['queued', 'waiting', 'requested'].includes(status)) return 'Queued';
   if (status !== 'completed') return 'Unknown';
   switch (conclusion) {
     case 'success': return 'Passed';
-    case 'failure': case 'timed_out': case 'startup_failure': return 'Failed';
+    case 'error': case 'failure': case 'timed_out': case 'startup_failure': return 'Failed';
     case 'skipped': return 'Skipped';
     case 'neutral': return 'Neutral';
     case 'cancelled': return 'Cancelled';

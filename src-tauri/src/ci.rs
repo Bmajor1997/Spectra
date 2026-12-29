@@ -226,6 +226,11 @@ fn report(app: &AppHandle, root: &Path, query: Option<Query>) -> Result<CiReport
         checks.other = checks
             .total
             .saturating_sub(checks.pending + checks.passed + checks.failed.len());
+    } else {
+        ci::add_statuses(
+            &mut checks,
+            &gh(&format!("repos/{repo}/commits/{sha}/status?per_page=100"))?,
+        )?;
     }
     // A workflow can be waiting for a runner before GitHub publishes check runs.
     checks.incomplete |= workflows.iter().any(|w| {
@@ -256,6 +261,18 @@ fn report(app: &AppHandle, root: &Path, query: Option<Query>) -> Result<CiReport
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
     let mut jobs = Vec::new();
     for job in checks.failed.iter().take(ci::MAX_JOBS) {
+        if job.id < 0 {
+            jobs.push(FailedJob {
+                job: job.clone(),
+                step: (!job.reason.is_empty()).then(|| job.reason.clone()),
+                tail: Vec::new(),
+                log_unavailable: Some("Commit statuses have no GitHub Actions log.".into()),
+                location: None,
+                located: 0,
+                unplaced: 0,
+            });
+            continue;
+        }
         let (mut found, unplaced) = match gh(&format!(
             "repos/{repo}/check-runs/{}/annotations?per_page=100",
             job.id

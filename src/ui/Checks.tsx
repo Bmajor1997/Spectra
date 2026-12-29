@@ -32,7 +32,7 @@ export function CiIndicator() {
   if (!repo?.isGit || !repoId) return null;
   const report = snapshot?.report ?? (local?.sha === repo.head && local?.branch === repo.branch ? local : undefined);
   const totals = report && counts(report);
-  const label = totals && ['Failed', 'Running', 'Queued', ...totals.keys()].find((k) => k !== 'Passed' && totals.get(k));
+  const label = totals && ['Failed', 'Running', 'Queued', 'Pending', ...totals.keys()].find((k) => k !== 'Passed' && totals.get(k));
   return (
     <button className="tb-chip" title="Checks & Workflows" onClick={() => open_checks(repoId)}>
       CI {report && <Status label={label || (report.incomplete ? 'Incomplete' : report.passed ? 'Passed' : 'No checks')} />}
@@ -84,8 +84,8 @@ function GitHub({ scope, base, select_run }: { scope: Scope; base?: CiReport; se
     return reader.cancel;
   }, [visible, reader, refresh, run]);
   const totals = report && counts(report, run);
-  const active = !!(totals?.get('Running') || totals?.get('Queued') ||
-    (report && groups(report, run).some(([, row]) => row.status === 'Running' || row.status === 'Queued')));
+  const active = !!(totals?.get('Running') || totals?.get('Queued') || totals?.get('Pending') ||
+    (report && groups(report, run).some(([, row]) => ['Running', 'Queued', 'Pending'].includes(row.status))));
   useEffect(() => {
     if (!visible || busy || error || !report?.canPoll || !active) return;
     const handle = setTimeout(() => void refresh(true), 30000);
@@ -148,12 +148,12 @@ function Job({ job, report, repoId }: { job: CiEntry; report: CiReport; repoId: 
   const result = status_of(job.status, job.conclusion);
   const failure = report.jobs.find((j) => j.id === job.id);
   const d = report.sha === report.localSha ? failure?.location : null;
-  const active = result === 'Running' || result === 'Queued';
+  const active = ['Running', 'Queued', 'Pending'].includes(result);
   return <section className="review__card wf-detail" aria-label="Job details">
     <div className="wf-bar"><h2>{job.name}</h2><Status label={result} /></div>
     {result === 'Failed' && <>
       <div className="wf-failure">
-        <strong>{failure?.step || d?.message || failure?.tail.at(-1) || job.conclusion.replaceAll('_', ' ')}</strong>
+        <strong>{failure?.step || d?.message || failure?.tail.at(-1) || job.reason || job.conclusion.replaceAll('_', ' ')}</strong>
         {failure?.step && d && <p>{d.message}</p>}
         {d?.line ? <>
           <p><code>{d.path}:{d.line}</code></p>
