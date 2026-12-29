@@ -137,6 +137,15 @@
     "preconditions": "Use an isolated test profile and synthetic records. Exercise allowed and denied access.",
     "acceptance": [
       {
+        "id": "SPECTRA-EDIT-001-A5",
+        "text": "A change delivered in both the history snapshot and a live batch appears once",
+        "covers": [
+          "screen",
+          "integration"
+        ],
+        "method": "component"
+      },
+      {
         "id": "SPECTRA-EDIT-001-A1",
         "text": "A save based on an older version is refused and overwrites nothing",
         "covers": [
@@ -182,6 +191,14 @@
       "src/ui/SourceControl.tsx"
     ],
     "verification": [
+      {
+        "path": "src/state/genesis.test.ts",
+        "case": "shows a change once when a live batch repeats the snapshot",
+        "runner": "separate",
+        "criteria": [
+          "SPECTRA-EDIT-001-A5"
+        ]
+      },
       {
         "path": "src-tauri/crates/spectra-core/src/source.rs",
         "case": "saves_only_from_the_current_version",

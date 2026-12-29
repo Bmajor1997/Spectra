@@ -173,5 +173,19 @@
     "status": "resolved",
     "issue": "https://github.com/Bmajor1997/Spectra/pull/105",
     "resolution": "The owner chose to preserve native holds. The console now hides expired answers from Relay and rechecks Guardian before submitting a handoff. At 6923df4b1439c159ad2d2d12f1a4ae1aec5d57bc, https://github.com/Bmajor1997/Spectra/actions/runs/52197653074 passed the native release test and the Linux and Windows stop, resume and authorized conversation journeys. Guardian still refuses a change during dispatch."
+  },
+  {
+    "id": "SPECTRA-01",
+    "capability": "SPECTRA-EDIT-001",
+    "classification": "confirmed defect",
+    "severity": "P1",
+    "evidence": "src/state/genesis.test.ts",
+    "journey": "Open Editor Genesis while files change",
+    "impact": "A matching snapshot and live batch inflated history rows and the pending count.",
+    "reproduce": "Deliver the snapshot before a batch containing the same sequence.",
+    "correction": "Merge incoming records by their native sequence number.",
+    "status": "resolved",
+    "issue": null,
+    "resolution": "Snapshots and live batches are merged by the native sequence number. The test repeats a snapshot's change in a live batch, and fails without the correction."
   }
 ]

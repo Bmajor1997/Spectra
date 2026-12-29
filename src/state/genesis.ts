@@ -75,6 +75,13 @@ interface GenesisState {
 
 const empty_record = (): RepoGenesis => ({ records: [], overview: null, pausedAt: null });
 
+/** Snapshots and live events can contain the same native change. */
+function merge_records(current: GenesisRecord[], incoming: GenesisRecord[]) {
+  const records = new Map(current.map((record) => [record.seq, record]));
+  for (const record of incoming) records.set(record.seq, record);
+  return [...records.values()].sort((a, b) => a.seq - b.seq).slice(-MAX_RECORDS);
+}
+
 export const useGenesis = create<GenesisState>((set, get) => ({
   repos: {},
   touches: {},
@@ -92,11 +99,9 @@ export const useGenesis = create<GenesisState>((set, get) => ({
       set((s) => {
         const cur = s.repos[repoId] ?? empty_record();
         // Keep anything that arrived as an event while the call was in flight.
-        const seen = new Set(records.map((r) => r.seq));
-        const merged = [...records, ...cur.records.filter((r) => !seen.has(r.seq))].sort((a, b) => a.seq - b.seq);
         return {
           error: null,
-          repos: { ...s.repos, [repoId]: { ...cur, records: merged.slice(-MAX_RECORDS), overview } },
+          repos: { ...s.repos, [repoId]: { ...cur, records: merge_records(cur.records, records), overview } },
         };
       });
     } catch (e) {
@@ -112,7 +117,7 @@ export const useGenesis = create<GenesisState>((set, get) => ({
           ...s.repos,
           [b.repoId]: {
             ...cur,
-            records: [...cur.records, ...b.records].slice(-MAX_RECORDS),
+            records: merge_records(cur.records, b.records),
             overview: cur.overview && { ...cur.overview, watched: b.watched, truncated: b.truncated, error: null },
           },
         },
