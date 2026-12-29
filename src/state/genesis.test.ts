@@ -55,6 +55,15 @@ describe('live view', () => {
     expect(view.records.map((r) => r.seq)).toEqual([1, 2, 3, 4]);
     expect(useGenesis.getState().selected).toBeNull();
   });
+  it('shows a change once when a live batch repeats the snapshot', () => {
+    const g = useGenesis.getState();
+    g.pause('r');
+    g.receive({ repoId: 'r', records: [rec(1, 'a'), rec(2, 'b')], watched: 2, truncated: false });
+    g.receive({ repoId: 'r', records: [rec(2, 'b'), rec(3, 'c')], watched: 3, truncated: false });
+    expect(visible_records(useGenesis.getState().repos.r).waiting).toBe(3);
+    g.live('r');
+    expect(visible_records(useGenesis.getState().repos.r).records.map((r) => r.seq)).toEqual([1, 2, 3]);
+  });
   it('drops a repository’s records when its history is cleared, and only that repository’s', () => {
     const g = useGenesis.getState();
     g.receive({ repoId: 'r', records: [rec(1, 'a')], watched: 1, truncated: false });
