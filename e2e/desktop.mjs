@@ -330,6 +330,16 @@ process.stdout.write(typeof answer === 'string' ? answer : JSON.stringify(answer
     for (const text of ['Current branch · PR #7', '1 passed', '1 running', '1 failed', 'Assurance', 'First failure', 'Wrong value', 'src/value.ts:1', 'CI · 1 failed'])
       await until(`the page shows ${text}`, () => app.run((t) => document.body.textContent.includes(t), text));
     fs.writeFileSync(path.join(out, 'checks.png'), await app.screenshot());
+    // A run that could not be loaded must still leave the way back to the commit's summary.
+    const choose_run = async (value) => {
+      const list = await app.find('select', 'Recent runs');
+      await app.run((e, v) => (Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(e, v), e.dispatchEvent(new Event('change', { bubbles: true }))), list, value);
+    };
+    await choose_run('1');
+    await decide(app, 'Deny');
+    await shows(app, 'Cancelled');
+    await choose_run('');
+    await shows(app, 'First failure');
     assert.ok(!/ (-X|--method) (POST|PUT|PATCH|DELETE)/.test(fs.readFileSync(asked_log, 'utf8')), 'Spectra only reads');
     await app.click('button', 'Open source');
     await until('the failing file is shown', () => app.run(() => /value = 42/.test(document.querySelector('.source__body .view-lines')?.innerText.replaceAll('\u00a0', ' '))));

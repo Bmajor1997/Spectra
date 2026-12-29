@@ -171,6 +171,8 @@ function GitHub({ scope, base, select_run }: { scope: Scope; base?: CiReport; se
       </button>
     </div>
     {error && <p role="alert" className="wf-note">{report && 'Stale results · '}{error} Retry with Refresh.</p>}
+    {/* With no results to stand above, the list is here: it is the way back from a run that did not load. */}
+    {!report && run && <div className="wf-bar">{runs}</div>}
     {!report && !error && <section className="wf-card wf-empty">
       <h2>{busy ? 'Reading GitHub…' : 'See this branch’s GitHub checks'}</h2>
       <p>{head ? <>Choose Refresh. Guardian asks before Spectra reads GitHub. Spectra uses the GitHub CLI: if it isn’t signed in yet, run <code>gh auth login</code> in a terminal first.</>
