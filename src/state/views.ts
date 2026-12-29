@@ -179,7 +179,8 @@ export const useViews = create<ViewsState>((set, get) => {
       set({ widths: { ...get().widths, [view]: width } });
       save();
     },
-    width_of: (view) => get().widths[view] ?? DEFAULT_WIDTH[view],
+    // Workflows and a job's failure sit side by side, so that step has the whole width until another is chosen.
+    width_of: (view) => get().widths[view] ?? (view === 'review' && get().step === 'checks' ? 'full' : DEFAULT_WIDTH[view]),
     open(view) {
       const def = VIEWS.find((v) => v.id === view)!;
       useShell.getState().go(get().tabs[view] ?? def.tabs[0].workspace);

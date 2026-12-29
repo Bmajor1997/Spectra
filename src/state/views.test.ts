@@ -66,3 +66,12 @@ describe('the new layout', () => {
     ).toEqual({ widths: { review: 'full' }, tabs: { history: 'replay' }, list: false });
   });
 });
+
+it('gives Checks the whole width until the person chooses another', () => {
+  useViews.setState({ widths: {}, step: 'changes' });
+  expect(useViews.getState().width_of('review')).toBe('half');
+  useViews.getState().set_step('checks');
+  expect(useViews.getState().width_of('review')).toBe('full');
+  useViews.getState().set_width('review', 'narrow');
+  expect(useViews.getState().width_of('review')).toBe('narrow');
+});

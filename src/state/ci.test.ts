@@ -7,7 +7,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 const scope = { repoId: 'r', branch: 'topic', head: 'a'.repeat(40) };
 const report: CiReport = {
   repo: 'owner/r', branch: scope.branch, localSha: scope.head, sha: scope.head,
-  pull: null, changedSince: false, incomplete: false, canPoll: false,
+  pull: null, pulls: [], changedSince: false, incomplete: false, canPoll: false,
   total: 0, passed: 0, pending: 0, other: 0, skipped: 0,
   workflows: [], entries: [], jobs: [], diagnostics: [],
 };
@@ -82,4 +82,10 @@ it('distinguishes a pending commit status from a queued Actions job', () => {
   expect(status_of('pending', null)).toBe('Pending');
   expect(status_of('queued', null)).toBe('Queued');
   expect(status_of('completed', 'error')).toBe('Failed');
+});
+
+it('says nothing when the first read, which nobody asked for, has no approval yet', async () => {
+  vi.mocked(invoke).mockRejectedValueOnce(new Error('Automatic refresh requires session approval. Refresh manually.'));
+  await ci_reader().refresh(scope, true, vi.fn(), true);
+  expect(snapshot()).toBeUndefined();
 });

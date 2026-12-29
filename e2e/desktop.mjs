@@ -288,6 +288,53 @@ const journeys = {
     assert.equal(git(alpha, 'diff', '--name-only').trim(), 'README.md');
   },
 
+  // Windows would need the stand-in for the GitHub CLI to be a real .exe, so this one runs on Linux.
+  ...(WINDOWS ? {} : { async 'shows the GitHub checks of a pull request only after approval and opens the failing line'() {
+    const profile = make_profile();
+    const alpha = profile.repository('alpha', SMALL);
+    git(alpha, 'remote', 'add', 'origin', 'https://github.com/example/alpha.git');
+    git(alpha, 'checkout', '-qb', 'fix/value');
+    const sha = git(alpha, 'rev-parse', 'HEAD').trim();
+    const run = (id, name, status, conclusion) => ({
+      id, name, status, conclusion, head_sha: sha, app: { slug: 'github-actions' }, check_suite: { id: 9 },
+      html_url: `https://github.com/example/alpha/actions/runs/1/job/${id}`, details_url: `https://github.com/example/alpha/actions/runs/1/job/${id}`,
+      started_at: '2026-01-01T00:00:00Z', completed_at: null, output: {},
+    });
+    const pull = { number: 7, branch: 'fix/value', sha };
+    const jobs = [run(1, 'frontend', 'completed', 'success'), run(2, 'desktop', 'in_progress', null), run(3, 'native', 'completed', 'failure')];
+    const answers = [
+      ['/annotations', [{ path: 'src/value.ts', start_line: 1, annotation_level: 'failure', message: 'Wrong value' }]],
+      ['/logs', '2026-01-01T00:00:00.0Z ##[group]Run npm test\n2026-01-01T00:00:01.0Z ##[error]Wrong value\n'],
+      ['/check-runs', { total_count: jobs.length, check_runs: jobs }],
+      ['/status', { state: 'pending', statuses: [], total_count: 0 }],
+      ['/actions/runs', [{ id: 1, name: 'Assurance', check_suite_id: 9, head_sha: sha, run_number: 5, status: 'in_progress', conclusion: null }]],
+      ['/pulls', [pull]],
+    ];
+    const asked_log = path.join(profile.home, 'gh.log');
+    fs.writeFileSync(path.join(profile.home, 'bin', 'gh'), `#!/usr/bin/env node
+const asked = process.argv.slice(2).join(' ');
+require('node:fs').appendFileSync(${JSON.stringify(asked_log)}, asked + '\\n');
+const [, answer] = ${JSON.stringify(answers)}.find(([part]) => asked.includes(part)) ?? process.exit(1);
+process.stdout.write(typeof answer === 'string' ? answer : JSON.stringify(answer));
+`, { mode: 0o755 });
+    const app = await profile.start(alpha);
+    await app.click('button', 'CI · Not checked');
+    await shows(app, 'Guardian asks before Spectra reads GitHub');
+    assert.ok(!fs.existsSync(asked_log), 'GitHub was read without approval');
+    await app.click('button', 'Refresh');
+    await decide(app, 'Deny');
+    await shows(app, 'Cancelled');
+    assert.ok(!fs.existsSync(asked_log), 'GitHub was read after a refusal');
+    await app.click('button', 'Refresh');
+    assert.match(await decide(app, 'Approve once'), /read recent workflows, PR and CI results/);
+    for (const text of ['Current branch · PR #7', '1 passed', '1 running', '1 failed', 'Assurance', 'First failure', 'Wrong value', 'src/value.ts:1', 'CI · 1 failed'])
+      await until(`the page shows ${text}`, () => app.run((t) => document.body.textContent.includes(t), text));
+    fs.writeFileSync(path.join(out, 'checks.png'), await app.screenshot());
+    assert.ok(!/ (-X|--method) (POST|PUT|PATCH|DELETE)/.test(fs.readFileSync(asked_log, 'utf8')), 'Spectra only reads');
+    await app.click('button', 'Open source');
+    await until('the failing file is shown', () => app.run(() => /value = 42/.test(document.querySelector('.source__body .view-lines')?.innerText.replaceAll('\u00a0', ' '))));
+  } }),
+
   async 'runs an agent only after approval and refuses an approval for an older revision'() {
     const profile = make_profile();
     const alpha = profile.repository('alpha', SMALL);

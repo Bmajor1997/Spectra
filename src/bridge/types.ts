@@ -205,6 +205,8 @@ export interface CiReport {
   incomplete: boolean;
   canPoll: boolean;
   pull: { number: number; branch: string; sha: string } | null;
+  /** Other open pull requests to choose from. */
+  pulls: { number: number; branch: string; sha: string }[];
   entries: CiEntry[];
   workflows: {
     id: number; name: string; check_suite_id: number; head_sha: string; run_number: number;

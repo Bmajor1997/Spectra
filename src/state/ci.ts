@@ -20,16 +20,16 @@ export function status_of(status: string, conclusion: string | null) {
 }
 
 export function groups(report: CiReport, run?: number) {
-  const rows = new Map<string, { title: string; jobs: CiReport['entries']; status: string }>();
+  const rows = new Map<string, { title: string; run?: number; jobs: CiReport['entries']; status: string }>();
   for (const w of report.workflows) {
     if (w.head_sha !== report.sha || (run && run !== w.id)) continue;
     rows.set(String(w.check_suite_id), {
-      title: w.name + ' #' + w.run_number, jobs: [], status: status_of(w.status, w.conclusion),
+      title: w.name, run: w.run_number, jobs: [], status: status_of(w.status, w.conclusion),
     });
   }
   for (const job of report.entries) {
     const key = String(job.suite ?? job.provider);
-    const row = rows.get(key) ?? { title: [job.provider || 'Checks', job.suite].filter(Boolean).join(' · '), jobs: [], status: '' };
+    const row = rows.get(key) ?? { title: job.provider || 'Checks', jobs: [], status: '' };
     row.jobs.push(job);
     rows.set(key, row);
   }
@@ -70,7 +70,7 @@ export function ci_reader() {
   let generation = 0;
   return {
     cancel() { generation++; },
-    async refresh(scope: Scope, polling: boolean, accept: (report: CiReport) => void) {
+    async refresh(scope: Scope, polling: boolean, accept: (report: CiReport) => void, quiet = false) {
       const ticket = ++generation;
       const { repoId, branch, head, pr, run } = scope;
       const key = scope_key(scope);
@@ -86,7 +86,8 @@ export function ci_reader() {
         publish({ report, at: Date.now() });
         if (!run && report.sha === head) accept(report);
       } catch (error) {
-        if (ticket === generation) publish({ ...previous, error: error_text(error) });
+        // A first read that nobody asked for may lack approval: the screen then offers Refresh instead.
+        if (ticket === generation && !quiet) publish({ ...previous, error: error_text(error) });
       }
     },
   };

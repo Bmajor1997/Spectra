@@ -203,7 +203,7 @@ export default function App() {
   // The new layout: the map stays on screen, and every other workspace is a panel beside it.
   const views = useShell((s) => s.views) && surf.navigation;
   const view = view_of(workspace).id;
-  const panelWidth = useViews((s) => s.widths[view]) ?? useViews.getState().width_of(view);
+  const panelWidth = useViews((s) => s.width_of(view));
   // Without room for both, Replay's controls sit over the map: the map is what it replays on.
   const replayOver = workspace === 'replay' && (!views || workspaceWidth < ONE_AT_A_TIME);
   const panel = views && workspace !== 'explorer' && !replayOver ? panel_pixels(panelWidth, workspaceWidth) : 0;

@@ -27,7 +27,7 @@ const ended = (command: string, diagnostics: Diagnostic[], exitCode: number | nu
 
 describe('CI results', () => {
   const ci = (sha: string, diagnostics: Diagnostic[], pending = 0): CiReport => ({
-    localSha: sha, branch: 'main', incomplete: false, canPoll: false, pull: null, entries: [], workflows: [],
+    localSha: sha, branch: 'main', incomplete: false, canPoll: false, pull: null, pulls: [], entries: [], workflows: [],
     repo: 'o/r',
     sha,
     changedSince: false,

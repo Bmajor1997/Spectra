@@ -37,6 +37,8 @@ pub struct CiReport {
     local_sha: String,
     branch: String,
     pull: Option<Pull>,
+    /// Other open pull requests to choose from; empty when they could not be read.
+    pulls: Vec<Pull>,
     workflows: Vec<Workflow>,
     repo: String,
     sha: String,
@@ -160,6 +162,7 @@ fn report(app: &AppHandle, root: &Path, query: Option<Query>) -> Result<CiReport
         execute(root, "gh", &args)
     };
     let mut pull: Option<Pull> = None;
+    let mut pulls: Vec<Pull> = Vec::new();
     let mut workflows: Vec<Workflow> = Vec::new();
     if review {
         let fields = "{number,branch:.head.ref,sha:.head.sha}";
@@ -184,6 +187,14 @@ fn report(app: &AppHandle, root: &Path, query: Option<Query>) -> Result<CiReport
         if matches.len() == 1 {
             pull = matches.pop();
         }
+        pulls = api(
+            &format!("repos/{repo}/pulls"),
+            &["-f", "state=open", "-f", "per_page=30"],
+            &format!("[.[] | {fields}]"),
+        )
+        .ok()
+        .and_then(|json| serde_json::from_str(&json).ok())
+        .unwrap_or_default();
         let target = pull.as_ref().map_or(&branch, |p| &p.branch);
         let filter = if target.is_empty() {
             format!("head_sha={local_sha}")
@@ -339,6 +350,7 @@ fn report(app: &AppHandle, root: &Path, query: Option<Query>) -> Result<CiReport
         local_sha,
         branch,
         pull,
+        pulls,
         workflows,
         repo,
         sha,

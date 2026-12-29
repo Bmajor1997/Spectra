@@ -349,6 +349,22 @@
       },
       {
         "path": "src/ui/Checks.test.ts",
+        "case": "puts a workflow with a failure first and opens its failed job",
+        "runner": "separate",
+        "criteria": [
+          "SPECTRA-EDIT-001-A10"
+        ]
+      },
+      {
+        "path": "src/ui/Checks.test.ts",
+        "case": "says in the title bar what most needs attention, and never calls partial results passed",
+        "runner": "separate",
+        "criteria": [
+          "SPECTRA-EDIT-001-A6"
+        ]
+      },
+      {
+        "path": "src/ui/Checks.test.ts",
         "case": "explains an unmapped error and expired log while retaining the job link",
         "runner": "separate",
         "criteria": [
