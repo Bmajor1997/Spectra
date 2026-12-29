@@ -1,3 +1,4 @@
+import { CiIndicator } from './Checks';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { bridge, type AgentKind, type OpenedRepository } from '../bridge';
 import { AGENT_NAME } from '../agents/conversation';
@@ -300,6 +301,7 @@ export function TitleBar({ on_open_repository }: { on_open_repository: (p: Promi
     <header className="titlebar">
       <RepoSwitcher on_open={on_open_repository} />
       <Branch />
+      <CiIndicator />
       <SearchBox />
       <AgentChips />
       <OutsideChips />

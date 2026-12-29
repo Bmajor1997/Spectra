@@ -357,7 +357,7 @@ pub fn authorize_save(
         "save",
         argument,
         describe_save(path, argument),
-        !each_time,
+        Some(!each_time),
     )
 }
 
@@ -431,7 +431,24 @@ pub fn authorize_ask(
     argument: &str,
     ask: Ask,
 ) -> Result<(), String> {
-    authorize_scoped(app, root, op, argument, ask, true)
+    authorize_scoped(app, root, op, argument, ask, Some(true))
+}
+
+pub fn checks_granted(app: &AppHandle, root: &Path, argument: &str) -> bool {
+    let gate = app.state::<Runs>();
+    let Ok(g) = gate.gate.lock() else {
+        return false;
+    };
+    g.guardian.org.allow_session_approvals
+        && g.guardian.org.refuses_operation("checks").is_none()
+        && g.guardian
+            .grants
+            .covers(&root.display().to_string(), "checks", argument, g.epochs())
+}
+
+/// Background reads cannot raise a new confirmation.
+pub fn poll_checks(app: &AppHandle, root: &Path, argument: &str, ask: Ask) -> Result<(), String> {
+    authorize_scoped(app, root, "checks", argument, ask, None)
 }
 
 fn authorize_scoped(
@@ -440,7 +457,7 @@ fn authorize_scoped(
     op: &str,
     argument: &str,
     mut ask: Ask,
-    sessions: bool,
+    prompt: Option<bool>,
 ) -> Result<(), String> {
     let decision = classify(op);
     let subject = format!("{root:?} {op} {argument}");
@@ -465,7 +482,7 @@ fn authorize_scoped(
             crate::timeline::approval(app, root, "operation-refused-by-policy", op, argument);
             return Err(reason);
         }
-        let sessions = sessions && g.guardian.org.allow_session_approvals;
+        let sessions = prompt.unwrap_or(true) && g.guardian.org.allow_session_approvals;
         // An earlier "Approve for this session" covers this use if nothing has been
         // stopped, paused or quarantined since. Every use is still journaled.
         if sessions
@@ -480,6 +497,9 @@ fn authorize_scoped(
             record(app, "operation-granted-use", &subject)?;
             crate::timeline::approval(app, root, "operation-granted-use", op, argument);
             return Ok(());
+        }
+        if prompt.is_none() {
+            return Err("Automatic refresh requires session approval. Refresh manually.".into());
         }
         (g.human_epoch(), sessions, g.epochs())
     };

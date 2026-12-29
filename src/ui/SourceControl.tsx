@@ -8,7 +8,8 @@ import { useShell } from '../state/shell';
 import { map_beside, type ReviewStep } from '../state/views';
 import { open_from_event, type MenuItem } from './ContextMenu';
 import { file_change_menu } from './menus';
-import { ReadyToMerge, ReviewChecks } from './ReviewParts';
+import { ReviewChecks, open_checks } from './Checks';
+import { ReadyToMerge } from './ReviewParts';
 import { parse_status, type Change, type GitStatus } from './gitStatus';
 import { shown_path } from './shownPath';
 
@@ -221,8 +222,12 @@ export function SourceControl({ repoId, page = false, step }: { repoId: string; 
     <button
       key={op}
       className="btn"
-      disabled={busy || (NEEDS_VALUE.has(op) && !arg.trim())}
-      onClick={() => void act(op, arg)}
+      disabled={busy || (op === 'checks' && !/^[1-9]\d{0,9}$/.test(arg.trim())) || (NEEDS_VALUE.has(op) && !arg.trim())}
+      onClick={() => {
+        if (op === 'runs') open_checks(repoId);
+        else if (op === 'checks') open_checks(repoId, Number(arg));
+        else void act(op, arg);
+      }}
     >
       {label}
     </button>
@@ -363,6 +368,7 @@ export function SourceControl({ repoId, page = false, step }: { repoId: string; 
       </p>
     </>
   );
+  if (step === 'checks') return <ReviewChecks repoId={repoId} />;
   return (
     <>
       {!page && (
@@ -422,7 +428,7 @@ export function SourceControl({ repoId, page = false, step }: { repoId: string; 
             (!step || step === 'changes' || step === 'commit') &&
             group('Staged', 'What the next commit will contain.', staged, 'staged')}
           {files && (!step || step === 'changes') && group('Not staged', 'Left out of the next commit.', unstaged, 'unstaged')}
-          {step === 'checks' && <ReviewChecks repoId={repoId} />}
+
           {(!step || step === 'commit') && (
             <>
               <textarea

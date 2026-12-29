@@ -181,6 +181,51 @@
           "access"
         ],
         "method": "contract"
+      },
+      {
+        "id": "SPECTRA-EDIT-001-A6",
+        "text": "Check states and workflows remain distinct even for jobs with the same name",
+        "covers": [
+          "screen",
+          "integration"
+        ],
+        "method": "component"
+      },
+      {
+        "id": "SPECTRA-EDIT-001-A7",
+        "text": "PR checks identify their actual commit separately from local HEAD",
+        "covers": [
+          "screen",
+          "integration"
+        ],
+        "method": "component"
+      },
+      {
+        "id": "SPECTRA-EDIT-001-A8",
+        "text": "A failed refresh retains the last successful results and timestamp",
+        "covers": [
+          "screen",
+          "integration"
+        ],
+        "method": "component"
+      },
+      {
+        "id": "SPECTRA-EDIT-001-A9",
+        "text": "Switching repository, branch or run discards late responses",
+        "covers": [
+          "screen",
+          "integration"
+        ],
+        "method": "component"
+      },
+      {
+        "id": "SPECTRA-EDIT-001-A10",
+        "text": "Failed jobs offer verified source lines for the local checkout and explain unavailable logs or locations",
+        "covers": [
+          "screen",
+          "integration"
+        ],
+        "method": "component"
       }
     ],
     "implementation": [
@@ -188,7 +233,13 @@
       "src-tauri/crates/spectra-core/src/git.rs",
       "src-tauri/src/genesis.rs",
       "src-tauri/src/interop.rs",
-      "src/ui/SourceControl.tsx"
+      "src/ui/SourceControl.tsx",
+      "src/ui/Checks.tsx",
+      "src/state/ci.ts",
+      "src/bridge/ci.ts",
+      "src-tauri/src/ci.rs",
+      "src-tauri/crates/spectra-core/src/ci.rs",
+      "src/state/diagnostics.ts"
     ],
     "verification": [
       {
@@ -254,6 +305,62 @@
         "runner": "desktop",
         "criteria": [
           "SPECTRA-EDIT-001-A3"
+        ]
+      },
+      {
+        "path": "src/state/ci.test.ts",
+        "case": "distinguishes queued and running checks and keeps same-name jobs in different workflows",
+        "runner": "separate",
+        "criteria": [
+          "SPECTRA-EDIT-001-A6"
+        ]
+      },
+      {
+        "path": "src/state/ci.test.ts",
+        "case": "keeps a different PR head separate from local HEAD and accepts an empty branch result",
+        "runner": "separate",
+        "criteria": [
+          "SPECTRA-EDIT-001-A7"
+        ]
+      },
+      {
+        "path": "src/state/ci.test.ts",
+        "case": "retains the previous refresh and its timestamp on missing authentication or denied access",
+        "runner": "separate",
+        "criteria": [
+          "SPECTRA-EDIT-001-A8"
+        ]
+      },
+      {
+        "path": "src/state/ci.test.ts",
+        "case": "discards late responses after changing repository, branch or run",
+        "runner": "separate",
+        "criteria": [
+          "SPECTRA-EDIT-001-A9"
+        ]
+      },
+      {
+        "path": "src/ui/Checks.test.ts",
+        "case": "selects a failed job and offers the mapped source line only for the checkout",
+        "runner": "separate",
+        "criteria": [
+          "SPECTRA-EDIT-001-A10"
+        ]
+      },
+      {
+        "path": "src/ui/Checks.test.ts",
+        "case": "explains an unmapped error and expired log while retaining the job link",
+        "runner": "separate",
+        "criteria": [
+          "SPECTRA-EDIT-001-A10"
+        ]
+      },
+      {
+        "path": "src-tauri/src/ci.rs",
+        "case": "recent_run_then_pr_then_local_head_selects_the_checked_commit",
+        "runner": "cargo",
+        "criteria": [
+          "SPECTRA-EDIT-001-A7"
         ]
       }
     ],

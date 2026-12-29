@@ -46,6 +46,12 @@ pub struct Job {
     pub url: String,
     /// Whether GitHub Actions ran it (only those have logs to read).
     pub actions: bool,
+    pub suite: Option<u64>,
+    pub provider: String,
+    pub status: String,
+    pub started: String,
+    pub finished: String,
+    pub reason: String,
 }
 
 /// The commit's check runs in summary, and the failed ones.
@@ -57,6 +63,8 @@ pub struct Checks {
     /// Queued or in progress.
     pub pending: usize,
     pub failed: Vec<Job>,
+    pub entries: Vec<Job>,
+    pub incomplete: bool,
     /// Cancelled, skipped, neutral or action required.
     pub other: usize,
 }
@@ -69,7 +77,9 @@ pub fn checks(answer: &str) -> Result<Checks, String> {
         .and_then(Value::as_array)
         .ok_or("GitHub's answer had no check runs")?;
     let mut out = Checks {
-        total: runs.len(),
+        incomplete: v["total_count"]
+            .as_u64()
+            .is_some_and(|n| n > runs.len() as u64),
         ..Checks::default()
     };
     // A re-run leaves the earlier run in the list; the newest counts. A run is
@@ -78,7 +88,7 @@ pub fn checks(answer: &str) -> Result<Checks, String> {
     let mut seen = HashSet::new();
     let mut runs: Vec<&Value> = runs.iter().collect();
     runs.sort_by_key(|r| std::cmp::Reverse(r.get("id").and_then(Value::as_u64).unwrap_or(0)));
-    out.total = 0;
+
     for r in runs {
         let s = |k: &str| r.get(k).and_then(Value::as_str).unwrap_or("");
         let suite = r.pointer("/check_suite/id").and_then(Value::as_u64);
@@ -86,26 +96,35 @@ pub fn checks(answer: &str) -> Result<Checks, String> {
         if !seen.insert((s("name").to_owned(), app.to_owned(), suite)) {
             continue;
         }
+        let Some(id) = r.get("id").and_then(Value::as_u64) else {
+            out.incomplete = true;
+            continue;
+        };
+        let job = Job {
+            suite,
+            provider: one_line(app),
+            status: one_line(s("status")),
+            started: one_line(s("started_at")),
+            finished: one_line(s("completed_at")),
+            reason: one_line(s("reason")),
+            id,
+            name: one_line(s("name")),
+            conclusion: s("conclusion").to_owned(),
+            url: if s("html_url").starts_with("https://github.com/") {
+                s("html_url").to_owned()
+            } else {
+                String::new()
+            },
+            actions: r.pointer("/app/slug").and_then(Value::as_str) == Some("github-actions"),
+        };
+        out.entries.push(job.clone());
         out.total += 1;
         if s("status") != "completed" {
             out.pending += 1;
         } else if s("conclusion") == "success" {
             out.passed += 1;
         } else if failed(s("conclusion")) {
-            let Some(id) = r.get("id").and_then(Value::as_u64) else {
-                continue;
-            };
-            out.failed.push(Job {
-                id,
-                name: one_line(s("name")),
-                conclusion: s("conclusion").to_owned(),
-                url: if s("html_url").starts_with("https://github.com/") {
-                    s("html_url").to_owned()
-                } else {
-                    String::new()
-                },
-                actions: r.pointer("/app/slug").and_then(Value::as_str) == Some("github-actions"),
-            });
+            out.failed.push(job);
         } else {
             out.other += 1;
         }

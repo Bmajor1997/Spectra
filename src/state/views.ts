@@ -134,6 +134,7 @@ export function parse_views(raw: string | null): Saved {
 
 interface ViewsState extends Saved {
   /** Not saved: a new launch starts a review at its first step. */
+  ciTarget?: { repoId: string; pr?: number; visit: number };
   step: ReviewStep;
   set_step(step: ReviewStep): void;
   /** Whether what is on screen covers the map; the app sets it. */
@@ -169,7 +170,7 @@ export const useViews = create<ViewsState>((set, get) => {
     ...saved,
     step: 'changes',
     mapHidden: false,
-    set_step: (step) => set({ step }),
+    set_step: (step) => set({ step, ciTarget: undefined }),
     set_list(list) {
       set({ list });
       save();

@@ -95,7 +95,7 @@ export function merge_ci(prev: Problem[], report: CiReport, at = Date.now()): { 
     const base = { ...d, source: { kind: 'ci' as const, repo: report.repo, sha: report.sha } };
     return { ...base, id: problem_id(base), at };
   });
-  if (report.pending > 0 || report.total === 0) {
+  if (report.pending > 0 || report.total === 0 || report.incomplete || report.skipped || report.other) {
     const have = new Set(prev.map((p) => p.id));
     return { next: [...prev, ...fresh.filter((p) => !have.has(p.id))], cleared: [] };
   }
@@ -142,6 +142,7 @@ interface DiagnosticsState {
   ci: Map<string, CiReport>;
   /** Load GitHub CI results for HEAD (Guardian asks first). */
   load_ci(): Promise<void>;
+  accept_ci(repoId: string, report: CiReport): void;
   /** Check runs per repository: the running ones and the last result per command. */
   runs: Map<string, CheckRun[]>;
   commands: string[];
@@ -218,8 +219,13 @@ export const useDiagnostics = create<DiagnosticsState>((set, get) => {
     async load_ci() {
       const repoId = useSpectra.getState().repoId;
       if (!repoId) return;
-      const api = await import('@tauri-apps/api/core');
-      const report = await api.invoke<CiReport>('ci_failures', { repoId });
+      const api = await import('../bridge/ci');
+      const report = await api.read_ci(repoId);
+      get().accept_ci(repoId, report);
+    },
+    accept_ci(repoId, report) {
+      const { repoId: active, model } = useSpectra.getState();
+      if (active !== repoId || report.sha !== model?.scene.repo.head || report.branch !== (model.scene.repo.branch ?? '')) return;
       const ci = new Map(get().ci);
       ci.set(repoId, report);
       set({ ci });

@@ -611,22 +611,24 @@ export function SourceControlPage() {
   const repoId = useSpectra((s) => s.repoId);
   const views = useViewsShown();
   const step = useViews((s) => s.step);
+  const target = useViews((s) => s.ciTarget);
   if (!repoId) return null;
+  const checks = step === "checks" && (views || target?.repoId === repoId);
   return (
     <Page
       title={
-        views
+        checks ? "Checks & Workflows" : views
           ? (REVIEW_STEPS.find((s) => s.id === step)?.label ?? "Review")
           : "Source Control"
       }
-      lead="Stage, commit, branch, worktrees and GitHub status. Guardian asks before every write; nothing is pushed or merged automatically."
+      lead={checks ? undefined : "Stage, commit, branch, worktrees and GitHub status. Guardian asks before every write; nothing is pushed or merged automatically."}
     >
       {bridge.kind === "tauri" ? (
         <SourceControl
           key={repoId}
           repoId={repoId}
           page
-          step={views ? step : undefined}
+          step={views || checks ? step : undefined}
         />
       ) : (
         <DesktopOnly what="Source control" />
