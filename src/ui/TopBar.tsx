@@ -1,3 +1,4 @@
+import { CiIndicator } from './Checks';
 import type { OpenedRepository } from '../bridge';
 import { useSpectra } from '../state/store';
 import { usePalette } from './palette';
@@ -116,6 +117,7 @@ export function TopBar({ tools, on_open_repository, inspectorOpen, on_toggle_ins
           ) : (
             <span className="chip chip--muted">not a git repository</span>
           )}
+          <CiIndicator />
           {repo.worktrees.length > 1 && (
             <span
               className="chip chip--worktrees"

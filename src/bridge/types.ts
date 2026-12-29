@@ -172,6 +172,7 @@ export interface KnownFindings {
 
 /** Mirrors `ci::CiReport` (the `ci_failures` command): GitHub CI for HEAD. */
 interface CiJob {
+  location: Diagnostic | null;
   id: number;
   name: string;
   conclusion: string;
@@ -184,7 +185,33 @@ interface CiJob {
   located: number;
   unplaced: number;
 }
+export interface CiEntry {
+  id: number;
+  suite: number | null;
+  provider: string;
+  name: string;
+  status: string;
+  conclusion: string;
+  actions: boolean;
+  url: string;
+  started: string;
+  finished: string;
+  reason: string;
+}
+
 export interface CiReport {
+  localSha: string;
+  branch: string;
+  incomplete: boolean;
+  canPoll: boolean;
+  pull: { number: number; branch: string; sha: string } | null;
+  /** Other open pull requests to choose from. */
+  pulls: { number: number; branch: string; sha: string }[];
+  entries: CiEntry[];
+  workflows: {
+    id: number; name: string; check_suite_id: number; head_sha: string; run_number: number;
+    status: string; conclusion: string | null;
+  }[];
   repo: string;
   sha: string;
   changedSince: boolean;

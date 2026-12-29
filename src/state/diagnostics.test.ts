@@ -27,6 +27,7 @@ const ended = (command: string, diagnostics: Diagnostic[], exitCode: number | nu
 
 describe('CI results', () => {
   const ci = (sha: string, diagnostics: Diagnostic[], pending = 0): CiReport => ({
+    localSha: sha, branch: 'main', incomplete: false, canPoll: false, pull: null, pulls: [], entries: [], workflows: [],
     repo: 'o/r',
     sha,
     changedSince: false,
@@ -46,6 +47,9 @@ describe('CI results', () => {
     const running = merge_ci(list, ci('b'.repeat(40), [], 1));
     expect(running.cleared).toEqual([]);
     expect(running.next).toHaveLength(3);
+    for (const incomplete of [{ incomplete: true }, { skipped: 1 }, { other: 1 }]) {
+      expect(merge_ci(list, { ...ci('b'.repeat(40), []), ...incomplete }).next).toEqual(list);
+    }
     // All checks done: y.rs still fails, x.rs was fixed and is verified by CI.
     const done = merge_ci(list, ci('c'.repeat(40), [diag('y.rs')]));
     expect(done.cleared).toEqual(['x.rs']);

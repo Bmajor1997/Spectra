@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { bridge } from '../bridge';
 import { useGuardianReport, guardian_status } from '../state/guardian';
 import { RiskSummary } from './Risks';
@@ -6,12 +6,15 @@ import { PLANNED, useShell, type Workspace } from '../state/shell';
 import { useSpectra } from '../state/store';
 import { useAgents } from '../state/agents';
 import { useDiagnostics } from '../state/diagnostics';
+import { useViews } from '../state/views';
+import { open_checks } from './Checks';
 import { Emblem } from './Emblem';
 import { EmergencyStop } from './Relay';
 import { shown_path } from './shownPath';
 
 /** 16 px line icons on a 16-unit grid; stroke follows the text colour. */
-const ICON: Record<Workspace | 'settings', ReactNode> = {
+const ICON: Record<Workspace | 'review' | 'settings', ReactNode> = {
+  review: <path d="M2.5 3h11v8H7l-3 2.5V11H2.5z" />,
   overview: <path d="M2.5 2.5h4.5v4.5H2.5zM9 2.5h4.5v4.5H9zM2.5 9h4.5v4.5H2.5zM9 9h4.5v4.5H9z" />,
   explorer: (
     <>
@@ -106,11 +109,13 @@ export const WORKSPACE_ITEMS = GROUPS.flatMap((g) => g.items);
  */
 export function Sidebar({ on_settings, settingsOpen }: { on_settings: () => void; settingsOpen: boolean }) {
   const workspace = useShell((s) => s.workspace);
+  const repoId = useSpectra((s) => s.repoId);
   const go = useShell((s) => s.go);
+  // Review is Source Control's page on its checks step.
+  const reviewing = useViews((s) => s.step === 'checks' && !!s.ciTarget && s.ciTarget.repoId === repoId) && workspace === 'source-control';
   const collapsed = useShell((s) => s.collapsed);
   const set_collapsed = useShell((s) => s.set_collapsed);
   const repo = useSpectra((s) => s.model?.scene.repo);
-  const repoId = useSpectra((s) => s.repoId);
   const changed = useSpectra((s) => s.model?.scene.stats.changed ?? 0);
   const unread = useAgents((s) => s.unread.size);
   const running = useAgents((s) =>
@@ -160,11 +165,14 @@ export function Sidebar({ on_settings, settingsOpen }: { on_settings: () => void
           <div className="nav__group" key={g.label} role="group" aria-label={g.label}>
             {!collapsed && <div className="nav__label">{g.label}</div>}
             {g.items.map((item) => (
+              <Fragment key={item.id}>
               <button
-                key={item.id}
-                className={`nav__item${workspace === item.id ? ' is-active' : ''}`}
-                aria-current={workspace === item.id ? 'page' : undefined}
-                onClick={() => go(item.id)}
+                className={`nav__item${workspace === item.id && !(reviewing && item.id === 'source-control') ? ' is-active' : ''}`}
+                aria-current={workspace === item.id && !(reviewing && item.id === 'source-control') ? 'page' : undefined}
+                onClick={() => {
+                  if (reviewing && item.id === 'source-control') useViews.getState().set_step('changes');
+                  go(item.id);
+                }}
                 title={collapsed ? item.label : PLANNED.has(item.id) ? `${item.label} · not available yet` : undefined}
               >
                 <Icon id={item.id} />
@@ -173,6 +181,18 @@ export function Sidebar({ on_settings, settingsOpen }: { on_settings: () => void
                 {!collapsed && badge[item.id] && <span className="nav__badge">{badge[item.id]}</span>}
                 {collapsed && badge[item.id] && <span className="nav__dot" aria-label={badge[item.id]} />}
               </button>
+              {item.id === 'source-control' && repo?.isGit && repoId && (
+                <button
+                  className={`nav__item${reviewing ? ' is-active' : ''}`}
+                  aria-current={reviewing ? 'page' : undefined}
+                  onClick={() => open_checks(repoId)}
+                  title={collapsed ? 'Review' : 'GitHub checks and workflows'}
+                >
+                  <Icon id="review" />
+                  {!collapsed && <span className="nav__text">Review</span>}
+                </button>
+              )}
+              </Fragment>
             ))}
           </div>
         ))}

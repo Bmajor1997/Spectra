@@ -16,7 +16,7 @@ const run_outcome = (r: CheckRun) =>
   r.result === null ? 'running' : r.result.exitCode === 0 ? 'passed' : r.result.exitCode === null ? 'stopped' : `failed · exit ${r.result.exitCode}`;
 
 /** Review, step 2: what ran here, and the way to run more. The Problems drawer does the work, beside the map. */
-export function ReviewChecks({ repoId }: { repoId: string }) {
+export function LocalChecks({ repoId }: { repoId: string }) {
   const runs = useDiagnostics((s) => s.runs.get(repoId) ?? NONE);
   const problems = useDiagnostics((s) => s.for_repo(repoId));
   const open = useDiagnostics((s) => s.panelOpen);

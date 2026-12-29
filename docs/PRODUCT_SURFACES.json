@@ -39,6 +39,7 @@
       "class": "established critical capability",
       "capability": "SPECTRA-EDIT-001",
       "surfaces": [
+        "command:ci_open_job",
         "command:genesis_clear",
         "command:genesis_committed",
         "command:genesis_version",

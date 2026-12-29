@@ -1,3 +1,4 @@
+import { CiIndicator } from './Checks';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { bridge, type AgentKind, type OpenedRepository } from '../bridge';
 import { AGENT_NAME } from '../agents/conversation';
@@ -300,6 +301,7 @@ export function TitleBar({ on_open_repository }: { on_open_repository: (p: Promi
     <header className="titlebar">
       <RepoSwitcher on_open={on_open_repository} />
       <Branch />
+      <CiIndicator />
       <SearchBox />
       <AgentChips />
       <OutsideChips />
@@ -346,7 +348,7 @@ export function ViewBar({
   const view = view_of(workspace);
   const step = useViews((s) => s.step);
   const set_step = useViews((s) => s.set_step);
-  const width = useViews((s) => s.widths[view.id]) ?? useViews.getState().width_of(view.id);
+  const width = useViews((s) => s.width_of(view.id));
   const set_width = useViews((s) => s.set_width);
   const list = useViews((s) => s.list);
   const set_list = useViews((s) => s.set_list);

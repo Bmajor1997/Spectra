@@ -1318,6 +1318,7 @@ pub fn run() {
                 talks::relay_group_note,
                 usage::resource_usage,
                 ci::ci_failures,
+                ci::ci_open_job,
                 center::guardian_activity,
                 assignments::assignments_list,
                 assignments::assignment_create,

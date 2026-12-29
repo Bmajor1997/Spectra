@@ -18,6 +18,7 @@ import { useShell, useViewsShown, type Workspace } from "../state/shell";
 import { useSpectra } from "../state/store";
 import { REVIEW_STEPS, place_name, usePageTitle, useViews } from "../state/views";
 import { WORKSPACE_ITEMS } from "./Sidebar";
+import { ReviewCrumb } from "./Checks";
 import { AssignmentBoard } from "./AssignmentBoard";
 import { ExternalSessions } from "./ExternalSessions";
 import { MissionControl } from "./Relay";
@@ -31,11 +32,14 @@ const NO_RUNS: CheckRun[] = [];
 
 function Page({
   title,
+  crumb,
   lead,
   how,
   children,
 }: {
   title: string;
+  /** Where the page belongs, above its title. */
+  crumb?: ReactNode;
   lead?: ReactNode;
   /** The longer explanation, folded. Never what someone must know before acting: that is in `lead`. */
   how?: ReactNode;
@@ -45,6 +49,7 @@ function Page({
   return (
     <section className="page" aria-label={name}>
       <header className="page__head">
+        {crumb}
         <h1 className="page__title">{name}</h1>
         {lead && <p className="page__lead">{lead}</p>}
         {how && (
@@ -611,22 +616,25 @@ export function SourceControlPage() {
   const repoId = useSpectra((s) => s.repoId);
   const views = useViewsShown();
   const step = useViews((s) => s.step);
+  const target = useViews((s) => s.ciTarget);
   if (!repoId) return null;
+  const checks = step === "checks" && (views || target?.repoId === repoId);
   return (
     <Page
       title={
-        views
+        checks ? "Checks & Workflows" : views
           ? (REVIEW_STEPS.find((s) => s.id === step)?.label ?? "Review")
           : "Source Control"
       }
-      lead="Stage, commit, branch, worktrees and GitHub status. Guardian asks before every write; nothing is pushed or merged automatically."
+      crumb={checks ? <ReviewCrumb /> : undefined}
+      lead={checks ? undefined : "Stage, commit, branch, worktrees and GitHub status. Guardian asks before every write; nothing is pushed or merged automatically."}
     >
       {bridge.kind === "tauri" ? (
         <SourceControl
           key={repoId}
           repoId={repoId}
           page
-          step={views ? step : undefined}
+          step={views || checks ? step : undefined}
         />
       ) : (
         <DesktopOnly what="Source control" />

@@ -40,12 +40,19 @@ fn failed(conclusion: &str) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Job {
-    pub id: u64,
+    /// Positive check-run IDs and negative commit-status IDs occupy separate namespaces.
+    pub id: i64,
     pub name: String,
     pub conclusion: String,
     pub url: String,
     /// Whether GitHub Actions ran it (only those have logs to read).
     pub actions: bool,
+    pub suite: Option<u64>,
+    pub provider: String,
+    pub status: String,
+    pub started: String,
+    pub finished: String,
+    pub reason: String,
 }
 
 /// The commit's check runs in summary, and the failed ones.
@@ -57,6 +64,8 @@ pub struct Checks {
     /// Queued or in progress.
     pub pending: usize,
     pub failed: Vec<Job>,
+    pub entries: Vec<Job>,
+    pub incomplete: bool,
     /// Cancelled, skipped, neutral or action required.
     pub other: usize,
 }
@@ -69,7 +78,9 @@ pub fn checks(answer: &str) -> Result<Checks, String> {
         .and_then(Value::as_array)
         .ok_or("GitHub's answer had no check runs")?;
     let mut out = Checks {
-        total: runs.len(),
+        incomplete: v["total_count"]
+            .as_u64()
+            .is_some_and(|n| n > runs.len() as u64),
         ..Checks::default()
     };
     // A re-run leaves the earlier run in the list; the newest counts. A run is
@@ -78,7 +89,7 @@ pub fn checks(answer: &str) -> Result<Checks, String> {
     let mut seen = HashSet::new();
     let mut runs: Vec<&Value> = runs.iter().collect();
     runs.sort_by_key(|r| std::cmp::Reverse(r.get("id").and_then(Value::as_u64).unwrap_or(0)));
-    out.total = 0;
+
     for r in runs {
         let s = |k: &str| r.get(k).and_then(Value::as_str).unwrap_or("");
         let suite = r.pointer("/check_suite/id").and_then(Value::as_u64);
@@ -86,32 +97,90 @@ pub fn checks(answer: &str) -> Result<Checks, String> {
         if !seen.insert((s("name").to_owned(), app.to_owned(), suite)) {
             continue;
         }
+        let Some(id) = r.get("id").and_then(Value::as_i64).filter(|id| *id > 0) else {
+            out.incomplete = true;
+            continue;
+        };
+        let job = Job {
+            suite,
+            provider: one_line(app),
+            status: one_line(s("status")),
+            started: one_line(s("started_at")),
+            finished: one_line(s("completed_at")),
+            reason: one_line(s("reason")),
+            id,
+            name: one_line(s("name")),
+            conclusion: s("conclusion").to_owned(),
+            url: if s("html_url").starts_with("https://github.com/") {
+                s("html_url").to_owned()
+            } else {
+                String::new()
+            },
+            actions: r.pointer("/app/slug").and_then(Value::as_str) == Some("github-actions"),
+        };
+        out.entries.push(job.clone());
         out.total += 1;
         if s("status") != "completed" {
             out.pending += 1;
         } else if s("conclusion") == "success" {
             out.passed += 1;
         } else if failed(s("conclusion")) {
-            let Some(id) = r.get("id").and_then(Value::as_u64) else {
-                continue;
-            };
-            out.failed.push(Job {
-                id,
-                name: one_line(s("name")),
-                conclusion: s("conclusion").to_owned(),
-                url: if s("html_url").starts_with("https://github.com/") {
-                    s("html_url").to_owned()
-                } else {
-                    String::new()
-                },
-                actions: r.pointer("/app/slug").and_then(Value::as_str) == Some("github-actions"),
-            });
+            out.failed.push(job);
         } else {
             out.other += 1;
         }
     }
     out.failed.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(out)
+}
+
+/// The combined status endpoint supplies the latest result per context. These
+/// are independent of check runs, even when both use the same name or ID.
+pub fn add_statuses(out: &mut Checks, answer: &str) -> Result<(), String> {
+    let v: Value = serde_json::from_str(answer).map_err(|_| "Invalid commit status response")?;
+    let statuses = v["statuses"].as_array().ok_or("Missing commit statuses")?;
+    out.incomplete |= v["total_count"]
+        .as_u64()
+        .is_some_and(|n| n > statuses.len() as u64);
+    for status in statuses {
+        let text = |key: &str| status[key].as_str().unwrap_or("");
+        let id = status["id"]
+            .as_i64()
+            .filter(|id| *id > 0)
+            .ok_or("Invalid commit status ID")?;
+        let state = text("state");
+        let pending = state == "pending";
+        let job = Job {
+            id: -id,
+            name: one_line(text("context")),
+            provider: "Commit statuses".into(),
+            actions: false,
+            suite: None,
+            status: if pending { "pending" } else { "completed" }.into(),
+            conclusion: state.into(),
+            started: one_line(text("created_at")),
+            finished: if pending {
+                String::new()
+            } else {
+                one_line(text("updated_at"))
+            },
+            reason: one_line(text("description")),
+            url: if text("target_url").starts_with("https://github.com/") {
+                text("target_url").to_owned()
+            } else {
+                String::new()
+            },
+        };
+        out.total += 1;
+        match state {
+            "success" => out.passed += 1,
+            "pending" => out.pending += 1,
+            "failure" | "error" => out.failed.push(job.clone()),
+            _ => out.other += 1,
+        }
+        out.entries.push(job);
+    }
+    Ok(())
 }
 
 fn one_line(s: &str) -> String {
@@ -401,6 +470,31 @@ mod tests {
         let c = checks(answer).unwrap();
         assert_eq!((c.total, c.passed, c.failed.len()), (2, 1, 1));
         assert_eq!(c.failed[0].id, 2);
+    }
+
+    #[test]
+    fn commit_statuses_cannot_be_hidden_by_passing_checks() {
+        let mut result = checks(r#"{"check_runs":[{"id":1,"name":"build","status":"completed","conclusion":"success"}]}"#).unwrap();
+        add_statuses(&mut result, r#"{"total_count":5,"statuses":[
+          {"id":1,"context":"build","state":"failure","description":"Tests failed","target_url":"javascript:alert(1)"},
+          {"id":2,"context":"release","state":"pending"},
+          {"id":3,"context":"lint","state":"success"},
+          {"id":4,"context":"security","state":"error"}
+        ]}"#).unwrap();
+        assert_eq!(
+            (
+                result.total,
+                result.passed,
+                result.pending,
+                result.failed.len()
+            ),
+            (5, 2, 1, 2)
+        );
+        assert_eq!(result.failed[0].id, -1);
+        assert_eq!(result.failed[0].url, "");
+        assert_eq!(result.failed[0].reason, "Tests failed");
+        assert!(result.incomplete);
+        assert!(add_statuses(&mut result, "{}").is_err());
     }
 
     #[test]

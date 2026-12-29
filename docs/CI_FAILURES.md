@@ -1,4 +1,18 @@
-# CI failures linked to source
+# Checks & Workflows
+
+![Checks and Workflows in the Linux desktop app, showing real GitHub results for a commit of this repository](media/checks-workflows.png)
+
+Open **Review → Checks**, or **Review** in the classic sidebar, or click **CI** beside the branch. The **CI** button says what most needs attention, such as `CI · 1 failed`. Choose **Refresh** to read GitHub CI. Spectra uses the GitHub CLI signed in with `gh auth login`. Guardian asks before the first read. With session approval, the results load when the screen opens, and active results refresh every 30 seconds while GitHub CI is open. A failed refresh shows the last successful result as stale. Check your connection or approval and choose **Refresh** to retry.
+
+The default view uses the current branch’s single open pull request from the origin repository when available. Otherwise it reads local HEAD. The first list also offers up to 30 other open pull requests. **Pull request checks** in Readiness opens one by its number. **Recent runs** lists up to 20 branch runs. Choose one to inspect its jobs, then choose the first option to restore the commit summary. Compare **Checks at**, **Local HEAD** and the PR head before acting. Only a full commit query for local HEAD can update Problems. Other commits have no local source links.
+
+The **Commit statuses** group includes the latest result for each status context, including external CI and Review readiness. A pending status does not identify whether work is queued or running.
+
+Workflows with a failure come first, and the first failed job with a known source line is chosen, or else the first failed one. Expand a workflow and choose another job to inspect its status. The summary counts jobs, or the workflow itself until it reports jobs. Failed jobs show the failing step, **Open source** for a tracked location, and a collapsible **Job log** excerpt. **View job on GitHub** uses the GitHub CLI to open an Actions job externally. GitHub sometimes supplies neither a queue reason nor a start time.
+
+**Local checks** shows commands from this session. Choose **Open problems and checks** to run a command with the usual Guardian approval. **Problems → Load CI for HEAD** still reads the checkout directly.
+
+## CI failures linked to source
 
 Master brief §28 asks Spectra to show CI/CD failures with the other diagnostics and let the developer locate the source. In **Problems**, the **GitHub CI** box shows CI results for the commit at HEAD. Spectra reads them from GitHub with the GitHub CLI, which you have already signed in to (`gh auth login`). Spectra stores no token, and nothing is written to GitHub.
 
@@ -34,13 +48,13 @@ A CI finding says which commit and job reported it. A finding is cleared only by
 
 These do not clear anything:
 - a load while any check is still queued or running (new findings are added);
-- a commit with no checks at all;
+- a commit with no checks at all, skipped or cancelled checks, or incomplete evidence (including a truncated first page of 100 checks or unavailable Actions logs);
 - local checks and agent reports. CI findings are kept separate from them.
 
 ## Safety and limits
 
 - Logs and annotations are untrusted text. GitHub masks registered secrets, but any line, message or job name that still looks like a credential is withheld. Lines are cut to 300 characters.
-- Links are shown only if they point to `https://github.com/`. The webview cannot open them; copy one into a browser.
+- Links are shown only if they point to `https://github.com/`. For non-Actions checks, copy the available link into a browser.
 - Only GitHub is supported, through a plain `github.com` origin.
 - Logs come from GitHub Actions only. For other CI services, findings come from their annotations, and the log stays with the service.
 - A log larger than 2 MB is not read; the job says why.
@@ -61,3 +75,5 @@ These do not clear anything:
   - the Windows test panic was placed on `src-tauri/src/watcher.rs:385:9` for both Windows jobs, and clicking it opened the failing `assert_eq!`;
   - the assurance job showed its failing step and the end of its log, with no source location.
 - Nothing was written to GitHub.
+- Checks & Workflows, Linux desktop, against real GitHub: pull request #110 and commit `c5c9e08` were read after approval in Guardian's window, in the new and the classic layout.
+- `e2e/desktop.mjs` drives the screen on the built Linux app with a stand-in for the GitHub CLI: nothing is read before approval or after a refusal, and **Open source** opens the failing line.
