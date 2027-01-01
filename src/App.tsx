@@ -204,10 +204,11 @@ export default function App() {
   const surf = surfaces(operating);
   const chosen = useShell((s) => s.workspace);
   // Ambient and Compact are minimal: they always show Live Explorer, without the sidebar.
-  const workspace: Workspace = surf.navigation ? chosen : 'explorer';
+  const website = bridge.kind === 'web';
+  const workspace: Workspace = !website && surf.navigation ? chosen : 'explorer';
   const communication = workspace === 'communication';
   // The new layout: the map stays on screen, and every other workspace is a panel beside it.
-  const views = useShell((s) => s.views) && surf.navigation;
+  const views = useShell((s) => s.views) && !website && surf.navigation;
   const view = view_of(workspace).id;
   const panelWidth = useViews((s) => s.width_of(view));
   // Without room for both, Replay's controls sit over the map: the map is what it replays on.
@@ -384,7 +385,7 @@ export default function App() {
       if (command === 'shortcuts') useShortcutsDialog.getState().set(true);
       else if (command === 'settings') set_settings_open((o) => !o);
       else if (!s.model) handled = false;
-      else if (command === 'console') toggle_console();
+      else if (command === 'console' && !website) toggle_console();
       else if (command === 'problems') show_problems(
           // Open but covered counts as closed: the key shows it.
           !useDiagnostics.getState().panelOpen || (surf.navigation && useViews.getState().mapHidden),
@@ -421,7 +422,7 @@ export default function App() {
               node_menu(s.selected),
             );
         } else handled = false;
-      } else if (command.startsWith('workspace-') && surf.navigation && useShell.getState().views) {
+      } else if (command.startsWith('workspace-') && surf.navigation && !website && useShell.getState().views) {
         const v = NUMBERED[Number(command.slice('workspace-'.length)) - 1];
         if (v) useViews.getState().open(v);
         else handled = false;
@@ -438,7 +439,7 @@ export default function App() {
     };
     window.addEventListener('keydown', on_key);
     return () => window.removeEventListener('keydown', on_key);
-  }, [st]);
+  }, [st, website]);
 
   // Global keyboard navigation.
   useEffect(() => {
@@ -562,7 +563,7 @@ export default function App() {
       : 'float';
   const docks = dock_sizes(columns.stage, workspaceHeight, panels, [consoleHidden ? 'float' : consoleDock, problemsDock]);
   const agent_console = (dock: Dock) =>
-    !views &&
+    !website && !views &&
     consoleDock === dock && (
       <ErrorBoundary region="agent console" on_close={() => set_console(false)}>
         <AgentConsole docked={dock !== 'float'} dockable={docking} hidden={consoleHidden} />
@@ -882,7 +883,7 @@ export default function App() {
           )}
           {/* The new layout has these in its title bar (Attention, agents) and its View menu. */}
           {!views && (bridge.canRunAgents || bridge.canRunChecks) && <Notifications />}
-          {!views && <button
+          {!website && !views && <button
             className={`btn btn--ghost agents-toggle${runningAgents ? ' is-live' : ''}`}
             onClick={toggle_console}
             aria-expanded={consoleOpen && !(surf.navigation && hides_console(workspace))}
