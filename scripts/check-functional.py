@@ -206,6 +206,7 @@ def main():
     cli.add_argument("--log", type=Path)
     cli.add_argument("--suite", choices=["node", "cargo", "ui", "desktop"], default="node")
     cli.add_argument("--smoke", type=Path)
+    cli.add_argument("--website", type=Path)
     cli.add_argument("--companion", type=Path, action="append", default=[],
                      help="Report of another suite for the same checkout. Repeat for each suite")
     cli.add_argument("--manual", type=Path, help="Independent manual observations for this checkout")
@@ -226,11 +227,14 @@ def main():
     log = args.log.read_text() if args.log and args.log.exists() else ""
     log = re.sub(r"\x1b\[[0-9;]*m","",log)
     ui = ui_results(log) if args.suite == "ui" else desktop_results(log) if args.suite == "desktop" else []
-    # The browser run makes this folder first and writes its results last. It is skipped when a step before it fails.
-    unstarted = [SMOKE] if args.smoke and not args.smoke.parent.exists() else []
-    if args.smoke and args.smoke.exists():
-        for item in json.loads(args.smoke.read_text()):
-            ui.append((SMOKE, item["name"], "passed" if item["ok"] is True else "failed"))
+    # Browser runs create their evidence directories before running and write the results last.
+    unstarted = []
+    for source, evidence in ((SMOKE, args.smoke), (check_evidence.WEBSITE_JOURNEY, args.website)):
+        if evidence and not evidence.parent.exists():
+            unstarted.append(source)
+        if evidence and evidence.exists():
+            for item in json.loads(evidence.read_text()):
+                ui.append((source, item["name"], "passed" if item["ok"] is True else "failed"))
     base = os.getenv("COMPARISON_SHA") or git("rev-parse","HEAD^")
     require(re.fullmatch("[0-9a-f]{40}", base), "Invalid comparison SHA")
     changes = set(git("diff","--name-only","--no-renames",base,sha).splitlines())

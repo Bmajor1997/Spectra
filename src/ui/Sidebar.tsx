@@ -101,7 +101,11 @@ const GROUPS: { label: string; items: { id: Workspace; label: string }[] }[] = [
 ];
 
 /** Every workspace with its sidebar label, in sidebar order (also listed in the command palette). */
-export const WORKSPACE_ITEMS = GROUPS.flatMap((g) => g.items);
+const visible_groups = bridge.kind === 'web'
+  ? [{ label: 'Workspace', items: GROUPS.flatMap((g) => g.items).filter(({ id }) => id === 'explorer') }]
+  : GROUPS;
+
+export const WORKSPACE_ITEMS = visible_groups.flatMap((g) => g.items);
 
 /**
  * Persistent, collapsible navigation. Shows the active repository, the local
@@ -152,7 +156,7 @@ export function Sidebar({ on_settings, settingsOpen }: { on_settings: () => void
         <div className="sidebar__repo" title={shown_path(repo.root)}>
           <span className="sidebar__repo-name">{repo.name}</span>
           <span className="sidebar__repo-meta mono">
-            {repo.isGit
+            {bridge.kind === 'web' ? `Public snapshot · ${repo.head?.slice(0, 7) ?? ''}` : repo.isGit
               ? (repo.branch ?? (repo.head ? `detached ${repo.head.slice(0, 7)}` : 'no commits'))
               : 'not a git repository'}
             {repo.worktrees.length > 1 ? ` · ${repo.worktrees.length} worktrees` : ''}
@@ -161,7 +165,7 @@ export function Sidebar({ on_settings, settingsOpen }: { on_settings: () => void
       )}
 
       <div className="sidebar__groups">
-        {GROUPS.map((g) => (
+        {visible_groups.map((g) => (
           <div className="nav__group" key={g.label} role="group" aria-label={g.label}>
             {!collapsed && <div className="nav__label">{g.label}</div>}
             {g.items.map((item) => (
@@ -208,7 +212,7 @@ export function Sidebar({ on_settings, settingsOpen }: { on_settings: () => void
       </div>
 
       <div className="sidebar__foot">
-        <button
+        {bridge.kind !== 'web' && <button
           className={`guardian-chip guardian-chip--${status.tone}`}
           onClick={() => go('guardian')}
           title={`Guardian · ${status.label}. ${status.detail}`}
@@ -219,11 +223,11 @@ export function Sidebar({ on_settings, settingsOpen }: { on_settings: () => void
               Guardian · <strong>{status.label}</strong>
             </span>
           )}
-        </button>
-        <RiskSummary compact={collapsed} />
+        </button>}
+        {bridge.kind !== 'web' && <RiskSummary compact={collapsed} />}
         {!collapsed && (
           <div className="sidebar__runtime muted">
-            Runtime · {bridge.kind === 'tauri' ? 'local desktop' : 'browser dev bridge (no agents)'}
+            Runtime · {bridge.kind === 'web' ? 'read-only website' : bridge.kind === 'tauri' ? 'local desktop' : 'browser dev bridge (no agents)'}
           </div>
         )}
         {bridge.canRunAgents && (

@@ -31,6 +31,7 @@ SCHEMA = 2
 COVERS = {"screen", "server", "storage", "access", "recovery", "service", "accessibility", "integration"}
 # Which system each kind of check really runs on. Checks of one component or one server function prove no platform.
 PLATFORM = {"device": "Android", "desktop": "Linux", "browser": "Web"}
+WEBSITE_JOURNEY = "e2e/website.mjs"
 CLASSES = ("IMPLEMENTED_VERIFIED", "IMPLEMENTED_RUNTIME_UNVERIFIED", "PARTIALLY_IMPLEMENTED", "MISSING",
            "BLOCKED_EXTERNAL", "NOT_APPLICABLE")
 BLOCKING = {"regression", "missing evidence", "unauthorized change", "disconnected"}
@@ -52,15 +53,19 @@ def git(*args):
 LEVELS = [None, "contract", "component", "journey"]
 
 
+def is_browser_journey(test):
+    return test["path"] == WEBSITE_JOURNEY or test["path"].startswith("browser/")
+
+
 def method(test):
     """How strong a check is: a journey in the built product, a component of it, or the logic on its own."""
-    if test["runner"] in ("device", "desktop") or test["path"].startswith("browser/"):
+    if test["runner"] in ("device", "desktop") or is_browser_journey(test):
         return "journey"
     return "component" if test["runner"] == "separate" else "contract"
 
 
 def platform(test):
-    return PLATFORM.get("browser" if test["path"].startswith("browser/") else test["runner"])
+    return PLATFORM.get("browser" if is_browser_journey(test) else test["runner"])
 
 
 def body(source, name):

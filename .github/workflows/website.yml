@@ -1,0 +1,52 @@
+name: Publish Spectra website
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spectra-website-production
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build the production website
+        run: |
+          cargo build --locked --manifest-path src-tauri/Cargo.toml -p spectra-core --bin spectra-index
+          npm ci --ignore-scripts
+          npm run build:website
+      - name: Test the production website
+        env:
+          NODE_PATH: ${{ runner.temp }}/spectra-browser/node_modules
+        run: |
+          npm install --prefix "$RUNNER_TEMP/spectra-browser" --ignore-scripts --no-audit --no-fund playwright@1.56.1
+          node "$RUNNER_TEMP/spectra-browser/node_modules/playwright/cli.js" install --with-deps chromium
+          npm run e2e:website
+      - name: Upload the tested site
+        uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b
+        with:
+          path: dist-website
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e

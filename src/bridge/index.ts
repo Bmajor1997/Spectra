@@ -393,36 +393,41 @@ function listen_all(handlers: [string, (payload: any) => void][]): () => void {
   };
 }
 
-interface DevLibraryState {
+interface BrowserLibraryState {
   favorites: string[];
   forgotten: string[];
   opened: Record<string, number>;
 }
 
-/** Development-only bridge backed by the Vite middleware in dev/devBridge.ts. */
-class DevBridge extends NoAgents implements SpectraBridge {
-  readonly kind = 'dev' as const;
+interface BrowserRepository {
+  id: string;
+  name: string;
+  path: string;
+}
+
+abstract class BrowserBridge extends NoAgents implements SpectraBridge {
+  abstract readonly kind: 'dev' | 'web';
   readonly canPick = false;
-  private static readonly KEY = 'spectra.devLibrary.v1';
-  private async get<T>(path: string): Promise<T> {
-    const r = await fetch(`/__spectra${path}`);
-    const body = await r.json();
-    if (!r.ok) throw new Error(body.error ?? r.statusText);
-    return body as T;
+  protected abstract repositories(): Promise<BrowserRepository[]>;
+  abstract rescan(repoId: string): Promise<Scene>;
+  abstract open_worktree(repoId: string, path: string): Promise<OpenedRepository>;
+
+  private storage_key(): string {
+    return `spectra.${this.kind}Library.v1`;
   }
-  private state(): DevLibraryState {
+  private state(): BrowserLibraryState {
     try {
-      return { favorites: [], forgotten: [], opened: {}, ...JSON.parse(localStorage.getItem(DevBridge.KEY) ?? '{}') };
+      return { favorites: [], forgotten: [], opened: {}, ...JSON.parse(localStorage.getItem(this.storage_key()) ?? '{}') };
     } catch {
       return { favorites: [], forgotten: [], opened: {} };
     }
   }
-  private save(s: DevLibraryState) {
-    localStorage.setItem(DevBridge.KEY, JSON.stringify(s));
+  private save(s: BrowserLibraryState) {
+    localStorage.setItem(this.storage_key(), JSON.stringify(s));
   }
   async list_library(): Promise<LibraryItem[]> {
     const s = this.state();
-    const repos = await this.get<{ id: string; name: string; path: string }[]>('/repos');
+    const repos = await this.repositories();
     return repos
       .filter((r) => !s.forgotten.includes(r.id))
       .map((r) => ({
@@ -436,7 +441,7 @@ class DevBridge extends NoAgents implements SpectraBridge {
       .sort((a, b) => Number(b.favorite) - Number(a.favorite) || b.lastOpened - a.lastOpened);
   }
   async open_initial() {
-    const repos = await this.get<{ id: string; name: string }[]>('/repos');
+    const repos = await this.repositories();
     const wanted = new URLSearchParams(location.search).get('repo');
     const choice = repos.find((r) => r.name === wanted || r.id === wanted) ?? repos[0];
     return choice ? this.open_library(choice.id) : null;
@@ -445,7 +450,7 @@ class DevBridge extends NoAgents implements SpectraBridge {
     return null;
   }
   async open_library(key: string) {
-    const scene = await this.get<Scene>(`/scene?repo=${encodeURIComponent(key)}`);
+    const scene = await this.rescan(key);
     const s = this.state();
     s.opened[key] = Math.floor(Date.now() / 1000);
     s.forgotten = s.forgotten.filter((k) => k !== key);
@@ -462,6 +467,21 @@ class DevBridge extends NoAgents implements SpectraBridge {
     s.forgotten = [...new Set([...s.forgotten, key])];
     this.save(s);
   }
+}
+
+/** Development-only bridge backed by the Vite middleware in dev/devBridge.ts. */
+class DevBridge extends BrowserBridge {
+  readonly kind = 'dev' as const;
+
+  private async get<T>(path: string): Promise<T> {
+    const r = await fetch(`/__spectra${path}`);
+    const body = await r.json();
+    if (!r.ok) throw new Error(body.error ?? r.statusText);
+    return body as T;
+  }
+  protected repositories() {
+    return this.get<BrowserRepository[]>('/repos');
+  }
   async open_worktree(): Promise<OpenedRepository> {
     throw new Error(
       'Opening other worktrees needs the desktop app; add the worktree to SPECTRA_DEV_REPOS to browse it here.',
@@ -472,6 +492,54 @@ class DevBridge extends NoAgents implements SpectraBridge {
   }
   read_source(repoId: string, path: string) {
     return this.get<SourceFile>(`/read?repo=${encodeURIComponent(repoId)}&path=${encodeURIComponent(path)}`);
+  }
+}
+
+interface WebsiteSnapshot {
+  scene: Scene;
+  sources: Record<string, SourceFile>;
+}
+
+/** Static, read-only repository published with the website. */
+class WebsiteBridge extends BrowserBridge {
+  readonly kind = 'web' as const;
+  private readonly repository = {
+    id: 'spectra',
+    name: 'Spectra · public snapshot',
+    path: 'github.com/Bmajor1997/Spectra',
+  };
+  private snapshot: Promise<WebsiteSnapshot> | undefined;
+
+  protected async repositories() {
+    return [this.repository];
+  }
+  private async load_snapshot(): Promise<WebsiteSnapshot> {
+    const url = new URL('repository.json', new URL(import.meta.env.BASE_URL, location.href));
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error(`Could not load the Spectra repository snapshot (HTTP ${response.status}).`);
+    }
+    return await response.json() as WebsiteSnapshot;
+  }
+  private async get_snapshot(repoId: string) {
+    if (repoId !== this.repository.id) throw new Error('Unknown public repository snapshot.');
+    this.snapshot ??= this.load_snapshot().catch((error: unknown) => {
+      this.snapshot = undefined;
+      throw error;
+    });
+    return await this.snapshot;
+  }
+  async rescan(repoId: string) {
+    return (await this.get_snapshot(repoId)).scene;
+  }
+  async read_source(repoId: string, path: string) {
+    const { sources } = await this.get_snapshot(repoId);
+    const source = Object.hasOwn(sources, path) ? sources[path] : undefined;
+    if (!source) throw new Error('File is unavailable in the published snapshot.');
+    return source;
+  }
+  async open_worktree(): Promise<OpenedRepository> {
+    throw new Error('Opening worktrees needs the Spectra desktop app.');
   }
 }
 
@@ -514,6 +582,8 @@ export const bridge: SpectraBridge = isTauri
   ? new TauriBridge()
   : import.meta.env.DEV
     ? new DevBridge()
-    : new UnavailableBridge();
+    : import.meta.env.MODE === 'website'
+      ? new WebsiteBridge()
+      : new UnavailableBridge();
 
 export type * from './types';

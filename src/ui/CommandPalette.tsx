@@ -386,13 +386,14 @@ function useCommands(query: string, scope: 'all' | 'files', open_file: (index: n
       terms: 'keys help',
       run: () => useShortcutsDialog.getState().set(true),
     });
-    out.push({
-      id: 'setup',
-      group: 'Workspace',
-      title: 'Setup guide',
-      terms: 'onboarding resume',
-      run: () => useOnboarding.getState().show(),
-    });
+    if (bridge.kind !== 'web')
+      out.push({
+        id: 'setup',
+        group: 'Workspace',
+        title: 'Setup guide',
+        terms: 'onboarding resume',
+        run: () => useOnboarding.getState().show(),
+      });
     if (bridge.canPick)
       out.push({
         id: 'open-repo',

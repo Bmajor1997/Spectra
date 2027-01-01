@@ -76,8 +76,14 @@ function Welcome({
       <Emblem size={72} />
       <h1 className="welcome__word">SPECTRA</h1>
       <p className="welcome__tag">Intelligence in motion.</p>
-      <p className="welcome__position">Your AI development command center.</p>
-      <p className="welcome__support">Communicate. Collaborate. Observe. Control.</p>
+      {bridge.kind === 'web' ? (
+        <p className="welcome__position">Explore a read-only snapshot of Spectra’s public source.</p>
+      ) : (
+        <>
+          <p className="welcome__position">Your AI development command center.</p>
+          <p className="welcome__support">Communicate. Collaborate. Observe. Control.</p>
+        </>
+      )}
       {bridge.canPick && (
         <button className="btn btn--primary" onClick={on_open}>
           Open repository…
@@ -86,7 +92,7 @@ function Welcome({
       <SetupGuideButton />
       {library.length > 0 && (
         <>
-          <h2 className="welcome__heading">Recent repositories</h2>
+          <h2 className="welcome__heading">{bridge.kind === 'web' ? 'Published repositories' : 'Recent repositories'}</h2>
           <ul className="welcome__list">
             {library.map((c) => (
               <li key={c.key}>
@@ -509,7 +515,9 @@ export default function App() {
     return () => window.removeEventListener('keydown', on_key);
   }, [st, open_source]);
 
-  const onboarding = <Onboarding on_open_repository={() => void run(bridge.pick_repository())} />;
+  const onboarding = bridge.kind !== 'web' && (
+    <Onboarding on_open_repository={() => void run(bridge.pick_repository())} />
+  );
   if (!model) {
     return (
       <>
