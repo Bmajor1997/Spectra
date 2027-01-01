@@ -7,6 +7,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:website": "tsc -b && vite build --mode website && node scripts/build-website-snapshot.mjs",
+    "preview:website": "vite preview --mode website",
+    "e2e:website": "node e2e/website.mjs",
     "preview": "vite preview",
     "lint": "eslint . --max-warnings 0",
     "check": "npm run lint && npm run tokens && npm run typecheck && npm run indexed && npm run test:coverage && npm run deadcode && npm run build",

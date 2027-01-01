@@ -27,6 +27,24 @@ Genesis, Replay, notifications, distribution and automated assurance) and the re
 [`docs/FINAL_REPORT.md`](docs/FINAL_REPORT.md) summarises what is complete, what is
 partial, the evidence for each, and the decisions that are yours.
 
+## Spectra website
+
+The website lets visitors explore a read-only snapshot of selected files from Spectra’s public repository. It includes
+the 3D map, keyboard search, and source viewing. Local folders, file editing, and agent execution require the desktop app.
+
+Build and preview the web edition from the repository root.
+
+```sh
+npm ci --ignore-scripts
+cargo build --locked --manifest-path src-tauri/Cargo.toml -p spectra-core --bin spectra-index
+npm run build:website
+npm run preview:website
+```
+
+Assurance tests both the development bridge and the compiled website. To publish, set the repository’s
+**Settings → Pages → Source** to **GitHub Actions**, then run **Publish Spectra website** from `main`. The workflow
+tests the build in Chromium and publishes the tested `dist-website/` artifact to GitHub Pages.
+
 ## Documentation
 
 * [Final evidence report](docs/FINAL_REPORT.md)

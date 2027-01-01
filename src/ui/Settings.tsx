@@ -129,7 +129,7 @@ export function Settings({ on_close, sheet = false }: { on_close: () => void; sh
         </nav>
       )}
       <div className="settings__body">
-        {shows('general') && (
+        {bridge.kind !== 'web' && shows('general') && (
           <>
             <SetupGuideButton className="btn btn--ghost settings__guide" on_open={on_close} />
             <label className="field">

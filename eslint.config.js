@@ -16,7 +16,7 @@ const REQUIRED_NAMES = `^(${[
 ].join('|')})$`;
 
 export default tseslint.config(
-  { ignores: ['dist', 'src-tauri', 'node_modules', 'coverage', 'test-results', 'playwright-report'] },
+  { ignores: ['dist', 'dist-website', 'src-tauri', 'node_modules', 'coverage', 'test-results', 'playwright-report'] },
   {
     files: ['**/*.{ts,tsx}'],
     extends: [js.configs.recommended, ...tseslint.configs.recommended],

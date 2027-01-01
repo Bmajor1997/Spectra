@@ -70,7 +70,9 @@ unverified in that artifact. The denominator is inventory rows, including open e
 Keep CI logs and artifacts with the review.
 
 For the UI report, pass Vitest JSON via `--suite ui --log` and the browser output via
-`--smoke test-results/e2e/results.json`. The development bridge does not prove native behavior.
+`--smoke test-results/e2e/results.json`. The browser development bridge covers the Vite development server.
+Pass production website results via `--website test-results/website/results.json`. That suite serves the compiled
+site under `/Spectra/` and checks snapshot recovery, keyboard search, and the read-only source view.
 
 `e2e/desktop.mjs` does. It completes one journey per capability on the built Linux and Windows apps: real windows,
 Guardian's own approval window, Git repositories, worktrees, processes and restarts. Pass its results via

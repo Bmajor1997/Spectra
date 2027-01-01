@@ -308,7 +308,7 @@ function useCommands(query: string, scope: 'all' | 'files', open_file: (index: n
     }
     if (model && surf.overlays) {
       const target = selected !== null ? model.nodes[selected] : model.nodes[0];
-      out.push(
+      if (bridge.kind !== 'web') out.push(
         {
           id: 'console',
           group: 'Agents',
@@ -328,6 +328,8 @@ function useCommands(query: string, scope: 'all' | 'files', open_file: (index: n
             run: () => useAgents.getState().ask(a, target.path),
           }),
         ),
+      );
+      out.push(
         {
           id: 'problems',
           group: 'Diagnostics',
@@ -353,7 +355,7 @@ function useCommands(query: string, scope: 'all' | 'files', open_file: (index: n
     if (model && surf.navigation) {
       const here = useShell.getState().workspace;
       const { views, set_views } = useShell.getState();
-      out.push({
+      if (bridge.kind !== 'web') out.push({
         id: 'new-layout',
         group: 'Layout',
         title: views ? 'Return to the classic layout' : 'Switch to the new layout',
@@ -386,13 +388,14 @@ function useCommands(query: string, scope: 'all' | 'files', open_file: (index: n
       terms: 'keys help',
       run: () => useShortcutsDialog.getState().set(true),
     });
-    out.push({
-      id: 'setup',
-      group: 'Workspace',
-      title: 'Setup guide',
-      terms: 'onboarding resume',
-      run: () => useOnboarding.getState().show(),
-    });
+    if (bridge.kind !== 'web')
+      out.push({
+        id: 'setup',
+        group: 'Workspace',
+        title: 'Setup guide',
+        terms: 'onboarding resume',
+        run: () => useOnboarding.getState().show(),
+      });
     if (bridge.canPick)
       out.push({
         id: 'open-repo',

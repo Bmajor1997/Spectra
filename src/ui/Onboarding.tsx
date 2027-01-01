@@ -427,6 +427,7 @@ export function SetupGuideButton({
   on_open?: () => void;
 }) {
   const o = useOnboarding();
+  if (bridge.kind === 'web') return null;
   const n = completed(o);
   return (
     <button

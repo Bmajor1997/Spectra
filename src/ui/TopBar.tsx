@@ -1,5 +1,5 @@
 import { CiIndicator } from './Checks';
-import type { OpenedRepository } from '../bridge';
+import { bridge, type OpenedRepository } from '../bridge';
 import { useSpectra } from '../state/store';
 import { usePalette } from './palette';
 import { RepoSwitcher } from './RepoSwitcher';
@@ -109,7 +109,9 @@ export function TopBar({ tools, on_open_repository, inspectorOpen, on_toggle_ins
       {tools && <SearchBox />}
       {tools && (
         <div className="repo-meta">
-          {repo.isGit ? (
+          {bridge.kind === 'web' ? (
+            <span className="chip chip--muted" title={repo.head ?? undefined}>Public source snapshot</span>
+          ) : repo.isGit ? (
             <span className="chip" title={`${repo.branch ?? 'detached'}${repo.head ? ` · ${repo.head}` : ''}`}>
               <span className="chip__label">branch</span>{' '}
               <span className="chip__value">{repo.branch ?? 'detached'}</span>

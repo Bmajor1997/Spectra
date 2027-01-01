@@ -399,7 +399,7 @@ export interface ObservedEvent {
 
 /** Transport-independent access to the native core. */
 export interface SpectraBridge {
-  readonly kind: 'tauri' | 'dev';
+  readonly kind: 'tauri' | 'dev' | 'web';
   /** Whether a native folder picker is available. */
   readonly canPick: boolean;
   open_initial(): Promise<OpenedRepository | null>;

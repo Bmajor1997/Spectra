@@ -987,5 +987,86 @@
     "limitations": "The rules run natively and are checked there. No journey uses the board in the built app.",
     "recovery": "Interrupt before confirmation, reopen and retry. Check for loss, false success or duplicates.",
     "accessibility": "Complete with named controls and check focus and failure feedback using keyboard and screen reader"
+  },
+  {
+    "id": "SPECTRA-WEB-001",
+    "area": "WEB",
+    "name": "Browse the published Spectra repository snapshot",
+    "requirement_source": "README.md",
+    "criticality": "P1",
+    "user": "Website visitor",
+    "platforms": [
+      "Web"
+    ],
+    "preconditions": "Serve the production website under its GitHub Pages project path.",
+    "acceptance": [
+      {
+        "id": "SPECTRA-WEB-001-A1",
+        "text": "A visitor can retry an unavailable snapshot and open its spatial map.",
+        "covers": [
+          "screen",
+          "storage"
+        ],
+        "method": "journey"
+      },
+      {
+        "id": "SPECTRA-WEB-001-A2",
+        "text": "A visitor can find a published file by keyboard search and read its source.",
+        "covers": [
+          "screen",
+          "accessibility"
+        ],
+        "method": "journey"
+      },
+      {
+        "id": "SPECTRA-WEB-001-A3",
+        "text": "Published files are read-only and the website omits agent connection controls.",
+        "covers": [
+          "screen"
+        ],
+        "method": "journey"
+      }
+    ],
+    "implementation": [
+      "src/bridge/index.ts",
+      "scripts/build-website-snapshot.mjs",
+      ".github/workflows/website.yml"
+    ],
+    "verification": [
+      {
+        "path": "e2e/website.mjs",
+        "case": "the public website can retry a failed snapshot request",
+        "runner": "separate",
+        "criteria": [
+          "SPECTRA-WEB-001-A1"
+        ]
+      },
+      {
+        "path": "e2e/website.mjs",
+        "case": "the built website opens real source through keyboard search under the Pages path",
+        "runner": "separate",
+        "criteria": [
+          "SPECTRA-WEB-001-A2"
+        ]
+      },
+      {
+        "path": "e2e/website.mjs",
+        "case": "published source is read-only and desktop agent controls are absent",
+        "runner": "separate",
+        "criteria": [
+          "SPECTRA-WEB-001-A3"
+        ]
+      }
+    ],
+    "dimensions": [
+      "controls",
+      "integration",
+      "accessibility",
+      "recovery"
+    ],
+    "status": "implemented, runtime unverified",
+    "limitations": "The website contains a curated snapshot of public Spectra source. The automated journey uses Chromium and a local static preview of the production build.",
+    "recovery": "After a failed snapshot request, click the published repository to retry.",
+    "accessibility": "Use the keyboard to open search, choose a file and bring its source into view."
   }
 ]
